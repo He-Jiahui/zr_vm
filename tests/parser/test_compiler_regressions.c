@@ -2,6 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 /* 两个 Unity 目标复用本回归源；诊断 helper 只借用编译函数图。 */
 #include "unity.h"
 
@@ -2992,6 +2996,83 @@ void test_matrix_add_2d_compile_folds_right_hand_int_constants_into_const_opcode
     ZR_TEST_DIVIDER();
 }
 /* BUG: 矩阵 fixture 建立后若 Unity 硬断言失败，会跳过末尾 FreeMatrixAdd2dCompileFixture，遗留本用例资源。 */
+/* DB-12：POSIX 上 socket 描述符可大于等于 FD_SETSIZE；等待就绪不得写越界 fd_set。
+ * 先占满低编号描述符，使后续 UDP socket 落在 >= 1100 的位置，再做超时等待与一次真实收发。 */
+void test_native_network_high_descriptor_wait_is_bounded(void) {
+    SZrRegressionTestTimer timer;
+    const TZrChar *testSummary = "Native Network High Descriptor Wait Is Bounded";
+#if defined(_WIN32)
+    timer.startTime = clock();
+    ZR_TEST_START(testSummary);
+    timer.endTime = clock();
+    ZR_TEST_PASS(timer, testSummary);
+    ZR_TEST_DIVIDER();
+#else
+    const char *source =
+            "let network = import(\"zr.network\");\n"
+            "var socket = network.udp.bind(\"127.0.0.1\", 0);\n"
+            "var idle = socket.receive(16, 50);\n"
+            "var sent = socket.send(\"127.0.0.1\", socket.port(), \"hi\");\n"
+            "var packet = socket.receive(16, 3000);\n"
+            "socket.close();\n"
+            "if (idle != null) { return \"HIGHFD_FAIL idle\"; }\n"
+            "if (sent != 2 || packet == null || packet.payload != \"hi\") { return \"HIGHFD_FAIL roundtrip\"; }\n"
+            "return \"HIGHFD_PASS\";\n";
+    enum { FILLER_LIMIT = 1200 };
+    int fillers[FILLER_LIMIT];
+    int fillerCount = 0;
+    SZrState *state;
+    SZrString *sourceName;
+    SZrFunction *function = ZR_NULL;
+    SZrTypeValue result;
+    SZrString *resultString;
+    int probe;
+
+    timer.startTime = clock();
+    ZR_TEST_START(testSummary);
+    ZR_TEST_INFO("High socket descriptor wait",
+                 "Testing that receive timeouts and round trips work when the socket descriptor is above FD_SETSIZE");
+
+    state = ZrTests_Runtime_State_Create(ZR_NULL);
+    if (state == ZR_NULL) {
+        timer.endTime = clock();
+        ZR_TEST_FAIL(timer, testSummary, "Failed to create test state");
+        return;
+    }
+    TEST_ASSERT_TRUE(ZrVmLibNetwork_Register(state->global));
+    sourceName = ZrCore_String_CreateFromNative(state, "native_network_high_descriptor_regression.zr");
+    TEST_ASSERT_NOT_NULL(sourceName);
+    function = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+    TEST_ASSERT_NOT_NULL(function);
+
+    /* Occupy descriptors until the next one is >= 1100 (> FD_SETSIZE == 1024). */
+    probe = open("/dev/null", O_RDONLY);
+    while (probe >= 0 && probe < 1100 && fillerCount < FILLER_LIMIT) {
+        fillers[fillerCount++] = probe;
+        probe = open("/dev/null", O_RDONLY);
+    }
+    if (probe >= 0) {
+        close(probe);
+    }
+    TEST_ASSERT_TRUE_MESSAGE(probe >= 1100, "could not raise the next descriptor above FD_SETSIZE");
+
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &result));
+    while (fillerCount > 0) {
+        close(fillers[--fillerCount]);
+    }
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_STRING, result.type);
+    resultString = ZR_CAST_STRING(state, result.value.object);
+    TEST_ASSERT_NOT_NULL(resultString);
+    TEST_ASSERT_EQUAL_STRING("HIGHFD_PASS", ZrCore_String_GetNativeString(resultString));
+
+    ZrCore_Function_Free(state, function);
+    timer.endTime = clock();
+    ZR_TEST_PASS(timer, testSummary);
+    ZrTests_Runtime_State_Destroy(state);
+    ZR_TEST_DIVIDER();
+#endif
+}
+
 void test_matrix_add_2d_compile_eliminates_temp_self_updates_for_add_int_const(void) {
     SZrRegressionTestTimer timer;
     const TZrChar *testSummary = "Matrix Add 2D Compile Eliminates Temp Self Updates For Add Int Const";
