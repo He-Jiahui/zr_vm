@@ -157,10 +157,9 @@ static TZrBool zr_network_udp_send(ZrLibCallContext *context, SZrTypeValue *resu
     /* BUG: 脚本字符串允许嵌入 NUL，此处 strlen 使 datagram 仅发送前缀；
      * 应从 ZrCore_String_GetByteLength(payload) 获取字节数。 */
     nativePayload = ZrCore_String_GetNativeString(payload);
-    /* BUG: 对已 close 的 socket 调用 send 时，UdpSocketSend 在 isOpen 检查处
-     * 直接返回 false，不写 error；此处把未初始化栈数组当 C 字符串抛出，
-     * 可读取越界或泄露栈内容。证据：network.c 的 UdpSocketSend 前置检查。
-     * 修复需让 transport 所有失败路径写入有界错误，或在此先初始化错误缓冲。 */
+    /* transport 的所有失败路径都写入有界错误文本（DB-11）；这里另外先清空缓冲，
+     * 万一未写入也只抛出固定文本，不会读取未初始化的栈内容。 */
+    error[0] = '\0';
     if (!ZrNetwork_UdpSocketSend(&handle->value.udpSocket,
                                  &target,
                                  (const TZrByte *)nativePayload,
@@ -168,7 +167,7 @@ static TZrBool zr_network_udp_send(ZrLibCallContext *context, SZrTypeValue *resu
                                  &written,
                                  error,
                                  sizeof(error))) {
-        return zr_network_raise_runtime_error(context->state, error);
+        return zr_network_raise_runtime_error(context->state, error[0] != '\0' ? error : "UDP send failed");
     }
 
     ZrLib_Value_SetInt(context->state, result, (TZrInt64)written);
