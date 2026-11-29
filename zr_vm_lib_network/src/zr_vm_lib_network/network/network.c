@@ -33,6 +33,7 @@ typedef int ZrNetworkSockLen;
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
@@ -132,15 +133,16 @@ static void network_close_socket(ZrNetworkSocket socketHandle) {
 #endif
 }
 
-/* 等待读或写就绪；ZR_NETWORK_WAIT_INFINITE 不传 timeval，0 表示立即轮询。 */
+/* 等待读或写就绪；ZR_NETWORK_WAIT_INFINITE 表示无限等待，0 表示立即轮询。
+ * POSIX 用 poll（DB-12）：select 的 FD_SET 要求描述符 < FD_SETSIZE，进程打开足够多描述符后
+ * 会写越界栈上的 fd_set；poll 没有该上限，EINTR 重试也不会沿用被修改的 fd_set/timeval。
+ * Windows 的 fd_set 是句柄数组而非位图，单个 socket 不受此限制，继续使用 select。 */
 static int network_wait_socket(ZrNetworkSocket socketHandle, TZrUInt32 timeoutMs, TZrBool writeSet) {
+#if defined(_WIN32)
     fd_set sockets;
     struct timeval timeout;
     struct timeval *timeoutPointer = ZR_NULL;
-    int status;
 
-    /* BUG: POSIX 的 FD_SET 要求 socketHandle < FD_SETSIZE；进程打开足够多描述符后，
-     * 通过 accept/read/connect 等可达此处，写越界 fd_set。当前没有高 fd 的回归测试。 */
     FD_ZERO(&sockets);
     FD_SET(socketHandle, &sockets);
     if (timeoutMs != ZR_NETWORK_WAIT_INFINITE) {
@@ -148,25 +150,24 @@ static int network_wait_socket(ZrNetworkSocket socketHandle, TZrUInt32 timeoutMs
         timeout.tv_usec = (long)((timeoutMs % 1000U) * 1000U);
         timeoutPointer = &timeout;
     }
+    return select(0, writeSet ? ZR_NULL : &sockets, writeSet ? &sockets : ZR_NULL, ZR_NULL, timeoutPointer);
+#else
+    struct pollfd entry;
+    int pollTimeout;
+    int status;
 
-    /* TODO: EINTR 重试沿用 select 已可能修改的 fd_set/timeval；需核查目标平台的重试语义。 */
+    entry.fd = socketHandle;
+    entry.events = writeSet ? POLLOUT : POLLIN;
+    entry.revents = 0;
+    pollTimeout = timeoutMs == ZR_NETWORK_WAIT_INFINITE
+                          ? -1
+                          : (timeoutMs > (TZrUInt32)INT_MAX ? INT_MAX : (int)timeoutMs);
+    /* TODO: 与旧 select 实现一致，EINTR 后按完整超时重新等待，不扣除已用时间。 */
     do {
-#if defined(_WIN32)
-        status = select(0, writeSet ? ZR_NULL : &sockets, writeSet ? &sockets : ZR_NULL, ZR_NULL, timeoutPointer);
-#else
-        status = select(socketHandle + 1,
-                        writeSet ? ZR_NULL : &sockets,
-                        writeSet ? &sockets : ZR_NULL,
-                        ZR_NULL,
-                        timeoutPointer);
-#endif
-#if !defined(_WIN32)
+        status = poll(&entry, 1, pollTimeout);
     } while (status < 0 && errno == EINTR);
-#else
-    } while (ZR_FALSE);
-#endif
-
     return status;
+#endif
 }
 
 /* connect 临时采用非阻塞模式以便 select 施加连接超时。 */
