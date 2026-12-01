@@ -2285,11 +2285,12 @@ async function main() {
         /^[1-9][0-9]*$/.test(pluginIdentity.generation),
     'virtual declaration identity must retain its project, provider source, and nonzero generation');
     const pluginDeclarationText = await client.request('zr/nativeDeclarationDocument', { uri: pluginLocation.uri });
-    const pluginDeclarationPosition = findPosition(pluginDeclarationText, 'pub makePoint()', 0, 4);
+    const pluginDeclarationPosition = findPosition(pluginDeclarationText, 'pub fn makePoint()', 0, 7);
     assertStrict.deepEqual(pluginLocation.range, {
         start: pluginDeclarationPosition,
         end: { line: pluginDeclarationPosition.line, character: pluginDeclarationPosition.character + 9 },
     });
+    console.log('PASS: native definition range selects makePoint');
     const pluginDeclarationReferences = await client.request('textDocument/references', {
         textDocument: { uri: pluginLocation.uri },
         position: pluginDeclarationPosition,
@@ -3773,6 +3774,13 @@ async function main() {
         item.name === 'watched_after_refresh'),
     'workspace/didChangeWatchedFiles delete must retain a source still indexed by another project');
 
+    // An open editor overlay owns its document and ignores disk events (stdio_workspace_files.c),
+    // so close the .zrp opened for the documentLink check before deleting it on disk.
+    client.notify('textDocument/didClose', { textDocument: { uri: zrpLinksUri } });
+    await waitForDiagnosticsUri(
+        client,
+        zrpLinksUri,
+        'linked_paths.zrp didClose diagnostics uri mismatch');
     fs.unlinkSync(zrpLinksPath);
     client.notify('workspace/didChangeWatchedFiles', {
         changes: [
@@ -3792,6 +3800,7 @@ async function main() {
     });
     assert(Array.isArray(watchedDeletedSymbols) && watchedDeletedSymbols.length === 0,
         'workspace/didChangeWatchedFiles delete must clear the final project index');
+    console.log('PASS: closed project overlay is removed from the watched index after disk deletion');
 
     // 文件操作能力区分将要发生与已经发生；未实现的 willCreate 要返回 MethodNotFound。
     const willCreateFiles = await awaitLspRequestOutcome(client.request('workspace/willCreateFiles', {

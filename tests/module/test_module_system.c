@@ -1374,6 +1374,57 @@ void tearDown(void) {}
 
 // ==================== 1. 脚本级变量作为 __entry 局部变量 ====================
 
+/* DB-1：有限但很大的分量（1e200）或很小的分量（1e-200）不得让范数在平方和阶段溢出或下溢；
+ * 每个检查占一位，返回值缺哪一位即指出哪个 callback 仍按 sqrt(平方和) 直接计算。 */
+static void test_math_norms_survive_square_overflow(void) {
+    SZrTestTimer timer;
+    const char *testSummary = "Math Norms Survive Square Overflow And Underflow";
+    const char *source =
+            "let math = import(\"zr.math\");\n"
+            "var bits = 0;\n"
+            "if (new math.Vector2(1e200, 0.0).length() == 1e200) { bits = bits + 1; }\n"
+            "if (new math.Vector2(1e200, 0.0).normalized().x == 1.0) { bits = bits + 2; }\n"
+            "if (new math.Vector3(1e200, 0.0, 0.0).length() == 1e200) { bits = bits + 4; }\n"
+            "if (new math.Vector3(0.0, 1e200, 0.0).normalized().y == 1.0) { bits = bits + 8; }\n"
+            "if (new math.Vector4(1e200, 0.0, 0.0, 0.0).length() == 1e200) { bits = bits + 16; }\n"
+            "if (new math.Vector4(0.0, 0.0, 0.0, 1e200).normalized().w == 1.0) { bits = bits + 32; }\n"
+            "if (new math.Vector2(1e200, 0.0).distance(new math.Vector2(0.0, 0.0)) == 1e200) { bits = bits + 64; }\n"
+            "if (new math.Vector3(1e200, 0.0, 0.0).distance(new math.Vector3(0.0, 0.0, 0.0)) == 1e200) { bits = bits + 128; }\n"
+            "if (new math.Vector4(1e200, 0.0, 0.0, 0.0).distance(new math.Vector4(0.0, 0.0, 0.0, 0.0)) == 1e200) { bits = bits + 256; }\n"
+            "if (new math.Complex(1e200, 0.0).magnitude() == 1e200) { bits = bits + 512; }\n"
+            "if (new math.Complex(0.0, 1e200).normalized().imag == 1.0) { bits = bits + 1024; }\n"
+            "if (new math.Quaternion(1e200, 0.0, 0.0, 0.0).length() == 1e200) { bits = bits + 2048; }\n"
+            "if (new math.Quaternion(0.0, 0.0, 0.0, 1e200).normalized().w == 1.0) { bits = bits + 4096; }\n"
+            "var tiny = new math.Vector2(3e-200, 4e-200).length();\n"
+            "if (tiny > 4.9999e-200 && tiny < 5.0001e-200) { bits = bits + 8192; }\n"
+            "if (new math.Vector2(3.0, 4.0).length() == 5.0) { bits = bits + 16384; }\n"
+            "return bits;\n";
+
+    TEST_START(testSummary);
+    timer.startTime = clock();
+
+    {
+        SZrState *state = create_test_state();
+        SZrString *sourceName;
+        SZrFunction *entryFunction;
+        TZrInt64 result = 0;
+
+        TEST_ASSERT_NOT_NULL(state);
+        sourceName = ZrCore_String_Create(state, "math_norm_overflow_test.zr", 26);
+        TEST_ASSERT_NOT_NULL(sourceName);
+        entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+        TEST_ASSERT_NOT_NULL(entryFunction);
+        TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, entryFunction, &result));
+        TEST_ASSERT_EQUAL_INT64(32767, result);
+        ZrCore_Function_Free(state, entryFunction);
+        destroy_test_state(state);
+    }
+
+    timer.endTime = clock();
+    TEST_PASS_CUSTOM(timer, testSummary);
+    TEST_DIVIDER();
+}
+
 static void test_script_level_variables_as_entry_locals(void) {
     SZrTestTimer timer;
     const char *testSummary = "Script Level Variables as __entry Locals";
@@ -1433,6 +1484,50 @@ static void test_script_level_variables_as_entry_locals(void) {
 }
 
 // ==================== 2. pub/pri/pro 可见性修饰符解析 ====================
+
+/* DB-7：system.gc.collect 的 kind 必须整段字节精确匹配；"full\x00tail" 含内嵌 NUL，
+ * 不得被 C 字符串比较截断成 "full"。以 10 次调用的 fullCollectionCount 差值判断是否真的做了 full 收集，
+ * 与后台自动收集的噪声无关。 */
+static void test_system_gc_collect_rejects_embedded_nul_kind(void) {
+    SZrTestTimer timer;
+    const char *testSummary = "System GC Collect Rejects Embedded NUL Kind";
+    const char *source =
+            "let system = import(\"zr.system\");\n"
+            "fn fullDelta(kind: string): int {\n"
+            "    var before = system.gc.get_stats().fullCollectionCount;\n"
+            "    var i = 0;\n"
+            "    while (i < 10) { system.gc.collect(kind); i = i + 1; }\n"
+            "    return system.gc.get_stats().fullCollectionCount - before;\n"
+            "}\n"
+            "var embedded = fullDelta(\"full\\x00tail\");\n"
+            "var full = fullDelta(\"full\");\n"
+            "if (full - embedded >= 10) { return 1; }\n"
+            "return 0;\n";
+
+    TEST_START(testSummary);
+    timer.startTime = clock();
+
+    {
+        SZrState *state = create_test_state();
+        SZrString *sourceName;
+        SZrFunction *entryFunction;
+        TZrInt64 result = 0;
+
+        TEST_ASSERT_NOT_NULL(state);
+        sourceName = ZrCore_String_Create(state, "system_gc_embedded_nul_kind_test.zr", 35);
+        TEST_ASSERT_NOT_NULL(sourceName);
+        entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+        TEST_ASSERT_NOT_NULL(entryFunction);
+        TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, entryFunction, &result));
+        TEST_ASSERT_EQUAL_INT64(1, result);
+        ZrCore_Function_Free(state, entryFunction);
+        destroy_test_state(state);
+    }
+
+    timer.endTime = clock();
+    TEST_PASS_CUSTOM(timer, testSummary);
+    TEST_DIVIDER();
+}
 
 static void test_visibility_modifiers_parsing(void) {
     SZrTestTimer timer;
@@ -8144,6 +8239,7 @@ int main(void) {
 
     // 3. 模块导出收集
     RUN_TEST(test_module_export_collection);
+    RUN_TEST(test_system_gc_collect_rejects_embedded_nul_kind);
 
     // 4. 模块缓存机制
     RUN_TEST(test_module_cache_operations);
@@ -8171,6 +8267,7 @@ int main(void) {
 
     // 11. prototypeData 中 using 字段元数据恢复
     RUN_TEST(test_module_restores_owned_field_prototype_metadata);
+    RUN_TEST(test_math_norms_survive_square_overflow);
 
     // 12. prototypeData 中高级 OOP runtime descriptor 元数据恢复
     RUN_TEST(test_module_restores_advanced_oop_runtime_descriptor_metadata);
