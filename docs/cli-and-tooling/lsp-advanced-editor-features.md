@@ -231,6 +231,7 @@ doc_type: module-detail
 - stdio 的 `inlineValue`、`moniker` 和 `linkedEditingRange` 在 URI、position 或 range 解析失败时返回 `-32602 InvalidParams`；provider 无结果时仍分别保持空数组或 `null`。
 - stdio 的 semantic tokens full、full/delta 和 range 在 URI、position 或 range 解析失败时返回 `-32602 InvalidParams`；合法请求仍按既有 full/delta/range 响应结构返回。
 - stdio 的 `semanticTokens/full/delta` 还要求字符串 `previousResultId`；缺失、`null`、数字或数组值返回 `-32602 InvalidParams`，合法 result id 继续支持 unchanged/minimal delta。
+- 语法错误让增量解析保留上一棵 AST（`usesFallbackAst`）期间，semantic tokens 只发布与无 AST 时相同的文本候选（保留字、decorator、meta-method），不把上一棵 AST 的符号、import 绑定或位置投影到当前文本；文本恢复合法并重新解析后恢复语义 token。VS Code 扩展的 TextMate 语法（`zr_vm_language_server_extension/syntaxes/zr.tmLanguage.json`）在此期间继续提供基础着色。回归见 `tests/language_server/test_lsp_semantic_tokens_fallback_ast.c`。
 - stdio 的 `workspace/symbol` 要求字符串 `query`；缺失或非字符串值返回 `-32602 InvalidParams`，合法空字符串仍保留查询语义。
 - stdio 的 `workspace/diagnostic` 要求 object params；缺失、`null`、标量或数组参数返回 `-32602 InvalidParams`，合法空对象及 `previousResultIds` / progress 字段仍保留既有 workspace report 行为。
 - stdio 的 `workspace/willRenameFiles` 要求 object params、数组 `files` 以及每个文件项的字符串 `oldUri` / `newUri`；缺失或畸形参数返回 `-32602 InvalidParams`，合法空 files 或无编辑 rename 仍返回成功 `null`。
@@ -271,6 +272,11 @@ doc_type: module-detail
 - Shared document range/position helper 在 snapshot 不可用时不再调用旧 no-content 转换，而是返回 0:0 空 range/position；`ZrLanguageServer_Lsp_GetDocumentFilePosition` 无 snapshot 时返回 `ZrParser_FilePosition_Create(0, 0, 0)`。旧 no-content public `ZrLanguageServer_LspRange_FromFileRange`、`ZrLanguageServer_LspRange_ToFileRange`、`ZrLanguageServer_LspPosition_FromFilePosition` 和 `ZrLanguageServer_LspPosition_ToFilePosition` 声明/实现已删除。Binary与descriptor metadata的provider-specific转换不改变这一普通文档契约，source-contract suite现锁定38项。
 - LSP 源码 live content residual 复扫确认，除 `incremental_parser.c` 的内容创建、更新、释放和 snapshot-copy ownership 边界外，生产 LSP 文件不再直接读取 `fileVersion->content` / `fileVersion->contentLength`；旧 no-content public API 在生产声明和调用点也已清空。
 - `stdio_position_encoding.c` 是 stdio 协议边界的 position codec adapter。核心 C API 继续以 UTF-16 LSP position/range 为内部模型；stdio `initialize` 默认声明 `utf-16`，当客户端在 `capabilities.general.positionEncodings` 中声明 `utf-8` 时回传 `capabilities.positionEncoding = "utf-8"`。有文档快照的单点请求会严格核对 UTF-8/UTF-16 字符边界，再把客户端列转为内部 UTF-16；范围请求只做宽松转换，尚未同样验证行和码点边界。最终响应与诊断按 URI 快照转换普通位置节点，`codeAction/resolve` 直接返回客户端已编码的操作，避免二次转换。当前 UTF-8 跨文档 `documentChanges[].edits` 的 URI 只在兄弟 `textDocument.uri` 中，响应遍历器不会将它传给 edits：普通 rename 可误用请求文档快照，`willRenameFiles` 无默认 URI 时不转换范围。独立 CR 换行在严格输入校验中计行，但宽松请求/响应转换及核心 codec 只按 LF 增行，CR-only 文档第二行的位置可错位；这些是当前已知缺口，不属于正确转换保证。
+
+A `didSave` refresh of a closed document reads the file from disk and updates the
+server's content snapshot without incrementing the editor's document version.
+The save capability smoke checks both the unchanged reported version and a moved
+definition range, so stable version reporting cannot mask a stale snapshot.
 
 `stdio_editor_features.c` 是协议层 glue：
 
