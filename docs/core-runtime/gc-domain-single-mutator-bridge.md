@@ -133,7 +133,8 @@ Per-state LIFO temporary roots:
   (`zr_vm_core/include/zr_vm_core/state.h`) form a LIFO root stack for each state.
 - `ZrCore_Gc_TemporaryRootPush` and `ZrCore_Gc_TemporaryRootsRestore(state, depth)`
   (`gc/gc_temporary_roots.h`, `gc/gc_roots.c`) run under the domain mutation lock. On the owner
-  thread that lock is elided.
+  thread that lock is elided while the fast path is enabled; after draining, the owner also takes
+  the native mutex.
 - A push grows the stack with the raw allocator, which does not collect. If the growth or the
   reference count fails, the push returns false and leaves the existing entries unchanged.
 - Each entry increments the object's `temporaryRootRefCount`.

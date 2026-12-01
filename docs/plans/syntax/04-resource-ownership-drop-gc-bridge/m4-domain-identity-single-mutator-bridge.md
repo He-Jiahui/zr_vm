@@ -37,7 +37,7 @@
   每套 18/18 真实进程 `exit 0`，Unity 合计 551/551、0 failure。
 - focused domain suite 5/5，覆盖 domain identity/cross-domain write、root handle
   copy-on-write/stale generation、explicit ownership root、minor/major/compact rewrite 与
-  permanent-parent child scan。（当前 tip 上 `zr_vm_gc_domain_bridge_test` 仍由
+  permanent-parent child scan。（在 `18d902d6c` 上，`zr_vm_gc_domain_bridge_test` 仍由
   `tests/cmake/aot-contract-targets.cmake` 经 `zr_vm_add_unity_test_target` 只做
   `add_executable`，没有 `add_test` 名称，默认 CTest/CI 不运行；此 5/5 只能视为历史证据。）
 - resource/bridge focused evidence 包含 resource Unique 19/19、Shared/Weak 11/11、pre
