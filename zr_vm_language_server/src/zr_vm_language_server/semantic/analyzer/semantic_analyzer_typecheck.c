@@ -761,9 +761,9 @@ static void semantic_typecheck_register_foreach_binding(SZrState *state,
     }
 
     ZrParser_InferredType_Init(state, &bindingType, ZR_VALUE_TYPE_OBJECT);
-    if (foreachLoop->typeInfo != ZR_NULL) {
-        hasBindingType = semantic_type_from_ast(state, analyzer, foreachLoop->typeInfo, &bindingType);
-    } else if (foreachLoop->expr != ZR_NULL) {
+    /* Infer the source even for an annotated binding: references belong to the
+     * iterable expression, independent of where the item type comes from. */
+    if (foreachLoop->expr != ZR_NULL) {
         SZrInferredType iterableType;
 
         ZrParser_InferredType_Init(state, &iterableType, ZR_VALUE_TYPE_OBJECT);
@@ -771,11 +771,14 @@ static void semantic_typecheck_register_foreach_binding(SZrState *state,
                                      analyzer,
                                      foreachLoop->expr,
                                      &iterableType,
-                                     ZR_NULL)) {
+                                     ZR_NULL) && foreachLoop->typeInfo == ZR_NULL) {
             hasBindingType =
                 bind_foreach_element_type_from_inferred_iterable(analyzer->compilerState, &iterableType, &bindingType);
         }
         ZrParser_InferredType_Free(state, &iterableType);
+    }
+    if (foreachLoop->typeInfo != ZR_NULL) {
+        hasBindingType = semantic_type_from_ast(state, analyzer, foreachLoop->typeInfo, &bindingType);
     }
 
     if (!hasBindingType) {
