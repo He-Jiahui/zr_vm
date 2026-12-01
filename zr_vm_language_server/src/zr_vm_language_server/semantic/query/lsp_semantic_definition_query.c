@@ -34,14 +34,14 @@ static TZrBool semantic_definition_query_append_location(SZrState *state,
     return ZR_TRUE;
 }
 
-/* FNV-1a over the identity fields that reaching-definition resolution never writes. */
+/* FNV-style mixing of identity fields that reaching-definition resolution never writes. */
 static TZrUInt64 semantic_definition_query_fact_signature(const SZrSemanticContext *context) {
-    TZrUInt64 hash = 1469598103934665603ULL;
+    TZrUInt64 hash = 14695981039346656037ULL;
 
     for (TZrSize index = 0; index < context->referenceFacts.length; index++) {
         const SZrSemanticReferenceFact *fact =
                 (const SZrSemanticReferenceFact *)ZrCore_Array_Get((SZrArray *)&context->referenceFacts, index);
-        TZrUInt64 words[8];
+        TZrUInt64 words[12];
 
         if (fact == ZR_NULL) {
             continue;
@@ -53,8 +53,12 @@ static TZrUInt64 semantic_definition_query_fact_signature(const SZrSemanticConte
         words[4] = (TZrUInt64)fact->range.start.offset;
         words[5] = (TZrUInt64)fact->range.end.offset;
         words[6] = ((TZrUInt64)(TZrUInt32)fact->range.start.line << 32) | (TZrUInt32)fact->range.start.column;
-        words[7] = (TZrUInt64)(uintptr_t)fact->range.source;
-        for (TZrSize w = 0; w < 8; w++) {
+        words[7] = ((TZrUInt64)(TZrUInt32)fact->range.end.line << 32) | (TZrUInt32)fact->range.end.column;
+        words[8] = (TZrUInt64)(uintptr_t)fact->range.source;
+        words[9] = fact->range.originKey;
+        words[10] = fact->range.ownerKey;
+        words[11] = ((TZrUInt64)fact->range.evidenceIndex << 32) | fact->range.flags;
+        for (TZrSize w = 0; w < sizeof(words) / sizeof(words[0]); w++) {
             hash ^= words[w];
             hash *= 1099511628211ULL;
         }
