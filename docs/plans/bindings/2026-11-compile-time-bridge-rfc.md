@@ -29,7 +29,7 @@ status: planned
 
 This page records the zr_vm-side design decisions for the host bridge (embedding through `zr_vm_rust_binding`) and the implementation sequence BR-U1..BR-U4. The questions were previously waiting on the owner; under t727u they are decided here, each with its answer, rationale and rejected options. **Nothing on this page is implemented yet.** It supersedes the r2 plan wording "compare without choosing": the comparison is done and the choices are below.
 
-Facts come from the BR-D1 inventory, [Embedding host contract](../../bindings/embedding-host-contract.md) (PR #64; read at its head `f80f99daf`), and were re-checked for this page at main `b3782a2c8`. If #64 has not merged when you read this, the link above resolves only on that branch; the section numbers "BR-D1 §n" refer to it.
+Facts come from the BR-D1 inventory, [Embedding host contract](../../bindings/embedding-host-contract.md) (PR #64; read at its head `f80f99daf`), and were re-checked for this page at main `b3782a2c8`. The section references “BR-D1 §n” refer to the merged inventory.
 
 ## 1. Problem
 
@@ -61,7 +61,7 @@ Format: **Q** → **Answer** → **Why** → **Rejected**.
 ### Q-B3 Host callback failure semantics
 
 - **Answer:** throw by default; no opt-in to `null`.
-  - A callback returning `Err` becomes a script-visible runtime error carrying the host message, truncated to the existing 512-byte error capacity (`ZR_RUST_BINDING_ERROR_MESSAGE_CAPACITY`).
+  - A callback returning `Err` becomes a script-visible runtime error carrying the host message, bounded by the existing 512-byte buffer including the terminating NUL (`ZR_RUST_BINDING_ERROR_MESSAGE_CAPACITY`).
   - A caught Rust panic (`INTERNAL_ERROR`) becomes a runtime error with fixed text, e.g. `host callback panicked in <name>`.
   - A callback that wants `null` returns `Ok(null)`.
   - **Mechanism constraint:** the raise happens in the **C bridge after the Rust callback has returned**, using `ZrCore_Debug_RunError` (`zr_vm_core/include/zr_vm_core/debug.h:418`, `ZR_NO_RETURN`) or an equivalent library raise. A `longjmp` must never cross Rust frames. The trampoline hands the message over through an additive FFI setter on the native call context or an out-param; BR-U1 chooses, provided the ABI stays additive.
@@ -81,7 +81,7 @@ Format: **Q** → **Answer** → **Why** → **Rejected**.
 - **Answer:**
   1. Host allocator injection: yes, additive (BR-U2). New `ZrRustBinding_Runtime_NewBareEx` / `NewStandardEx` taking an options struct whose **first field is `structSize`**, adding `allocator` + `allocatorUserData`. The existing `ZrRustBindingRuntimeOptions` (4 fields, `zr_vm_rust_binding.h:57-62`) and entries stay unchanged.
   2. Per-instance heap limit: already provided (`heapLimitBytes`); no change.
-  3. Domain mapping: one GC domain per binding runtime (current behaviour); no domain knob in v1; hosts isolate by creating a runtime per world/instance.
+  3. Domain mapping: one GC domain per binding runtime is the v1 design target, with no host domain selector. Today a binding runtime holds options and registrations; separate project runs or sessions prepare their own VM globals. Hosts cannot assume two sessions on the same runtime already share a domain (BR-D1 §§2–3, 11).
   4. Multimutator (M5) is out of scope for v1: one mutator thread per runtime; `workerCount` stays GC workers only.
 - **Why:** core already takes an allocator; mutating the existing struct would break callers' struct size; the binding is single-thread by construction.
 - **Rejected:** adding fields to the existing struct (ABI break); a domain-per-world knob inside one runtime (no binding-level domain API, needs M5-safe internals); M5 in scope.
@@ -149,7 +149,7 @@ ABI rule for every unit: **additive only**. No existing entry point, struct fiel
 - **Q-B2** 宿主反射单向投影为 descriptor；跨边界身份是 `native:` 名称，宿主 TypeId 只是不透明元数据。
 - **Q-B3** 回调失败默认抛出带宿主消息的脚本错误，panic 用固定文本；必须在 Rust 回调返回后由 C 桥接层抛出，绝不跨 Rust 栈帧 longjmp。
 - **Q-B4** v1 每个类型二选一：引擎拥有 + 弱句柄，或值拷贝；`Gc<T>` 和裸 root handle 推迟。
-- **Q-B5** 用 `structSize` 首字段的 Ex 入口注入 allocator；每个 runtime 一个 GC domain；v1 不支持 M5。
+- **Q-B5** 用 `structSize` 首字段的 Ex 入口注入 allocator；每个 runtime 一个 GC domain 是设计目标，并非当前 session 共享 domain 的保证；v1 不支持 M5。
 - **Q-B6** 每个子系统一个 `native:engine.<subsystem>`；只用已有 capability；注册时拒绝非官方的 `zr.*`（BR-U3）。
 - **Q-B7** BR-U1 合入后 ZE 一次性升级 pin；最迟约 2026-12-07。
 - **本 RFC 新增（BR-U4 范围）**：catalog 为 `zr.native-catalog/1` JSON，复用已有 `ZrLibrary_NativeRegistry_ComputeModuleSignatureHash`；通过 Syntax 10 §5.0.3 的 `nativeProviders` 条目（`catalog` 字段、无 `library`）供编译与 LSP 读取；导出入口 `ZrRustBinding_Runtime_ExportNativeCatalog`；实现前先核实 contract-only 描述符的安装路径。
