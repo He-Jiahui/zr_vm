@@ -129,9 +129,11 @@ Cold lint still builds semantic facts for the project. Large scripts can take
 seconds to report diagnostics, and the first workspace sweep can take longer.
 The process cap limits memory and concurrent CPU use. Existing `throw` and member
 resolution diagnostics in corelib still need semantic investigation. The broader
-stdio smoke fails while compiling its watched-binary fixture with both the former
-package and the rebuilt CLI; the focused diagnostics regressions execute without
-that fixture.
+stdio smoke previously failed while compiling its watched-binary fixture with
+both the former package and the rebuilt CLI. The focused diagnostics regressions
+can run without that fixture. The broader smoke builds a watched-binary fixture,
+checks that native definition points to the identifier in `pub fn makePoint()`,
+and closes the editor overlay before testing deletion of a project file on disk.
 
 Local measurement and installation receipts are in
 `E:/cargo-targets/zr_vm/reports/vsix-reinstall-20261115/`.
