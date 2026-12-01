@@ -272,6 +272,11 @@ doc_type: module-detail
 - LSP 源码 live content residual 复扫确认，除 `incremental_parser.c` 的内容创建、更新、释放和 snapshot-copy ownership 边界外，生产 LSP 文件不再直接读取 `fileVersion->content` / `fileVersion->contentLength`；旧 no-content public API 在生产声明和调用点也已清空。
 - `stdio_position_encoding.c` 是 stdio 协议边界的 position codec adapter。核心 C API 继续以 UTF-16 LSP position/range 为内部模型；stdio `initialize` 默认声明 `utf-16`，当客户端在 `capabilities.general.positionEncodings` 中声明 `utf-8` 时回传 `capabilities.positionEncoding = "utf-8"`。有文档快照的单点请求会严格核对 UTF-8/UTF-16 字符边界，再把客户端列转为内部 UTF-16；范围请求只做宽松转换，尚未同样验证行和码点边界。最终响应与诊断按 URI 快照转换普通位置节点，`codeAction/resolve` 直接返回客户端已编码的操作，避免二次转换。当前 UTF-8 跨文档 `documentChanges[].edits` 的 URI 只在兄弟 `textDocument.uri` 中，响应遍历器不会将它传给 edits：普通 rename 可误用请求文档快照，`willRenameFiles` 无默认 URI 时不转换范围。独立 CR 换行在严格输入校验中计行，但宽松请求/响应转换及核心 codec 只按 LF 增行，CR-only 文档第二行的位置可错位；这些是当前已知缺口，不属于正确转换保证。
 
+A `didSave` refresh of a closed document reads the file from disk and updates the
+server's content snapshot without incrementing the editor's document version.
+The save capability smoke checks both the unchanged reported version and a moved
+definition range, so stable version reporting cannot mask a stale snapshot.
+
 `stdio_editor_features.c` 是协议层 glue：
 
 - 序列化 `TextEdit`、`WorkspaceEdit`、`CodeAction`、`FoldingRange`、`SelectionRange`、`DocumentLink`、`CodeLens` 和 pull diagnostic report。
