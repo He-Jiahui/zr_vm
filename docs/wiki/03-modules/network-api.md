@@ -170,6 +170,9 @@ underlying send does not supply one.
 是 5000 毫秒；`accept`、`read`、`receive` 当前必须显式提供超时，传入
 `0xFFFFFFFF` 才会无限等待。显式 0 表示立即轮询。Windows 使用 Winsock，POSIX 使用
 BSD socket；当前不做 DNS 查询。
+On POSIX, readiness waits use `poll`, so descriptor values do not have to fit
+in an `fd_set`. Windows continues to use Winsock `select`.
+
 
 ## 安全清单
 
