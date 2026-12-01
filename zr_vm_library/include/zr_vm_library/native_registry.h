@@ -122,7 +122,9 @@ ZR_LIBRARY_API TZrBool ZrLibrary_NativeRegistry_GetModuleInfoBySourcePath(SZrGlo
 /** @brief 计算编译器调用绑定使用的稳定提供者签名，而非进程内指针身份。 */
 ZR_LIBRARY_API TZrUInt64 ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(
         const ZrLibModuleDescriptor *descriptor);
-/** @brief 将编译产物中的调用契约解析到当前注册的 Native 闭包。 */
+/** @brief 将编译产物中的调用契约解析到当前注册的 Native 闭包。
+ * @note Omitting the optional diagnostic does not change the returned contract-validation status.
+ */
 ZR_LIBRARY_API EZrCallBindingStatus ZrLibrary_NativeRegistry_ResolveCallBinding(
         SZrState *state,
         const SZrCallBindingContract *contract,
