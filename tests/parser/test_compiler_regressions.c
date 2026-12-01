@@ -2218,6 +2218,58 @@ void test_classes_full_module_compiles_without_static_and_receiver_signature_reg
     ZR_TEST_DIVIDER();
 }
 /* BUG: state 建立后若 Unity 硬断言失败，会跳过末尾 State_Destroy，遗留本用例资源。 */
+/* DB-11：对已 close 的 UdpSocket 调用 send 必须抛出确定的错误文本；
+ * 旧实现的 transport 前置检查不写错误缓冲，回调把未初始化的栈数组当作异常消息。 */
+void test_native_network_udp_send_after_close_reports_closed_socket(void) {
+    SZrRegressionTestTimer timer;
+    const TZrChar *testSummary = "Native Network UDP Send After Close Reports Closed Socket";
+    const char *source =
+            "let network = import(\"zr.network\");\n"
+            "var socket = network.udp.bind(\"127.0.0.1\", 0);\n"
+            "var port = socket.port();\n"
+            "socket.close();\n"
+            "try {\n"
+            "    socket.send(\"127.0.0.1\", port, \"x\");\n"
+            "    return \"CLOSED_FAIL nothrow\";\n"
+            "} catch (e) {\n"
+            "    return \"CLOSED:\" + <string>e.message;\n"
+            "}\n";
+    SZrState *state;
+    SZrString *sourceName;
+    SZrFunction *function = ZR_NULL;
+    SZrTypeValue result;
+    SZrString *resultString;
+
+    timer.startTime = clock();
+    ZR_TEST_START(testSummary);
+    ZR_TEST_INFO("UDP send after close",
+                 "Testing that send on a closed UDP socket raises a deterministic closed-socket error message");
+
+    state = ZrTests_Runtime_State_Create(ZR_NULL);
+    if (state == ZR_NULL) {
+        timer.endTime = clock();
+        ZR_TEST_FAIL(timer, testSummary, "Failed to create test state");
+        return;
+    }
+
+    TEST_ASSERT_TRUE(ZrVmLibNetwork_Register(state->global));
+    sourceName = ZrCore_String_CreateFromNative(state, "native_network_udp_closed_send_regression.zr");
+    TEST_ASSERT_NOT_NULL(sourceName);
+    function = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_STRING, result.type);
+    resultString = ZR_CAST_STRING(state, result.value.object);
+    TEST_ASSERT_NOT_NULL(resultString);
+    TEST_ASSERT_EQUAL_STRING("CLOSED:UDP socket is closed", ZrCore_String_GetNativeString(resultString));
+
+    ZrCore_Function_Free(state, function);
+    timer.endTime = clock();
+    ZR_TEST_PASS(timer, testSummary);
+    ZrTests_Runtime_State_Destroy(state);
+    ZR_TEST_DIVIDER();
+}
+
 void test_native_network_optional_argument_import_compiles_without_unknown_parameter_blowup(void) {
     SZrRegressionTestTimer timer;
     const TZrChar *testSummary = "Native Network Optional Argument Import Compiles Without Unknown Parameter Blowup";

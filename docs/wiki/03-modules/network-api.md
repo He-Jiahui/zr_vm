@@ -160,8 +160,9 @@ C 接口 `ZrNetwork_UdpSocketSend` 拒绝长度超过 `INT_MAX` 的数据报；
 `ZrNetwork_UdpSocketReceive` 要求 `1..INT_MAX` 字节的接收缓冲区。脚本层还受缓冲区
 分配及操作系统报文大小限制，不能把大于 `INT_MAX` 的请求当作受支持调用。
 
-调用已关闭 socket 的 `send` 会进入另一个 **BUG**：底层返回失败但没有写错误缓冲区，
-脚本包装器把未初始化缓冲区当作异常文本。该异常内容不可靠。
+Calling `send` after closing the UDP socket raises a closed-socket error. The
+error text is deterministic, and the wrapper uses a fallback message when the
+underlying send does not supply one.
 
 ## timeout 和系统边界
 

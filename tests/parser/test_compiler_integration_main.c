@@ -50,6 +50,7 @@ extern void test_binary_roundtrip_preserves_function_frame_layout_metadata(void)
 extern void test_owned_field_metadata_serializes_into_prototype_data(void);
 extern void test_intrinsic_ownership_generic_fields_serialize_owner_metadata(void);
 extern void test_removed_field_scoped_using_does_not_serialize_metadata(void);
+extern void test_native_network_udp_send_after_close_reports_closed_socket(void);
 extern void test_advanced_oop_metadata_serializes_override_and_property_chains(void);
 extern void test_abstract_class_construction_is_rejected_by_compiler(void);
 extern void test_final_class_inheritance_is_rejected_by_compiler(void);
@@ -244,6 +245,7 @@ int main(void) {
     RUN_TEST(test_ownership_intrinsics_emit_dedicated_opcodes_and_execute);
     RUN_TEST(test_ownership_reference_views_and_gc_bridge_emit_dedicated_opcodes);
     RUN_TEST(test_ownership_intrinsic_compile_rejects_invalid_operands);
+    RUN_TEST(test_native_network_udp_send_after_close_reports_closed_socket);
     RUN_TEST(test_plugin_guard_global_assignment_reports_escape_boundary);
     RUN_TEST(test_plugin_guard_member_assignment_reports_escape_boundary);
     RUN_TEST(test_plugin_guard_type_query_reports_escape_boundary);
