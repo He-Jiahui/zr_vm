@@ -68,8 +68,8 @@ Path key for short file names used below:
 `ZrRustBindingRuntimeOptions` has exactly four fields: `heapLimitBytes`, `pauseBudgetUs`, `remarkBudgetUs`, and `workerCount` (`zr_vm_rust_binding.h:57-62`; Rust `RuntimeOptions`, `lib.rs:74-79`).
 
 - `Runtime_NewBare`/`NewStandard` only copy the struct (`api.c:383-411`). The options are applied to each VM global after it is prepared for `Project_Run`, `Project_CallModuleExport`, and `ProjectSession_Start` (`api.c:897`, `api.c:975`, `api.c:1115`). `Project_Compile` does not call the apply step (`api.c:783-812`).
-- A zero field means "leave the core default" (`api.c:332-348`). Non-zero values go to `ZrCore_GarbageCollector_SetHeapLimitBytes`, `SetPauseBudgetUs`, and `SetWorkerCount`.
-- `workerCount` is the GC worker count passed to the collector. It is not a script-thread or mutator count.
+- Zero `heapLimitBytes` or `workerCount` leaves that setting unchanged. The pause budgets are a pair: if both are zero the binding skips the setter. If either is non-zero, it passes **both** values to `ZrCore_GarbageCollector_SetPauseBudgetUs`, which stores both, including a zero companion (`api.c:332-348`; `zr_vm_core/src/zr_vm_core/gc/gc.c`, `ZrCore_GarbageCollector_SetPauseBudgetUs`).
+- `workerCount` configures GC slice work. Setting it does not start script threads or attach mutators.
 
 ## 3. Session GC, budget, and checkpoint
 
