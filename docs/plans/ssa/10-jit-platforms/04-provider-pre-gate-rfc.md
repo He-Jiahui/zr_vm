@@ -27,7 +27,7 @@ status: proposed
 
 - **Q-J1:** open a machine-code provider (10.02 batches 2–3) now, or keep the gate closed?
 - **Answer:** keep the Task 4 gate closed for implementation. This RFC is the only authorized artifact (docs only).
-- **Why:** [Task 4](../../benchmark/optimize/04-aot-jit-parity.md) allows a JIT implementation plan only when all four conditions hold and says "不得先手写机器码 emitter 再补 GC/deopt 合同". None of the conditions is measured today (§2).
+- **Why:** [Task 4](../../benchmark/optimize/04-aot-jit-parity.md) allows a JIT implementation plan only when all four conditions hold and says "不得先手写机器码 emitter 再补 GC/deopt 合同". The evidence in §2 does not establish all four conditions.
 - **Rejected:** open batches 2–3 now (contradicts Task 4 and the JIT-D1 status banner on [10.02](02-host-baseline-jit.md)); keep everything closed including this RFC (the deferred facade items and the ABI-18 obligation would have no durable home); a backend-selection RFC that picks LLVM ORC now (backend choice is exactly what Task 4 defers until after the gate).
 
 ## 2. Gate checklist (Task 4 preconditions)
@@ -39,7 +39,7 @@ All four must be true, with evidence linked, before a JIT implementation plan ma
 | G1 | Persistent steady-state protocol in place; result CV < 5% | PERF-M0 pinned-host measurement per [01 measurement and gates](../../benchmark/optimize/01-measurement-and-gates.md) | **open** — PERF-M0 is blocked on host capacity (Q-P3), not on a decision |
 | G2 | AOT native coverage > 90%, yet the interactive / highly dynamic representative set is still slower than Lua ×1.5 or .NET ×2 | AOT phase native coverage (`nativeSites / executedSemanticSites`, see `tests/acceptance/2026-10-02-ssa-aot-phase-coverage-ratio.md`) over the benchmark registry ([04 Task 2](../../benchmark/optimize/04-aot-jit-parity.md)), plus parity ratios | **open** — no published coverage numbers for the representative set |
 | G3 | The gap comes from runtime type/call specialization, not container algorithms, GC or FFI | profile attribution on the G2 cases | **open** — depends on G1/G2 data |
-| G4 | Designs exist for serializable SemIR, precise stack maps, deopt frame reconstruction, and code lifetime / GC handshake | design documents reviewed and linked here | **partial** — the core code manager (records, publish, retire, leases) and the facade's state-map hash checks exist as contracts ([10.02](02-host-baseline-jit.md) status banner); no stack-map/deopt reconstruction design exists |
+| G4 | Designs exist for serializable SemIR, precise stack maps, deopt frame reconstruction, and code lifetime / GC handshake | design documents reviewed and linked here | **partial** — the core code manager (records, publish, retire, leases) and the facade's state-map hash checks exist as contracts ([10.02](02-host-baseline-jit.md) status banner); no linked design demonstrates precise stack maps and deopt reconstruction for a machine-code provider |
 
 Ticking a box requires a link to the evidence (run artifact, report, or design doc) in a PR that edits this table. Ticking all four still does not open the gate by itself; it permits writing the JIT implementation plan that Task 4 describes.
 
@@ -47,10 +47,10 @@ Ticking a box requires a link to the evidence (run artifact, report, or design d
 
 These are requirements, not designs. A provider PR that misses one is out of contract.
 
-1. **ABI 18 optional-receiver call kinds.** Callsite-cache kinds 12 (`DYN_MEMBER_CALL`), 13 (`DYN_MEMBER_TAIL_CALL`) and 14 must either be implemented or deopt to the VM with the staged window intact ([runtime optional receiver ABI](../../../core-runtime/runtime-optional-receiver-abi.md), lines 61–62: "Any future provider must implement these kinds or deopt to that VM with the staged window intact. A facade contract test is not machine-code execution proof."). (Recommendation for Q-J2, which is not decided here: adopt this as the formal checklist item.)
+1. **ABI 18 optional-receiver call kinds.** Callsite-cache kinds 12 (`DYN_MEMBER_CALL`), 13 (`DYN_MEMBER_TAIL_CALL`) and 14 (`DYN_MEMBER_CALL_SPREAD`) must either be implemented or deopt to the VM with the staged window intact ([runtime optional receiver ABI](../../../core-runtime/runtime-optional-receiver-abi.md), lines 61–62: "Any future provider must implement these kinds or deopt to that VM with the staged window intact. A facade contract test is not machine-code execution proof."). (Recommendation for Q-J2, which is not decided here: adopt this as the formal checklist item.)
 2. **Publication order.** Stack maps, unwind and debug data are registered before an entry is published; retirement first withdraws the entry, waits for leases, then unregisters and frees ([10.02](02-host-baseline-jit.md) task 3; `zr_vm_core/include/zr_vm_core/host_baseline_jit.h` Prepare / Publish / AcquireActive / Retire).
 3. **Restricted imports.** The symbol resolver allows only manifest runtime/native symbols; it never searches arbitrary host addresses ([10.02](02-host-baseline-jit.md) task 2).
-4. **Target identity.** Every facade entry that carries or implies a target must match the registered `impl.options.target`, checked in the fixed order ABI → triple → layout (Q-J3 decisions J3c/J3g; implemented for Compile and `query_target`).
+4. **Target identity.** Every facade entry that carries or implies a target must match the registered `impl.options.target`, checked in the fixed order ABI → triple → layout (Q-J3 decisions J3c/J3g). This is the required comparison order; the existing facade checks and its diagnostics are not evidence of a machine-code provider.
 5. **No address in artifacts.** A JIT address never enters an artifact or patch payload ([10.02](02-host-baseline-jit.md) algorithm sketch).
 6. **Honest capability reporting.** `machineCodeAvailable` stays false until a provider actually links and runs machine code under CI; finding an LLVM package is not a capability (`zr_vm_jit/CMakeLists.txt` comment on `ZR_VM_JIT_HAS_ORC`).
 
