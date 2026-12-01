@@ -119,6 +119,9 @@ static int run_case(SZrState *state, const char *name) {
     else if (strcmp(name, "mixed_equal") == 0) { mixed = 1; signedLow = INT64_MAX; high = (TZrUInt64)INT64_MAX; equal = 1; }
     else if (strcmp(name, "unsigned_float_sign") == 0) { floats = 1; }
     else if (strcmp(name, "float_control") == 0) { floats = 2; }
+    else if (strcmp(name, "unsigned_float_rounded_equal") == 0) { floats = 3; }
+    else if (strcmp(name, "signed_float_rounded_equal") == 0) { floats = 4; }
+    else if (strcmp(name, "unsigned_float_upper_endpoint") == 0) { floats = 5; }
     else return 0;
     module = ZrCore_Module_ImportByPath(state, ZrCore_String_CreateFromNative(state, "zr.container"));
     CHECK(module != NULL);
@@ -140,9 +143,22 @@ static int run_case(SZrState *state, const char *name) {
         ZrCore_Value_InitAsInt(state, &a[second], signedLow);
         ZrCore_Value_InitAsUInt(state, &b[second], high);
     } else if (floats) {
-        ZrCore_Value_InitAsFloat(state, &a[second], floats == 1 ? 0.0 : -1.5);
-        if (floats == 1) ZrCore_Value_InitAsUInt(state, &b[second], UINT64_MAX);
-        else ZrCore_Value_InitAsFloat(state, &b[second], 2.25);
+        if (floats == 1) {
+            ZrCore_Value_InitAsFloat(state, &a[second], 0.0);
+            ZrCore_Value_InitAsUInt(state, &b[second], UINT64_MAX);
+        } else if (floats == 2) {
+            ZrCore_Value_InitAsFloat(state, &a[second], -1.5);
+            ZrCore_Value_InitAsFloat(state, &b[second], 2.25);
+        } else if (floats == 3) {
+            ZrCore_Value_InitAsFloat(state, &a[second], 9007199254740992.0);
+            ZrCore_Value_InitAsUInt(state, &b[second], UINT64_C(9007199254740993));
+        } else if (floats == 4) {
+            ZrCore_Value_InitAsInt(state, &a[second], -INT64_C(9007199254740993));
+            ZrCore_Value_InitAsFloat(state, &b[second], -9007199254740992.0);
+        } else {
+            ZrCore_Value_InitAsUInt(state, &a[second], UINT64_MAX);
+            ZrCore_Value_InitAsFloat(state, &b[second], 18446744073709551616.0);
+        }
     } else if (isUnsigned) {
         ZrCore_Value_InitAsUInt(state, &a[second], low);
         ZrCore_Value_InitAsUInt(state, &b[second], high);
