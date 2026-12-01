@@ -55,8 +55,12 @@ matching diagnostic result ID was already cheap, so caching alone did not remove
 the first delay.
 
 The valid lint path also exposed a prototype lifetime bug and two hot lookup loops.
-The parser can grow `typePrototypes` during conversion; the semantic analyzer now
-uses a stable context snapshot and reacquires the prototype after growth. GDB and
+Resolving imports and closed generics can grow `typePrototypes` during type
+conversion. Signature help, symbol resolution, type checking, and prototype
+registration now keep a copy of the active prototype record for each synchronous
+compiler scope. The copy borrows the member metadata and lives until the scope
+restores its previous context. Code that updates the registered prototype
+reacquires the array element after growth. GDB and
 PDB symbolization located the long scans at `zr_binding_edge` and
 `zr_lint_analysis_find_node`. Open addressing now indexes binding edges and native
 AST node pointers while preserving arrival order and first-handle identity.
