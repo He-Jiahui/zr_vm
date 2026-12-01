@@ -21,7 +21,8 @@ endif()
 foreach(case IN ITEMS signed_adjacent_53 signed_adjacent_max signed_adjacent_min signed_extrema
         unsigned_adjacent_53 unsigned_sign_boundary unsigned_adjacent_max unsigned_extrema
         second_component small_control equal_control mixed_negative_zero mixed_sign_boundary
-        mixed_adjacent_53 mixed_equal unsigned_float_sign float_control)
+        mixed_adjacent_53 mixed_equal unsigned_float_sign float_control
+        unsigned_float_rounded_equal signed_float_rounded_equal unsigned_float_upper_endpoint)
     add_test(NAME container_pair_numeric_${case} COMMAND zr_vm_container_pair_numeric_test ${case})
     set_tests_properties(container_pair_numeric_${case} PROPERTIES TIMEOUT 30)
 endforeach()
