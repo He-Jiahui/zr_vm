@@ -79,10 +79,11 @@ listener.close();
 `read` 的 `maxBytes` 必须大于零，底层 `ZrNetwork_StreamRead` 要求缓冲区不超过 `INT_MAX`；
 脚本还会先申请 `maxBytes+1` 字节缓冲区。一次 `recv` 可短读，不会自动拼接完整应用消息。
 
-TCP 的 `null` 返回值不区分超时、EOF、关闭和 socket 错误。`write("")` 返回 0；非空写入
-也可能在失败时返回 0。脚本写入以 `strlen` 截断嵌入 NUL 的字符串，脚本读取又以 C 字符串
-创建返回值，丢失首个 NUL 之后的已读字节；这是当前 **BUG**。底层分批 `send` 部分成功后
-失败仍把 `outWritten` 报为 0，脚本 `write` 也返回 0；调用方不能据此断定没有字节到达对端。
+A TCP `null` result does not distinguish timeout, EOF, a closed socket, and a
+socket error. Writes use the full byte length of the supplied string, and reads
+preserve all bytes reported by `recv`, including embedded NUL. `write("")`
+returns zero. A failed nonempty write can also report zero, including after a
+partial send, so a zero result does not prove that no bytes reached the peer.
 
 ### C TCP API
 
@@ -144,10 +145,14 @@ payload bytes
 底层 `ZrNetwork_UdpSocketReceive` 要求缓冲区不超过 `INT_MAX`；缓冲区不足时系统可能截断
 报文，返回值不标记截断。UDP 不保证到达、顺序或不重复。
 
-`send(host, port, "")` 可以发出零字节数据报；当前 `recvfrom` 成功返回 0 时，接收实现却
-把它当作失败，脚本返回 `null`，这是已复现的 **BUG**。发送和接收的脚本包装器都用 C
-字符串长度处理 payload，嵌入 NUL 的数据在发送或返回时被截断；收到的
-`UdpPacket.length` 仍是底层接收字节数。**BUG：** `UdpPacket` 的文字描述称
+`send(host, port, "")` sends an empty UDP datagram. A successful receive
+returns a `UdpPacket` with an empty `payload` and `length` of zero. Timeouts
+still return `null`.
+
+UDP payloads preserve embedded NUL bytes in both directions. `UdpPacket.length`
+is the number of bytes received, including embedded NULs.
+
+**BUG：** `UdpPacket` 的文字描述称
 “immutable”，但字段元数据标为可写。**TODO：** 脚本实际赋值行为仍需核实，不能承诺
 不可变。
 
@@ -155,8 +160,9 @@ C 接口 `ZrNetwork_UdpSocketSend` 拒绝长度超过 `INT_MAX` 的数据报；
 `ZrNetwork_UdpSocketReceive` 要求 `1..INT_MAX` 字节的接收缓冲区。脚本层还受缓冲区
 分配及操作系统报文大小限制，不能把大于 `INT_MAX` 的请求当作受支持调用。
 
-调用已关闭 socket 的 `send` 会进入另一个 **BUG**：底层返回失败但没有写错误缓冲区，
-脚本包装器把未初始化缓冲区当作异常文本。该异常内容不可靠。
+Calling `send` after closing the UDP socket raises a closed-socket error. The
+error text is deterministic, and the wrapper uses a fallback message when the
+underlying send does not supply one.
 
 ## timeout 和系统边界
 

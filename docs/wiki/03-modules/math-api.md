@@ -142,6 +142,10 @@ scalar 实现使用宿主 `<math.h>`；NaN 不应直接参与 `almostEqual` 的 
 `Vector3` 额外提供 `cross(other)`。构造器按字段顺序接收完整分量：Vector2/3/4
 分别要求 2/3/4 个 `float` 参数。
 
+`length`, `normalized`, and `distance` scale by the largest component if the
+intermediate sum of squares overflows or underflows. `lengthSquared` still
+returns the squared length directly.
+
 ## Complex 和 Quaternion
 
 `Complex(real, imag)` 要求两个数值实参；实例具有可读数值 `real`、`imag` 字段。
@@ -151,8 +155,8 @@ scalar 实现使用宿主 `<math.h>`；NaN 不应直接参与 `almostEqual` 的 
 
 compare 按模长平方返回 -1/0/1，不比较分量字典序。**BUG:** 有限 (1e200, 0) 与 (2e200, 0) 的平方模长都溢出到 Inf，当前返回 0，折叠了不同模长。
 **TODO:** NaN / unordered 的 VM tri-state 策略仍待结合实际 compare 消费规则核查；不把这一政策疑问与上述有限输入缺陷混同。
-**BUG:** 有限 `(1e200, 0)` 的平方中间值溢出，使 magnitude 得到无穷、normalized 得到
-零复数。这是当前源码可证实的数值限制，本次未新增运行复现。**BUG:** 两个有限 (1e200, 1e200) 相乘，精确实部为 0，当前两个中间乘积溢出后以 Inf-Inf 写入 NaN。
+`magnitude` and `normalized` use the same scaled norm when the sum of squares
+overflows or underflows. **BUG:** 两个有限 (1e200, 1e200) 相乘，精确实部为 0，当前两个中间乘积溢出后以 Inf-Inf 写入 NaN。
 
 C 回调仅借用本次 binding 的 context/state/result；返回对象和字符串归 VM 管理。
 缺参/实参标签错误会进入 VM 异常，字段读取或对象 helper 返回 NULL 是正常失败。
@@ -177,9 +181,9 @@ Quaternion 回调按字段名读取数值快照，不核对 prototype，也不�
 借用；构造可复用兼容实例，运算结果对象交给 VM 管理。缺参或实参标签错误进入 VM
 异常，字段读取或对象 factory 返回 NULL 则可使回调返回失败。
 
-**BUG:** 合法有限输入 `(1e200,0,0,0)` 的中间平方范数溢出：`length` 返回无穷，
-`normalized` 返回零四元数，`inverse` 把可表示的 `-1e-200` 分量算成零。上述结果可由
-构造、字段读取和当前公式的完整路径证实，本批没有运行数值边界复现或修改算法。
+`length` and `normalized` use the scaled norm. **BUG:** `inverse` still uses
+the squared length directly and can lose a representable component for very
+large finite inputs.
 
 **BUG:** 对未驻留的短字符串，短串表扩桶的 `HASH_BUCKET` 原生分配返回 NULL 且没有
 VM 异常时，字符串 setter 保留 dispatch 预置的 null，格式化 helper 和 `toString` 回调

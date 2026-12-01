@@ -744,10 +744,17 @@ TZrBool ZrNetwork_UdpSocketSend(SZrNetworkUdpSocket *socket, const SZrNetworkEnd
     if (outLength != ZR_NULL) {
         *outLength = 0;
     }
-    /* BUG: .close() 后调用 VM UdpSocket.send 可达 !socket->isOpen；此处直接失败而
-     * 不写 errorBuffer，但 udp_registry.c 将未初始化的 error 数组作为异常文本读取。 */
-    if (socket == ZR_NULL || !socket->isOpen || target == ZR_NULL || bytes == ZR_NULL || length > INT_MAX ||
-        !network_sockaddr_from_endpoint(target, &storage, &storageLength, errorBuffer, errorBufferSize)) {
+    /* 每条失败路径都写入有界错误文本（DB-11）：.close() 后的 send 会到达 !isOpen，
+     * 调用方把 errorBuffer 作为异常消息。 */
+    if (socket == ZR_NULL || !socket->isOpen) {
+        network_write_error(errorBuffer, errorBufferSize, "UDP socket is closed");
+        return ZR_FALSE;
+    }
+    if (target == ZR_NULL || bytes == ZR_NULL || length > INT_MAX) {
+        network_write_error(errorBuffer, errorBufferSize, "invalid UDP send arguments");
+        return ZR_FALSE;
+    }
+    if (!network_sockaddr_from_endpoint(target, &storage, &storageLength, errorBuffer, errorBufferSize)) {
         return ZR_FALSE;
     }
     socketHandle = network_load_socket(socket->nativeHandle);
@@ -778,9 +785,9 @@ TZrBool ZrNetwork_UdpSocketReceive(SZrNetworkUdpSocket *socket, TZrUInt32 timeou
         return ZR_FALSE;
     }
     received = recvfrom(socketHandle, (char *)buffer, (int)bufferSize, 0, (struct sockaddr *)&storage, &storageLength);
-    /* BUG: UDP 的零字节数据报是合法报文。UdpSocket.send(host, port, "") 会发送长度 0，
-     * 此处却将 recvfrom 返回 0 视作失败，VM 的 receive 因而返回 null 并丢失发送端。 */
-    if (received <= 0) {
+    /* UDP 的零字节数据报是合法报文（UdpSocket.send(host, port, "") 发送长度 0）：recvfrom 返回 0
+     * 时按成功交付空包与发送端，只有负值才是 socket 错误（DB-9）。 */
+    if (received < 0) {
         return ZR_FALSE;
     }
     if (outRemoteEndpoint != ZR_NULL) {
