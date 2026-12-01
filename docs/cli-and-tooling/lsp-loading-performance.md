@@ -55,8 +55,12 @@ matching diagnostic result ID was already cheap, so caching alone did not remove
 the first delay.
 
 The valid lint path also exposed a prototype lifetime bug and two hot lookup loops.
-The parser can grow `typePrototypes` during conversion; the semantic analyzer now
-uses a stable context snapshot and reacquires the prototype after growth. GDB and
+Resolving imports and closed generics can grow `typePrototypes` during type
+conversion. Signature help, symbol resolution, type checking, and prototype
+registration now keep a copy of the active prototype record for each synchronous
+compiler scope. The copy borrows the member metadata and lives until the scope
+restores its previous context. Code that updates the registered prototype
+reacquires the array element after growth. GDB and
 PDB symbolization located the long scans at `zr_binding_edge` and
 `zr_lint_analysis_find_node`. Open addressing now indexes binding edges and native
 AST node pointers while preserving arrival order and first-handle identity.
@@ -85,6 +89,14 @@ inputs beyond the workspace watcher do not stay stale indefinitely. The middlewa
 reports locally, so independent worker generations do not cause a full analysis
 on every idle poll. An ordinary cancellation returns no workspace chunk and does
 not count against the SDK's polling error limit.
+
+## Repeated definition requests
+
+The semantic analyzer reuses reaching definitions after a successful resolution
+if the analyzer execution, AST, semantic context, and reference fact identities
+still match. Requests still scan the fact identities but avoid solving CFGs for
+an unchanged snapshot. Source ranges are part of the key; result ranges written
+by the solver are not. A failed CFG resolution is not cached.
 
 ## Measurements and limits
 
@@ -117,9 +129,11 @@ Cold lint still builds semantic facts for the project. Large scripts can take
 seconds to report diagnostics, and the first workspace sweep can take longer.
 The process cap limits memory and concurrent CPU use. Existing `throw` and member
 resolution diagnostics in corelib still need semantic investigation. The broader
-stdio smoke fails while compiling its watched-binary fixture with both the former
-package and the rebuilt CLI; the focused diagnostics regressions execute without
-that fixture.
+stdio smoke previously failed while compiling its watched-binary fixture with
+both the former package and the rebuilt CLI. The focused diagnostics regressions
+can run without that fixture. The broader smoke builds a watched-binary fixture,
+checks that native definition points to the identifier in `pub fn makePoint()`,
+and closes the editor overlay before testing deletion of a project file on disk.
 
 Local measurement and installation receipts are in
 `E:/cargo-targets/zr_vm/reports/vsix-reinstall-20261115/`.

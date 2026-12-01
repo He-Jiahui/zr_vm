@@ -16,10 +16,10 @@ doc_type: testing-guide
 
 # Native call binding validation status
 
-ResolveCallBinding currently discards CheckContract's precise return when its
-optional diagnostic argument is NULL, substituting MISSING_CONTRACT. The fixture
-requires the same status with and without diagnostics. It does not modify the
-resolver, register providers, or claim a production fix or actual RED result.
+`ResolveCallBinding` returns the exact `CheckContract` status when contract
+validation fails, whether or not the caller supplies a diagnostic. The fixture
+checks the returned status both ways; when the caller provides a diagnostic, it
+also checks the contract-failure status stored there.
 
 The executable `zr_vm_native_call_binding_status_test` links only the actual
 Library and Core static targets and creates/destroys a real GlobalState. It uses
@@ -51,8 +51,5 @@ NULL-contract early-argument diagnostics and provider resolution/reload are
 outside this regression. Each case runs in its own process with a 20-second
 CTest timeout. GlobalState is always destroyed after the status assertions.
 
-The independent fragment is not registered by this delivery. Root owns shared
-registration, native builds, actual RED/GREEN evidence and production changes.
-The child manifest lives under E:/cargo-targets/zr_vm/reports/
-review-bugfix-20261016/native-call-binding-status. No temporary helper, generated
-fixture, build or source snapshot is created by this fixture-only task.
+The regular CTest setup registers these six cases when the actual static
+Library and Core targets are enabled.
