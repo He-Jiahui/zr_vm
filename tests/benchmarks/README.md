@@ -21,6 +21,10 @@ Python interpreter is available for the structured exporter checks.
 `benchmark_task3_report_consumers_python` cover the Task 3 statistical and
 orchestration contracts without running the full cross-language matrix.
 
+## Interpreter depth probe in CI
+
+The `performance-evidence` job in [interpreter gates](../../.github/workflows/interpreter-gates.yml) runs the Release CLI at full allocation count. It compares the median of three `deep_alloc` runs (depth 400) with the median of three `deep_alloc0` runs on the same runner. A ratio above 2.0 fails the job; exactly 2.0 passes. See `deep-results/results.json` in the uploaded performance evidence for the samples. Smoke timings and budget overhead are informational in this job.
+
 ## Layout
 
 - `registry.cmake`

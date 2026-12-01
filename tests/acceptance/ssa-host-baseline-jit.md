@@ -39,6 +39,8 @@ address.
 
 ## Focused tests
 
+The `optional-host-jit` job in [supplemental PR validation](../../.github/workflows/pr-regression-validation.yml) enables `ZR_VM_ENABLE_HOST_JIT` in a GCC Debug build. It builds both test targets and requires both CTest names before running them: a run containing only the core baseline test would otherwise pass `--no-tests=error`. This job exercises the facade without enabling JIT in default builds.
+
 The `ssa_host_baseline_jit` C fixture constructs host target and publication
 witnesses. It checks valid options, an unknown option flag, zero cache size,
 WASM target rejection, the other supported architecture's mismatch, import

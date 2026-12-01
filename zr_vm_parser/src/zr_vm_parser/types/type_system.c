@@ -796,6 +796,12 @@ static void free_function_type_info_payload(SZrState *state, SZrFunctionTypeInfo
     }
 
     ZrParser_InferredType_Free(state, &funcInfo->returnType);
+    if (funcInfo->restParameterType != ZR_NULL) {
+        ZrParser_InferredType_Free(state, funcInfo->restParameterType);
+        ZrCore_Memory_RawFreeWithType(state->global, funcInfo->restParameterType,
+                                    sizeof(*funcInfo->restParameterType), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        funcInfo->restParameterType = ZR_NULL;
+    }
     if (funcInfo->paramTypes.isValid) {
         for (TZrSize j = 0; j < funcInfo->paramTypes.length; j++) {
             SZrInferredType *paramType =
@@ -895,6 +901,18 @@ TZrBool ZrParser_InferredType_IsCompatible(const SZrInferredType *fromType, cons
     if (toType->baseType == ZR_VALUE_TYPE_OBJECT &&
         toType->typeName == ZR_NULL &&
         toType->elementTypes.length == 0) {
+        return ZR_TRUE;
+    }
+
+    /* 无名称、无签名的 CLOSURE 是 native 描述符 "function" 的擦除可调用顶类型
+     * （如 math.invokeCallback 的 callback），接受任意签名的闭包/函数值；
+     * 不放宽可空性，反向收窄仍由下方同名规则拒绝。 */
+    if (toType->baseType == ZR_VALUE_TYPE_CLOSURE &&
+        toType->typeName == ZR_NULL &&
+        toType->elementTypes.length == 0 &&
+        (fromType->baseType == ZR_VALUE_TYPE_CLOSURE ||
+         fromType->baseType == ZR_VALUE_TYPE_FUNCTION) &&
+        (!fromType->isNullable || toType->isNullable)) {
         return ZR_TRUE;
     }
 
@@ -1490,6 +1508,7 @@ static TZrBool type_environment_register_function_ex(
     }
     
     funcInfo->name = name;
+    funcInfo->restParameterType = ZR_NULL;
     ZrParser_InferredType_Copy(state, &funcInfo->returnType, returnType);
     ZrCore_Array_Construct(&funcInfo->paramTypes);
     ZrCore_Array_Construct(&funcInfo->genericParameters);
