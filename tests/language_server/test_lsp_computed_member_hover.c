@@ -254,6 +254,7 @@ typedef struct SZrNativeHoverCase {
     TZrInt32 end;
     const TZrChar *type;
     EZrSemanticReferenceKind referenceKind;
+    TZrBool isComputed;
 } SZrNativeHoverCase;
 
 /* Compare a complete type line, allowing the native container's qualified name. */
@@ -292,7 +293,7 @@ static TZrBool check_native_hover(SZrState *state, SZrLspContext *context,
                          state, context, uri, test->position, &query) &&
                  query.referenceFact != ZR_NULL && query.referenceFact->kind == test->referenceKind &&
                  query.expressionFact != ZR_NULL && analyzer != ZR_NULL &&
-                 query.expressionFact->memberIsComputed == (test->referenceKind != ZR_SEMANTIC_REFERENCE_READ) &&
+                 query.expressionFact->memberIsComputed == test->isComputed &&
                  ZrParser_SemanticQuery_CanonicalTypeAt(
                          analyzer->semanticContext, query.queryRange, ZR_NULL, &canonical) &&
                  canonical.typeId == query.expressionFact->typeId &&
@@ -334,24 +335,23 @@ static TZrBool test_native_computed_hover_token_boundaries(SZrState *state) {
         "}\r\n";
     /* Columns are independent UTF-16 expectations, not derived with the server codec. */
     const SZrNativeHoverCase cases[] = {
-        /* D2 (t727u): the loop-condition member has no canonical reference until #54 lands;
-         * with the AST/spelling fallback removed the range is the request position. */
-        {{5, 38}, 38, 38, "int", ZR_SEMANTIC_REFERENCE_UNKNOWN},
-        {{6, 19}, 13, 26, "string", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE},
-        {{6, 25}, 13, 26, "string", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE},
-        {{6, 22}, 20, 25, "int", ZR_SEMANTIC_REFERENCE_READ},
-        {{6, 15}, 13, 19, "Array<string>", ZR_SEMANTIC_REFERENCE_READ},
-        {{7, 24}, 17, 31, "int", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{7, 30}, 17, 31, "int", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{8, 11}, 4, 18, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE},
-        {{8, 17}, 4, 18, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE},
-        {{8, 14}, 12, 17, "string", ZR_SEMANTIC_REFERENCE_READ},
-        {{9, 25}, 18, 32, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{9, 31}, 18, 32, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{10, 17}, 11, 24, "string", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{10, 23}, 11, 24, "string", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS},
-        {{10, 20}, 18, 23, "int", ZR_SEMANTIC_REFERENCE_READ},
-        {{10, 13}, 11, 17, "Array<string>", ZR_SEMANTIC_REFERENCE_READ},
+        /* Condition inference publishes the named member, with UTF-16 range 37..43. */
+        {{5, 38}, 37, 43, "int", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_FALSE},
+        {{6, 19}, 13, 26, "string", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE, ZR_TRUE},
+        {{6, 25}, 13, 26, "string", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE, ZR_TRUE},
+        {{6, 22}, 20, 25, "int", ZR_SEMANTIC_REFERENCE_READ, ZR_FALSE},
+        {{6, 15}, 13, 19, "Array<string>", ZR_SEMANTIC_REFERENCE_READ, ZR_FALSE},
+        {{7, 24}, 17, 31, "int", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{7, 30}, 17, 31, "int", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{8, 11}, 4, 18, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE, ZR_TRUE},
+        {{8, 17}, 4, 18, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_WRITE, ZR_TRUE},
+        {{8, 14}, 12, 17, "string", ZR_SEMANTIC_REFERENCE_READ, ZR_FALSE},
+        {{9, 25}, 18, 32, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{9, 31}, 18, 32, "bool", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{10, 17}, 11, 24, "string", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{10, 23}, 11, 24, "string", ZR_SEMANTIC_REFERENCE_MEMBER_ACCESS, ZR_TRUE},
+        {{10, 20}, 18, 23, "int", ZR_SEMANTIC_REFERENCE_READ, ZR_FALSE},
+        {{10, 13}, 11, 17, "Array<string>", ZR_SEMANTIC_REFERENCE_READ, ZR_FALSE},
     };
     SZrLspContext *context = ZrLanguageServer_LspContext_New(state);
     SZrString *uri = ZrCore_String_CreateFromNative(state, "file:///native_hover_boundaries.zr");
