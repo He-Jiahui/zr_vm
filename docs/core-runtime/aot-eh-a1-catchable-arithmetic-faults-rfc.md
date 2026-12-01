@@ -32,7 +32,7 @@ The interpreter is not uniform either.
 ## Measured interpreter behaviour (2026-11-25)
 
 Measured with `zr_vm_cli -e` from the shared Release build of main `b3782a2c`.
-The interpreter sources are unchanged on the branches that were built.
+These are historical interpreter observations, not results from either AOT backend. C-U1 (#74) supplies the fused LLVM lowering and fault-row fixture referenced below; neither is delivered by this RFC.
 
 | Source body inside `try { … } catch (e) { return 777; }` | Argument | Result |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ prerequisite. AOT should not become "more catchable" than the interpreter.
 
 ## Goal (end state chosen under t727u, decision R2)
 
-Every arithmetic fault in both AOT backends behaves like the interpreter, after
+Signed integer arithmetic faults in both AOT backends should behave like the interpreter after
 the HANDOFF above lands:
 
 - a `catch` in the same frame or in any caller receives the error object, with
@@ -105,8 +105,7 @@ uses (`ZrLibrary_AotRuntime_RequireNonNull`, `aot_runtime.c:9421`):
    kind, &zr_aot_next_instruction))` followed by the existing resume dispatch.
    The checked-arithmetic calls (`ZrCore_Integer_*`) become their `Try*` forms
    with an explicit branch.
-5. **PC.** Step flags already mark these opcodes `MAY_THROW` (D3), so the
-   faulting PC is published before the raise.
+5. **PC.** Verify `MAY_THROW` for each affected opcode, including the fused forms covered by C-U1 D3. The emitter must publish the faulting PC before the raise.
 
 ## Phases
 
@@ -121,9 +120,8 @@ uses (`ZrLibrary_AotRuntime_RequireNonNull`, `aot_runtime.c:9421`):
 
 - Run each row of the table above through the interpreter, AOT C and LLVM.
   - **Before the change:** AOT is terminal. This is the current contract and is
-    pinned by `test_aot_llvm_signed_load_const_lowering`'s fault rows.
-  - **After the change:** AOT returns `777`, `finally` runs, and the message is
-    equal in all three.
+    checked for the fused LLVM subset by the fault rows in C-U1’s `test_aot_llvm_signed_load_const_lowering`.
+  - **After P0–P3:** for a matching `catch`, all three modes enter it and return `777`. For the `finally`-only row, verify the cleanup side effect before the error propagates; with no outer handler the entry still fails. Compare the error message and source location separately from the return value.
 - Faulting-PC and line in the caught error object match the interpreter.
 - Run the full AOT sweep and require zero failure delta. `ExecuteEntry` must
   still be terminal when there is no handler.
