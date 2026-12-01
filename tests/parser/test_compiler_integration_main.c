@@ -24,6 +24,7 @@ extern void test_intermediate_writer_omits_removed_legacy_test_metadata(void);
 extern void test_compiler_optimizer_removes_dead_null_clear_streaks(void);
 extern void test_compiler_optimizer_reuses_temp_slots_in_basic_blocks(void);
 extern void test_member_and_index_access_emit_split_opcodes(void);
+extern void test_native_network_high_descriptor_wait_is_bounded(void);
 extern void test_global_member_access_emits_get_member(void);
 extern void test_fixed_array_lowering_does_not_emit_length_member_write(void);
 extern void test_foreach_emits_iterator_contract_opcodes(void);
@@ -289,6 +290,7 @@ int main(void) {
     RUN_TEST(test_migrated_decorator_import_project_run_returns_expected_total);
     RUN_TEST(test_language_debug_gauntlet_project_run_returns_expected_banner_and_checksum);
     RUN_TEST(test_benchmark_numeric_loops_project_run_returns_expected_checksum);
+    RUN_TEST(test_native_network_high_descriptor_wait_is_bounded);
     RUN_TEST(test_dispatch_loops_benchmark_project_runtime_keeps_step_member_pic_coverage);
     RUN_TEST(test_gc_fragment_stress_benchmark_project_run_returns_expected_checksum);
     RUN_TEST(test_matrix_add_2d_compile_avoids_adjacent_temp_reloads_before_super_array_int_ops);
