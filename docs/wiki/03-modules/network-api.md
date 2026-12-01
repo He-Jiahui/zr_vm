@@ -144,10 +144,14 @@ payload bytes
 底层 `ZrNetwork_UdpSocketReceive` 要求缓冲区不超过 `INT_MAX`；缓冲区不足时系统可能截断
 报文，返回值不标记截断。UDP 不保证到达、顺序或不重复。
 
-`send(host, port, "")` 可以发出零字节数据报；当前 `recvfrom` 成功返回 0 时，接收实现却
-把它当作失败，脚本返回 `null`，这是已复现的 **BUG**。发送和接收的脚本包装器都用 C
-字符串长度处理 payload，嵌入 NUL 的数据在发送或返回时被截断；收到的
-`UdpPacket.length` 仍是底层接收字节数。**BUG：** `UdpPacket` 的文字描述称
+`send(host, port, "")` sends an empty UDP datagram. A successful receive
+returns a `UdpPacket` with an empty `payload` and `length` of zero. Timeouts
+still return `null`.
+
+The current wrapper uses C string lengths for nonempty payloads, so embedded
+NUL bytes can truncate a returned or transmitted payload. The packet's
+`length` still represents the number of bytes reported by the socket.
+**BUG：** `UdpPacket` 的文字描述称
 “immutable”，但字段元数据标为可写。**TODO：** 脚本实际赋值行为仍需核实，不能承诺
 不可变。
 
