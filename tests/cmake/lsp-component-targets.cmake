@@ -30,6 +30,7 @@
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/zr_vm_lsp_stdio_handler_tests.cmake)
 
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/zr_vm_lsp_wasm_response_tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lsp-inlay-fallback-ast-tests.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lsp-semantic-tokens-fallback-ast-tests.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lsp-position-codec-line-index-tests.cmake)
 
