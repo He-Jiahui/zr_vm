@@ -108,6 +108,9 @@ process.sleepMilliseconds(10);
 | `assembly` | `readResourceText(name: string): string` | 将资源字节作为文本构造字符串，当前不验证 UTF-8；资源缺失或读取失败触发运行错误，内嵌 NUL 会截断。 |
 | `assembly` | `readResourceBytes(name: string): array` | 读取原始字节整数数组。 |
 
+On POSIX, if a signal interrupts `sleepMilliseconds`, it waits again for the
+remaining interval. A signal alone does not finish the requested sleep early.
+
 `exit` 不是异常，当前回调直接调用宿主 `exit()`；测试退出路径应使用独立进程。
 
 Process getter 借出提供者映像中的静态 descriptor 和嵌套表；注册方必须使该映像驻留到
