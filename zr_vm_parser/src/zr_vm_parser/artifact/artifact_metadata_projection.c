@@ -184,17 +184,22 @@ EZrArtifactStatus ZrParser_ArtifactMetadata_BuildState(
                 &nativePropertyCount,
                 diagnostic);
         if (status != ZR_ARTIFACT_STATUS_OK) return status;
-        /* BUG: 仅属性数不符时，诊断仍报告相等的成员数；
-         * test_artifact_schema_metadata_graph.c 的 propertyName="x" 输入可到达此分支，
-         * expected/actual 会同为 1，未指出实际不符的属性数。 */
+        /* 诊断报告实际不符的计数（DB-13）：先成员，后属性；仅属性不符时不再写入相等的成员数。 */
         if (preservationState != ZR_ARTIFACT_METADATA_PRESERVATION_IDENTITY_ONLY &&
-            (nativeMemberCount != retainedMemberCount ||
-             nativePropertyCount != retainedPropertyCount)) {
+            nativeMemberCount != retainedMemberCount) {
             return artifact_metadata_projection_fail(
                     diagnostic,
                     ZR_ARTIFACT_STATUS_ILLEGAL_TOKEN,
                     nativeMemberCount,
                     retainedMemberCount);
+        }
+        if (preservationState != ZR_ARTIFACT_METADATA_PRESERVATION_IDENTITY_ONLY &&
+            nativePropertyCount != retainedPropertyCount) {
+            return artifact_metadata_projection_fail(
+                    diagnostic,
+                    ZR_ARTIFACT_STATUS_ILLEGAL_TOKEN,
+                    nativePropertyCount,
+                    retainedPropertyCount);
         }
     }
 
@@ -350,7 +355,7 @@ EZrArtifactStatus ZrParser_ArtifactMetadata_BuildState(
  * @return OK时所有字段齐备后计算metadataHash；普通失败使非空outState保持全零并返回具体状态。提供native时还受原型映射、形状及声明计数规则约束，不能把OK视为实际native成员已物化。
  *
  * ## Constraints and lifecycle
- * identity/outState必填且输出不与identity或native描述符重叠；可选native数组/名称借用至返回。先清输出/诊断，再核TypeDef RID、签名/代数、类别、保留级别和非零布局/调用哈希；identity-only不留表，Members不留记录，ERASED仅identity-only。无分配，不代替跨表计数证明。BUG: 仅属性数不符时仍将member数写入expected/actual，可能同为1；该既有诊断问题详见native_count_diagnostic块。
+ * identity/outState必填且输出不与identity或native描述符重叠；可选native数组/名称借用至返回。先清输出/诊断，再核TypeDef RID、签名/代数、类别、保留级别和非零布局/调用哈希；identity-only不留表，Members不留记录，ERASED仅identity-only。无分配，不代替跨表计数证明。成员数不符时诊断写入member计数，否则属性数不符时写入property计数（DB-13）。
  *
  * ## References
  * zr_vm_parser/src/zr_vm_parser/artifact/artifact_metadata_projection.c:132; tests/parser/test_artifact_schema_metadata_graph.c:412; tests/parser/test_artifact_schema_metadata_graph.c:425; tests/parser/test_artifact_schema_metadata_graph.c:492; zr_vm_core/src/zr_vm_core/artifact/artifact_identity.c:95。这些位置分别为本单元定义/使用或下层合同证据。
@@ -376,7 +381,7 @@ EZrArtifactStatus ZrParser_ArtifactMetadata_BuildState(
  * 在native计数与retained声明不符时拒绝状态发布。 非identity-only且任意成员/属性计数不相等时进入。
  *
  * ## Constraints and lifecycle
- * BUG: 条件同时检查member/property，诊断却仅填写nativeMemberCount/retainedMemberCount；属性单独不符时expectedHash与actualHash可同为1，不能从这两个值定位属性差异。
+ * 先比较member计数，再比较property计数，诊断分别填写不符的那一对（DB-13）。
  *
  * ## References
  * zr_vm_parser/src/zr_vm_parser/artifact/artifact_metadata_projection.c:187; zr_vm_parser/src/zr_vm_parser/artifact/artifact_metadata_projection.c:190; tests/parser/test_artifact_schema_metadata_graph.c:489; tests/parser/test_artifact_schema_metadata_graph.c:492。这些位置分别为本单元定义/使用或下层合同证据。

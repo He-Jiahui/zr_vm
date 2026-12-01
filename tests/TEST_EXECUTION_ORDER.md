@@ -1,6 +1,6 @@
 # ZR-VM 测试拓扑与执行顺序
 
-本文档描述当前主仓实际暴露给 `CTest` 的测试入口，以及 `smoke/core/stress` 三档过滤如何叠加到现有 suite 上。主仓现在只覆盖 interp、binary、`.zri` 和项目/CLI 工作流；AOT 已从主链路分离到独立归档目录，不再属于默认测试合同。
+本文档描述当前主仓实际暴露给 `CTest` 的测试入口，以及 `smoke/core/stress` 三档过滤如何叠加到现有 suite 上。主仓也通过 `language_pipeline` 验证 AOT；活跃后端和仍被测试使用的归档文件见[目录说明](../zr_vm_aot/README.md)。
 
 ## 活跃 Suite
 
@@ -92,9 +92,15 @@ ZR_VM_TEST_TIER=smoke ctest --test-dir build/codex-wsl-gcc-debug --output-on-fai
 ./build/codex-wsl-gcc-debug/bin/zr_vm_test_runner --ctest --output-on-failure
 ```
 
+## GC domain 专项
+
+`ctest --test-dir <build> -N -L gc_domain` 列出六个具名测试，每个超时 300 秒。Linux Debug CI 和强制 GC 的 ASan/UBSan 作业运行 `gc_domain_resource_same_domain_handoff` 与 `gc_domain_resource_cross_domain_transfer_race`。
+
+`gc_domain_bridge`、`gc_domain_multimutator`、`gc_domain_concurrent_major` 和 `gc_domain_resource_cross_domain_transfer` 因基线失败登记为 `DISABLED`。列出它们不代表测试通过。失败用例见 `tests/cmake/aot-contract-targets.cmake`。
+
 ## 维护规则
 
 1. 新增回归优先并入现有 suite，不再把已分离的 AOT 路径带回主仓脚本。
 2. `smoke/core/stress` 只作为过滤维度，不改一级 suite 组织。
 3. 测试生成的 AST / `.zri` / `.zro` 快照只写入构建目录下的 `tests_generated/`，不提交孤立 golden。
-4. AOT 相关源码、测试和历史资产只允许留在 `zr_vm_aot/`，不再参与主仓 `CTest`。
+4. 活跃 AOT 后端位于顶层 `zr_vm_parser/src/zr_vm_parser/backend_aot/`，其测试按普通 suite 注册。`zr_vm_aot/` 只是历史归档：其中 `tests/parser/*.c` 仍由 `tests/cmake/aot-pipeline-targets.cmake` 编译为可执行文件，没有独立的 CTest 名称，但六个都加入 `language_pipeline` 聚合套件；归档的 `aot_runtime.c` 由 `test_aot_c_source_contracts.c` 和 `test_aot_c_value_semir_contracts.c` 作为源码文本读取。不要再向 `zr_vm_aot/` 新增源码或测试（详见 `zr_vm_aot/README.md`）。

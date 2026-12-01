@@ -500,6 +500,10 @@ void test_artifact_metadata_projection_matches_source_native_and_binary(void) {
                     GRAPH_CONTRACT_HASH,
                     &nativeState,
                     &diagnostic));
+    /* DB-13: a property-only count mismatch must report the property counts
+     * (native 1 vs retained 0), not the equal member counts. */
+    TEST_ASSERT_EQUAL_UINT64(1u, diagnostic.expectedHash);
+    TEST_ASSERT_EQUAL_UINT64(0u, diagnostic.actualHash);
 
     nativeMethod.propertyName = ZR_NULL;
     nativeType.prototypeType = ZR_OBJECT_PROTOTYPE_TYPE_ENUM;

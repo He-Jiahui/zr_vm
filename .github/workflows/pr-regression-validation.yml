@@ -16,7 +16,8 @@ concurrency:
 jobs:
   linux-full:
     name: Linux Debug full build (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    # Keep npm's pinned Playwright browser installer on a supported Linux image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -58,6 +59,11 @@ jobs:
           -DBUILD_LANGUAGE_SERVER_EXTENSION=OFF
       - name: Build all default targets
         run: cmake --build "${{ runner.temp }}/zr-debug-${{ matrix.compiler }}" --parallel 2
+      - name: Test StrictNoGC lint, interpreter, and native C
+        run: >-
+          ctest --test-dir "${{ runner.temp }}/zr-debug-${{ matrix.compiler }}"
+          --output-on-failure --no-tests=error
+          -R '^(test_strict_ownership|test_strict_program|strict_manifest_runtime_boundary|strict_project_lint|language_server_stdio_strict_no_gc_diagnostics)$'
       - name: Validate required CTest registrations
         env:
           BUILD_DIR: ${{ runner.temp }}/zr-debug-${{ matrix.compiler }}
@@ -80,8 +86,9 @@ jobs:
               'union_switch_binding_lifetime', 'aot_llvm_specialized_cast_fusion',
               'rust_binding_api', 'zr_vm_rust_binding_cargo_check', 'zr_vm_rust_binding_cargo_test',
               'ssa_batch_vectorization', 'core_exception_worker_forward',
-              'function_instruction_verify', 'fused_add_operand_packing',
+              'function_instruction_verify', 'source_parameter_binding', 'source_parameter_binding_project', 'fused_add_operand_packing',
               'fused_add_loop_repro_interp', 'fused_add_loop_repro_binary', 'fused_add_loop_callback_result_repro_interp', 'fused_add_loop_callback_result_repro_binary',
+              'gc_domain_resource_same_domain_handoff', 'gc_domain_resource_cross_domain_transfer_race',
 
 
               'language_server_stdio_protocol_conformance',
@@ -136,7 +143,7 @@ jobs:
         run: >-
           ctest --test-dir "${{ runner.temp }}/zr-debug-${{ matrix.compiler }}"
           --output-on-failure --no-tests=error
-          -R '^(language_pipeline|language_server|debug_metadata|debug_hook_core|debug_library|core_runtime|interpreter_quickening|lexer_diagnostics|expression_fragment_parser|macro_token_stream_limits|writer_output_failure|macro_callable_return_inference|async_function_access_modifier|language_server_stdio_diagnostic_publication|language_server_stdio_document_close|language_server_stdio_document_sync_conformance|property_consumer_contracts|macro_parser_primary_budget|aot_llvm_symbol_stripping|aot_backend_adapters|language_server_lsp_semantic_snapshot|language_server_wasm_response|language_server_wasm_exports|project_run_module_failure|language_server_canonical_hover_format|macro_nominal_declaration_publication|union_switch_binding_lifetime|aot_llvm_specialized_cast_fusion|rust_binding_api|zr_vm_rust_binding_cargo_check|zr_vm_rust_binding_cargo_test|ssa_batch_vectorization|core_exception_worker_forward|function_instruction_verify|fused_add_operand_packing|fused_add_loop_repro_interp|fused_add_loop_repro_binary|fused_add_loop_callback_result_repro_interp|fused_add_loop_callback_result_repro_binary|language_server_stdio_protocol_conformance|language_server_lsp_array_oom_(cache_new|symbol_table_new|reference_tracker_new|symbol_new|add_reference|add_reference_symbol|symbol_reference|snapshot_capture|external_highlight_locations|incremental_parser_new|incremental_parser_insert|incremental_parser_insert_open))$'
+          -R '^(language_pipeline|language_server|debug_metadata|debug_hook_core|debug_library|core_runtime|interpreter_quickening|lexer_diagnostics|expression_fragment_parser|macro_token_stream_limits|writer_output_failure|macro_callable_return_inference|async_function_access_modifier|language_server_stdio_diagnostic_publication|language_server_stdio_document_close|language_server_stdio_document_sync_conformance|property_consumer_contracts|macro_parser_primary_budget|aot_llvm_symbol_stripping|aot_backend_adapters|language_server_lsp_semantic_snapshot|language_server_wasm_response|language_server_wasm_exports|project_run_module_failure|language_server_canonical_hover_format|macro_nominal_declaration_publication|union_switch_binding_lifetime|aot_llvm_specialized_cast_fusion|rust_binding_api|zr_vm_rust_binding_cargo_check|zr_vm_rust_binding_cargo_test|ssa_batch_vectorization|core_exception_worker_forward|function_instruction_verify|source_parameter_binding|source_parameter_binding_project|fused_add_operand_packing|fused_add_loop_repro_interp|fused_add_loop_repro_binary|fused_add_loop_callback_result_repro_interp|fused_add_loop_callback_result_repro_binary|gc_domain_resource_(same_domain_handoff|cross_domain_transfer_race)|language_server_stdio_protocol_conformance|language_server_lsp_array_oom_(cache_new|symbol_table_new|reference_tracker_new|symbol_new|add_reference|add_reference_symbol|symbol_reference|snapshot_capture|external_highlight_locations|incremental_parser_new|incremental_parser_insert|incremental_parser_insert_open))$'
       - name: Run unregistered regression executables
         working-directory: ${{ runner.temp }}/zr-debug-${{ matrix.compiler }}/bin
         run: |
@@ -162,6 +169,66 @@ jobs:
             ${{ runner.temp }}/zr-debug-${{ matrix.compiler }}/CMakeFiles/CMakeOutput.log
           if-no-files-found: ignore
 
+  optional-host-jit:
+    name: Linux Debug optional host JIT facade (gcc)
+    # The C++17 host-JIT facade is OFF in every other job; this is the only CI
+    # build that compiles zr_vm_jit/ and runs its contract test.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Record source identity
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+      - name: Configure Debug with ZR_VM_ENABLE_HOST_JIT
+        env:
+          CC: gcc
+          CXX: g++
+        run: >-
+          cmake -S . -B "${{ runner.temp }}/zr-host-jit"
+          -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DZR_VM_ENABLE_HOST_JIT=ON
+          -DBUILD_TESTS=ON
+          -DBUILD_LANGUAGE_SERVER=OFF -DBUILD_LANGUAGE_SERVER_EXTENSION=OFF
+          -DBUILD_RUST_BINDING=OFF
+      - name: Build host JIT contract targets
+        run: >-
+          cmake --build "${{ runner.temp }}/zr-host-jit" --parallel 2
+          --target zr_vm_ssa_host_jit_optional_test zr_vm_ssa_host_baseline_jit_test
+      - name: Validate host JIT CTest registrations
+        env:
+          BUILD_DIR: ${{ runner.temp }}/zr-host-jit
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+          build = os.environ['BUILD_DIR']
+          result = subprocess.run(['ctest', '--test-dir', build, '--show-only=json-v1'],
+                                  check=True, text=True, capture_output=True)
+          names = {test['name'] for test in json.loads(result.stdout)['tests']}
+          selected = sorted(n for n in names if re.fullmatch(r'ssa_host_(jit_optional|baseline_jit)', n))
+          if selected != ['ssa_host_baseline_jit', 'ssa_host_jit_optional']:
+              sys.exit(f'expected both host JIT tests to be registered, got {selected}')
+          print('Host JIT CTest registrations present:', *selected)
+          PY
+      - name: Run host JIT contract tests
+        run: >-
+          ctest --test-dir "${{ runner.temp }}/zr-host-jit"
+          --output-on-failure --no-tests=error
+          -R '^ssa_host_(jit_optional|baseline_jit)$'
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: supplemental-linux-host-jit-logs
+          path: |
+            ${{ runner.temp }}/zr-host-jit/Testing/Temporary/LastTest.log
+            ${{ runner.temp }}/zr-host-jit/CMakeFiles/CMakeError.log
+            ${{ runner.temp }}/zr-host-jit/CMakeFiles/CMakeOutput.log
+          if-no-files-found: ignore
+
   windows-smoke:
     name: Windows MSVC CLI, LSP, parser, and fused-add smoke
     runs-on: windows-latest
@@ -174,6 +241,9 @@ jobs:
         run: |
           git rev-parse HEAD
           git rev-parse 'HEAD^{tree}'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Configure Debug
         run: >-
           cmake -S . -B "D:/cargo-targets/zr-ci"
@@ -186,6 +256,10 @@ jobs:
         run: >-
           cmake --build "D:/cargo-targets/zr-ci" --config Debug --parallel 2
           --target zr_vm_cli_executable zr_vm_language_server_stdio
+          zr_vm_test_strict_ownership zr_vm_test_strict_program
+          zr_vm_language_server_stdio_document_close_test
+          zr_vm_language_server_inlay_semantic_facts_test
+          zr_vm_language_server_lsp_project_features_test
           zr_vm_parser_test zr_vm_expression_fragment_parser_test
           zr_vm_async_function_access_modifier_test
           zr_vm_aot_c_iterator_contracts_test
@@ -193,6 +267,11 @@ jobs:
           zr_vm_fused_add_operand_packing_test
           zr_vm_function_instruction_verification_test
           zr_vm_project_import_resolver_test
+      - name: Test StrictNoGC lint, interpreter, and native C
+        run: >-
+          ctest --test-dir "D:/cargo-targets/zr-ci"
+          -C Debug --output-on-failure --no-tests=error
+          -R '^(test_strict_ownership|test_strict_program|strict_manifest_runtime_boundary|strict_project_lint|language_server_stdio_strict_no_gc_diagnostics)$'
       - name: Validate required Windows CTest registrations
         env:
           BUILD_DIR: D:/cargo-targets/zr-ci
@@ -200,17 +279,25 @@ jobs:
         run: |
           $listed = ctest --test-dir $env:BUILD_DIR -C Debug --show-only=json-v1 | ConvertFrom-Json
           $actual = @($listed.tests | ForEach-Object { $_.name })
-          $required = @('expression_fragment_parser', 'async_function_access_modifier', 'function_instruction_verify', 'aot_llvm_specialized_cast_fusion', 'fused_add_operand_packing', 'fused_add_loop_repro_interp', 'fused_add_loop_repro_binary', 'fused_add_loop_callback_result_repro_interp', 'fused_add_loop_callback_result_repro_binary')
+          $required = @('language_server_stdio_document_close', 'expression_fragment_parser', 'async_function_access_modifier', 'function_instruction_verify', 'aot_llvm_specialized_cast_fusion', 'source_parameter_binding', 'source_parameter_binding_project', 'fused_add_operand_packing', 'fused_add_loop_repro_interp', 'fused_add_loop_repro_binary', 'fused_add_loop_callback_result_repro_interp', 'fused_add_loop_callback_result_repro_binary')
           $missing = @($required | Where-Object { $_ -notin $actual })
           if ($missing.Count) { throw "Missing required CTest registrations: $($missing -join ', ')" }
       - name: Run Windows parser, CLI, and fused-add regressions
         run: >-
           ctest --test-dir "D:/cargo-targets/zr-ci"
           -C Debug --output-on-failure --no-tests=error
-          -R '^(expression_fragment_parser|async_function_access_modifier|function_instruction_verify|aot_llvm_specialized_cast_fusion|fused_add_operand_packing|fused_add_loop_repro_interp|fused_add_loop_repro_binary|fused_add_loop_callback_result_repro_interp|fused_add_loop_callback_result_repro_binary)$'
+          -R '^(language_server_stdio_document_close|expression_fragment_parser|async_function_access_modifier|function_instruction_verify|aot_llvm_specialized_cast_fusion|source_parameter_binding|source_parameter_binding_project|fused_add_operand_packing|fused_add_loop_repro_interp|fused_add_loop_repro_binary|fused_add_loop_callback_result_repro_interp|fused_add_loop_callback_result_repro_binary)$'
       - name: Run Windows resolver regression executable
         working-directory: D:/cargo-targets/zr-ci\bin\Debug
         run: .\zr_vm_project_import_resolver_test.exe
+      - name: Run Windows LSP source handoff regressions
+        working-directory: D:/cargo-targets/zr-ci
+        shell: pwsh
+        run: |
+          foreach ($test in @('zr_vm_language_server_inlay_semantic_facts_test', 'zr_vm_language_server_lsp_project_features_test')) {
+            & ".\bin\Debug\$test.exe"
+            if ($LASTEXITCODE -ne 0) { throw "$test failed with exit code $LASTEXITCODE" }
+          }
       - name: Upload Windows failure logs
         if: failure()
         uses: actions/upload-artifact@v4
