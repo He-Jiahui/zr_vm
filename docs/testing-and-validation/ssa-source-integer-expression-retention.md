@@ -651,3 +651,10 @@ The actual RED build has 58 warnings, so it is not W0. FullW0, complete MSVC,
 Linux, broader language/execution support, release and all47 leaf acceptance
 remain open. This task does not close core-model, SSA-construction or contract
 freeze plans, and no finite-subtask/leaf-count completion percentage is implied.
+
+For static test builds, the integer expression proof and fault targets require
+more than one forced include. CMake groups each GCC/Clang `-include` and its
+path as a single option; otherwise it can remove the repeated flag and leave a
+standalone header argument. The MSVC build keeps each `/FI` argument intact.
+The static metadata-owner, descriptor-OOM, and source-scalar targets also add
+the private Core headers used by their shared fixture.
