@@ -1967,6 +1967,12 @@ static TZrBool semantic_query_resolve_external_metadata_target(SZrState *state,
     query->resolvedMember.declarationUri = externalDeclaration.declarationUri;
     query->resolvedMember.declarationRange = externalDeclaration.declarationRange;
     query->resolvedMember.hasDeclaration = externalDeclaration.hasDeclaration;
+    /* This resolver matched a declaration in the requested document itself; keep it as a
+     * hover-range candidate without overwriting the request position (queryRange). */
+    if (ZrLanguageServer_Lsp_StringsEqual(externalDeclaration.declarationRange.source, uri)) {
+        query->hoverDeclarationRange = externalDeclaration.declarationRange;
+        query->hasHoverDeclarationRange = ZR_TRUE;
+    }
     preciseMemberDeclarationUri = externalDeclaration.declarationUri;
     preciseMemberDeclarationRange = externalDeclaration.declarationRange;
     hasPreciseMemberDeclaration = externalDeclaration.memberName != ZR_NULL && externalDeclaration.hasDeclaration;
@@ -2090,6 +2096,10 @@ static TZrBool semantic_query_resolve_external_metadata_type_member_declaration_
         return ZR_FALSE;
     }
 
+    /* The virtual declaration document is the requested one; the cursor check in
+     * semantic_query_hover_reference_range still rejects ranges from another source. */
+    query->hoverDeclarationRange = query->resolvedMember.declarationRange;
+    query->hasHoverDeclarationRange = query->resolvedMember.hasDeclaration;
     query->kind = ZR_LSP_SEMANTIC_QUERY_TARGET_EXTERNAL_METADATA_TYPE_MEMBER;
     query->moduleName = query->resolvedMember.module.moduleName;
     query->memberName = query->resolvedMember.memberName;
@@ -2314,12 +2324,40 @@ void ZrLanguageServer_LspSemanticQuery_Free(SZrState *state, SZrLspSemanticQuery
     memset(query, 0, sizeof(*query));
 }
 
+static TZrBool semantic_query_resolve_at_position(SZrState *state,
+                                                  SZrLspContext *context,
+                                                  SZrString *uri,
+                                                  SZrLspPosition position,
+                                                  TZrBool characterCell,
+                                                  SZrLspSemanticQuery *query);
+
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(
     SZrState *state,
     SZrLspContext *context,
     SZrString *uri,
     SZrLspPosition position,
     SZrLspSemanticQuery *query) {
+    return semantic_query_resolve_at_position(state, context, uri, position, ZR_FALSE, query);
+}
+
+ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
+    SZrState *state,
+    SZrLspContext *context,
+    SZrString *uri,
+    SZrLspPosition position,
+    SZrLspSemanticQuery *query) {
+    return semantic_query_resolve_at_position(state, context, uri, position, ZR_TRUE, query);
+}
+
+/* characterCell: hover asks about the character under the pointer, so the parser matches the
+ * one-character cell half-open; caret requests keep a zero-width position (closed match). */
+static TZrBool semantic_query_resolve_at_position(SZrState *state,
+                                                  SZrLspContext *context,
+                                                  SZrString *uri,
+                                                  SZrLspPosition position,
+                                                  TZrBool characterCell,
+                                                  SZrLspSemanticQuery *query) {
+    SZrFilePosition endPosition;
     SZrSemanticAnalyzer *analyzer;
     SZrLspProjectIndex *projectIndex;
     SZrFilePosition filePosition;
@@ -2337,7 +2375,14 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPositi
     query->uri = uri;
     query->position = position;
     filePosition = ZrLanguageServer_Lsp_GetDocumentFilePosition(context, uri, position);
-    query->queryRange = ZrParser_FileRange_Create(filePosition, filePosition, uri);
+    endPosition = filePosition;
+    if (characterCell) {
+        endPosition.column += 1;
+        if (filePosition.offset > 0U) {
+            endPosition.offset += 1U;
+        }
+    }
+    query->queryRange = ZrParser_FileRange_Create(filePosition, endPosition, uri);
 
     /* scoped 虚拟 URI 的解释依赖项目身份；先解析元数据声明，不能交给普通源码符号后备。 */
     if (ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(uri)) {
@@ -2621,23 +2666,51 @@ static void semantic_query_append_stable_slot_hover(
     }
 }
 
+/* Only token spans from the queried document can replace the request position. */
+static TZrBool semantic_query_hover_range_contains_cursor(
+        const SZrLspSemanticQuery *query, SZrFileRange range) {
+    TZrSize offset = query->queryRange.start.offset;
+    return ZrLanguageServer_Lsp_StringsEqual(range.source, query->uri) &&
+           range.start.offset <= offset && offset < range.end.offset;
+}
+
+static SZrFileRange semantic_query_hover_reference_range(const SZrLspSemanticQuery *query) {
+    if (query->hasCanonicalSymbol &&
+        semantic_query_hover_range_contains_cursor(query, query->canonicalReferenceRange)) {
+        return query->canonicalReferenceRange;
+    }
+    if (query->hasHoverDeclarationRange &&
+        semantic_query_hover_range_contains_cursor(query, query->hoverDeclarationRange)) {
+        return query->hoverDeclarationRange;
+    }
+    /* No fact-backed token range: keep the (zero-width) request position, as documented in
+     * Canonical Projection, rather than matching AST tokens by spelling (wrong under shadowing). */
+    {
+        SZrFileRange requestRange = query->queryRange;
+        requestRange.end = requestRange.start;
+        return requestRange;
+    }
+}
+
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_BuildHover(SZrState *state,
                                                                             SZrLspContext *context,
                                                                             SZrLspSemanticQuery *query,
                                                                             SZrLspHover **result) {
     SZrLspMetadataProvider provider;
+    SZrFileRange hoverRange;
 
     if (state == ZR_NULL || context == ZR_NULL || query == ZR_NULL || result == ZR_NULL ||
         !semantic_query_document_version_is_current(state, context, query)) {
         return ZR_FALSE;
     }
+    hoverRange = semantic_query_hover_reference_range(query);
 
     if (query->kind == ZR_LSP_SEMANTIC_QUERY_TARGET_IMPORTED_MEMBER) {
         ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
         return ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(&provider,
                                                                              query->analyzer,
                                                                              &query->resolvedMember,
-                                                                             query->queryRange,
+                                                                             hoverRange,
                                                                              result);
     }
 
@@ -2647,7 +2720,7 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_BuildHover(SZrS
             return ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(&provider,
                                                                                  query->analyzer,
                                                                                  &query->resolvedMember,
-                                                                                 query->queryRange,
+                                                                                 hoverRange,
                                                                                  result);
         }
         return ZrLanguageServer_LspMetadataProvider_CreateImportedModuleHover(&provider,
@@ -2661,7 +2734,7 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_BuildHover(SZrS
         return ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(&provider,
                                                                              query->analyzer,
                                                                              &query->resolvedMember,
-                                                                             query->queryRange,
+                                                                             hoverRange,
                                                                              result);
     }
 
