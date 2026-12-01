@@ -24,7 +24,8 @@ typedef enum EZrCliPrimaryMode {
     ZR_CLI_PRIMARY_MODE_CHECK_ZRP_METADATA_VERSION = 9,
     ZR_CLI_PRIMARY_MODE_MIGRATE_SYNTAX = 10,
     ZR_CLI_PRIMARY_MODE_TEST = 11,
-    ZR_CLI_PRIMARY_MODE_EXPLAIN_OPTIMIZE = 12
+    ZR_CLI_PRIMARY_MODE_EXPLAIN_OPTIMIZE = 12,
+    ZR_CLI_PRIMARY_MODE_LINT = 13
 } EZrCliPrimaryMode;
 
 static void zr_cli_write_error(TZrChar *buffer, TZrSize bufferSize, const TZrChar *format, ...) {
@@ -74,6 +75,7 @@ static void zr_cli_command_init(SZrCliCommand *command) {
     command->emitZrm = ZR_FALSE;
     command->emitAotC = ZR_FALSE;
     command->incremental = ZR_FALSE;
+    command->requireStrictNoGc = ZR_FALSE;
     command->emitExecutedVia = ZR_FALSE;
     command->debugEnabled = ZR_FALSE;
     command->debugWait = ZR_FALSE;
@@ -154,6 +156,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  %s\n"
             "  %s <project.zrp> [run-options] [-- <args...>]\n"
             "  %s --compile <project.zrp> [compile-options] [--run [run-options]] [-- <args...>]\n"
+            "  %s lint <project.zrp>\n"
             "  %s --dump-zrp-metadata <file>\n"
             "  %s --diff-zrp-metadata <before> <after>\n"
             "  %s --check-zrp-metadata-version <file>\n"
@@ -170,6 +173,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  no arguments                      Start the REPL.\n"
             "  <project.zrp>                    Run the project entry from the .zrp file.\n"
             "  --compile <project.zrp>          Compile reachable project-local modules.\n"
+            "  lint, --lint <project.zrp>       Check StrictNoGC source without writing or running a build.\n"
             "  --dump-zrp-metadata <file>       Print zrp metadata section bytes and counts.\n"
             "  --diff-zrp-metadata <a> <b>      Print zrp metadata section byte/count deltas.\n"
             "  --check-zrp-metadata-version <f> Check the zrp metadata header version and shape.\n"
@@ -194,6 +198,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  --emit-zrm                       Pack reachable .zro outputs and resources into a .zrm assembly.\n"
             "  --emit-aot-c                     Emit AOT C sources under the project binary directory.\n"
             "  --incremental                    Use manifest-based incremental compilation.\n"
+            "  --require-strict-no-gc           Require StrictNoGC in the project manifest.\n"
             "  --run                            Run the compiled project after a successful compile.\n"
             "\n"
             "Passthrough:\n"
@@ -209,6 +214,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  %s --check-zrp-metadata-version module.zrp\n"
             "  %s -e \"return 1;\" -- foo bar\n"
             "  %s --project demo.zrp -m tools.seed --execution-mode binary -- foo bar\n",
+            name,
             name,
             name,
             name,
@@ -245,6 +251,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  %s\n"
              "  %s <project.zrp> [run-options] [-- <args...>]\n"
              "  %s --compile <project.zrp> [compile-options] [--run [run-options]] [-- <args...>]\n"
+             "  %s lint <project.zrp>\n"
              "  %s --dump-zrp-metadata <file>\n"
              "  %s --diff-zrp-metadata <before> <after>\n"
              "  %s --check-zrp-metadata-version <file>\n"
@@ -261,6 +268,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  no arguments                      Start the REPL.\n"
              "  <project.zrp>                    Run the project entry from the .zrp file.\n"
              "  --compile <project.zrp>          Compile reachable project-local modules.\n"
+             "  lint, --lint <project.zrp>       Check StrictNoGC source without writing or running a build.\n"
              "  --dump-zrp-metadata <file>       Print zrp metadata section bytes and counts.\n"
              "  --diff-zrp-metadata <a> <b>      Print zrp metadata section byte/count deltas.\n"
              "  --check-zrp-metadata-version <f> Check the zrp metadata header version and shape.\n"
@@ -285,6 +293,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  --emit-zrm                       Pack reachable .zro outputs and resources into a .zrm assembly.\n"
              "  --emit-aot-c                     Emit AOT C sources under the project binary directory.\n"
              "  --incremental                    Use manifest-based incremental compilation.\n"
+            "  --require-strict-no-gc           Require StrictNoGC in the project manifest.\n"
              "  --run                            Run the compiled project after a successful compile.\n"
              "\n"
              "Passthrough:\n"
@@ -302,6 +311,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  %s --project demo.zrp -m tools.seed --execution-mode binary -- foo bar\n",
             name,
             name,
+             name,
              name,
              name,
              name,
@@ -602,6 +612,19 @@ TZrBool ZrCli_Command_Parse(int argc,
             continue;
         }
 
+        if (strcmp(argument, "lint") == 0 || strcmp(argument, "--lint") == 0) {
+            if (!zr_cli_command_set_primary_mode(&primaryMode, ZR_CLI_PRIMARY_MODE_LINT, argument,
+                                                 errorBuffer, errorBufferSize)) {
+                return ZR_FALSE;
+            }
+            if (index + 1 >= argc || argv[index + 1][0] == '-') {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "Missing <project.zrp> after %s", argument);
+                return ZR_FALSE;
+            }
+            outCommand->projectPath = argv[++index];
+            continue;
+        }
+
         if (strcmp(argument, "--compile") == 0) {
             if (!zr_cli_command_set_primary_mode(&primaryMode,
                                                  ZR_CLI_PRIMARY_MODE_COMPILE,
@@ -749,6 +772,11 @@ TZrBool ZrCli_Command_Parse(int argc,
             continue;
         }
 
+        if (strcmp(argument, "--require-strict-no-gc") == 0) {
+            outCommand->requireStrictNoGc = ZR_TRUE;
+            continue;
+        }
+
         if (strcmp(argument, "--incremental") == 0) {
             outCommand->incremental = ZR_TRUE;
             continue;
@@ -881,6 +909,27 @@ TZrBool ZrCli_Command_Parse(int argc,
 
         positionalSeen = ZR_TRUE;
         positionalPath = argument;
+    }
+
+    if (primaryMode == ZR_CLI_PRIMARY_MODE_LINT) {
+        if (interactiveRequested || executionModeSpecified || outCommand->programArgs != ZR_NULL ||
+            outCommand->moduleName != ZR_NULL || outCommand->runAfterCompile || outCommand->emitExecutedVia ||
+            outCommand->emitIntermediate || outCommand->emitZrm || outCommand->emitAotC || outCommand->incremental ||
+            outCommand->debugEnabled || outCommand->debugWait || outCommand->debugPrintEndpoint ||
+            outCommand->debugAddress != ZR_NULL || outCommand->profileEnabled || outCommand->coverageEnabled ||
+            outCommand->dumpBytecodeEnabled || outCommand->heapSummaryEnabled) {
+            zr_cli_write_error(errorBuffer, errorBufferSize, "lint cannot be combined with run or build options");
+            return ZR_FALSE;
+        }
+        outCommand->mode = ZR_CLI_MODE_LINT_PROJECT;
+        return ZR_TRUE;
+    }
+
+    if (outCommand->requireStrictNoGc && primaryMode != ZR_CLI_PRIMARY_MODE_COMPILE &&
+        primaryMode != ZR_CLI_PRIMARY_MODE_PROJECT && primaryMode != ZR_CLI_PRIMARY_MODE_POSITIONAL_PROJECT) {
+        zr_cli_write_error(errorBuffer, errorBufferSize,
+                           "--require-strict-no-gc requires a project run or compile command");
+        return ZR_FALSE;
     }
 
     if (!outCommand->debugEnabled &&
