@@ -65,6 +65,12 @@ The first reaching-definitions slice started with a straight-line resolver. `SZr
 
 `semantic_reaching_definitions.c` now adds the first CFG-backed producer for that same payload. It maps resolved declaration/read/write facts to symbol ordinals, runs forward dataflow over script/function/test body CFGs, and tracks whether each symbol has one reaching declaration/write, no known definition, or multiple divergent definitions at a join. Reads keep a `definitionRange` only when the incoming state is a single known definition. Ambiguous states also preserve a bounded `definitionRanges` list, so query consumers that support multiple locations can show all known branch writes instead of incorrectly picking the last source-order write or falling back to the declaration.
 
+Each CFG solve uses slots only for symbols associated with statements in that
+root. The prepass uses the same fact-matching rule as transfer and seeds slots
+with the original file-level declaration ranges. Symbols that never transfer
+cannot affect the other slots. If building the per-root map fails, the solver
+uses the full file-level map.
+
 Repeated source reads cloned into multiple `finally` CFG paths are accumulated by reference-fact index and applied after dataflow convergence. This prevents a normal path and a function-exit path from racing to write the same source read fact; if those paths see different declaration/write definitions, the read's `hasDefinitionRange` is cleared while `definitionRanges` retains the enumerable alternatives when they fit the current bounded payload. `semantic_reaching_definitions.c` also excludes structural parent statements such as `try`, `catch`, blocks, and `switch default` from whole-range fact matching, matching the definite-assignment producer so child-body facts only transfer in their real CFG blocks.
 
 The first definite-assignment slice provides a reusable state lattice in `dataflow_definite_assignment.h/.c`. A state array is indexed by symbol ordinal and stores `UNINIT`, `INIT`, or `MAYBE_INIT`; joins keep equal values unchanged and collapse mismatches to `MAYBE_INIT`. `semantic_definite_assignment.c` now provides the first concrete CFG-backed producer: it maps resolved declaration/read/write reference facts to symbol ordinals, runs forward dataflow over each script/function/test body CFG, and annotates source read facts with the joined state seen at that read. Variable declarations with initializers keep the symbol `UNINIT` while the initializer expression is transferred, then mark the symbol `INIT` at statement end; this keeps `var seed = seed` from treating the initializer read as already assigned. Reads from a source `finally` body that is cloned into multiple CFG paths are accumulated by reference-fact index and written back after dataflow convergence, so normal and function-exit paths can join to `MAYBE_INIT` instead of whichever cloned block runs last. Structural parent statements such as `try`, `catch`, blocks, and `switch default` are excluded from whole-range fact matching so child-body reads and writes transfer only in their real CFG blocks. Constant-true `while`/traditional `for` loops and omitted-condition `for(;;)` loops no longer contribute a synthetic zero-iteration path to the loop join, so a write before an explicit `break` can stay definitely assigned at the following read.
@@ -123,6 +129,13 @@ slot lookup likewise permits its exact-pattern-range pass only for a legacy
 fact. Real declaration or identifier-pattern identity remains the first pass,
 and conflicting resolved symbol IDs still fail instead of selecting a name.
 Structural parent statements remain excluded from direct fact transfer.
+
+Before solving one CFG, the definite-assignment adapter builds a list of
+candidate reference facts in their original order. It skips unresolved facts
+and facts without a symbol, and it can exclude an indexed fact whose node lies
+outside an indexed root. The statement matcher still checks callable ownership
+and source ranges. Unindexed roots and facts retain the conservative path; if
+the candidate list cannot be allocated, transfer scans the full fact list.
 
 ### Owning Edges And Lifetime
 

@@ -108,6 +108,9 @@ process.sleepMilliseconds(10);
 | `assembly` | `readResourceText(name: string): string` | 将资源字节作为文本构造字符串，当前不验证 UTF-8；资源缺失或读取失败触发运行错误，内嵌 NUL 会截断。 |
 | `assembly` | `readResourceBytes(name: string): array` | 读取原始字节整数数组。 |
 
+On POSIX, if a signal interrupts `sleepMilliseconds`, it waits again for the
+remaining interval. A signal alone does not finish the requested sleep early.
+
 `exit` 不是异常，当前回调直接调用宿主 `exit()`；测试退出路径应使用独立进程。
 
 Process getter 借出提供者映像中的静态 descriptor 和嵌套表；注册方必须使该映像驻留到
@@ -314,7 +317,7 @@ System 的现有 module 测试检查 console 导出/hint，provider 测试检查
 
 `enable` 设置 generational 模式并清除 stop flag；`disable` 只设置 stop flag，保留模式，不终止当前 step。Core 仅在部分推进循环检查该标志，generational safe-point 分支仍可执行回收；enabled 字段只表示 `!stopGcFlag`，不证明后台线程存在、回收正在运行或所有自动推进均已停止。此接口的禁用范围仍需从 `CheckGc`、`GcStep` 与 generational step 明确设计意图和断言。
 
-`collect` 省略参数时走 full。minor/major 安排对应请求后调用一次 GcStep，成功返回 null 不保证整个周期完成。full 调用同步 GcFull 入口，但 Core 在 StopTheWorldBegin 超时后会 void 早退，callback 无完成状态可检查；成功 null 同样不是完成证明。kind 参数错误标签由 ReadString 抛 TypeError，未知文本正常 false 可被 FINE dispatcher 折叠为预置 null。**BUG:** 合法脚本字符串如 `"full\x00tail"` 在 lexer 的显式长度路径保留 NUL，ReadString 的 C 指针随后由 strcmp 比较，后缀被忽略；接口约定的精确 kind 被当作前缀接受。这是完整静态路径结论，未执行 NUL 测试。
+`collect` 省略参数时走 full。minor/major 安排对应请求后调用一次 GcStep，成功返回 null 不保证整个周期完成。full 调用同步 GcFull 入口，但 Core 在 StopTheWorldBegin 超时后会 void 早退，callback 无完成状态可检查；成功 null 同样不是完成证明。kind 参数错误标签由 ReadString 抛 TypeError，未知文本正常 false 可被 FINE dispatcher 折叠为预置 null。The kind is matched as a complete byte sequence: only `minor`, `major`, and `full` select a collection. A string with an embedded NUL or trailing bytes does not match a valid prefix.
 
 两个 setter 共用 ReadInt 后检查转换结果非负；可靠输入是非负且可表示的 int64。有限浮点先向零截断，`-0.5` 可变成 0；大 UINT64 转 int64 依赖实现。**BUG:** 当前共享 Reader 对 NaN、无穷或超 int64 范围的 FLOAT/DOUBLE 直接转换，触发 C 未定义行为，GC 注册入口可达该既有共享缺陷。**TODO:** heap limit 再转 ptrdiff_t，pause budget 在 Core 中转 TZrSize，需核实支持的 32 位配置与越界策略。heap limit 0 清除软阈值；set_budget 同时写 pause/remark 配置，0 在 Core 中仍将 gcPauseBudget 设置为 1。预算不构成整个 collection、最终 remark、sweep 或 finalizer 的时间上限。
 
