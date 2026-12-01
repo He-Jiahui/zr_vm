@@ -90,6 +90,14 @@ reports locally, so independent worker generations do not cause a full analysis
 on every idle poll. An ordinary cancellation returns no workspace chunk and does
 not count against the SDK's polling error limit.
 
+## Repeated definition requests
+
+The semantic analyzer reuses reaching definitions after a successful resolution
+if the analyzer execution, AST, semantic context, and reference fact identities
+still match. Requests still scan the fact identities but avoid solving CFGs for
+an unchanged snapshot. Source ranges are part of the key; result ranges written
+by the solver are not. A failed CFG resolution is not cached.
+
 ## Measurements and limits
 
 The real editor probe opens `corelib.zrp`, `main.zr`, `arrays.zr`, `encoding.zr`,
