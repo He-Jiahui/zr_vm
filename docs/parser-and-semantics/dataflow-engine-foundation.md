@@ -124,6 +124,13 @@ fact. Real declaration or identifier-pattern identity remains the first pass,
 and conflicting resolved symbol IDs still fail instead of selecting a name.
 Structural parent statements remain excluded from direct fact transfer.
 
+Before solving one CFG, the definite-assignment adapter builds a list of
+candidate reference facts in their original order. It skips unresolved facts
+and facts without a symbol, and it can exclude an indexed fact whose node lies
+outside an indexed root. The statement matcher still checks callable ownership
+and source ranges. Unindexed roots and facts retain the conservative path; if
+the candidate list cannot be allocated, transfer scans the full fact list.
+
 ### Owning Edges And Lifetime
 
 The walker follows the owning child layout of
