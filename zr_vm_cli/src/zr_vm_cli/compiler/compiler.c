@@ -1633,3 +1633,29 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummary(const SZrCliCommand *command, S
 int ZrCli_Compiler_CompileProject(const SZrCliCommand *command) {
     return ZrCli_Compiler_CompileProjectWithSummary(command, ZR_NULL) ? 0 : 1;
 }
+
+int ZrCli_Compiler_CheckProject(const char *path) {
+    SZrCliProjectContext project;
+    SZrCliModuleCollection modules;
+    char error[ZR_CLI_ERROR_BUFFER_LENGTH] = {0};
+    SZrGlobalState *global = ZrCli_Project_CreateProjectGlobal(path);
+    if (!global) { fprintf(stderr, "cannot load project %s\n", path); return 1; }
+    zr_cli_module_collection_init(&modules);
+    int ok = ZrCli_Project_RegisterStandardModules(global) && ZrCli_ProjectContext_FromGlobal(&project, global, path) &&
+        zr_cli_collect_module_recursive(&project, global->mainThreadState, &modules, project.entryModule, ZR_FALSE, error, sizeof(error));
+    for (TZrSize i = 0; ok && i < modules.count; ++i) {
+        const char *file = modules.records[i].sourcePath;
+        char *source = NULL; TZrSize length = 0;
+        SZrState *state = global->mainThreadState;
+        ok = ZrCli_Project_ReadTextFile(file, &source, &length);
+        SZrFunction *function = ok ? ZrParser_Source_Compile(state, source, length, ZrCore_String_CreateFromNative(state, (TZrNativeString)file)) : ZR_NULL;
+        free(source);
+        ok = function != ZR_NULL;
+        if (function) ZrCore_Function_ReleaseHostRoot(state, function);
+        else fprintf(stderr, "check failed: %s\n", file);
+    }
+    if (!ok && error[0]) fprintf(stderr, "%s\n", error);
+    zr_cli_module_collection_free(&modules);
+    ZrLibrary_CommonState_CommonGlobalState_Free(global);
+    return ok ? 0 : 1;
+}
