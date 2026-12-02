@@ -1,0 +1,37 @@
+@PACKAGE_INIT@
+
+# Descriptor plugins must share the host runtime, never statically embed a
+# second copy. Resolve the exact file names installed in this SDK prefix.
+if(NOT TARGET ZR::native)
+    add_library(ZR::native SHARED IMPORTED GLOBAL)
+    set_and_check(_zr_include "${PACKAGE_PREFIX_DIR}/include")
+    set_target_properties(ZR::native PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${_zr_include}")
+    if(WIN32)
+        set_and_check(_zr_lib "${PACKAGE_PREFIX_DIR}/lib/@CMAKE_IMPORT_LIBRARY_PREFIX@zr_vm_library@CMAKE_IMPORT_LIBRARY_SUFFIX@")
+        set_and_check(_zr_dll "${PACKAGE_PREFIX_DIR}/bin/@CMAKE_SHARED_LIBRARY_PREFIX@zr_vm_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+        set_target_properties(ZR::native PROPERTIES IMPORTED_IMPLIB "${_zr_lib}" IMPORTED_LOCATION "${_zr_dll}")
+    else()
+        set_and_check(_zr_lib "${PACKAGE_PREFIX_DIR}/lib/@CMAKE_SHARED_LIBRARY_PREFIX@zr_vm_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+        set_target_properties(ZR::native PROPERTIES IMPORTED_LOCATION "${_zr_lib}")
+    endif()
+endif()
+
+function(zr_add_native_module name)
+    if(NOT name MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$" OR name MATCHES "^zr(\\.|$)")
+        message(FATAL_ERROR "Invalid plugin name or reserved zr namespace: ${name}")
+    endif()
+    if(NOT ARGN)
+        message(FATAL_ERROR "zr_add_native_module(${name}) requires plugin sources")
+    endif()
+    string(REGEX REPLACE "[^a-zA-Z0-9]" "_" stem "${name}")
+    add_library(${name} MODULE ${ARGN})
+    target_compile_features(${name} PRIVATE c_std_11)
+    target_link_libraries(${name} PRIVATE ZR::native)
+    target_compile_definitions(${name} PRIVATE ZR_PLUGIN_NAME="${name}")
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /experimental:c11atomics /utf-8)
+    endif()
+    set_target_properties(${name} PROPERTIES PREFIX "" OUTPUT_NAME "zrvm_native_${stem}"
+        SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}" WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    install(TARGETS ${name} LIBRARY DESTINATION native RUNTIME DESTINATION native)
+endfunction()

@@ -956,9 +956,17 @@ struct SZrObjectModule *native_registry_loader(SZrState *state, SZrString *modul
         lastError = registry->lastErrorMessage[0] != '\0' ? registry->lastErrorMessage : ZR_NULL;
         if (lastError != ZR_NULL) {
             ZrCore_GlobalState_SetModuleLoadDiagnostic(state->global,
-                                                       "loader=native-plugin result=descriptor-load-failed module='%s' error='%s'",
-                                                       nativeModuleName,
-                                                       lastError);
+                    "loader=native-plugin result=descriptor-load-failed module='%s' error='%s'", nativeModuleName, lastError);
+        } else if (strncmp(nativeModuleName, "zr.", 3) != 0) {
+            char stem[ZR_LIBRARY_MAX_PATH_LENGTH], exeDir[ZR_LIBRARY_MAX_PATH_LENGTH] = "<unavailable>";
+            const SZrLibrary_Project *project = ZrLibrary_Project_GetFromGlobal(state->global);
+            const char *projectDir = project && project->directory ? ZrCore_String_GetNativeString(project->directory) : "<no project>";
+            const char *extra = getenv("ZR_VM_NATIVE_PATH");
+            native_registry_sanitize_module_name(nativeModuleName, stem, sizeof(stem));
+            native_registry_get_executable_directory(exeDir,sizeof(exeDir));
+            native_registry_set_error(registry, ZR_LIB_NATIVE_REGISTRY_ERROR_LOAD,
+                    "loader=native-plugin result=not-found module='%s' expected='zrvm_native_%s%s' search='%s/native; %s/native; %s'",
+                    nativeModuleName, stem, native_registry_dynamic_library_extension(), projectDir, exeDir, extra ? extra : "");
         }
         return ZR_NULL;
     }

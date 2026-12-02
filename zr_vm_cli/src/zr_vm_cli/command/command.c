@@ -397,6 +397,10 @@ TZrBool ZrCli_Command_Parse(int argc,
             outCommand->helpVerb = argc == 3 ? argv[2] : NULL;
             outCommand->mode = ZR_CLI_MODE_HELP; return ZR_TRUE;
         }
+        if (!strcmp(verb, "new") && argc == 4 && !strcmp(argv[2], "--native-plugin") && argv[3][0] != '-') {
+            outCommand->nativePlugin = ZR_TRUE; outCommand->mode = ZR_CLI_MODE_NEW;
+            outCommand->projectPath = argv[3]; return ZR_TRUE;
+        }
         if (!strcmp(verb, "new") || !strcmp(verb, "fmt") || !strcmp(verb, "check")) {
             if (argc > 3 || (argc < 3 && strcmp(verb, "check")) || (argc == 3 && argv[2][0] == '-')) {
                 zr_cli_write_error(errorBuffer, errorBufferSize, "%s expects one path or project name", verb); return ZR_FALSE;
