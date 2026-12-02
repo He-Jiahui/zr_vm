@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "runtime/startup_probe.h"
 
 #include "command/command.h"
 #include "commands/test_command.h"
@@ -25,6 +26,7 @@ static int zr_cli_app_maybe_run_interactive_tail(const SZrCliCommand *command, i
 }
 
 int ZrCli_App_Run(int argc, char **argv) {
+    ZrCli_StartupProbe_Begin();
     SZrCliCommand command;
     TZrChar error[ZR_CLI_ERROR_BUFFER_LENGTH];
 
