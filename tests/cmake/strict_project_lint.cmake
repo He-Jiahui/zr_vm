@@ -35,12 +35,12 @@ check_lint(--lint 0 "" --require-strict-no-gc)
 file(APPEND "${leaf}" [=[
 fn unused(): int { if (false) { let bad = new Student(); } return 0; }
 ]=])
-check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error strict_no_gc_new")
+check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error\\[strict_no_gc_new\\]")
 file(WRITE "${leaf}" [=[
 pub fn leaf(): int { return 42; }
 fn unused(): int { let student = own Student(); let managed = intoGc(student); return 0; }
 ]=])
-check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error strict_no_gc_into_gc")
+check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error\\[strict_no_gc_into_gc\\]")
 file(REMOVE "${leaf}")
 file(WRITE "${TEST_WORK_DIR}/bin/leaf.zro" "unverified dependency binary")
 check_lint(lint 1 "StrictNoGC requires verifiable source for import.*leaf")

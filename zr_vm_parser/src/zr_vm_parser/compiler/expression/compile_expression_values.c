@@ -193,6 +193,17 @@ static void compile_identifier_report_hidden_name(SZrCompilerState *cs,
     ZrParser_Compiler_Error(cs, errorBuffer, location);
 }
 
+/* A single insertion, deletion, substitution or adjacent transposition. Avoid
+ * ambiguous guesses and quadratic allocation in error recovery. */
+static TZrBool identifier_near(const char *a, const char *b) {
+    size_t an=strlen(a), bn=strlen(b);
+    if (an<2 || bn<2 || an>128 || bn>128 || an>bn+1 || bn>an+1) return ZR_FALSE;
+    while (*a && *a==*b) {++a; ++b;}
+    if (an!=bn) return an>bn ? !strcmp(a+1,b) : !strcmp(a,b+1);
+    if (!*a) return ZR_FALSE;
+    return !strcmp(a+1,b+1) || (a[1] && a[0]==b[1] && a[1]==b[0] && !strcmp(a+2,b+2));
+}
+
 static void compile_identifier_report_unresolved_name(SZrCompilerState *cs,
                                                       SZrString *name,
                                                       SZrFileRange location) {
@@ -209,6 +220,19 @@ static void compile_identifier_report_unresolved_name(SZrCompilerState *cs,
         return;
     }
 
+    const char *candidate = NULL;
+    for (TZrSize i=cs->localVars.length;i>0;--i) {
+        const SZrFunctionLocalVariable *var=ZrCore_Array_Get(&cs->localVars,i-1);
+        if (!var || !var->name) continue;
+        const char *other=compile_identifier_name_text(var->name);
+        if (!other || !identifier_near(nameText,other)) continue;
+        if (candidate && strcmp(candidate,other)) { candidate=NULL; break; }
+        candidate=other;
+    }
+    if (candidate) {
+        snprintf(errorBuffer,sizeof(errorBuffer),"Identifier '%s' not found in current scope\nhelp: did you mean '%s'?",nameText,candidate);
+        ZrParser_Compiler_Error(cs,errorBuffer,location); return;
+    }
     snprintf(errorBuffer,
              sizeof(errorBuffer),
              "Identifier '%s' not found in current scope; only 'zr' is implicitly global",
