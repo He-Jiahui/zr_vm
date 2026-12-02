@@ -121,3 +121,9 @@ BUG: `SetSchedulerExecutionPolicy` 与 `SetIsolatedTransferQuota` 通过无成�
 BUG: 两个 `Shared` strong handle 并发执行最后两次 `release()` 时，先减到 1 的线程可能
 在另一个线程销毁 cell/mutex 后二次加锁，产生 use-after-free。普通 GC 丢弃 `Shared`
 包装对象也不会自动减少 native strong count；当前生命周期依赖显式 `release()`。
+
+## Memory model for scheduler users
+
+Treat `Shared<T>` as single-threaded unless access is wrapped in a synchronization primitive supported by the provider. Shared ownership alone provides neither an atomic read-modify-write nor a happens-before edge. For data protected by the same mutex, writes before unlock are visible after the next successful lock. Do not keep protected references after releasing the guard.
+
+Use a completed task’s result to observe its published completion value. Merely submitting a job or inspecting an unrelated task does not synchronize arbitrary mutable objects. `transfer` moves the resource: stop using the source owner after a successful transfer. Across isolated domains, only supported values may be cloned or transferred. A task handle does not grant cross-domain access to its producer’s heap. Attached workers share a heap; until the multi-mutator GC is verified, treat that mode as experimental and unsafe for production.
