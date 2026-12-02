@@ -831,6 +831,45 @@ static void check_boxed_receiver_after_scalar(TZrBool llvm) {
 static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
 static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
 
+#if defined(ZR_PLATFORM_UNIX)
+/* bump() changes seen through the caller's live slot. The caller must not keep
+ * reading an earlier scalar copy of it. */
+static const char *captured_scalar_source(void) {
+    return "var seen: int = 0;\n"
+           "fn bump(value: int): int { seen += 1; return value; }\n"
+           "var first: int = bump(3);\n"
+           "var second: int = bump(4);\n"
+           "return seen + first + second;\n";
+}
+#endif
+
+static void check_captured_scalar(TZrBool llvm) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
+#else
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    TZrInt64 expected;
+
+    TEST_ASSERT_NOT_NULL(state);
+    function = compile_source(state, captured_scalar_source());
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &expected));
+    TEST_ASSERT_EQUAL_INT64(9, expected);
+    ZrCore_Function_Free(state, function);
+    ZrTests_Runtime_State_Destroy(state);
+    if (!llvm) execute_source_backend(captured_scalar_source(), expected, ZR_AOT_BACKEND_KIND_C,
+            ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C, ZR_LIBRARY_EXECUTED_VIA_AOT_C,
+            "captured_scalar_c", "aot_c");
+    else execute_source_backend(captured_scalar_source(), expected, ZR_AOT_BACKEND_KIND_LLVM,
+            ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM, ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM,
+            "captured_scalar_llvm", "aot_llvm");
+#endif
+}
+
+static void test_aot_c_captured_scalar_matches_interpreter(void) { check_captured_scalar(ZR_FALSE); }
+static void test_aot_llvm_captured_scalar_matches_interpreter(void) { check_captured_scalar(ZR_TRUE); }
+
 /* T1 and r03 use typed v + const, whose LLVM lowering is outside U1. */
 static void test_aot_c_cached_call_preserves_receiver_independent_argument_liveness(void) {
 #if !defined(ZR_PLATFORM_UNIX)
@@ -939,6 +978,8 @@ int main(void) {
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
     RUN_TEST(test_c_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_llvm_boxed_receiver_after_scalar_matches_interpreter);
+    RUN_TEST(test_aot_c_captured_scalar_matches_interpreter);
+    RUN_TEST(test_aot_llvm_captured_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);
     RUN_TEST(test_aot_c_container_element_method_stops_at_receiver_redefinition);
     RUN_TEST(test_aot_llvm_container_element_method);
