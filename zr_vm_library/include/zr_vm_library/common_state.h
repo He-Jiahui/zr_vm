@@ -26,6 +26,9 @@ ZR_LIBRARY_API TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZ
  *  @note GlobalState_New 分配失败时当前实现可能在返回前解引用 NULL，见实现中的 BUG 标记。
  *  @note TODO: Attach 可因分配失败返回 false；需明确构造成功是否应保证 registry 就绪，或由后续调用重试挂接。
  */
+/* Allocator and context must remain valid until the last dependent global is freed. */
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(
+        TZrNativeString configFilePath, FZrAllocator allocator, TZrPtr context);
 ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath);
 
 ZR_LIBRARY_API void ZrLibrary_CommonState_CommonGlobalState_Free(SZrGlobalState *globalState);
