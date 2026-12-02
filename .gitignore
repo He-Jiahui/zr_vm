@@ -129,8 +129,9 @@ compile_commands.json
 /tests/benchmarks/dotnet_runner/obj/
 /tests/benchmarks/dotnet_runner/build/
 /*.plist
-/*.zri
-/*.zro
+*.zri
+*.zro
+.zrcache/
 /*.zrs
 
 # Transient editor/script output and Python test caches
