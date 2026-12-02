@@ -2420,6 +2420,10 @@
       "reason": "legacyOrMigrationFixture"
     },
     {
+      "file": "tests/fixtures/bytecode_compat/string-build-v47.zro",
+      "reason": "binaryArtifact"
+    },
+    {
       "file": "tests/fixtures/invalid_bytecode/invalid-signature.zro",
       "reason": "binaryArtifact"
     },
