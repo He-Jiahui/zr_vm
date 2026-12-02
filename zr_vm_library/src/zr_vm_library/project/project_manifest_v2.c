@@ -1,5 +1,6 @@
 #include "project/project_manifest_v2.h"
 
+#include "zr_vm_common/zr_version_info.h"
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -50,6 +51,7 @@ EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *man
                                                                       TZrUInt32 *outManifestVersion) {
     cJSON *entry;
     cJSON *strict = ZR_NULL;
+    TZrBool hasLanguage = ZR_FALSE;
     TZrBool hasVersion = ZR_FALSE;
     TZrUInt32 version = 0u;
     if (!library_project_manifest_validate_version(manifestJson, &version) ||
@@ -62,6 +64,10 @@ EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *man
                 return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
             }
             hasVersion = ZR_TRUE;
+        } else if (strcmp(entry->string, "languageVersion") == 0) {
+            if (hasLanguage || !cJSON_IsString(entry) || strcmp(entry->valuestring, ZR_LANGUAGE_VERSION) != 0)
+                return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
+            hasLanguage = ZR_TRUE;
         } else if (strcmp(entry->string, "StrictNoGC") == 0) {
             if (strict != ZR_NULL || !cJSON_IsBool(entry)) {
                 return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
