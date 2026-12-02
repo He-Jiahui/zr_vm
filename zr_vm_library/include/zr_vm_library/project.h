@@ -307,6 +307,14 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;
 
+/* Fingerprint the manifest text given to the project parser. */
+static inline TZrUInt64 ZrLibrary_Project_HashManifest(const char *text) {
+    TZrUInt64 hash = UINT64_C(14695981039346656037);
+    for (const unsigned char *b = (const unsigned char *)text; *b; ++b)
+        hash = (hash ^ *b) * UINT64_C(1099511628211);
+    return hash;
+}
+
 /** Read the manifest envelope without creating a VM. StrictNoGC requires v3. */
 ZR_LIBRARY_API EZrLibrary_ProjectMemoryPolicy ZrLibrary_Project_InspectMemoryPolicy(const TZrChar *manifest);
 ZR_LIBRARY_API EZrLibrary_ProjectMemoryPolicy ZrLibrary_Project_InspectFileMemoryPolicy(TZrNativeString path);

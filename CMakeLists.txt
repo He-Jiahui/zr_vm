@@ -160,6 +160,7 @@ else ()
     message(STATUS "Skipping zr_vm_lib_thread: BUILD_THREAD_LIB is OFF")
 endif ()
 
+include(zr_vm_cli/cmake/cache_target.cmake)
 if (BUILD_LANGUAGE_SERVER)
     add_subdirectory("zr_vm_language_server")
 else ()

@@ -6,7 +6,7 @@ ZR 是面向模块化应用、原生互操作与多后端执行的静态语言�
 
 ## Learn
 
-Run `zr hello.zr` to start a script or `zr new demo` to create a project. The [Tour of ZR](examples/tour/README.md) takes you from values and functions to tasks and a local package. The [Chinese guide](docs/wiki/language-guide.md) remains available.
+Run `zr hello.zr` to start a script or `zr new demo` to create a project. The [Tour of ZR](examples/tour/README.md) takes you from values and functions to tasks and a local package. 中文读者可从[八站入门](examples/tour/README.zh-CN.md)开始，或查阅[语言指南](docs/wiki/language-guide.md)。
 
 ## Reference and internals
 

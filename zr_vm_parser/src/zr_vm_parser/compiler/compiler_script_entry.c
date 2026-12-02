@@ -120,9 +120,9 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
         return ZR_TRUE;
     const char *key = ZrCore_String_GetNativeString(moduleKey);
     size_t len = strlen(key);
-    if (len > (SIZE_MAX - 200) / 2)
+    if (len > (SIZE_MAX - 200) / 4)
         return ZR_FALSE;
-    char *source = malloc(2 * len + 200);
+    char *source = malloc(4 * len + 200);
     if (!source)
         return ZR_FALSE;
     char *dst = source;
@@ -130,13 +130,12 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
     memcpy(dst, prefix, strlen(prefix));
     dst += strlen(prefix);
     for (size_t i = 0; i < len; i++) {
-        if ((unsigned char) key[i] < 32 || key[i] == '$') {
-            free(source);
-            return ZR_FALSE;
-        }
-        if (key[i] == '"' || key[i] == '\\')
-            *dst++ = '\\';
-        *dst++ = key[i];
+        /* Module keys are data. A numeric escape preserves even a literal '$',
+         * quote, or line break without introducing syntax into the guard. */
+        static const char hex[] = "0123456789abcdef";
+        unsigned char byte = (unsigned char)key[i];
+        *dst++ = '\\'; *dst++ = 'x';
+        *dst++ = hex[byte >> 4]; *dst++ = hex[byte & 15];
     }
     strcpy(dst, main ? "\")) { import(\"zr.system.process\")._mainResult(main()); }"
                      : "\")) { import(\"zr.system.process\")._mainResult(0); }");
