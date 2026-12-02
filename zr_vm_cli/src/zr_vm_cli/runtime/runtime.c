@@ -896,12 +896,14 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
         return ZR_FALSE;
     }
 
+#ifdef ZR_CLI_STANDALONE_RUN
     ZrCli_StartupProbe_Attach(outPrepared->global);
     const char *disabled = getenv("ZR_VM_NO_CACHE");
     if (!bootstrap && !command->noCache && !(disabled && !strcmp(disabled,"1")) &&
         command->executionMode == ZR_CLI_EXECUTION_MODE_INTERP && !command->debugEnabled &&
         !command->coverageEnabled && !command->profileEnabled && !command->dumpBytecodeEnabled)
         ZrCli_CacheAttach(outPrepared->global);
+#endif
     state = outPrepared->global->mainThreadState;
     zr_cli_runtime_trace("state=%p", (void *)state);
     if (!ZrCli_ProjectContext_FromGlobal(&outPrepared->project, outPrepared->global, command->projectPath)) {

@@ -121,3 +121,5 @@ add_custom_command(OUTPUT "${zr_cache_header}"
 add_custom_target(zr_vm_cli_cache_identity DEPENDS "${zr_cache_header}")
 add_dependencies(${zr_curr_module_exec} zr_vm_cli_cache_identity)
 target_include_directories(${zr_curr_module_exec} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>")
+
+target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_STANDALONE_RUN=1)
