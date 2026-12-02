@@ -4441,7 +4441,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         semanticCallSupported = ZR_FALSE;
                     }
                     if (!semanticCallSupported) {
-                        if (getenv("ZR_TRACE_DYNAMIC_CALL_SLOT")) fprintf(stderr, "call-site rejected before semantic lowering at line %u\n", (unsigned)member->location.start.line);
+                        compiler_semantic_ir_forget_unrecorded_result(
+                                cs, callResultSlot, semanticResultType);
                         if (cs->preSemanticIrCfgActive &&
                             !compiler_semantic_cfg_abandon(cs)) {
                             ZrParser_Compiler_Error(
