@@ -112,6 +112,7 @@ typedef enum EZrLibrary_ProjectDependencyPackageArtifactKind {
 
 /** @brief 已解析依赖包；原始数组和已打开的 ZRM 由 Project_Free 统一回收。 */
 typedef struct SZrLibrary_ProjectDependencyPackage {
+    struct cJSON *sourceExports; /* Owned immutable source-package export table. */
     EZrLibrary_ProjectDependencyPackageArtifactKind artifactKind;
     SZrString *name;
     SZrString *assemblyName;

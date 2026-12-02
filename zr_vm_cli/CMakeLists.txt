@@ -5,7 +5,13 @@ zr_declare_executable(${zr_curr_module_name} ON)
 
 set(zr_curr_module_exec ${zr_curr_module_name}_executable)
 
-target_include_directories(${zr_curr_module_exec} PRIVATE
+set(zr_pkg_script "${CMAKE_SOURCE_DIR}/scripts/packages/zr_package.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${zr_pkg_script}")
+file(READ "${zr_pkg_script}" zr_pkg_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," zr_pkg_bytes "${zr_pkg_hex}")
+string(REPLACE "0x0a," "0x0a,\n" zr_pkg_bytes "${zr_pkg_bytes}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/zr_package_bytes.h" "static const unsigned char zr_package_bytes[] = {${zr_pkg_bytes}};\n")
+target_include_directories(${zr_curr_module_exec} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
