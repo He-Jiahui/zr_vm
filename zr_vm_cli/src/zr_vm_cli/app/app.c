@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "runtime/startup_probe.h"
 
 #include "command/command.h"
 #include "commands/test_command.h"
@@ -72,6 +73,7 @@ static const char *verb_usage(const char *verb) {
 }
 
 int ZrCli_App_Run(int argc, char **argv) {
+    ZrCli_StartupProbe_Begin();
     SZrCliCommand command;
     char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
     TZrChar error[ZR_CLI_ERROR_BUFFER_LENGTH];

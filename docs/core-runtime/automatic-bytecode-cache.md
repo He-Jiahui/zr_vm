@@ -1,0 +1,24 @@
+# Ordinary-run cache contract
+
+An explicit build owns `bin/`; a normal run owns only disposable cache entries. Tier 1 stores interpreter bytecode. Tier 2 stores machine code and is disabled by default; a hit in either cache must never request full AOT or create publication artifacts.
+
+## Identity
+
+A module record is scoped to the absolute project, canonical module path and producer tag (`zr<version>-f<format>-<build-id>-<os>-<arch>-<configuration>`). Names are hints; validate the complete identity and artifact before loading it. Serialize variable-length fields with length prefixes, sort dependency identities by canonical key, and include the fingerprint scheme version. Missing identity evidence means a miss.
+
+| Component | Inputs that invalidate a record |
+| --- | --- |
+| Source | Hash of the exact source bytes given to the compiler. File timestamps are insufficient. |
+| Producer | Full compiler build ID, VM version, bytecode format, architecture, endianness and build configuration. |
+| Options | Debug info, typing, memory policy, AOT policy, source roots, module aliases and locked dependency pins. Skip StrictNoGC. |
+| Imports | Canonical identity and public interface hash for every dependency; validate against the current dependency before reuse. Include compile-time inputs that can change emitted bytecode. |
+| Native providers | Module name and version, plugin and runtime ABI, and public contract hash. |
+| Native tier only | C compiler path and version, target triple, AOT ABI, runtime library hash and compilation options. |
+
+Write after a successful compile. Publish `.zro` atomically; if the fingerprint is in a separate record it must identify the exact artifact bytes. Concurrent writers may race, but a reader must treat a mismatched pair as a miss. Corruption, unsupported format and write failures fall back to normal compilation while source exists. A user compile error remains an error. A binary-only deployment cannot recover from a corrupt sole artifact. Do not compile inline code, REPL submissions or unsaved documents into this cache. Language server consumers are read-only.
+
+Prefer `<project>/.zrcache/<tag>/<module-path>.zro`. Mark the root with `.gitignore` (`*`) and `CACHEDIR.TAG`. If the project root is unwritable, key the platform user-cache fallback by absolute project identity. Respect `ZR_VM_CACHE_DIR`, `ZR_VM_NO_CACHE=1` and `--no-cache`. `cache clean` and eviction must touch only owned cache entries. A cache is disposable, not a trust boundary.
+
+## Measurement
+
+Run `python3 scripts/measure_compile_startup.py /absolute/path/to/zr_vm_cli` on the acceptance host. Each sample starts a fresh interpreter with the cache disabled. The denominator starts inside the CLI before argument parsing and ends when the entry compile returns; it excludes OS process launch and execution of the benchmark body. The numerator is wall time inside the outer entry compiler, including nested work, counted once. Imports first compiled during execution are outside both intervals. Store raw samples and medians with the commit, build configuration and host. No speedup is claimed without a measurement.

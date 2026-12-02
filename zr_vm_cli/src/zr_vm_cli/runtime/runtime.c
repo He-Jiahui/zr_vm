@@ -1,4 +1,5 @@
 #include "runtime/runtime.h"
+#include "runtime/startup_probe.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -894,6 +895,7 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
         return ZR_FALSE;
     }
 
+    ZrCli_StartupProbe_Attach(outPrepared->global);
     state = outPrepared->global->mainThreadState;
     zr_cli_runtime_trace("state=%p", (void *)state);
     if (!ZrCli_ProjectContext_FromGlobal(&outPrepared->project, outPrepared->global, command->projectPath)) {
