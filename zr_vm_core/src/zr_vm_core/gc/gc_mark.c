@@ -1424,7 +1424,6 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
     /* Root leases can update registry indices on any object, including interned
      * keys, while attached mutators run between collection phases. */
     mutationLocked = exclusive ? ZR_FALSE : ZrCore_GcDomain_SharedMutationBegin(state);
-    if (!exclusive && !mutationLocked) return;
     if (global->garbageCollector->concurrentMajorActive) {
         global->garbageCollector->statsSnapshot.concurrentBarrierCount++;
     }
