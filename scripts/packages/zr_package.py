@@ -130,6 +130,7 @@ def package(decl, root, cache, active, known, expected=None, key=None, git_root=
         if provider=='git': source,exact=git_tree(decl['git'],tmp); git_root=source.parent
         else: source=local_source(decl['path'],root); exact=decl['path']
         cfg=load(source); name='@'+str(cfg.get('name','')).lstrip('@'); version=cfg.get('version','0.0.0')
+        if cfg.get('buildDependencies'): raise PackageError(f'{name}: buildDependencies are not supported by source package installation')
         if not re.fullmatch(r'@[A-Za-z_][A-Za-z0-9_]*',name) or not re.fullmatch(r'\d+\.\d+\.\d+(?:-[\w.-]+)?',version): raise PackageError(f'invalid package identity: {name} {version}')
         if key and key!=name: raise PackageError(f'{key}: resolved to {name}')
         if name in active: raise PackageError('dependency cycle: '+' -> '.join([*active,name]))
@@ -230,6 +231,10 @@ def operate(argv,root,project,lockpath,cache,journal):
         spec=argv[1];provider='git' if spec.startswith(('https://','file://')) else 'path'
         decl={provider:spec if provider=='git' else os.path.relpath(local_source(spec,root),root).replace(os.sep,'/')}
         name,pin,exact=package(decl,root,cache,[],known)
+        # A successful add must leave a lock that install can replay as one graph.
+        for other, existing in sorted(deps.items()):
+            if other != name:
+                package(existing,root,cache,[],known,expected=pins[other],key=other)
         deps[name]={'version':pin['version'],provider:exact};pins[name]=pin
         write(journal,{'old':{'project':snapshot(project),'lock':snapshot(lockpath)},'project':cfg,'lock':lock});replay(project,lockpath,journal)
     print(f'{len(deps)} direct dependencies installed');return 0

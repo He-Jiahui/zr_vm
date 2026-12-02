@@ -48,4 +48,28 @@ class PackageWorkflow(unittest.TestCase):
         lib=self.library('changed');self.command('add',str(lib));file=next((self.app/'.zr/deps').glob('*/contents/src/index.zr'))
         file.write_text('return 0;');self.assertIn('differ',self.command('install',fail=True).stderr)
 
+    def test_add_checks_conflicts_across_direct_dependencies(self):
+        leaf = self.library('leaf')
+        fork = self.root/'fork'
+        shutil.copytree(leaf, fork)
+        (fork/'src/index.zr').write_text('return 99;')
+        first = self.library('first', {'@leaf': {'path': '../leaf'}})
+        second = self.library('second', {'@leaf': {'path': '../fork'}})
+        self.command('add', str(first))
+        files = [self.app/'app.zrp', self.app/'zr.lock']
+        before = [f.read_bytes() for f in files]
+        self.assertIn('conflicting content', self.command('add', str(second), fail=True).stderr)
+        self.assertEqual([f.read_bytes() for f in files], before)
+        shutil.rmtree(self.app/'.zr'); self.command('install')
+        shutil.copyfile(leaf/'src/index.zr', fork/'src/index.zr')
+        self.command('add', str(second)); self.command('install')
+
+    def test_rejects_build_dependencies_in_fetched_packages(self):
+        dep = self.library('dep')
+        manifest = dep/'dep.zrp'
+        cfg = json.loads(manifest.read_text()); cfg['buildDependencies'] = {'@tool': {'path': '../tool'}}
+        manifest.write_text(json.dumps(cfg))
+        self.assertIn('buildDependencies', self.command('add', str(dep), fail=True).stderr)
+        self.assertFalse((self.app/'zr.lock').exists())
+
 if __name__=='__main__':unittest.main()
