@@ -450,14 +450,8 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_f64_div_scalar_local(
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_mixed_f64_div_scalar_local */\n"
-            "        if (%s%u == (TZrFloat64)0.0) {\n"
-            "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
             "        zr_aot_f%u = %s%u / %s%u;\n"
             "    }\n",
-            rightPrefix,
-            (unsigned)rightSlot,
             (unsigned)destinationSlot,
             leftPrefix,
             (unsigned)leftSlot,
@@ -508,8 +502,7 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_f64_mod_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_mixed_f64_mod_scalar_local */\n"
             "        if (%s%u == (TZrFloat64)0.0) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
             "        zr_aot_f%u = fmod(%s%u, %s%u);\n"
             "    }\n",
@@ -692,8 +685,7 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_div_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_i64_div_scalar_local */\n"
             "        if (zr_aot_s%u == (TZrInt64)0) {\n"
-            "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
             "        }\n"
             "        zr_aot_s%u = zr_aot_s%u / zr_aot_s%u;\n"
             "    }\n",
@@ -732,8 +724,7 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_mod_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_i64_mod_scalar_local */\n"
             "        if (zr_aot_s%u == (TZrInt64)0) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
             "        zr_aot_s%u = zr_aot_s%u %% zr_aot_s%u;\n"
             "    }\n",
@@ -770,8 +761,7 @@ static TZrBool backend_aot_c_write_generic_numeric_u64_div_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_u64_div_scalar_local */\n"
             "        if (zr_aot_u%u == (TZrUInt64)0u) {\n"
-            "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
             "        }\n"
             "        zr_aot_u%u = zr_aot_u%u / zr_aot_u%u;\n"
             "    }\n",
@@ -808,8 +798,7 @@ static TZrBool backend_aot_c_write_generic_numeric_u64_mod_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_u64_mod_scalar_local */\n"
             "        if (zr_aot_u%u == (TZrUInt64)0u) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
             "        zr_aot_u%u = zr_aot_u%u %% zr_aot_u%u;\n"
             "    }\n",
@@ -846,8 +835,7 @@ static TZrBool backend_aot_c_write_generic_numeric_f64_mod_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_f64_mod_scalar_local */\n"
             "        if (zr_aot_f%u == (TZrFloat64)0.0) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
             "        zr_aot_f%u = fmod(zr_aot_f%u, zr_aot_f%u);\n"
             "    }\n",
@@ -884,8 +872,7 @@ static TZrBool backend_aot_c_write_generic_numeric_f64_div_scalar_local(
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_f64_div_scalar_local */\n"
             "        if (zr_aot_f%u == (TZrFloat64)0.0) {\n"
-            "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
             "        }\n"
             "        zr_aot_f%u = zr_aot_f%u / zr_aot_f%u;\n"
             "    }\n",

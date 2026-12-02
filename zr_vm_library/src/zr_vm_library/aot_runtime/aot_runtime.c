@@ -9414,6 +9414,28 @@ TZrBool ZrLibrary_AotRuntime_Throw(SZrState *state,
     return aot_runtime_frame_resume_index(frame, callInfo, outResumeInstructionIndex);
 }
 
+TZrBool ZrLibrary_AotRuntime_RaiseArithmeticFault(struct SZrState *state, ZrAotGeneratedFrame *frame,
+                                                  EZrAotArithmeticFault kind, TZrUInt32 *outResumeInstructionIndex) {
+    static const char *const messages[] = {NULL, "divide by zero", "modulo by zero", "signed integer addition overflow",
+        "signed integer subtraction overflow", "signed integer multiplication overflow", "signed integer division overflow"};
+    if (!state || !outResumeInstructionIndex || (unsigned)kind >= sizeof(messages)/sizeof(messages[0]) || !messages[kind])
+        return ZR_FALSE;
+    *outResumeInstructionIndex = ZR_AOT_RUNTIME_RESUME_FALLTHROUGH;
+    SZrCallInfo *callInfo = frame && frame->callInfo ? frame->callInfo : state->callInfoList;
+    if (!callInfo) return ZR_FALSE;
+    execution_clear_pending_control(state);
+    if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", messages[kind], callInfo) &&
+        !ZrCore_Exception_NormalizeStatus(state, ZR_THREAD_STATUS_RUNTIME_ERROR))
+        return ZR_FALSE;
+    if (!execution_unwind_exception_to_handler(state, &callInfo)) {
+        ZrCore_Exception_Throw(state, state->currentExceptionStatus);
+        return ZR_FALSE;
+    }
+    if (!frame || callInfo != frame->callInfo || !aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo))
+        return ZR_FALSE;
+    return aot_runtime_frame_resume_index(frame, callInfo, outResumeInstructionIndex);
+}
+
 TZrBool ZrLibrary_AotRuntime_RequireNonNull(SZrState *state,
                                             ZrAotGeneratedFrame *frame,
                                             TZrUInt32 sourceSlot,

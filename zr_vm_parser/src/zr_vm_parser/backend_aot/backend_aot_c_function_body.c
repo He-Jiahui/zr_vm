@@ -546,6 +546,10 @@ void backend_aot_write_c_function_body(FILE *file,
             needsFrameCleanup ||
             backend_aot_c_value_semir_needs_skip_drop_slot(module, functionIr));
 
+    /* A local label can resume this function only. The runtime returns false
+     * to the existing failure epilogue when the handler belongs to a caller. */
+    fprintf(file, "#define ZR_AOT_ARITH_FAULT(kind) do { ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_RaiseArithmeticFault(state, %s, kind, &zr_aot_next_instruction)); goto zr_aot_fn_%u_dispatch; } while (0)\n",
+            includeFrameDescriptor ? "&frame" : "ZR_NULL", (unsigned)entry->flatIndex);
     fprintf(file, "static TZrInt64 zr_aot_fn_%u(struct SZrState *state) {\n", (unsigned)entry->flatIndex);
     if (includeFrameDescriptor) {
         fprintf(file, "    ZrAotGeneratedFrame frame = {0};\n");
@@ -2888,6 +2892,6 @@ void backend_aot_write_c_function_body(FILE *file,
         backend_aot_write_c_frame_root_cleanup(file);
     }
     fprintf(file, "    return zr_aot_return_value;\n");
-    fprintf(file, "}\n");
+    fprintf(file, "}\n#undef ZR_AOT_ARITH_FAULT\n");
     backend_aot_release_callable_slot_function_indices(state, entry->function, callableSlotFunctionIndices);
 }

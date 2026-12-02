@@ -2250,6 +2250,10 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_Throw(struct SZrState *state,
                                                   TZrUInt32 sourceSlot,
                                                   TZrUInt32 *outResumeInstructionIndex);
 
+/* Resume the matching generated handler or unwind to the caller. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_RaiseArithmeticFault(struct SZrState *state, ZrAotGeneratedFrame *frame,
+                                                  EZrAotArithmeticFault kind, TZrUInt32 *outResumeInstructionIndex);
+
 /** @brief 为直接访问的 null receiver 建 NullReferenceError 并进入 handler。
  * @note 非 null 正常返回且索引保持 fallthrough；跨帧展开不能继续旧帧。
  */

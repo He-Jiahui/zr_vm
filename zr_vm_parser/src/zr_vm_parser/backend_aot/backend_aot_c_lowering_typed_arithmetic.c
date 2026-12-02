@@ -63,15 +63,13 @@ static void backend_aot_write_c_direct_integer_zero_guard(FILE *file,
     if (zeroGuard == ZR_AOT_TYPED_ARITHMETIC_ZERO_GUARD_DIVIDE) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(%s == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
                 "        }\n",
                 rightValueText);
     } else if (zeroGuard == ZR_AOT_TYPED_ARITHMETIC_ZERO_GUARD_MODULO) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(%s == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                 "        }\n",
                 rightValueText);
     }
@@ -398,13 +396,8 @@ static void backend_aot_write_c_direct_float_binary(FILE *file,
             (unsigned)destinationSlot,
             (unsigned)leftSlot,
             (unsigned)rightSlot);
-    if (checkDivideByZero) {
-        fprintf(file,
-                "        if (ZR_UNLIKELY(zr_aot_right_scalar == 0.0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
-                "        }\n");
-    }
+    /* Floating division follows IEEE infinity/NaN semantics. */
+    ZR_UNUSED_PARAMETER(checkDivideByZero);
     fprintf(file,
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeDouble,\n"

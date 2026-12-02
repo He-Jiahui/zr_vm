@@ -828,6 +828,17 @@ static void check_boxed_receiver_after_scalar(TZrBool llvm) {
 #endif
 }
 
+static void test_generated_signed_zero_modulo_runs_catch_and_finally(void) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
+#else
+    const char *source = "fn probe(x: int, y: int): int { var n: int = 0; "
+        "try { n = x % y; } catch (e) { n = 700; } finally { n += 77; } return n; } return probe(5, 0);";
+    execute_source_backend(source, 777, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                           ZR_LIBRARY_EXECUTED_VIA_AOT_C, "aot_c_catch_modulo", "aot_c");
+#endif
+}
+
 static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
 static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
 
@@ -937,6 +948,7 @@ static void test_aot_llvm_container_element_spread_method(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
+    RUN_TEST(test_generated_signed_zero_modulo_runs_catch_and_finally);
     RUN_TEST(test_c_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_llvm_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);

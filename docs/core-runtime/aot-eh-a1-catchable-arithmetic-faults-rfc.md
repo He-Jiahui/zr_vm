@@ -149,3 +149,9 @@ uses (`ZrLibrary_AotRuntime_RequireNonNull`, `aot_runtime.c:9421`):
   language.
 - **`setjmp` inside every generated frame.** The per-call cost is too high, and
   it duplicates the existing resume-index machinery.
+
+## Initial runtime and generated C implementation
+
+AOT ABI 19 introduces `RaiseArithmeticFault`. It selects a stable arithmetic error message, installs the VM exception, and returns the matching instruction index for a handler in the current frame. When a caller owns the handler, the faulting function must leave through the existing generated failure epilogue. With no handler the exception propagates to the host. Generated C integer zero-divisor guards now use the resume path; a shared-library regression requires the catch and finally side effects to produce `777`. Floating division uses IEEE results.
+
+The ABI entry is declared in the LLVM prelude. Routing all checked overflow forms and LLVM arithmetic through it, cross-frame regression evidence, and a zero-delta sweep are outstanding; this is not backend exception parity yet.

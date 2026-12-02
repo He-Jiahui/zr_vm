@@ -68,14 +68,12 @@ static void backend_aot_write_c_direct_signed_load_const_zero_guard(FILE *file,
     if (zeroGuard == ZR_AOT_SIGNED_LOAD_CONST_ZERO_GUARD_DIVIDE) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(zr_aot_right_literal == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
                 "        }\n");
     } else if (zeroGuard == ZR_AOT_SIGNED_LOAD_CONST_ZERO_GUARD_MODULO) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(zr_aot_right_literal == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                 "        }\n"
                 "        if (ZR_UNLIKELY(zr_aot_right_literal < 0)) {\n"
                 "            zr_aot_right_literal = -zr_aot_right_literal;\n"

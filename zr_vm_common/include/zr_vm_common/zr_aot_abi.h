@@ -15,8 +15,16 @@ struct SZrAotGcRootMap;
 struct SZrTypeLayout;
 
 /** @brief AOT 描述符的精确匹配版本，加载器据此拒绝不兼容的动态库。 */
-/* v18 adds the runtime optional receiver call convention. */
-#define ZR_VM_AOT_ABI_VERSION 18u
+/* v19 adds a resumable arithmetic fault entry for generated code. */
+#define ZR_VM_AOT_ABI_VERSION 19u
+typedef enum EZrAotArithmeticFault {
+    ZR_AOT_ARITHMETIC_DIVIDE_ZERO = 1,
+    ZR_AOT_ARITHMETIC_MODULO_ZERO,
+    ZR_AOT_ARITHMETIC_ADD_OVERFLOW,
+    ZR_AOT_ARITHMETIC_SUB_OVERFLOW,
+    ZR_AOT_ARITHMETIC_MUL_OVERFLOW,
+    ZR_AOT_ARITHMETIC_DIV_OVERFLOW
+} EZrAotArithmeticFault;
 
 /** @brief 产物后端身份；加载器用它核对请求的是 C 还是 LLVM 动态库。 */
 typedef enum EZrAotBackendKind {
