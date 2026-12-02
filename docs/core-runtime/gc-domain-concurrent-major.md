@@ -82,3 +82,9 @@ from thread names, diagnostic text or payload shape.
 - Compaction remains a short domain-local pause and is controlled by an explicit byte budget.
 - Scheduler policy and domain topology remain Syntax 12 work. Runtime telemetry is an input to
   that policy, not an implicit scheduler.
+
+## Pause contract for hosts
+
+Incremental mode advances mark and sweep across steps. Each step that changes the heap under the collector stops mutators for that step. Generational mode normally collects the young generation during a domain pause. Major collection starts with a stop-the-world preparation and root snapshot; mark slices can then run between mutator operations under the domain mutation lock. The final atomic remark, sweep, finalizers, and any selected compaction run synchronously. A forced full collection is also synchronous.
+
+`maxObjects` limits gray objects popped per mark slice. It does not bound scanning one large object. `pauseBudgetUs` influences scheduling and compaction decisions; `remarkBudgetUs` is not a deadline that interrupts finalization or sweep. Heap limits and allocation debt determine when work is requested, not a maximum pause time. Measure actual pauses, including time spent waiting for native workers, for the application and host under consideration. No percentile or worst-case latency guarantee has been set.

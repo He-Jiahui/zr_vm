@@ -105,6 +105,9 @@ static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) 
             g_state,
             ZR_CAST_RAW_OBJECT_AS_SUPER(localObject),
             ZR_CAST_RAW_OBJECT_AS_SUPER(otherObject)));
+    /* Test a black-to-white edge during marking. An idle collector must not
+     * enqueue gray work that the next cycle will discard. */
+    g_state->global->garbageCollector->gcRunningStatus = ZR_GARBAGE_COLLECT_RUNNING_STATUS_FLAG_PROPAGATION;
     ZR_GC_SET_REFERENCED(ZR_CAST_RAW_OBJECT_AS_SUPER(localObject));
     ZrCore_Value_InitAsRawObject(
             g_state, &localValue, ZR_CAST_RAW_OBJECT_AS_SUPER(localTarget));

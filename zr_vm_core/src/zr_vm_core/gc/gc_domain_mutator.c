@@ -767,9 +767,10 @@ TZrBool ZrCore_GcDomain_NativeEnter(
     domain = state->gcDomain;
     ZrCore_GcDomain_Lock(domain);
     record = gc_domain_find_mutator_locked(domain, state);
-    /* BUG: critical 原生层内嵌套 NativeEnter 遇到 pauseRequested 时先在入口边界等待；
-     * collector 同时把该 NO_SAFEPOINT_CRITICAL 记录当作阻塞者，只能等到暂停超时。 */
-    record = gc_domain_wait_for_entry_boundary_locked(domain, state, record);
+    /* A critical callback already blocks the pause. It must be able to finish
+     * a same-mode nested call and leave; waiting here deadlocks both sides. */
+    if (!record || !record->nativeDepth || record->nativeMode != ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL)
+        record = gc_domain_wait_for_entry_boundary_locked(domain, state, record);
     if (record == ZR_NULL ||
         (ZR_UNLIKELY(state->executionBudget != ZR_NULL) && !ZrCore_ExecutionBudget_Poll(state, ZR_FALSE))) {
         ZrCore_GcDomain_Unlock(domain);
@@ -959,12 +960,8 @@ TZrBool ZrCore_GcDomain_StopTheWorldBegin(
                 outDiagnostic->blockingMutatorId = blocker->mutatorId;
                 outDiagnostic->blockingNativeMode = blocker->nativeMode;
                 outDiagnostic->blockingState = blocker->state;
-                /* BUG: blocker 仍运行时会无协调锁地改写 callInfoList；跨线程读取
-                 * 形成数据竞争，且返回的帧指针可能在调用方使用前失效。 */
-                outDiagnostic->blockingNativeFrame =
-                        blocker->state != ZR_NULL
-                                ? blocker->state->callInfoList
-                                : ZR_NULL;
+                /* A running thread's mutable frame chain is not a snapshot. */
+                outDiagnostic->blockingNativeFrame = ZR_NULL;
             }
             gc_domain_set_pause_requested(domain, ZR_FALSE);
             domain->collectorState = ZR_NULL;

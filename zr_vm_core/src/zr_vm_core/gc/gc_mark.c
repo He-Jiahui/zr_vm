@@ -1414,7 +1414,7 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
         return;
     }
     TZrBool exclusive = ZrCore_GcDomain_TryExclusiveMutation(state->gcDomain);
-    if (exclusive && valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
+    if (exclusive && !global->garbageCollector->concurrentMajorActive && valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
         !(garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) &&
         ((!ZrCore_GarbageCollector_IsInvariant(global) && !ZrCore_GarbageCollector_IsSweeping(global)) ||
          !garbage_collector_object_is_barrier_source_live(object) || !ZrCore_RawObject_IsMarkInited(valueObject))) {
