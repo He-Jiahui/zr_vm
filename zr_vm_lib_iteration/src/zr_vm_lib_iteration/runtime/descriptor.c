@@ -1,6 +1,9 @@
 #include "zr_vm_lib_iteration/module.h"
 
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/exception.h"
+#include "zr_vm_core/debug.h"
+#include "adaptors.inc"
 
 /**
  * ## Summary
@@ -127,6 +130,7 @@ static const ZrLibMethodDescriptor g_async_iterator_methods[] = {
  * @ref ZrParser_EnumeratorBinding_ResolveElementType; native_binding_metadata.c::native_registry_add_type.
  */
 static const ZrLibTypeDescriptor g_iteration_types[] = {
+        ZR_LIB_TYPE_DESCRIPTOR_PROTOCOL_INIT("AdapterCursor",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,ad_fields,1,ad_methods,2,NULL,0,"Lazy single-pass cursor",NULL,NULL,0,NULL,0,NULL,ZR_FALSE,ZR_FALSE,NULL,NULL,0,ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE)|ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERATOR)),
         ZR_LIB_TYPE_DESCRIPTOR_PROTOCOL_INIT("Iterable", ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE,
                                              ZR_NULL, 0, g_iterable_methods, ZR_ARRAY_COUNT(g_iterable_methods),
                                              ZR_NULL, 0, "Repeatable synchronous iteration capability.",
@@ -175,8 +179,8 @@ static const ZrLibModuleDescriptor g_iteration_module_descriptor = {
         .moduleName = "zr.iteration",
         .constants = ZR_NULL,
         .constantCount = 0,
-        .functions = ZR_NULL,
-        .functionCount = 0,
+        .functions = ad_functions,
+        .functionCount = ZR_ARRAY_COUNT(ad_functions),
         .types = g_iteration_types,
         .typeCount = ZR_ARRAY_COUNT(g_iteration_types),
         .typeHints = ZR_NULL,
@@ -190,7 +194,7 @@ static const ZrLibModuleDescriptor g_iteration_module_descriptor = {
         .requiredCapabilities = 0,
         .onMaterialize = ZR_NULL,
         .providerPhase = ZR_LIBRARY_PROVIDER_PHASE_RUNTIME,
-        .publicContractHash = "zr.iteration:v1:canonical-iterator-protocols",
+        .publicContractHash = "zr.iteration:v2:cursor-adaptors",
 };
 
 /**
