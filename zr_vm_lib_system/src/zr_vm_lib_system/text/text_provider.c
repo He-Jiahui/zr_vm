@@ -522,11 +522,11 @@ const ZrLibModuleDescriptor *ZrSystem_Text_GetModule(void) {
             ZR_LIB_METHOD_DESCRIPTOR_INIT("toString", 0, 0, finish, "string", "Join all fragments.", ZR_FALSE, NULL,
                                           0)};
     static const ZrLibMetaMethodDescriptor ctor[] = {
-            {ZR_META_CONSTRUCTOR, 0, 0, builder_init, "null", "Create an empty builder.", NULL, 0}};
+            {ZR_META_CONSTRUCTOR, 0, 0, builder_init, "StringBuilder", "Create an empty builder.", NULL, 0}};
     static const ZrLibTypeDescriptor types[] = {
             ZR_LIB_TYPE_DESCRIPTOR_INIT("StringBuilder", ZR_OBJECT_PROTOTYPE_TYPE_CLASS, NULL, 0, methods, 2, ctor, 1,
                                         "Accumulates managed string fragments until toString().", NULL, NULL, 0, NULL,
-                                        0, NULL, ZR_FALSE, ZR_TRUE, "StringBuilder()", NULL, 0)};
+                                        0, NULL, ZR_TRUE, ZR_TRUE, "StringBuilder()", NULL, 0)};
     static const ZrLibModuleDescriptor module = {.abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION,
                                                  .moduleName = "zr.text",
                                                  .functions = functions,
