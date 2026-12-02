@@ -91,21 +91,25 @@ $env:npm_config_registry = $NpmRegistry
 # 是否要求可重复的依赖版本及损坏 node_modules 的恢复入口。
 if (-not $SkipNpmInstall -and -not (Test-Path -LiteralPath (Join-Path $extensionRoot "node_modules"))) {
     Write-Step "Installing extension dependencies"
-    Invoke-Checked -FilePath "npm" -ArgumentList @("install", "--package-lock=false") -WorkingDirectory $extensionRoot
+    Invoke-Checked -FilePath "npm" -ArgumentList @("ci") -WorkingDirectory $extensionRoot
 }
 
 # npm run package 调用 vsce，vsce 再执行 vscode:prepublish；构建和同步成功后才会生成归档。
 Write-Step "Packaging VSIX with bundled native + wasm assets"
-Invoke-Checked -FilePath "npm" -ArgumentList @("run", "package") -WorkingDirectory $extensionRoot
-
-# BUG: 若扩展根已有 LastWriteTime 晚于本次产物的旧 VSIX（例如未来时间戳），
-# 此选择会报告旧文件；发布链只检查有无 *.vsix，未绑定 vsce 刚生成的输出。
-$vsixFile = Get-ChildItem -LiteralPath $extensionRoot -Filter "*.vsix" |
-    Sort-Object LastWriteTime -Descending |
-    Select-Object -First 1
-
-if ($vsixFile -eq $null) {
-    throw "Packaging completed but no .vsix file was found in $extensionRoot"
-}
-
-Write-Step "VSIX created: $($vsixFile.FullName)"
+$metadata = Get-Content -LiteralPath (Join-Path $extensionRoot 'package.json') -Raw | ConvertFrom-Json
+$vsixPath = Join-Path $extensionRoot ("{0}-{1}.vsix" -f $metadata.name, $metadata.version)
+Invoke-Checked -FilePath "npm" -ArgumentList @("run", "package", "--", "--out", $vsixPath) -WorkingDirectory $extensionRoot
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($vsixPath)
+try {
+    foreach ($file in @('zr_vm_language_server.js', 'zr_vm_language_server.wasm')) {
+        $entry = $zip.GetEntry("extension/out/web/$file")
+        if (!$entry -or $entry.Length -eq 0) { throw "Missing WASM server asset: $file" }
+    }
+    $stream = $entry.Open()
+    try {
+        $bytes = @(0..3 | ForEach-Object { $stream.ReadByte() })
+        if (($bytes -join ',') -ne '0,97,115,109') { throw 'Bundled language server is not WebAssembly' }
+    } finally { $stream.Dispose() }
+} finally { $zip.Dispose() }
+Write-Step "VSIX created: $vsixPath"

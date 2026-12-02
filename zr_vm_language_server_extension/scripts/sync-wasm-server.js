@@ -21,11 +21,9 @@ if (!fs.existsSync(sourceDir)) {
     process.exit(1);
 }
 
-// BUG: existsSync 也接受目录；若第二项是目录，首项已复制后 copyFileSync 失败，
-// 隔离复现得到新 JS 与旧 WASM 混在 out/web，后续打包可能使用不匹配的资产。
 for (const fileName of requiredFiles) {
     const sourceFile = path.join(sourceDir, fileName);
-    if (!fs.existsSync(sourceFile)) {
+    if (!fs.statSync(sourceFile, { throwIfNoEntry: false })?.isFile()) {
         console.error(`Missing required WASM asset: ${sourceFile}`);
         process.exit(1);
     }
@@ -41,11 +39,9 @@ for (const fileName of requiredFiles) {
     console.log(`Copied ${fileName} -> ${path.relative(extensionRoot, destinationFile)}`);
 }
 
-// BUG: 首个存在的候选目录可能不含完整产物；即使下一候选包含两项资产，
-// 隔离复现的无参 sync:wasm 仍在首目录报缺文件并退出 1。
 function resolveDefaultSourceDir() {
     for (const candidate of layout.wasm.sourceCandidates) {
-        if (fs.existsSync(candidate)) {
+        if (requiredFiles.every(name => fs.statSync(path.join(candidate, name), { throwIfNoEntry: false })?.isFile())) {
             return candidate;
         }
     }
