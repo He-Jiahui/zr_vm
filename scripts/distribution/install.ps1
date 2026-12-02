@@ -12,7 +12,9 @@ New-Item $tmp -ItemType Directory | Out-Null
 try {
     $archivePath=Join-Path $tmp $asset
     Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $archivePath
-    $lines=(Invoke-RestMethod "$base/SHA256SUMS") -split '\r?\n'
+    $sumsPath=Join-Path $tmp 'SHA256SUMS'
+    Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile $sumsPath
+    $lines=Get-Content -LiteralPath $sumsPath -Encoding ASCII
     $hashes=@($lines | Where-Object { $_ -match ('^[a-f0-9]{64}  '+[regex]::Escape($asset)+'$') })
     if($hashes.Count -ne 1 -or $hashes[0].Substring(0,64) -ne (Get-FileHash $archivePath -Algorithm SHA256).Hash){throw 'Release checksum mismatch'}
     Add-Type -AssemblyName System.IO.Compression.FileSystem

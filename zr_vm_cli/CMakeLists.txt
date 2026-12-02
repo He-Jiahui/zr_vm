@@ -98,13 +98,26 @@ elseif (BUILD_STATIC_LIB)
     )
 endif ()
 
-install(TARGETS ${zr_curr_module_exec}
-        ARCHIVE DESTINATION exec
-        LIBRARY DESTINATION exec)
+if(UNIX AND NOT DEFINED CMAKE_INSTALL_RPATH)
+    if(APPLE)
+        set(zr_cli_install_rpath "@loader_path/../lib")
+    else()
+        set(zr_cli_install_rpath "$ORIGIN/../lib")
+    endif()
+    set_target_properties(${zr_curr_module_exec} PROPERTIES INSTALL_RPATH "${zr_cli_install_rpath}")
+endif()
+install(TARGETS ${zr_curr_module_exec} RUNTIME DESTINATION bin)
 
 # Keep the legacy executable for build scripts and embedders. Both installed
 # names run exactly the same dispatcher, including in multi-config builds.
 add_custom_command(TARGET ${zr_curr_module_exec} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${zr_curr_module_exec}>"
                 "$<TARGET_FILE_DIR:${zr_curr_module_exec}>/zr${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
-install(PROGRAMS "$<TARGET_FILE:${zr_curr_module_exec}>" DESTINATION bin RENAME "zr${CMAKE_EXECUTABLE_SUFFIX}")
+# Use the installed executable, after CMake has replaced its build-tree rpath.
+install(CODE "
+    set(bin_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin\")
+    execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy_if_different
+        \"\${bin_dir}/$<TARGET_FILE_NAME:${zr_curr_module_exec}>\" \"\${bin_dir}/zr${CMAKE_EXECUTABLE_SUFFIX}\"
+        COMMAND_ERROR_IS_FATAL ANY)
+    list(APPEND CMAKE_INSTALL_MANIFEST_FILES \"\${CMAKE_INSTALL_PREFIX}/bin/zr${CMAKE_EXECUTABLE_SUFFIX}\")
+")
