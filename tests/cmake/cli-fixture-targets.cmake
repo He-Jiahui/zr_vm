@@ -144,11 +144,14 @@ if (TARGET zr_vm_cli_executable AND
     foreach(t IN ITEMS zr_vm_cli_project_incremental_test zr_vm_cli_aot_writer_options_test
             zr_vm_cli_aot_compacted_metadata_sidecar_test zr_vm_cli_import_basic_fixture_test zr_vm_cli_zrm_fixture_test)
         if(TARGET ${t})
-            add_dependencies(${t} zr_vm_cli_cache_identity)
+            if(BUILD_STATIC_LIB)
+                zr_cache_target(${t} static)
+            else()
+                zr_cache_target(${t} shared)
+            endif()
             target_sources(${t} PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/startup_probe.c
                     ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/cache_storage.c
                     ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/cache_compile.c)
-            target_include_directories(${t} PRIVATE "${CMAKE_BINARY_DIR}/zr_vm_cli/cache-id/$<CONFIG>")
         endif()
     endforeach()
     target_include_directories(zr_vm_cli_project_incremental_test PRIVATE

@@ -29,6 +29,8 @@ Ordinary managed file and project runs install the Tier 1 compiler callback. The
 
 `zr cache clean [project]` removes bytecode and stamps under marked producer directories. The soft size limit is 64 MiB per project cache; a successful writer scans for old entries and discards the oldest first. Unknown files and explicit `bin/` outputs are not cache entries. `ZR_VM_TRACE_PROJECT_STARTUP=1` shows bytecode hits. Native AOT remains explicit.
 
+The native language server can inspect the same cache without publishing, cleaning, or executing anything. The project tree requests `zr/projectModules` with `includeBytecodeMetadata: true` and shows the compiled export count in a module's tooltip. A valid image supplies `compiledExportCount` and `compiledInterfaceHash`; a miss simply omits both fields. The reader checks the producer, source, manifest identity, dependencies, and image, and skips open modules, open project manifests, or open transitive source dependencies. Source navigation and unsaved semantic analysis keep using source text. The browser server does not read the host cache.
+
 ## Native cache preference and activation gates
 
 `aotCache` in `.zrp` records `off` (the default), `background` or `eager`. Unknown preferences fall back to off. **All three currently run through the existing execution path.** A preference does not imply `aotMode: "full-aot"`; it never spawns a compiler or loads a native library in this version. Explicit AOT emission and publication are unchanged.

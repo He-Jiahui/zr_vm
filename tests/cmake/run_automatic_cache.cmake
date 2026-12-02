@@ -53,3 +53,15 @@ execute_process(COMMAND "${CLI_EXE}" "${source}" RESULT_VARIABLE warm OUTPUT_QUI
 run(43 TRUE)
 file(WRITE "${root}/lib.zr" "pub fn value(): int { return 44; }\n")
 run(44 FALSE)
+# A bad source must not publish the prior successful bytecode under a new key.
+file(WRITE "${source}" "let = ;\n")
+execute_process(COMMAND "${CLI_EXE}" "${source}" RESULT_VARIABLE bad ERROR_VARIABLE log OUTPUT_QUIET)
+if(bad EQUAL 0 OR log MATCHES "bytecode cache hit: main")
+    message(FATAL_ERROR "invalid source reused a previous cache entry: ${bad} ${log}")
+endif()
+# Even when both cache lookups fail at mkdir, the compiler's result survives.
+file(WRITE "${root}/blocked" "not a directory")
+set(ENV{ZR_VM_CACHE_DIR} "${root}/blocked")
+file(WRITE "${source}" "return 45;\n")
+run(45 FALSE)
+run(45 FALSE)

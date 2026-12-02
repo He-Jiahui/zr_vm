@@ -14,6 +14,7 @@ TZrNativeString library_project_manifest_read_file(TZrNativeString path);
 
 /** @brief v2 声明解析前确认项目最小可装载字段齐备。 */
 TZrBool library_project_manifest_v2_validate_base(cJSON *manifestJson);
+const char *library_project_manifest_missing_field(cJSON *manifestJson, TZrUInt32 version);
 
 /** @brief 装入 v2 别名、包导出和两类依赖；失败时回滚原生声明数组。 */
 TZrBool library_project_manifest_v2_parse_declarations(SZrState *state,
