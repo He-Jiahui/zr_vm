@@ -92,34 +92,34 @@ elseif (BUILD_STATIC_LIB)
     )
 endif ()
 
-install(TARGETS ${zr_curr_module_exec}
-        ARCHIVE DESTINATION exec
-        LIBRARY DESTINATION exec)
+if(UNIX AND NOT DEFINED CMAKE_INSTALL_RPATH)
+    if(APPLE)
+        set(zr_cli_install_rpath "@loader_path/../lib")
+    else()
+        set(zr_cli_install_rpath "$ORIGIN/../lib")
+    endif()
+    set_target_properties(${zr_curr_module_exec} PROPERTIES INSTALL_RPATH "${zr_cli_install_rpath}")
+endif()
+install(TARGETS ${zr_curr_module_exec} RUNTIME DESTINATION bin)
 
 # Keep the legacy executable for build scripts and embedders. Both installed
 # names run exactly the same dispatcher, including in multi-config builds.
 add_custom_command(TARGET ${zr_curr_module_exec} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${zr_curr_module_exec}>"
                 "$<TARGET_FILE_DIR:${zr_curr_module_exec}>/zr${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
-install(PROGRAMS "$<TARGET_FILE:${zr_curr_module_exec}>" DESTINATION bin RENAME "zr${CMAKE_EXECUTABLE_SUFFIX}")
+# Use the installed executable, after CMake has replaced its build-tree rpath.
+install(CODE "
+    set(bin_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin\")
+    execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy_if_different
+        \"\${bin_dir}/$<TARGET_FILE_NAME:${zr_curr_module_exec}>\" \"\${bin_dir}/zr${CMAKE_EXECUTABLE_SUFFIX}\"
+        COMMAND_ERROR_IS_FATAL ANY)
+    list(APPEND CMAKE_INSTALL_MANIFEST_FILES \"\${CMAKE_INSTALL_PREFIX}/bin/zr${CMAKE_EXECUTABLE_SUFFIX}\")
+")
 
-set(zr_cache_linkage static)
-if(BUILD_SHARED_LIB)
-    set(zr_cache_linkage shared)
+if(BUILD_STATIC_LIB)
+    zr_cache_target(${zr_curr_module_exec} static)
+else()
+    zr_cache_target(${zr_curr_module_exec} shared)
 endif()
-set(zr_cache_header "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>/zr_cache_build.h")
-add_custom_command(OUTPUT "${zr_cache_header}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>"
-    COMMAND ${CMAKE_COMMAND} "-Dout=${zr_cache_header}" "-Dconfig=$<CONFIG>"
-        "-Dos=${CMAKE_SYSTEM_NAME}" "-Darch=${CMAKE_SYSTEM_PROCESSOR}"
-        "-Dparser=$<TARGET_FILE:zr_vm_parser_${zr_cache_linkage}>"
-        "-Dcore=$<TARGET_FILE:zr_vm_core_${zr_cache_linkage}>"
-        "-Dlibrary=$<TARGET_FILE:zr_vm_library_${zr_cache_linkage}>"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cache_build_id.cmake"
-    DEPENDS zr_vm_parser_${zr_cache_linkage} zr_vm_core_${zr_cache_linkage} zr_vm_library_${zr_cache_linkage}
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cache_build_id.cmake" VERBATIM)
-add_custom_target(zr_vm_cli_cache_identity DEPENDS "${zr_cache_header}")
-add_dependencies(${zr_curr_module_exec} zr_vm_cli_cache_identity)
-target_include_directories(${zr_curr_module_exec} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>")
 
 target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_STANDALONE_RUN=1)

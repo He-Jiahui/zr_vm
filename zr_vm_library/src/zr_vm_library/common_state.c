@@ -170,16 +170,15 @@ void ZrLibrary_CommonState_DescribeLoadFailure(const char *path, char *out, size
     const char *reason = "invalid manifest fields or unresolved project resources";
     char *content = library_project_manifest_read_file((TZrNativeString)path);
     cJSON *json = content ? cJSON_ParseWithOpts(content, NULL, 1) : NULL;
-    if (!content) reason = "could not read file";
+    TZrUInt32 version = 0u;
+    if (!content) reason = "cannot read manifest text (unreadable, empty or not a text file)";
     else if (!cJSON_IsObject(json)) reason = "expected a JSON object";
+    else if (!library_project_manifest_validate_version(json, &version)) reason = "unsupported or invalid manifestVersion (expected integer 1, 2 or 3)";
     else {
-        static const char *const required[] = {"source", "binary", "entry"};
-        for (size_t i = 0; i < sizeof(required)/sizeof(required[0]); i++) {
-            const cJSON *field = cJSON_GetObjectItemCaseSensitive(json, required[i]);
-            if (!cJSON_IsString(field) || !field->valuestring[0]) {
-                snprintf(out, size, "missing or invalid field '%s' in %s", required[i], path);
-                cJSON_Delete(json); free(content); return;
-            }
+        const char *field = library_project_manifest_missing_field(json, version);
+        if (field) {
+            snprintf(out, size, "missing or invalid field '%s' in %s", field, path);
+            cJSON_Delete(json); free(content); return;
         }
     }
     snprintf(out, size, "%s: %s", path, reason);

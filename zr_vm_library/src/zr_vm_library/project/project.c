@@ -2119,9 +2119,7 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
     }
     memset(project, 0, sizeof(SZrLibrary_Project));
     project->signature = ZR_LIBRARY_PROJECT_SIGNATURE;
-    project->compileManifestHash = UINT64_C(14695981039346656037);
-    for (const unsigned char *b = (const unsigned char *)raw; *b; ++b)
-        project->compileManifestHash = (project->compileManifestHash ^ *b) * UINT64_C(1099511628211);
+    project->compileManifestHash = ZrLibrary_Project_HashManifest(raw);
 
     cJSON *projectJson = cJSON_ParseWithOpts(raw, ZR_NULL, 1);
     project->memoryPolicy = library_project_manifest_memory_policy(projectJson, &project->manifestVersion);
