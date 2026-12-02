@@ -10,6 +10,7 @@
 #include "harness/runtime_support.h"
 #include "zr_vm_common/zr_hash_conf.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/exception.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
 #include "zr_vm_library/aot_runtime.h"
@@ -488,7 +489,9 @@ static void execute_source_backend(const char *source,
     if (!executed) {
         char diagnostic[1024];
         const char *error = ZrLibrary_AotRuntime_GetLastError(state->global);
-        snprintf(diagnostic, sizeof(diagnostic), "%s: %s", artifactName,
+        if (state->hasCurrentException) ZrCore_Exception_PrintUnhandled(state, &state->currentException, stderr);
+        snprintf(diagnostic, sizeof(diagnostic), "%s (thread status %d; pending exception %d): %s", artifactName,
+                 (int)state->threadStatus, (int)state->hasCurrentException,
                  error && *error ? error : "AOT entry failed without a diagnostic");
         TEST_FAIL_MESSAGE(diagnostic);
     }
