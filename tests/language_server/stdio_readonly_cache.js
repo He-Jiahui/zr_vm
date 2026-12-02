@@ -38,9 +38,11 @@ async function main() {
 
         // Independent processes race on the same pair of output paths. The subsequent warm reader must
         // validate and reuse a complete entry, including the importer's transitive dependency stamp.
-        const cold = await Promise.all([run(cli, [project]), run(cli, [project]), run(cli, [project])]);
+        const runRelative = () => run(cli, ['test.zrp'], {cwd:root});
+        const cold = await Promise.all([runRelative(), runRelative(), runRelative()]);
         for (const result of cold) assert.strictEqual(result.stdout.trim(), '7');
-        await run(cli, [project]);
+        await runRelative();
+        // The same cache entry must survive switching from the CLI's relative path to an absolute editor URI.
         const warm = await run(cli, [project], { env: {...process.env, ZR_VM_TRACE_PROJECT_STARTUP:'1'} });
         assert(warm.stderr.includes('bytecode cache hit: main'), warm.stderr);
         const valid = await modules();

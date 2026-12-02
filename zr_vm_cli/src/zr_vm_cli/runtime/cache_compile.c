@@ -39,16 +39,18 @@ static int valid_key(const char *name) {
     return name && *name && strlen(name) < PATH_CAP && !strchr(name, '\n') && !strchr(name, '\r');
 }
 static int setup(CacheProbe *p, SZrState *state, const SZrLibrary_Project *project, int user, int create) {
+    char projectFile[PATH_CAP];
     p->state = state;
     p->project = project;
     p->remaining = MAX_EDGES;
     p->bytesLeft = ZR_CACHE_LIMIT;
     if (!project || !project->file || !project->directory || project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC ||
+        !ZrLibrary_File_NormalizePath(ZrCore_String_GetNativeString(project->file), projectFile, sizeof(projectFile)) ||
         !zr_cache_location(ZrCore_String_GetNativeString(project->directory), user, create, p->root, sizeof(p->root)) ||
         !zr_cache_prepare_tag(p->root, create))
         return 0;
     uint64_t h = text(1, ZR_CACHE_BUILD_ID);
-    h = text(h, ZrCore_String_GetNativeString(p->project->file));
+    h = text(h, projectFile);
     h = mix(h, &p->project->compileManifestHash, sizeof(p->project->compileManifestHash));
     p->options = h;
     return 1;
