@@ -7813,9 +7813,6 @@ static const ZrLibTypeDescriptor g_container_types[] = {
         /* 声明Pair<K,V>普通结构，提供分量、相等、排序及哈希方法。 K/V无附加泛型约束；STRUCT、允许值与装箱构造，EQUATABLE|COMPARABLE|HASHABLE协议；无RefLike位，值复制不能当共享别名。 */
         {"Pair", ZR_OBJECT_PROTOTYPE_TYPE_STRUCT, kPairFields, ZR_ARRAY_COUNT(kPairFields), kPairMethods, ZR_ARRAY_COUNT(kPairMethods), kPairMetaMethods, ZR_ARRAY_COUNT(kPairMetaMethods), ZR_NULL, ZR_NULL, kPairImplements, ZR_ARRAY_COUNT(kPairImplements), ZR_NULL, 0, ZR_NULL, ZR_TRUE, ZR_TRUE, "Pair<K,V>(first: K, second: V)", kGenericKV, ZR_ARRAY_COUNT(kGenericKV), ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_EQUATABLE) | ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_COMPARABLE) | ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_HASHABLE)},
         /* 声明LinkedList<T>类，提供首尾节点操作和T迭代。 单T无额外约束；CLASS、允许值与装箱构造、ITERABLE协议；GC节点链接维护count/首尾，不使用entries数组。 */
-        ZR_LIB_TYPE_DESCRIPTOR_INIT("Queue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kQueueMethods,2,kQueueCtor,1,"Queue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Queue<T>()",kSingleGenericT,1),
-        ZR_LIB_TYPE_DESCRIPTOR_INIT("Stack",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kStackMethods,2,kStackCtor,1,"Stack with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Stack<T>()",kSingleGenericT,1),
-        ZR_LIB_TYPE_DESCRIPTOR_INIT("PriorityQueue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kPriorityQueueMethods,2,kPriorityQueueCtor,1,"PriorityQueue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"PriorityQueue<T>()",kSingleGenericT,1),
         {"LinkedList", ZR_OBJECT_PROTOTYPE_TYPE_CLASS, kLinkedListFields, ZR_ARRAY_COUNT(kLinkedListFields), kLinkedListMethods, ZR_ARRAY_COUNT(kLinkedListMethods), kLinkedListMetaMethods, ZR_ARRAY_COUNT(kLinkedListMetaMethods), ZR_NULL, ZR_NULL, kLinkedListImplements, ZR_ARRAY_COUNT(kLinkedListImplements), ZR_NULL, 0, ZR_NULL, ZR_TRUE, ZR_TRUE, "LinkedList<T>()", kSingleGenericT, ZR_ARRAY_COUNT(kSingleGenericT), ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE)},
         /* 声明LinkedNode<T>类，保存value及双向链接。 单T无额外约束；CLASS、允许值与装箱构造、protocolMask0；零或一参构造，脱链后value仍可由外部节点引用保活。 */
         {"LinkedNode", ZR_OBJECT_PROTOTYPE_TYPE_CLASS, kLinkedNodeFields, ZR_ARRAY_COUNT(kLinkedNodeFields), ZR_NULL, 0, kLinkedNodeMetaMethods, ZR_ARRAY_COUNT(kLinkedNodeMetaMethods), ZR_NULL, ZR_NULL, ZR_NULL, 0, ZR_NULL, 0, ZR_NULL, ZR_TRUE, ZR_TRUE, "LinkedNode<T>(value: T)", kSingleGenericT, ZR_ARRAY_COUNT(kSingleGenericT), 0},
@@ -7853,6 +7850,9 @@ static const ZrLibTypeDescriptor g_container_types[] = {
          .genericParameterCount = ZR_ARRAY_COUNT(kSingleGenericT),
          .protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_REF_LIKE) |
                          ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_CONTIGUOUS_VIEW_READONLY)},
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("Queue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kQueueMethods,2,kQueueCtor,1,"Queue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Queue<T>()",kSingleGenericT,1),
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("Stack",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kStackMethods,2,kStackCtor,1,"Stack with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Stack<T>()",kSingleGenericT,1),
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("PriorityQueue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kPriorityQueueMethods,2,kPriorityQueueCtor,1,"PriorityQueue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"PriorityQueue<T>()",kSingleGenericT,1),
 };
 
 /* 描述符是 parser、原生绑定与运行时共享的类型/协议契约来源。 */
