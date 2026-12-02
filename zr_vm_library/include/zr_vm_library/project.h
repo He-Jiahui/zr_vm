@@ -185,6 +185,13 @@ typedef struct SZrLibrary_ProjectFeatureSwitch {
 } SZrLibrary_ProjectFeatureSwitch;
 
 /** @brief CLI 编译的 AOT 策略；缺省 hybrid，full-aot 要求完整静态覆盖。 */
+/* Preference only: never grants permission to load native code or implies full-aot. */
+typedef enum EZrLibrary_ProjectNativeCacheRequest {
+    ZR_PROJECT_NATIVE_CACHE_OFF = 0,
+    ZR_PROJECT_NATIVE_CACHE_BACKGROUND,
+    ZR_PROJECT_NATIVE_CACHE_EAGER
+} EZrLibrary_ProjectNativeCacheRequest;
+
 typedef enum EZrLibrary_ProjectAotMode {
     ZR_LIBRARY_PROJECT_AOT_MODE_HYBRID = 0,
     ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT = 1
@@ -303,6 +310,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     EZrLibrary_ProjectMemoryPolicy memoryPolicy;
     TZrUInt64 compileManifestHash; /* exact configuration parsed at project creation */
     TZrBool implicitSource; /* file names the entry source, not a manifest */
+    EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;
