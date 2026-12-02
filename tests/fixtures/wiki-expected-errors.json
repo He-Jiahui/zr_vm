@@ -1,0 +1,14 @@
+{
+  "docs/wiki/02-language/type-expression-reference.md#fe878cd639e77b1704a37ba941341087ad0d57d68552eef3624c49618bdec9bb": {
+    "diagnostic": "function type fat arrow",
+    "reason": "Removed callable fat-arrow syntax."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#dd0acefbd4f64bdcd5d2a922347191be6f2ddb527278445b810fb6c2b0436dc0": {
+    "diagnostic": "'scoped' must modify a ref",
+    "reason": "scoped requires ref."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#9b4cb2af743f1d5ce2a17151dca4e207e27329e59d60b577b837d545bceca671": {
+    "diagnostic": "Nested reference types are invalid",
+    "reason": "Nested references are invalid."
+  }
+}

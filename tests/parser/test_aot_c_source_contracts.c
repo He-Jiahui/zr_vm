@@ -3139,23 +3139,18 @@ static void test_aot_c_generated_abi_header_is_public(void) {
     char *emitterText = read_repo_text_file_owned(
             "zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c");
     char *runtimeText = read_repo_text_file_owned("zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime.c");
-    char *aotRuntimeText = read_repo_text_file_owned(
-            "zr_vm_aot/zr_vm_library/src/zr_vm_library/aot_runtime.c");
 
     TEST_ASSERT_NOT_NULL(abiHeaderText);
     TEST_ASSERT_NOT_NULL(emitterText);
     TEST_ASSERT_NOT_NULL(runtimeText);
-    TEST_ASSERT_NOT_NULL(aotRuntimeText);
 
     assert_text_contains_all(abiHeaderText, abiHeaderNeedles, ARRAY_COUNT(abiHeaderNeedles));
     assert_text_contains_all(emitterText, emitterNeedles, ARRAY_COUNT(emitterNeedles));
     assert_text_contains_all(runtimeText, runtimeNeedles, ARRAY_COUNT(runtimeNeedles));
-    assert_text_contains_all(aotRuntimeText, runtimeNeedles, ARRAY_COUNT(runtimeNeedles));
 
     free(abiHeaderText);
     free(emitterText);
     free(runtimeText);
-    free(aotRuntimeText);
 }
 
 /* 检查 writer 的 C AOT 选项向外暴露并传入实际写入路径。 */

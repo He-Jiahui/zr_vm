@@ -251,6 +251,10 @@ if (TARGET zr_vm_parser_test AND
     )
     if (TARGET zr_vm_cli_executable)
         set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED zr_script_onboarding)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        add_test(NAME wiki_zr_examples COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_wiki_examples.py" --cli "$<TARGET_FILE:zr_vm_cli_executable>")
+        set_tests_properties(wiki_zr_examples PROPERTIES FIXTURES_SETUP wiki_zr_examples_fixture TIMEOUT 2400)
+        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED wiki_zr_examples_fixture)
     endif()
 
 endif ()

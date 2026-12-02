@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Extract complete Markdown zr fences and compile each in its own disposable project."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\n]*)$')
+
+
+def blocks(path):
+    marker = None
+    for line, raw in enumerate(path.read_text().splitlines(), 1):
+        if marker is None:
+            m = FENCE.match(raw)
+            if m:
+                marker, lang = m[1], m[2].strip()
+                start, body = line + 1, []
+        elif re.fullmatch(r' {0,3}' + re.escape(marker[0]) + '{' + str(len(marker)) + r',}\s*', raw):
+            if lang == 'zr':
+                yield start, '\n'.join(body) + '\n'
+            marker = None
+        else:
+            body.append(raw)
+    if marker and lang == 'zr':
+        raise ValueError(f'{path}:{start}: unterminated zr fence')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__); p.add_argument('--cli', type=Path); p.add_argument('--list', action='store_true'); args = p.parse_args()
+    if not args.list and not args.cli: p.error('supply --cli or --list')
+    cli = args.cli.resolve() if args.cli else None
+    expected = json.loads((ROOT/'tests/fixtures/wiki-expected-errors.json').read_text())
+    seen, errors, total = set(), [], 0
+    with tempfile.TemporaryDirectory(prefix='zr-wiki-') as temp:
+        for path in sorted((ROOT/'docs/wiki').rglob('*.md')):
+            for line, source in blocks(path):
+                total += 1
+                relative = path.relative_to(ROOT).as_posix(); loc = f'{relative}:{line}'
+                key = relative + '#' + hashlib.sha256(source.encode()).hexdigest()
+                spec = expected.get(key)
+                if spec:
+                    if key in seen or not spec.get('reason') or not spec.get('diagnostic'): errors.append(loc + ': invalid expected-error record')
+                    seen.add(key)
+                if args.list:
+                    print(loc, 'expected-error' if spec else 'compile'); continue
+                project = Path(temp) / str(total); (project/'src').mkdir(parents=True)
+                (project/'src/main.zr').write_text(source, encoding='utf-8')
+                manifest = project/'example.zrp'; manifest.write_text('{"name":"wiki","source":"src","binary":"bin","entry":"main"}\n')
+                try:
+                    run = subprocess.run([str(cli), '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
+                except subprocess.TimeoutExpired:
+                    errors.append(loc + ': compiler timed out'); continue
+                # A crash, timeout or wrong diagnostic cannot satisfy an intentional negative example.
+                ok = run.returncode == 0 if not spec else run.returncode == 1 and spec['diagnostic'].lower() in run.stdout.lower()
+                if not ok: errors.append(f'{loc}: status {run.returncode}; expected {spec["diagnostic"] if spec else "successful compilation"}\n{run.stdout[-700:]}')
+    errors += ['stale expected-error entry: ' + key for key in sorted(expected.keys()-seen)]
+    if errors: print('\n'.join(errors))
+    print(f'{total} wiki examples; {len(seen)} intentionally invalid; {len(errors)} errors')
+    return int(bool(errors))
+
+if __name__ == '__main__':
+    raise SystemExit(main())

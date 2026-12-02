@@ -5,8 +5,8 @@ related_code:
   - zr_vm_core/include/zr_vm_core/task_runtime.h
   - zr_vm_library/include/zr_vm_library/task_runtime.h
   - zr_vm_library/src/zr_vm_library/task_runtime.c
-  - zr_vm_lib_task/include/zr_vm_lib_task/module.h
-  - zr_vm_lib_task/include/zr_vm_lib_task/runtime.h
+  - archive/zr_vm_lib_task/include/zr_vm_lib_task/module.h
+  - archive/zr_vm_lib_task/include/zr_vm_lib_task/runtime.h
   - zr_vm_parser/src/zr_vm_parser/parser/parser_reserved_task.c
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler_task_effects.c
 implementation_files:
@@ -33,7 +33,7 @@ bridge 保证 task/callable 在异步交接期间被 GC root 持有；Core/Threa
 本页将它们按状态机和调用顺序展开。
 
 当前 CLI 通过 `ZrCore_TaskRuntime_RegisterBuiltins` 注册 `zr.task` v3 descriptor。
-`zr_vm_lib_task` 中的旧 descriptor 未进入顶层 CMake 构建，以下公开调用均以当前
+`archive/zr_vm_lib_task` 中的旧 descriptor 未进入顶层 CMake 构建，以下公开调用均以当前
 `zr_vm_library/src/zr_vm_library/task_runtime.c` 的注册表为准。
 
 语言级 `async` / `await` grammar 请先阅读[可调用对象、调用与异步迭代](../02-language/callable-async-iterator-reference.md)；

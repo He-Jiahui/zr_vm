@@ -346,16 +346,26 @@ var key: [string, i32];
 
 // 合法：参数名可省略，契约仍然存在。
 var predicate: fn(ref readonly Record) -> bool;
+```
 
-// 非法：function type 用错箭头。
+非法：function type 用错箭头。
+
+```zr
 var brokenCallable: fn(i32) => i32;
+```
 
-// 非法：scoped 不是独立类型修饰符。
+非法：scoped 不是独立类型修饰符。
+
+```zr
 var brokenScope: scoped Buffer;
+```
 
-// 非法：nested ref 不能表示更长借用。
+非法：nested ref 不能表示更长借用。
+
+```zr
 var brokenRef: ref ref Buffer;
 ```
+
 
 遇到失败时先看 diagnostic 的 source range：词法/括号/箭头问题是 parser 层；名称、约束、
 owner、`out` definite assignment、跨 await escape 和 ABI layout 问题不是修正 token 后就能

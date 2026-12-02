@@ -7,7 +7,7 @@ related_code:
   - zr_vm_core/include/zr_vm_core/canonical_consumer.h
   - zr_vm_lib_container/src/zr_vm_lib_container/module.c
   - zr_vm_lib_iteration/src/zr_vm_lib_iteration/runtime/descriptor.c
-  - zr_vm_lib_task/src/zr_vm_lib_task/runtime/runtime.c
+  - archive/zr_vm_lib_task/src/zr_vm_lib_task/runtime/runtime.c
 implementation_files:
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler.c
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler_types.c

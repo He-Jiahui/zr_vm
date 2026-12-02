@@ -901,8 +901,20 @@ static void test_aot_llvm_container_element_spread_method(void) {
 
 
 /* 注册 C 与 LLVM 共享库的接收者守卫及所有权合同用例。 */
+static void test_live_aot_ref_field_writeback(void) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
+#else
+    char *source = read_text_file_or_fail(ZR_VM_TESTS_REPO_ROOT "/tests/fixtures/parser/gd_h2_e4/x7_ref_struct_in_method_param.zr");
+    execute_source_backend(source, 0, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                           ZR_LIBRARY_EXECUTED_VIA_AOT_C, "live_ref_field_writeback", "aot_c");
+    free(source);
+#endif
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_live_aot_ref_field_writeback);
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);
     RUN_TEST(test_aot_c_container_element_method_stops_at_receiver_redefinition);

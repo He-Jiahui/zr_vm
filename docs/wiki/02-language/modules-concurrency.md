@@ -187,7 +187,7 @@ if (!ZrCore_TaskRuntime_RegisterBuiltins(state->global)) {
 ```
 
 自建宿主可按上例在同一 global 注册当前内建 task provider；CLI 标准模块注册路径已调用
-该入口。旧版 `zr_vm_lib_task` 的 `ZrVmTask_Register` 没有进入顶层构建和当前 CLI 路径。
+该入口。旧版 `archive/zr_vm_lib_task` 的 `ZrVmTask_Register` 没有进入顶层构建和当前 CLI 路径。
 宿主还须保持 manifest/archive/path 的 owner 生命周期，并在关闭前释放 project、
 Task/Job、FFI handle 和 native registry。常用入口：
 

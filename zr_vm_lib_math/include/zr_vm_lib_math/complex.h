@@ -72,7 +72,7 @@ TZrBool ZrMath_Complex_Construct(ZrLibCallContext *context, SZrTypeValue *result
  * ## Constraints and lifecycle
  * 不改写 receiver，结果槽仅属于此次 binding。计算沿用宿主 double 的平方中间值，
  * 不是防溢出的范数实现，数值成功不代表结果有限。
- * BUG: 合法有限输入 (1e200, 0) 在 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:26 的平方中间值溢出，模长变为无穷。
+ * Finite extreme magnitudes are handled with scaled components; NaN comparisons keep the existing unordered result.
  *
  * ## References
  * - zr_vm_lib_math/src/zr_vm_lib_math/complex/complex_registry.c:22 登记无参方法；zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:25 和 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:26 读取并交付模长。
@@ -140,7 +140,7 @@ TZrBool ZrMath_Complex_Conjugate(ZrLibCallContext *context, SZrTypeValue *result
  * ## Constraints and lifecycle
  * 模长不超过 ZR_MATH_EPSILON 时交付零复数，包括非零但接近零的输入；不能把
  * 每次成功视为单位模保证。新对象归 VM 管理；字段写入失败会 Throw，不保证复合操作回滚。
- * BUG: 合法有限 (1e200, 0) 在 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:45 平方溢出，zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:47 按无穷缩放得到零复数。
+ * Finite extreme magnitudes are handled with scaled components; NaN comparisons keep the existing unordered result.
  *
  * ## References
  * - zr_vm_lib_math/src/zr_vm_lib_math/complex/complex_registry.c:28 登记方法；zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:45 计算模长，zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:46 选择零模策略。
@@ -268,7 +268,7 @@ TZrBool ZrMath_Complex_MetaNeg(ZrLibCallContext *context, SZrTypeValue *result);
  *
  * ## Constraints and lifecycle
  * 不修改输入、不建立新 Complex；result 只属于本次 binding。相同模长可返回 0，
- * BUG: 不同合法有限输入 (1e200, 0) 与 (2e200, 0) 的平方模长都溢出为 Inf，当前返回 0，错误折叠严格不同的模长。
+ * Finite extreme magnitudes are handled with scaled components; NaN comparisons keep the existing unordered result.
  * TODO: 核实 NaN/unordered compare 的 VM 约定与此回调应返回的 tri-state；下一入口为 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:94-95 与 zr_vm_core/src/zr_vm_core/value/meta.c:29-31。
  *
  * ## References

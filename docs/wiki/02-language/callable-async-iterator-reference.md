@@ -325,7 +325,7 @@ yield 后的安全点继续；正常结束、close、异常和取消走不同终
 | `ZrLibrary_TaskRuntime_FaultPreparedJob` | 发布 fault | 把传入的消息写入 Task error，并将状态置为 faulted。 |
 | `ZrLibrary_TaskRuntime_ReleasePreparedJob` | 释放 work item 持有的 Task root | 恰好一次；队列已接管 Task 时也可先于任务结算。 |
 
-CLI 标准注册链已调用 `RegisterBuiltins`；旧 `zr_vm_lib_task` 的 `ZrVmTask_Register` 不在
+CLI 标准注册链已调用 `RegisterBuiltins`；旧 `archive/zr_vm_lib_task` 的 `ZrVmTask_Register` 不在
 顶层构建中。`RegisterAwaitHook` 和 `AwaitProviderTask` 用于把 provider Task 的等待行为接到 runtime；
 `IsTaskComplete` 只查询状态，不替代 completion/fault 的所有权处理。完整 C 回调的 root、
 exception 和 cancellation 规则见[核心运行时宿主 API](../05-interop/core-runtime-host-api.md)与

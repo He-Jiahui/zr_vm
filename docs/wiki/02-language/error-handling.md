@@ -60,10 +60,12 @@ throw-statement = "throw", expr, ";" ;
 `finally` 总会运行，包括 `return`、`throw`、`break`、`continue`、`yield` 和异常传播。
 
 ```zr
+let fs = import("zr.system.fs");
+let exception = import("zr.system.exception");
 fn readConfig(path: string): string {
     try {
-        return import("zr.system.fs").readText(path);
-    } catch (error: import("zr.system.exception").IOException) {
+        return fs.readText(path);
+    } catch (error: exception.IOException) {
         throw error;
     } finally {
         // 临时 guard 在这里释放

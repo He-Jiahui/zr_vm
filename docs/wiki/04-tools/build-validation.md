@@ -188,3 +188,5 @@ cmake --build E:/cargo-targets/zr_vm/build/local-msvc-cli-debug --config Debug `
 & E:/cargo-targets/zr_vm/build/local-msvc-cli-debug/bin/Debug/zr_vm_cli.exe `
   .\tests\fixtures\projects\hello_world\hello_world.zrp
 ```
+
+`python3 scripts/check_wiki_examples.py --cli /absolute/path/to/zr` compiles every `zr` fence in the wiki as an independent disposable project. Use `--list` to inspect file and line numbers without building. Each intentional negative example needs a content-keyed entry in `tests/fixtures/wiki-expected-errors.json` with its diagnostic and reason. An unexpected success, wrong error, timeout, crash, or stale entry fails the check. Keep runnable context inside each fence; use plain `text` for grammar notation or prose rather than mislabeling it as executable ZR.

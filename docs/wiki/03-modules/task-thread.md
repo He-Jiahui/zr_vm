@@ -81,5 +81,5 @@ ZrVmThread_Runtime_ShutdownIsolatedSchedulers(global);
 ```
 
 `ZrVmThread_Runtime_GetLastSchedulerWorkerDomain` 可读取最近 worker 的 domain identity。
-`zr_vm_lib_task` 目录保留旧实验实现，但不在顶层产品图中；生产文档和 provider inventory
+`archive/zr_vm_lib_task` 目录保留旧实验实现，但不在顶层产品图中；生产文档和 provider inventory
 只认可 `zr.task` canonical contract 与 `zr.thread` provider。

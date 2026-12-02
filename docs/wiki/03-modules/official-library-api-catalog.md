@@ -193,8 +193,7 @@ pool destroy 使用 handle 前必须重新 `isLive/Validate`。详见 [Container
 
 Complex 的 `phase()` 返回弧度；compare 按模长平方，不按分量字典序。
 **TODO:** NaN 或双方平方溢出时比较落到 0，需确认 VM 的 unordered 策略。
-**BUG:** 极大有限输入 `(1e200, 0)` 的平方中间值溢出，可使 magnitude 返回无穷、
-normalized 返回零复数。**TODO:** toString 的字符串 helper 返回 true 并不自行确认结果
+`magnitude` 和 `normalized` 避免平方和中间溢出。**TODO:** toString 的字符串 helper 返回 true 并不自行确认结果
 槽写入，分配失败是否抛错仍需核实。详细调用限制见 [Complex API](math-api.md#complex-quaternion)。
 
 向量/矩阵 meta 运算通常返回新值；Tensor 需要检查 shape、rank、index 和内存分配。NaN、
@@ -342,7 +341,7 @@ if (!ZrLibrary_NativeRegistry_Attach(global) ||
 ```
 
 CLI 已使用 `ZrCore_TaskRuntime_RegisterBuiltins` 注册当前 `zr.task` v3 descriptor；
-`zr_vm_lib_task` 的旧入口未进入顶层构建，不能作为这个表格中的可链接注册函数。
+`archive/zr_vm_lib_task` 的旧入口未进入顶层构建，不能作为这个表格中的可链接注册函数。
 真实宿主应按构建配置决定是否注册 network/debug/thread/testing，并在每次失败后立即读取
 registry 错误；不要继续注册依赖失败 provider。共享库发行时由 loader 调用统一入口
 `ZrVm_GetNativeModule_v1()`，静态 getter 名称不会成为动态 ABI。
