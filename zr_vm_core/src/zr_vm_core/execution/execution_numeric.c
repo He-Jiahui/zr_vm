@@ -676,49 +676,29 @@ TZrBool execution_try_builtin_sub(SZrState *state,
     return ZR_FALSE;
 }
 
-TZrBool execution_try_builtin_div(SZrState *state,
-                                  SZrTypeValue *outResult,
-                                  const SZrTypeValue *opA,
-                                  const SZrTypeValue *opB) {
-    ZR_UNUSED_PARAMETER(state);
-
-    if (outResult == ZR_NULL || opA == ZR_NULL || opB == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
+/* Report arithmetic faults to the instruction dispatcher, which owns script
+ * handlers. Never call a raising integer helper on an invalid operand here. */
+TZrBool execution_try_builtin_div(SZrState *state, SZrTypeValue *outResult,
+                                  const SZrTypeValue *opA, const SZrTypeValue *opB,
+                                  const char **fault) {
+    *fault = NULL;
     if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
-        TZrInt64 divisor = opB->value.nativeObject.nativeInt64;
-        if (divisor == 0) {
-            ZrCore_Value_ResetAsNull(outResult);
-        } else {
-            TZrInt64 result = opA->value.nativeObject.nativeInt64 / divisor;
-            ZrCore_Value_InitAsInt(state, outResult, result);
-        }
+        TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+        if (rhs == 0) *fault = "divide by zero";
+        else if (lhs == INT64_MIN && rhs == -1) *fault = "signed integer division overflow";
+        else ZrCore_Value_InitAsInt(state, outResult, ZrCore_Integer_Divide(state, lhs, rhs));
         return ZR_TRUE;
     }
-
     if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_UNSIGNED_INT(opB->type)) {
-        TZrUInt64 divisor = opB->value.nativeObject.nativeUInt64;
-        if (divisor == 0) {
-            ZrCore_Value_ResetAsNull(outResult);
-        } else {
-            TZrUInt64 result = opA->value.nativeObject.nativeUInt64 / divisor;
-            ZrCore_Value_InitAsUInt(state, outResult, result);
-        }
+        TZrUInt64 rhs = opB->value.nativeObject.nativeUInt64;
+        if (rhs == 0) *fault = "divide by zero";
+        else ZrCore_Value_InitAsUInt(state, outResult, opA->value.nativeObject.nativeUInt64 / rhs);
         return ZR_TRUE;
     }
-
     if (ZR_VALUE_IS_TYPE_FLOAT(opA->type) && ZR_VALUE_IS_TYPE_FLOAT(opB->type)) {
-        TZrFloat64 divisor = opB->value.nativeObject.nativeDouble;
-        if (divisor == 0.0) {
-            ZrCore_Value_ResetAsNull(outResult);
-        } else {
-            TZrFloat64 result = opA->value.nativeObject.nativeDouble / divisor;
-            ZrCore_Value_InitAsFloat(state, outResult, result);
-        }
+        ZrCore_Value_InitAsFloat(state, outResult, opA->value.nativeObject.nativeDouble / opB->value.nativeObject.nativeDouble);
         return ZR_TRUE;
     }
-
     return ZR_FALSE;
 }
 
