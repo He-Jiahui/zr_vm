@@ -62,6 +62,9 @@ int main(void) {
     if (state == ZR_NULL) return 1;
     context = ZrLanguageServer_LspContext_New(state);
     uri = ZR_STRING_LITERAL(state, "file:///inlay-fallback.zr");
+    SZrLspPosition missing = {42, 42};
+    if (ZrLanguageServer_Lsp_TryPositionForDocument(context, uri, ZrParser_FilePosition_Create(0, 0, 0), &missing) ||
+        missing.line != 42 || missing.character != 42) return 1;
     if (context != ZR_NULL && uri != ZR_NULL &&
         ZrLanguageServer_Lsp_UpdateDocument(state, context, uri, valid, strlen(valid), 1)) {
         baseline = get_hints(state, context, uri, &hints) && hints.isValid && has_call_line_hints(&hints, 1);

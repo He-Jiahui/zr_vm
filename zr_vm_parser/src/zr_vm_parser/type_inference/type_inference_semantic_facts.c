@@ -300,7 +300,10 @@ void type_inference_record_expression_fact(SZrCompilerState *cs,
     fact.node = node;
     fact.range = node->location;
     fact.kind = type_inference_expression_fact_kind(node);
-    fact.exactness = ZR_SEMANTIC_FACT_EXACT;
+    /* A dynamic call/member with only the generic object fallback has no resolved nominal result. */
+    fact.exactness = (fact.kind == ZR_SEMANTIC_EXPRESSION_FACT_CALL || fact.kind == ZR_SEMANTIC_EXPRESSION_FACT_MEMBER) &&
+                     type->baseType == ZR_VALUE_TYPE_OBJECT && !type->typeName && !type->nominalDefinitionToken
+                     ? ZR_SEMANTIC_FACT_APPROXIMATE : ZR_SEMANTIC_FACT_EXACT;
     fact.valueKind = type_inference_semantic_value_kind(type->baseType);
     ZrParser_InferredType_Copy(cs->state, &fact.inferredType, type);
     type_inference_record_expression_constant(node, type, &fact);
