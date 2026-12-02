@@ -51,6 +51,7 @@ EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *man
                                                                       TZrUInt32 *outManifestVersion) {
     cJSON *entry;
     cJSON *strict = ZR_NULL;
+    TZrBool hasTyping = ZR_FALSE;
     TZrBool hasLanguage = ZR_FALSE;
     TZrBool hasVersion = ZR_FALSE;
     TZrUInt32 version = 0u;
@@ -64,6 +65,11 @@ EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *man
                 return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
             }
             hasVersion = ZR_TRUE;
+        } else if (strcmp(entry->string, "typing") == 0) {
+            if (hasTyping || !cJSON_IsString(entry) || !entry->valuestring ||
+                (strcmp(entry->valuestring, "strict") && strcmp(entry->valuestring, "gradual")))
+                return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
+            hasTyping = ZR_TRUE;
         } else if (strcmp(entry->string, "languageVersion") == 0) {
             if (hasLanguage || !cJSON_IsString(entry) || strcmp(entry->valuestring, ZR_LANGUAGE_VERSION) != 0)
                 return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;

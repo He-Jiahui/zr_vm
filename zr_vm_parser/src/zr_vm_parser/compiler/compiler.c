@@ -12,6 +12,43 @@
 #include "zr_vm_parser/strict_no_gc.h"
 #include "semantic/semantic_scope_facts.h"
 
+static TZrBool compiler_check_callable_annotations(const SZrAstNode *node, void *context) {
+    SZrCompilerState *cs = context;
+    SZrAstNodeArray *params = ZR_NULL;
+    const SZrParameter *rest = ZR_NULL;
+    switch (node->type) {
+        case ZR_AST_FUNCTION_DECLARATION: params = node->data.functionDeclaration.params; rest = node->data.functionDeclaration.args; break;
+        case ZR_AST_EXTERN_FUNCTION_DECLARATION: params = node->data.externFunctionDeclaration.params; rest = node->data.externFunctionDeclaration.args; break;
+        case ZR_AST_EXTERN_DELEGATE_DECLARATION: params = node->data.externDelegateDeclaration.params; rest = node->data.externDelegateDeclaration.args; break;
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE: params = node->data.interfaceMethodSignature.params; rest = node->data.interfaceMethodSignature.args; break;
+        case ZR_AST_INTERFACE_META_SIGNATURE: params = node->data.interfaceMetaSignature.params; rest = node->data.interfaceMetaSignature.args; break;
+        case ZR_AST_STRUCT_METHOD: params = node->data.structMethod.params; rest = node->data.structMethod.args; break;
+        case ZR_AST_STRUCT_META_FUNCTION: params = node->data.structMetaFunction.params; rest = node->data.structMetaFunction.args; break;
+        case ZR_AST_CLASS_METHOD: params = node->data.classMethod.params; rest = node->data.classMethod.args; break;
+        case ZR_AST_CLASS_META_FUNCTION: params = node->data.classMetaFunction.params; rest = node->data.classMetaFunction.args; break;
+        case ZR_AST_LAMBDA_EXPRESSION: params = node->data.lambdaExpression.params; rest = node->data.lambdaExpression.args; break;
+        case ZR_AST_FUNCTION_TYPE: params = node->data.functionType.params; rest = node->data.functionType.args; break;
+        default: return ZR_TRUE;
+    }
+    const SZrAstNode *at = ZR_NULL;
+    for (TZrSize i = 0; params && i < params->count; ++i) {
+        const SZrAstNode *param = params->nodes[i];
+        if (param && param->type == ZR_AST_PARAMETER && !param->data.parameter.typeInfo) { at = param; break; }
+    }
+    if (!at && rest && !rest->typeInfo) at = node;
+    if (!at) return ZR_TRUE;
+    compiler_typing_error(cs, at, "strict_parameter_type", "A parameter requires an explicit type.",
+                          "Annotate the parameter; use object for a dynamic value.");
+    return ZR_FALSE;
+}
+
+TZrBool compiler_check_strict_parameters(SZrCompilerState *cs, SZrAstNode *root) {
+    if (!cs->state->global->strictProjectTyping) return ZR_TRUE;
+    if (ZrParser_Ast_Visit(root, compiler_check_callable_annotations, cs)) return ZR_TRUE;
+    if (!cs->hasError) ZrParser_Compiler_Error(cs, "Could not traverse callable declarations", root->location);
+    return ZR_FALSE;
+}
+
 /* Children finish quickening before their owner. A source graph is published
  * only when every final instruction array satisfies the VM contract. */
 static TZrBool compiler_instruction_graph_verified(const SZrFunction *function) {
@@ -1058,7 +1095,7 @@ static SZrFunction *zr_parser_compiler_compile_mode_active(
         return ZR_NULL;
     }
 
-    if (!compiler_validate_ref_struct_rules(&cs, ast)) {
+    if (!compiler_check_strict_parameters(&cs, ast) || !compiler_validate_ref_struct_rules(&cs, ast)) {
         zr_parser_compile_trace("compiler validate ref struct rules failed ast=%p", (void *)ast);
         ZrParser_CompilerState_Free(&cs);
         return ZR_NULL;

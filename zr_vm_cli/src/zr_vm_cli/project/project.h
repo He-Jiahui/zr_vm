@@ -40,6 +40,7 @@ typedef struct SZrCliManifestEntry {
 
 /** @brief 磁盘清单的内存所有者；entries 中的 imports 一并由其释放。 */
 typedef struct SZrCliIncrementalManifest {
+    TZrBool strictTyping;
     TZrUInt32 version;
     SZrCliManifestEntry *entries;
     TZrSize count;

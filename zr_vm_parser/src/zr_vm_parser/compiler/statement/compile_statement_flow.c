@@ -3,6 +3,8 @@
 //
 
 #include "zr_vm_parser/compiler.h"
+#include "type_inference/type_inference_nominal_prototype.h"
+#include "zr_vm_library/native_registry.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/statement/compile_statement_internal.h"
 #include "compiler/statement/compile_statement_union_switch_validation.h"
@@ -694,6 +696,31 @@ void compile_out_statement(SZrCompilerState *cs, SZrAstNode *node) {
 }
 
 // 编译 throw 语句
+static TZrBool strict_exception_type(SZrCompilerState *cs, const SZrInferredType *type) {
+    if (!type->typeName || type->isNullable) return ZR_FALSE;
+    SZrString *canonical = ZrCore_String_CreateFromNative(cs->state, "zr.system.exception.Error");
+    if (canonical && ZrParser_InferredType_SatisfiesNamedConstraint(cs, type, canonical)) return ZR_TRUE;
+    SZrTypePrototypeInfo *proto = type_inference_find_nominal_prototype(cs, type);
+    for (unsigned i = 0; proto && i < ZR_PARSER_RECURSIVE_MEMBER_LOOKUP_MAX_DEPTH; ++i) {
+        if (proto->importModuleName && !strcmp(ZrCore_String_GetNativeString(proto->importModuleName), "zr.system.exception")) {
+            const ZrLibModuleDescriptor *module = ZrLibrary_NativeRegistry_FindModule(cs->state->global, "zr.system.exception");
+            const char *name = proto->name ? ZrCore_String_GetNativeString(proto->name) : NULL;
+            if (name && strrchr(name, '.')) name = strrchr(name, '.') + 1;
+            for (TZrSize j = 0; module && name && j < module->typeCount; ++j) {
+                const ZrLibTypeDescriptor *desc = NULL;
+                for (TZrSize k = 0; k < module->typeCount; ++k)
+                    if (!strcmp(name, module->types[k].name)) { desc = &module->types[k]; break; }
+                if (!desc) return ZR_FALSE;
+                if (!strcmp(desc->name, "Error")) return ZR_TRUE;
+                name = desc->extendsTypeName;
+            }
+            return ZR_FALSE;
+        }
+        proto = proto->extendsTypeName ? find_compiler_type_prototype(cs, proto->extendsTypeName) : NULL;
+    }
+    return ZR_FALSE;
+}
+
 void compile_throw_statement(SZrCompilerState *cs, SZrAstNode *node) {
     TZrBool hasSemanticFinallyThrow;
 
@@ -712,6 +739,17 @@ void compile_throw_statement(SZrCompilerState *cs, SZrAstNode *node) {
     
     // 编译异常表达式
     if (stmt->expr != ZR_NULL) {
+        if (cs->state->global->strictProjectTyping) {
+            SZrInferredType type;
+            ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+            TZrBool accepted = ZrParser_ExpressionType_Infer(cs, stmt->expr, &type) && strict_exception_type(cs, &type);
+            ZrParser_InferredType_Free(cs->state, &type);
+            if (!accepted) {
+                compiler_typing_error(cs, stmt->expr, "strict_throw_type", "Thrown value must derive from Error.",
+                                      "Construct an exception from zr.system.exception or throw a typed Error value.");
+                return;
+            }
+        }
         ZrParser_Expression_Compile(cs, stmt->expr);
         TZrUInt32 exceptionSlot = cs->lastExpressionSlot;
         if (cs->hasError || exceptionSlot == ZR_PARSER_SLOT_NONE) {

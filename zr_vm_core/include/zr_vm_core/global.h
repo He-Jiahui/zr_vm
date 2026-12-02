@@ -119,6 +119,7 @@ struct ZR_STRUCT_ALIGN SZrGlobalState {
     struct SZrProfileRuntime *profileRuntime;
 
     // IO
+    TZrBool strictProjectTyping; /* Compiler policy of the managed project attached to this global. */
     FZrIoLoadSource sourceLoader;
     TZrPtr sourceLoaderUserData;
     FZrAotModuleLoader aotModuleLoader;

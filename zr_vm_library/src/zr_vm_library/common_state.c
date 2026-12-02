@@ -121,6 +121,7 @@ SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString conf
         ZrCore_GlobalState_Free(global);
         return ZR_NULL;
     }
+    global->strictProjectTyping = project->strictTyping;
     global->userData = project;
     global->sourceLoader = ZrLibrary_Project_SourceLoadImplementation;
     global->sourceLoaderUserData = project;
