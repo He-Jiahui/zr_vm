@@ -6,11 +6,12 @@ Rust C ABI callers can pass `ZrRustBindingRuntimeOptionsEx` to `ZrRustBinding_Ru
 
 ## Test failure handling
 
-`core_gc_fail_after_init` and `core_gc_fail_after_gc` measure a successful workload and then repeat it in isolated processes. After the selected allocation number all subsequent nonzero requests fail until cleanup. Each process must return cleanly and release every allocation the hook sees. The initial CI window covers the first 32 cutoffs per phase under the existing GC sanitizer job. To exercise every measured cutoff on a sanitizer build:
+`core_gc_fail_after_init`, `core_gc_fail_after_gc`, and `core_gc_fail_after_minor` measure a successful workload and then repeat it in isolated processes. After the selected allocation number all subsequent nonzero requests fail until cleanup. Each process must return cleanly and release every allocation the hook sees. The `gc` workload includes allocations leading up to a full collection; `minor` builds and roots a live object first, then enables denial only during the collection step. A denied rewrite-list allocation must preserve the root through the fallback heap walk. The initial CI window covers the first 32 cutoffs per phase under the existing GC sanitizer job. To exercise every measured cutoff on a sanitizer build:
 
 ```sh
 python3 tests/cmake/run_gc_fail_after.py build/bin/zr_vm_gc_fail_after init
 python3 tests/cmake/run_gc_fail_after.py build/bin/zr_vm_gc_fail_after gc
+python3 tests/cmake/run_gc_fail_after.py build/bin/zr_vm_gc_fail_after minor
 ```
 
 The Rust `host_allocator` test injects and removes a zero budget and reads a returned value after dropping its runtime handle.
