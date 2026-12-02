@@ -514,7 +514,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                        const SZrAotFunctionTable *functionTable,
                                        const SZrAotExecIrModule *module,
                                        const SZrAotFunctionEntry *entry,
-                                       const SZrAotWriterOptions *options) {
+                                       const SZrAotWriterOptions *options, SZrAotUnsupportedReport *report) {
     TZrUInt32 instructionIndex;
     TZrBool publishExports;
     TZrBool requireFullAot;
@@ -647,6 +647,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  destinationSlot,
                                                                  callableFunctionIndex);
                 } else if (backend_aot_c_constant_requires_materialization(state, entry->function, operandA2)) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_callable_constant_materialization(file,
                                                                                       destinationSlot,
                                                                                       (TZrUInt32)operandA2);
@@ -713,6 +714,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                      callableFunctionIndex);
                     }
                 } else {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_create_closure_materialization(file,
                                                                                    destinationSlot,
                                                                                    operandA1,
@@ -759,6 +761,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  destinationSlot,
                                                                  callableFunctionIndex);
                 } else if (childFunction != ZR_NULL) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_get_sub_function_materialization(file,
                                                                                     destinationSlot,
                                                                                     operandA1,
@@ -768,6 +771,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  destinationSlot,
                                                                  ZR_AOT_INVALID_FUNCTION_INDEX);
                 } else {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_get_sub_function_materialization(file, destinationSlot, operandA1, 0);
                     backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
                                                                  entry->function,
@@ -1960,6 +1964,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                              ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(META_GET):
+                backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                 backend_aot_write_c_unsupported_meta_value_access(file,
                                                                   "META_GET",
                                                                   destinationSlot,
@@ -1971,6 +1976,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                              ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(META_SET):
+                backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                 backend_aot_write_c_unsupported_meta_value_access(file,
                                                                   "META_SET",
                                                                   destinationSlot,
@@ -2367,6 +2373,7 @@ void backend_aot_write_c_function_body(FILE *file,
                         (TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 2;
                 if (fusedTargetIndex < 0 ||
                     (TZrUInt32)fusedTargetIndex >= entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2391,6 +2398,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2409,6 +2417,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2430,6 +2439,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2449,6 +2459,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)operandA2 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2470,6 +2481,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2492,6 +2504,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2514,6 +2527,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2536,6 +2550,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2559,6 +2574,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2582,6 +2598,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 if ((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1 < 0 ||
                     (TZrUInt32)((TZrInt64)instructionIndex + (TZrInt64)(TZrInt16)operandB1 + 1) >=
                             entry->function->instructionsLength) {
+                    backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_instruction(file,
                                                                 entry->flatIndex,
                                                                 instructionIndex,
@@ -2865,6 +2882,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 backend_aot_write_c_direct_return(file, operandA1);
                 break;
             default:
+                backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                 backend_aot_write_c_unsupported_instruction(file,
                                                             entry->flatIndex,
                                                             instructionIndex,

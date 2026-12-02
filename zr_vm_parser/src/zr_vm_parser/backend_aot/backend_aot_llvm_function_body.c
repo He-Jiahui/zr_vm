@@ -7,7 +7,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                           SZrState *state,
                                           const SZrAotFunctionTable *functionTable,
                                           const SZrAotFunctionEntry *entry,
-                                          TZrBool stripGeneratedSymbols) {
+                                          TZrBool stripGeneratedSymbols, SZrAotUnsupportedReport *report) {
     TZrUInt32 tempCounter = 0;
     TZrBool publishExports;
     TZrUInt32 *callableSlotFunctionIndices;
@@ -42,6 +42,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
     loweringContext.state = state;
     loweringContext.functionTable = functionTable;
     loweringContext.entry = entry;
+    loweringContext.report = report;
     loweringContext.tempCounter = &tempCounter;
     loweringContext.callableSlotFunctionIndices = callableSlotFunctionIndices;
     loweringContext.failLabel = failLabel;
@@ -123,6 +124,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
         if (!backend_aot_llvm_lower_value_instruction(&loweringContext, &instructionContext) &&
             !backend_aot_llvm_lower_call_instruction(&loweringContext, &instructionContext) &&
             !backend_aot_llvm_lower_control_instruction(&loweringContext, &instructionContext)) {
+            backend_aot_note_unsupported(report, entry, instructionIndex, instructionContext.opcode);
             backend_aot_llvm_write_report_unsupported_return(file,
                                                              &tempCounter,
                                                              entry->flatIndex,

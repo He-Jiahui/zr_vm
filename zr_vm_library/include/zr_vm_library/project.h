@@ -6,6 +6,7 @@
 #define ZR_VM_LIBRARY_PROJECT_H
 
 #include "zr_vm_common/zr_aot_abi.h"
+#include "zr_vm_common/zr_aot_unsupported.h"
 #include "zr_vm_library/conf.h"
 #include "zr_vm_library/zrm.h"
 
@@ -263,6 +264,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     SZrString *local;
     TZrPtr aotRuntime;
     EZrLibrary_ProjectAotMode aotMode;
+    EZrAotUnsupportedPolicy aotUnsupported;
     SZrLibrary_ProjectPathAlias *pathAliases;
     TZrSize pathAliasCount;
     SZrLibrary_ProjectManifestAlias *manifestAliases;

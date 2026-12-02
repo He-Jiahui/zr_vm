@@ -11,6 +11,16 @@ TZrBool library_project_parse_aot_options(SZrLibrary_Project *project, cJSON *pr
     }
 
     project->aotMode = ZR_LIBRARY_PROJECT_AOT_MODE_HYBRID;
+    project->aotUnsupported = ZR_AOT_UNSUPPORTED_ERROR;
+    const cJSON *aot = cJSON_GetObjectItemCaseSensitive(projectJson, "aot");
+    if (aot && !cJSON_IsObject(aot)) return ZR_FALSE;
+    const cJSON *policy = aot ? cJSON_GetObjectItemCaseSensitive(aot, "unsupported") : ZR_NULL;
+    if (policy) {
+        if (!cJSON_IsString(policy) || !policy->valuestring) return ZR_FALSE;
+        if (!strcmp(policy->valuestring, "warn")) project->aotUnsupported = ZR_AOT_UNSUPPORTED_WARN;
+        else if (!strcmp(policy->valuestring, "fallback")) project->aotUnsupported = ZR_AOT_UNSUPPORTED_FALLBACK;
+        else if (strcmp(policy->valuestring, "error")) return ZR_FALSE;
+    }
     aotModeJson = cJSON_GetObjectItemCaseSensitive(projectJson, "aotMode");
     if (aotModeJson == ZR_NULL) {
         return ZR_TRUE;
