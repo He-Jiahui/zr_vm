@@ -45,7 +45,7 @@ Wiki 不替代代码中的公共头文件。签名、枚举值、结构体布局
 
 ### Learn / 初次使用
 
-开始学习可在仓库的 `examples/tour/README.md` 运行八个英文示例。
+先从[第一个程序](02-getting-started.md)开始。仓库里的 `examples/tour/README.zh-CN.md` 提供八站中文练习，`examples/tour/README.md` 是对应的英文版。
 
 1. [系统概览](01-overview.md)
 2. [构建与第一个项目](02-getting-started.md)

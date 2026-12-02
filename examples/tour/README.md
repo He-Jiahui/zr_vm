@@ -1,5 +1,7 @@
 # A Tour of ZR
 
+[简体中文](README.zh-CN.md)
+
 Start with `zr examples/tour/01-values.zr`. The CLI displays the value returned by the script. Each stop is independent, so edit one line and rerun it to see what changes. Run these paths from the repository root.
 
 | Stop | What to try | Expected result |

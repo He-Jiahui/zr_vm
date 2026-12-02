@@ -24,11 +24,11 @@ doc_type: workflow-detail
 
 **状态：`current`**
 
-本页给出从源码 checkout 到运行 ZR 项目的最短路径。命令按仓库现有 CMake target 编写；完整选项见 [CLI](04-tools/cli.md)。
+本页从已经装好的 `zr` 开始，先运行一个文件，再创建项目。完整选项见 [CLI](04-tools/cli.md)。
 
 ## Learn
 
-With `zr` on your path, save `println("Hello, ZR!");` in `hello.zr` and run `zr hello.zr`. No project manifest is required for a script. Continue with the eight runnable stops in `examples/tour`, then try `zr new demo` and `zr run demo`. For building the compiler itself, see the [contributor build notes](04-tools/build-validation.md).
+将 `println("Hello, ZR!");` 写入 `hello.zr`，运行 `zr hello.zr`，终端应输出 `Hello, ZR!`。运行单个脚本不需要项目清单。接着在仓库根目录打开 `examples/tour/README.zh-CN.md`，按顺序完成八站练习；也可以运行 `zr new demo` 建立项目，再用 `zr run demo` 运行它。需要从源码构建编译器时，请参阅[贡献者构建说明](04-tools/build-validation.md)。
 
 ## 项目最小结构
 
