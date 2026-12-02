@@ -563,13 +563,9 @@ static TZrBool aot_runtime_generic_numeric_binary(SZrState *state,
             !aot_runtime_generic_numeric_extract_float64(state, runtimeState, rightValue, &rightFloat)) {
             return ZR_FALSE;
         }
-        if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV && rightFloat == 0.0) {
-            aot_runtime_fail(state, runtimeState, "divide by zero");
-            return ZR_FALSE;
-        }
+        /* Floating division follows IEEE, as in generated C. */
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD && rightFloat == 0.0) {
-            aot_runtime_fail(state, runtimeState, "modulo by zero");
-            return ZR_FALSE;
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
         }
 
         switch (operation) {
@@ -603,12 +599,10 @@ static TZrBool aot_runtime_generic_numeric_binary(SZrState *state,
         TZrUInt64 resultUInt;
 
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV && rightUInt == 0u) {
-            aot_runtime_fail(state, runtimeState, "divide by zero");
-            return ZR_FALSE;
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_DIVIDE_ZERO);
         }
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD && rightUInt == 0u) {
-            aot_runtime_fail(state, runtimeState, "modulo by zero");
-            return ZR_FALSE;
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
         }
 
         switch (operation) {
@@ -646,29 +640,36 @@ static TZrBool aot_runtime_generic_numeric_binary(SZrState *state,
             return ZR_FALSE;
         }
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV && rightInt == 0) {
-            aot_runtime_fail(state, runtimeState, "divide by zero");
-            return ZR_FALSE;
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_DIVIDE_ZERO);
         }
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD && rightInt == 0) {
-            aot_runtime_fail(state, runtimeState, "modulo by zero");
-            return ZR_FALSE;
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
         }
 
         switch (operation) {
             case ZR_AOT_RUNTIME_GENERIC_NUMERIC_ADD:
-                resultInt = ZrCore_Integer_Add(state, leftInt, rightInt);
+                if (!ZrCore_Integer_TryAdd(leftInt, rightInt, &resultInt)) {
+                    return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_ADD_OVERFLOW);
+                }
                 break;
             case ZR_AOT_RUNTIME_GENERIC_NUMERIC_SUB:
-                resultInt = ZrCore_Integer_Subtract(state, leftInt, rightInt);
+                if (!ZrCore_Integer_TrySubtract(leftInt, rightInt, &resultInt)) {
+                    return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_SUB_OVERFLOW);
+                }
                 break;
             case ZR_AOT_RUNTIME_GENERIC_NUMERIC_MUL:
-                resultInt = ZrCore_Integer_Multiply(state, leftInt, rightInt);
+                if (!ZrCore_Integer_TryMultiply(leftInt, rightInt, &resultInt)) {
+                    return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MUL_OVERFLOW);
+                }
                 break;
             case ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV:
+                if (leftInt == INT64_MIN && rightInt == -1) {
+                    return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_DIV_OVERFLOW);
+                }
                 resultInt = leftInt / rightInt;
                 break;
             case ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD:
-                resultInt = leftInt % rightInt;
+                resultInt = rightInt == -1 ? 0 : leftInt % rightInt;
                 break;
             default:
                 aot_runtime_fail(state, runtimeState, "unsupported AOT generic numeric arithmetic");
@@ -771,11 +772,17 @@ TZrBool ZrLibrary_AotRuntime_GenericNumericNeg(SZrState *state,
     }
 
     if (ZR_VALUE_IS_TYPE_SIGNED_INT(sourceValue->type)) {
+        if (sourceValue->value.nativeObject.nativeInt64 == INT64_MIN) {
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_NEG_OVERFLOW);
+        }
         ZR_VALUE_FAST_SET(destinationValue,
                           nativeInt64,
                           ZrCore_Integer_Negate(state, sourceValue->value.nativeObject.nativeInt64),
                           sourceValue->type);
     } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(sourceValue->type)) {
+        if (sourceValue->value.nativeObject.nativeUInt64 > ((TZrUInt64)1u << 63u)) {
+            return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_NEG_OVERFLOW);
+        }
         ZR_VALUE_FAST_SET(destinationValue,
                           nativeInt64,
                           ZrCore_Integer_NegateUnsigned(state, sourceValue->value.nativeObject.nativeUInt64),

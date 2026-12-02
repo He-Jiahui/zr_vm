@@ -64,6 +64,7 @@ TZrBool backend_aot_can_write_c_static_direct_i64_one_arg_call(
     calleeEntry = backend_aot_typed_direct_i64_call_find_function_entry_by_flat_index(functionTable,
                                                                                      calleeFunctionIndex);
     if (calleeEntry == ZR_NULL ||
+        backend_aot_function_table_has_exception_handler(functionTable) ||
         !backend_aot_c_can_emit_typed_i64_one_arg_thunk(calleeEntry->function)) {
         return ZR_FALSE;
     }
@@ -102,6 +103,7 @@ TZrBool backend_aot_can_write_c_static_direct_i64_two_arg_call(
     calleeEntry = backend_aot_typed_direct_i64_call_find_function_entry_by_flat_index(functionTable,
                                                                                      calleeFunctionIndex);
     if (calleeEntry == ZR_NULL ||
+        backend_aot_function_table_has_exception_handler(functionTable) ||
         !backend_aot_c_can_emit_typed_i64_two_arg_thunk(calleeEntry->function)) {
         return ZR_FALSE;
     }
@@ -147,6 +149,7 @@ TZrBool backend_aot_can_write_c_static_direct_i64_three_arg_call(
     calleeEntry = backend_aot_typed_direct_i64_call_find_function_entry_by_flat_index(functionTable,
                                                                                      calleeFunctionIndex);
     if (calleeEntry == ZR_NULL ||
+        backend_aot_function_table_has_exception_handler(functionTable) ||
         !backend_aot_c_can_emit_typed_i64_three_arg_thunk(calleeEntry->function)) {
         return ZR_FALSE;
     }

@@ -241,9 +241,15 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_i64_u64_binary_scalar_l
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* %s */\n"
+            "        ZR_AOT_ARITH_CHECK('%c', %s%u, %s%u);\n"
             "        zr_aot_s%u = %s(state, %s%u, %s%u);\n"
             "    }\n",
             marker,
+            operatorToken[0],
+            leftPrefix,
+            (unsigned)leftSlot,
+            rightPrefix,
+            (unsigned)rightSlot,
             (unsigned)destinationSlot,
             checkedOperator,
             leftPrefix,
@@ -297,15 +303,20 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_i64_u64_guarded_binary_
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* %s */\n"
             "        if (%s%u == (TZrInt64)0) {\n"
-            "            ZrCore_Debug_RunError(state, \"%s\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(%s);\n"
             "        }\n"
+            "        ZR_AOT_ARITH_CHECK('%c', %s%u, %s%u);\n"
             "        zr_aot_s%u = %s%u %s %s%u;\n"
             "    }\n",
             marker,
             rightPrefix,
             (unsigned)rightSlot,
-            errorMessage,
+            errorMessage[0] == 'm' ? "ZR_AOT_ARITHMETIC_MODULO_ZERO" : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO",
+            operatorToken[0],
+            leftPrefix,
+            (unsigned)leftSlot,
+            rightPrefix,
+            (unsigned)rightSlot,
             (unsigned)destinationSlot,
             leftPrefix,
             (unsigned)leftSlot,
@@ -547,9 +558,13 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_binary_scalar_local(
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* %s */\n"
+            "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s%u, zr_aot_s%u);\n"
             "        zr_aot_s%u = %s(state, zr_aot_s%u, zr_aot_s%u);\n"
             "    }\n",
             marker,
+            operatorToken[0],
+            (unsigned)leftSlot,
+            (unsigned)rightSlot,
             (unsigned)destinationSlot,
             checkedOperator,
             (unsigned)leftSlot,
@@ -619,8 +634,10 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_neg_scalar_local(
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_unary */\n"
             "        /* zr_aot_generic_numeric_i64_neg_scalar_local */\n"
+            "        ZR_AOT_ARITH_CHECK('n', zr_aot_s%u, 0);\n"
             "        zr_aot_s%u = ZrCore_Integer_Negate(state, zr_aot_s%u);\n"
             "    }\n",
+            (unsigned)sourceSlot,
             (unsigned)destinationSlot,
             (unsigned)sourceSlot);
     return ZR_TRUE;
@@ -650,15 +667,19 @@ static TZrBool backend_aot_c_write_generic_numeric_u64_neg_to_i64_scalar_local(
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_unary */\n"
             "        /* zr_aot_generic_numeric_u64_neg_to_i64_scalar_local */\n"
+            "        if (ZR_UNLIKELY(zr_aot_u%u > ((TZrUInt64)1u << 63u))) {\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_NEG_OVERFLOW);\n"
+            "        }\n"
             "        zr_aot_s%u = ZrCore_Integer_NegateUnsigned(state, zr_aot_u%u);\n"
             "    }\n",
+            (unsigned)sourceSlot,
             (unsigned)destinationSlot,
             (unsigned)sourceSlot);
     return ZR_TRUE;
 }
 
 /* signed 除法快路径在生成代码中负责零除诊断。 */
-/* BUG: INT64_MIN / -1 通过零除检查后进入 C 除法，触发未定义行为。 */
+/* ZR_AOT_ARITH_CHECK rejects INT64_MIN / -1 before the C division. */
 static TZrBool backend_aot_c_write_generic_numeric_i64_div_scalar_local(
         FILE *file,
         const SZrAotExecIrFunction *functionIr,
@@ -687,8 +708,11 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_div_scalar_local(
             "        if (zr_aot_s%u == (TZrInt64)0) {\n"
             "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
             "        }\n"
+            "        ZR_AOT_ARITH_CHECK('/', zr_aot_s%u, zr_aot_s%u);\n"
             "        zr_aot_s%u = zr_aot_s%u / zr_aot_s%u;\n"
             "    }\n",
+            (unsigned)rightSlot,
+            (unsigned)leftSlot,
             (unsigned)rightSlot,
             (unsigned)destinationSlot,
             (unsigned)leftSlot,
@@ -871,12 +895,8 @@ static TZrBool backend_aot_c_write_generic_numeric_f64_div_scalar_local(
             "    {\n"
             "        /* zr_aot_arith_exec_generic_numeric_binary */\n"
             "        /* zr_aot_generic_numeric_f64_div_scalar_local */\n"
-            "        if (zr_aot_f%u == (TZrFloat64)0.0) {\n"
-            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
-            "        }\n"
             "        zr_aot_f%u = zr_aot_f%u / zr_aot_f%u;\n"
             "    }\n",
-            (unsigned)rightSlot,
             (unsigned)destinationSlot,
             (unsigned)leftSlot,
             (unsigned)rightSlot);

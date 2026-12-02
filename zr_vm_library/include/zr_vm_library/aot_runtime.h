@@ -67,6 +67,8 @@ typedef struct ZrAotGeneratedFrame {
     const FZrAotEntryThunk *functionThunks;
     /** @brief thunk 数组边界，必须与 VM 函数身份一起校验。 */
     TZrUInt32 functionThunkCount;
+    /* One plus the handler index chosen by a failed arithmetic helper; 0 if none. */
+    TZrUInt32 arithmeticResume;
 } ZrAotGeneratedFrame;
 
 /** @brief 生成序言校验当前 closure 身份后借用的模块上下文。
@@ -2253,6 +2255,36 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_Throw(struct SZrState *state,
 /* Resume the matching generated handler or unwind to the caller. */
 ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_RaiseArithmeticFault(struct SZrState *state, ZrAotGeneratedFrame *frame,
                                                   EZrAotArithmeticFault kind, TZrUInt32 *outResumeInstructionIndex);
+
+/* Consume the handler index a failed arithmetic helper left on this frame. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_TakeArithmeticResume(ZrAotGeneratedFrame *frame,
+                                                  TZrUInt32 *outResumeInstructionIndex);
+
+/* Classify a signed operation before generated C evaluates it. 0 means it is safe.
+ * The operator is '+', '-', '*', '/', '%', or 'n' for negation of left. */
+static inline EZrAotArithmeticFault ZrLibrary_AotRuntime_SignedFault(char operation, TZrInt64 left, TZrInt64 right) {
+    TZrInt64 ignored;
+
+    switch (operation) {
+        case '+':
+            return ZrCore_Integer_TryAdd(left, right, &ignored) ? (EZrAotArithmeticFault)0 : ZR_AOT_ARITHMETIC_ADD_OVERFLOW;
+        case '-':
+            return ZrCore_Integer_TrySubtract(left, right, &ignored) ? (EZrAotArithmeticFault)0
+                                                                     : ZR_AOT_ARITHMETIC_SUB_OVERFLOW;
+        case '*':
+            return ZrCore_Integer_TryMultiply(left, right, &ignored) ? (EZrAotArithmeticFault)0
+                                                                     : ZR_AOT_ARITHMETIC_MUL_OVERFLOW;
+        case '/':
+            if (right == 0) return ZR_AOT_ARITHMETIC_DIVIDE_ZERO;
+            return left == INT64_MIN && right == -1 ? ZR_AOT_ARITHMETIC_DIV_OVERFLOW : (EZrAotArithmeticFault)0;
+        case '%':
+            return right == 0 ? ZR_AOT_ARITHMETIC_MODULO_ZERO : (EZrAotArithmeticFault)0;
+        case 'n':
+            return left == INT64_MIN ? ZR_AOT_ARITHMETIC_NEG_OVERFLOW : (EZrAotArithmeticFault)0;
+        default:
+            return (EZrAotArithmeticFault)0;
+    }
+}
 
 /** @brief 为直接访问的 null receiver 建 NullReferenceError 并进入 handler。
  * @note 非 null 正常返回且索引保持 fallthrough；跨帧展开不能继续旧帧。

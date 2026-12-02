@@ -839,6 +839,49 @@ static void test_generated_signed_zero_modulo_runs_catch_and_finally(void) {
 #endif
 }
 
+/* A fault leaves its destination unwritten, and catch reads the latest frame
+ * values. The expected results are literals: interpreter add and subtract
+ * catchability is tracked separately from this ABI. */
+static void check_arithmetic_fault_resumes(TZrBool llvm) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
+#else
+    static const struct {
+        const char *name;
+        const char *source;
+        TZrInt64 expected;
+    } cases[] = {
+            {"add", "fn probe(x: int): int { var n: int = 1; try { n = 5; n = x + 1; } "
+                    "catch (e) { n = n + 100; } return n; } return probe(9223372036854775807);", 105},
+            {"sub", "fn probe(x: int): int { var n: int = 1; try { n = 6; n = x - 2; } "
+                    "catch (e) { n = n + 100; } finally { n = n + 1000; } return n; } "
+                    "return probe(-9223372036854775807);", 1106},
+            {"mul_caller", "fn mul(x: int, y: int): int { return x * y; } "
+                           "fn probe(): int { var n: int = 0; try { n = mul(4611686018427387904, 4); } "
+                           "catch (e) { n = 7; } finally { n = n + 70; } return n; } return probe();", 77},
+            {"div_caller", "fn div(x: int, y: int): int { return x / y; } "
+                           "fn probe(): int { var n: int = 3; try { n = 4; n = div(5, 0); } "
+                           "catch (e) { n = n + 10; } return n; } return probe();", 14},
+    };
+    TZrUInt32 index;
+
+    for (index = 0u; index < (TZrUInt32)(sizeof(cases) / sizeof(cases[0])); index++) {
+        char artifact[64];
+
+        snprintf(artifact, sizeof(artifact), "arith_fault_%s_%s", cases[index].name, llvm ? "llvm" : "c");
+        execute_source_backend(cases[index].source, cases[index].expected,
+                               llvm ? ZR_AOT_BACKEND_KIND_LLVM : ZR_AOT_BACKEND_KIND_C,
+                               llvm ? ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM
+                                    : ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                               llvm ? ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM : ZR_LIBRARY_EXECUTED_VIA_AOT_C,
+                               artifact, llvm ? "aot_llvm" : "aot_c");
+    }
+#endif
+}
+
+static void test_aot_c_arithmetic_faults_resume_handlers(void) { check_arithmetic_fault_resumes(ZR_FALSE); }
+static void test_aot_llvm_arithmetic_faults_resume_handlers(void) { check_arithmetic_fault_resumes(ZR_TRUE); }
+
 static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
 static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
 
@@ -949,6 +992,8 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
     RUN_TEST(test_generated_signed_zero_modulo_runs_catch_and_finally);
+    RUN_TEST(test_aot_c_arithmetic_faults_resume_handlers);
+    RUN_TEST(test_aot_llvm_arithmetic_faults_resume_handlers);
     RUN_TEST(test_c_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_llvm_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);

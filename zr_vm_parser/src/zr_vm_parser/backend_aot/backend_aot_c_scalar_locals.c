@@ -2478,6 +2478,12 @@ static void backend_aot_c_scalar_locals_record_generic_bool_compare_destinations
 static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
                                                    TZrUInt32 slotCount,
                                                    const SZrFunction *function) {
+    /* ExecIR has no edges from a faulting instruction to catch or finally. A
+     * handler would read a frame slot whose write a scalar local made redundant,
+     * so a function with handlers keeps every value in its frame slot. */
+    if (function != ZR_NULL && function->exceptionHandlerCount > 0) {
+        return;
+    }
     backend_aot_c_scalar_locals_record_typed_locals(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_record_semir(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_record_immediate_constant_destinations(slotKinds, slotCount, function);
@@ -3616,7 +3622,8 @@ TZrBool backend_aot_c_scalar_locals_instruction_writes_primitive(
     TZrUInt32 slotCount;
     TZrBool result;
 
-    if (functionIr == ZR_NULL || functionIr->function == ZR_NULL) {
+    if (functionIr == ZR_NULL || functionIr->function == ZR_NULL ||
+        functionIr->function->exceptionHandlerCount > 0) {
         return ZR_FALSE;
     }
     function = functionIr->function;
@@ -4000,6 +4007,7 @@ static TZrBool backend_aot_c_scalar_locals_kind_written_before(const SZrAotExecI
 
     if (functionIr == ZR_NULL ||
         functionIr->function == ZR_NULL ||
+        functionIr->function->exceptionHandlerCount > 0 ||
         !backend_aot_c_scalar_locals_slot_is_valid(slot)) {
         return ZR_FALSE;
     }

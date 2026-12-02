@@ -121,7 +121,7 @@ static void test_aot_c_source_lowers_typed_float_mod_to_direct_c(void) {
             "ZR_VALUE_IS_TYPE_FLOAT(zr_aot_left->type)",
             "ZR_VALUE_IS_TYPE_FLOAT(zr_aot_right->type)",
             "zr_aot_right_scalar == 0.0",
-            "ZrCore_Debug_RunError(state, \\\"modulo by zero\\\")",
+            "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)",
             "fmod(zr_aot_left_scalar, zr_aot_right_scalar)",
             "ZR_VALUE_FAST_SET(zr_aot_destination",
             "ZR_VALUE_TYPE_DOUBLE",

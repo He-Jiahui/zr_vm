@@ -150,8 +150,20 @@ uses (`ZrLibrary_AotRuntime_RequireNonNull`, `aot_runtime.c:9421`):
 - **`setjmp` inside every generated frame.** The per-call cost is too high, and
   it duplicates the existing resume-index machinery.
 
-## Initial runtime and generated C implementation
+## Implementation on this branch
 
-AOT ABI 19 introduces `RaiseArithmeticFault`. It selects a stable arithmetic error message, installs the VM exception, and returns the matching instruction index for a handler in the current frame. When a caller owns the handler, the faulting function must leave through the existing generated failure epilogue. With no handler the exception propagates to the host. Generated C integer zero-divisor guards now use the resume path; a shared-library regression requires the catch and finally side effects to produce `777`. Floating division uses IEEE results.
+AOT ABI 19 adds `RaiseArithmeticFault`. It selects a stable message, installs the VM exception and unwinds. If the handler is in the faulting frame it returns that handler's instruction index. If a caller owns the handler, the faulting function leaves through the generated failure epilogue and the caller resumes after its prepared call. With no handler the exception propagates to the host.
 
-The ABI entry is declared in the LLVM prelude. Routing all checked overflow forms and LLVM arithmetic through it, cross-frame regression evidence, and a zero-delta sweep are outstanding; this is not backend exception parity yet.
+- **Runtime helpers.** The integer, power-domain and negation faults in the `AotRuntime_*` arithmetic helpers use the same entry. They return false and leave the handler index in `ZrAotGeneratedFrame.arithmeticResume`. The generated failure edge consumes it with `TakeArithmeticResume`. LLVM uses this path: signed arithmetic already goes through the helpers, and the function's fail block now dispatches to the handler.
+- **Generated C.** `ZR_AOT_ARITH_CHECK` classifies a signed operation before it is evaluated, so a fault leaves the destination unwritten.
+- **Scalar locals.** ExecIR has no edges from a faulting instruction to catch or finally. A function with a handler therefore has no C scalar locals and keeps every value in its frame slot.
+- **Typed C thunks.** A thunk has no frame. When any function in the module has a handler, calls to one-, two- and three-argument i64, u64 and f64 thunks use the ordinary prepared call.
+- **Floating point.** Division follows IEEE in generated C and in the generic numeric helper. Generated C modulo by zero still raises, now resumably.
+
+Limits:
+
+- A typed thunk fault still long-jumps when the only handler is in another module.
+- `MOD_FLOAT` raises in generated C, but the interpreter and the LLVM helper return the `fmod` result.
+- `INT64_MIN % -1` in the C scalar-local modulo writers is still an unchecked host operation.
+- Interpreter catchability of add and subtract overflow (P0) is a separate change.
+- The zero-delta sweep and the code-size and time measurements have not been run. None of this has been built or executed yet, so it is not evidence of backend exception parity.

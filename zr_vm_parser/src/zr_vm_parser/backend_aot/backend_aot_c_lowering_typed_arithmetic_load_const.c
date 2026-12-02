@@ -142,6 +142,7 @@ static void backend_aot_write_c_direct_signed_load_const_binary(FILE *file,
             constantTypeText);
 
     backend_aot_write_c_direct_signed_load_const_zero_guard(file, zeroGuard);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_literal");
 
     fprintf(file,
             "        zr_aot_load_const_result_type = %s;\n"
@@ -207,6 +208,7 @@ static void backend_aot_write_c_direct_signed_load_stack_const_binary(FILE *file
             rightLiteral);
 
     backend_aot_write_c_direct_signed_load_const_zero_guard(file, zeroGuard);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_literal");
 
     fprintf(file,
             "        zr_aot_load_stack_const_result_type = %s;\n"
@@ -284,6 +286,7 @@ static void backend_aot_write_c_direct_signed_load_stack_load_const_binary(FILE 
             constantTypeText);
 
     backend_aot_write_c_direct_signed_load_const_zero_guard(file, zeroGuard);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_literal");
 
     fprintf(file,
             "        zr_aot_load_stack_load_const_result_type = %s;\n"

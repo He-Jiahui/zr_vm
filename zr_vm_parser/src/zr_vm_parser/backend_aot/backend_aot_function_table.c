@@ -275,3 +275,18 @@ TZrBool backend_aot_resolve_callable_constant_function_index(const SZrAotFunctio
 TZrUInt32 backend_aot_find_function_table_index(const SZrAotFunctionTable *table, const SZrFunction *function) {
     return backend_aot_find_function_index(table, function);
 }
+
+TZrBool backend_aot_function_table_has_exception_handler(const SZrAotFunctionTable *table) {
+    TZrUInt32 index;
+
+    if (table == ZR_NULL || table->entries == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (index = 0u; index < table->count; index++) {
+        if (table->entries[index].function != ZR_NULL &&
+            table->entries[index].function->exceptionHandlerCount > 0) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}

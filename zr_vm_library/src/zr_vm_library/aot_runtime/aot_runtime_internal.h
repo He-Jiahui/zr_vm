@@ -36,4 +36,11 @@ void aot_runtime_fail(struct SZrState *state,
                       const TZrChar *format,
                       ...);
 
+/* Raise an arithmetic fault from a helper. Always returns false: a handler in
+ * this frame is left in frame->arithmeticResume for the generated failure edge,
+ * and an unhandled fault does not return. */
+TZrBool aot_runtime_arithmetic_fault(struct SZrState *state,
+                                     ZrAotGeneratedFrame *frame,
+                                     EZrAotArithmeticFault kind);
+
 #endif

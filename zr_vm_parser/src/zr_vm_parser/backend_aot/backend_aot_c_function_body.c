@@ -586,6 +586,13 @@ void backend_aot_write_c_function_body(FILE *file,
         backend_aot_write_c_value_semir_for_function(file, state, module, functionIr, &functionIr->frameLayout);
     }
     backend_aot_write_c_dispatch_loop(file, entry->flatIndex, entry->function->instructionsLength);
+    /* A failed runtime helper may have left a handler in this frame.
+     * The dispatch loop above declares the label and index this macro uses. */
+    if (entry->function->exceptionHandlerCount > 0 && entry->function->instructionsLength > 0) {
+        fprintf(file, "#undef ZR_AOT_ARITH_RESUME\n"
+                "#define ZR_AOT_ARITH_RESUME() do { if (ZrLibrary_AotRuntime_TakeArithmeticResume(&frame, &zr_aot_next_instruction)) goto zr_aot_fn_%u_dispatch; } while (0)\n",
+                (unsigned)entry->flatIndex);
+    }
     callableSlotFunctionIndices = backend_aot_allocate_callable_slot_function_indices(state, entry->function);
 
     for (instructionIndex = 0; instructionIndex < entry->function->instructionsLength; instructionIndex++) {
@@ -2893,5 +2900,8 @@ void backend_aot_write_c_function_body(FILE *file,
     }
     fprintf(file, "    return zr_aot_return_value;\n");
     fprintf(file, "}\n#undef ZR_AOT_ARITH_FAULT\n");
+    if (entry->function->exceptionHandlerCount > 0) {
+        fprintf(file, "#undef ZR_AOT_ARITH_RESUME\n#define ZR_AOT_ARITH_RESUME() ((void)0)\n");
+    }
     backend_aot_release_callable_slot_function_indices(state, entry->function, callableSlotFunctionIndices);
 }
