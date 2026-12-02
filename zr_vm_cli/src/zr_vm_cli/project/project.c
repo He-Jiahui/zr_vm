@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 #include "project/project.h"
 
 #include <errno.h>
@@ -936,9 +937,8 @@ TZrBool ZrCli_Project_SaveManifest(const SZrCliProjectContext *context, const SZ
         return ZR_FALSE;
     }
 
-    /* BUG: 直接以 wb 截断旧清单且不核对 fprintf/fclose 的结果；磁盘写满时
-     * 编译入口仍可能报告成功，下次 --incremental 会在 LoadManifest 处失败。 */
-    file = fopen(context->manifestPath, "wb");
+    ZrAtomicFile output;
+    file = ZrAtomicFile_Open(&output, context->manifestPath);
     if (file == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -960,8 +960,7 @@ TZrBool ZrCli_Project_SaveManifest(const SZrCliProjectContext *context, const SZ
         fprintf(file, "end\n");
     }
 
-    fclose(file);
-    return ZR_TRUE;
+    return ZrAtomicFile_Finish(&output, 1);
 }
 
 SZrCliManifestEntry *ZrCli_Project_FindManifestEntry(SZrCliIncrementalManifest *manifest, const TZrChar *moduleName) {
