@@ -50,7 +50,8 @@ static cJSON *serialize_project_module_summary(const SZrLspProjectModuleSummary 
 
 /* GetProjectModules 的摘要数组由调用方继续持有，这里只建立独立的协议结果树。
  * TODO: 数组追加结果未检查；需确认分配失败时是否会静默遗漏后续模块。 */
-static cJSON *serialize_project_modules_array(SZrArray *modules) {
+static cJSON *serialize_project_modules_array(SZrStdioServer *server, SZrString *projectUri, SZrArray *modules,
+                                               int includeBytecodeMetadata) {
     cJSON *json = cJSON_CreateArray();
 
     if (json == NULL || modules == ZR_NULL) {
@@ -61,7 +62,17 @@ static cJSON *serialize_project_modules_array(SZrArray *modules) {
         SZrLspProjectModuleSummary **summaryPtr =
             (SZrLspProjectModuleSummary **)ZrCore_Array_Get(modules, index);
         if (summaryPtr != ZR_NULL && *summaryPtr != ZR_NULL) {
-            cJSON_AddItemToArray(json, serialize_project_module_summary(*summaryPtr));
+            const SZrLspProjectModuleSummary *summary = *summaryPtr;
+            cJSON *item = serialize_project_module_summary(summary);
+            size_t exports;
+            char signature[17];
+            if (item && includeBytecodeMetadata &&
+                ZrLanguageServer_Lsp_GetCachedModuleMetadata(server->state, server->context, projectUri,
+                                                             summary->moduleName, signature, &exports)) {
+                cJSON_AddStringToObject(item, "compiledInterfaceHash", signature);
+                cJSON_AddNumberToObject(item, "compiledExportCount", (double)exports);
+            }
+            cJSON_AddItemToArray(json, item);
         }
     }
 
@@ -101,7 +112,8 @@ SZrLspHandlerResult handle_project_modules_request(SZrStdioServer *server, const
         return stdio_handler_result_from_json(server->context, cJSON_CreateArray());
     }
 
-    result = serialize_project_modules_array(&modules);
+    result = serialize_project_modules_array(server, projectUri, &modules,
+            cJSON_IsTrue(get_object_item(params, "includeBytecodeMetadata")));
     ZrLanguageServer_Lsp_FreeProjectModules(server->state, &modules);
     return stdio_handler_result_from_json(server->context, result);
 }

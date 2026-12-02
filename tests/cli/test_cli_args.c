@@ -156,10 +156,14 @@ static int test_help_aliases_and_exclusivity(void) {
     char *argv2[] = {"zr_vm_cli", "-h"};
     char *argv3[] = {"zr_vm_cli", "-?"};
     char *argv4[] = {"zr_vm_cli", "-h", "demo.zrp"};
+    char *topic[] = {"zr", "help", "check"};
     char error[256];
     SZrCliCommand command;
 
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(3, topic, &command, error, sizeof(error)), "parse help check");
+    CLI_ASSERT_STR_EQ("check", command.helpVerb, "specific help topic");
     CLI_ASSERT_TRUE(ZrCli_Command_Parse(2, argv1, &command, error, sizeof(error)), "parse --help");
+    CLI_ASSERT_TRUE(command.helpVerb == ZR_NULL, "general help must clear the previous topic");
     CLI_ASSERT_INT_EQ(ZR_CLI_MODE_HELP, command.mode, "mode should be help");
 
     CLI_ASSERT_TRUE(ZrCli_Command_Parse(2, argv2, &command, error, sizeof(error)), "parse -h");
@@ -802,8 +806,10 @@ static int test_test_mode_rejects_invalid_options(void) {
     char error[256];
     SZrCliCommand command;
 
-    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(2, missingTarget, &command, error, sizeof(error)),
-                    "test should require a target");
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(2, missingTarget, &command, error, sizeof(error)),
+                    "test should accept the current directory by default");
+    CLI_ASSERT_INT_EQ(ZR_CLI_MODE_TEST, command.mode, "test should select test mode");
+    CLI_ASSERT_STR_EQ(".", command.testPath, "test should default to the current directory");
     CLI_ASSERT_TRUE(!ZrCli_Command_Parse(5, zeroJobs, &command, error, sizeof(error)),
                     "test should reject zero jobs");
     CLI_ASSERT_TRUE(!ZrCli_Command_Parse(5, badTimeout, &command, error, sizeof(error)),
