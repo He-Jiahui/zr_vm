@@ -237,6 +237,7 @@ static TZrBool typed_type_ref_from_ast_type(SZrCompilerState *cs,
     }
 
     if (typed_type_ref_from_generic_parameter_ast_type(cs, typeNode, outType)) {
+        outType->isNullable = typeNode && typeNode->nullableAnnotation;
         return ZR_TRUE;
     }
 

@@ -81,6 +81,7 @@ static SZrType *allocate_empty_type_info(SZrParserState *ps) {
     type->referenceAccess = ZR_REFERENCE_ACCESS_NONE;
     type->isScopedReference = ZR_FALSE;
     type->isReadonlyView = ZR_FALSE;
+    type->nullableAnnotation = ZR_FALSE;
     type->isDecoratorPseudoType = ZR_FALSE;
     type->isImplicitBuiltinType = ZR_FALSE;
     type->arrayFixedSize = 0;
@@ -938,10 +939,25 @@ static SZrType *parse_type_internal(SZrParserState *ps, TZrBool noGeneric) {
 
 // 解析类型
 
+static void parse_nullable_suffix(SZrParserState *ps, SZrType *type) {
+    if (!type || ps->lexer->t.token != ZR_TK_QUESTIONMARK) return;
+    /* A question followed by an expression belongs to the conditional operator. */
+    switch (peek_token(ps)) {
+        case ZR_TK_COMMA: case ZR_TK_GREATER_THAN: case ZR_TK_RIGHT_SHIFT:
+        case ZR_TK_RPAREN: case ZR_TK_RBRACKET: case ZR_TK_SEMICOLON:
+        case ZR_TK_EOS: case ZR_TK_EQUALS: case ZR_TK_LBRACE: case ZR_TK_RBRACE:
+            consume_token(ps, ZR_TK_QUESTIONMARK);
+            type->nullableAnnotation = ZR_TRUE;
+            break;
+        default: break;
+    }
+}
+
 SZrType *parse_type(SZrParserState *ps) {
     SZrType *type;
     if (!parser_enter_recursion(ps)) return ZR_NULL;
     type = parse_type_internal(ps, ZR_FALSE);
+    parse_nullable_suffix(ps, type);
     --ps->recursionDepth;
     return type;
 }
@@ -952,6 +968,7 @@ SZrType *parse_type_no_generic(SZrParserState *ps) {
     SZrType *type;
     if (!parser_enter_recursion(ps)) return ZR_NULL;
     type = parse_type_internal(ps, ZR_TRUE);
+    parse_nullable_suffix(ps, type);
     --ps->recursionDepth;
     return type;
 }

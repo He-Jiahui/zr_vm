@@ -332,6 +332,7 @@ typedef struct SZrType {
     TZrInt32 dimensions; // 数组维度
     EZrOwnershipQualifier ownershipQualifier; // 特殊所有权限定
     EZrReferenceAccess referenceAccess; // ref/ref readonly TypeRef
+    TZrBool nullableAnnotation; /* Explicit suffix in source, separate from inferred flow state. */
     TZrBool isScopedReference; // scoped 只约束 region，不参与 TypeId identity
     TZrBool isReadonlyView; // readonly T capability view
     TZrBool isDecoratorPseudoType; // 是否来自 typeof 反射伪类型注解
