@@ -1,0 +1,2 @@
+let readings = [5, 8, 13];
+return readings[0] + readings[2];

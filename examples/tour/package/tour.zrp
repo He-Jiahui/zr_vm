@@ -1,0 +1,1 @@
+{"manifestVersion":2,"name":"tour","version":"1.0.0","kind":"application","source":"src","binary":"bin","entry":"main","dependencies":{"@tourmath":{"version":"1.0.0","path":"math/math.zrp"}}}
