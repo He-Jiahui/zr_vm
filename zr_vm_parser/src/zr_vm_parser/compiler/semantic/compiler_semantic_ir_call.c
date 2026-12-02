@@ -1,4 +1,6 @@
 #include "compiler/compiler_internal.h"
+#include <stdlib.h>
+#include <stdio.h>
 
 /*
  * 对已选择但缺少可用 CFG 输入的调用放弃本轮语义图，让调用方继续使用既有字节码路径。
@@ -48,14 +50,17 @@ TZrBool compiler_semantic_ir_lower_call(
         return ZR_FALSE;
     }
     if (cs->preSemanticIrCfgTerminated) {
+        if (getenv("ZR_TRACE_DYNAMIC_CALL_SLOT")) fprintf(stderr, "call-slot %u: terminated CFG\n", (unsigned)resultSlot);
         return ZR_TRUE;
     }
     if (!cs->preSemanticIrCfgActive &&
         (cs->preSemanticIrCfgStartupSuppressed ||
          cs->preSemanticIrCfgStartupBlocked)) {
+        if (getenv("ZR_TRACE_DYNAMIC_CALL_SLOT")) fprintf(stderr, "call-slot %u: startup suppressed\n", (unsigned)resultSlot);
         return ZR_TRUE;
     }
     if (resultType == ZR_NULL || symbolId == ZR_SEMANTIC_ID_INVALID) {
+        if (getenv("ZR_TRACE_DYNAMIC_CALL_SLOT")) fprintf(stderr, "call-slot %u: no result type or symbol\n", (unsigned)resultSlot);
         return compiler_semantic_ir_call_fallback(cs);
     }
     if (receiverLoanId != ZR_SEMANTIC_LOAN_ID_INVALID) {

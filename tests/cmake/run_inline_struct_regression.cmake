@@ -1,5 +1,8 @@
 # Every invocation owns a project, including a compile-only mode and a binary
 # mode which hides the source before execution.
+if(SOURCE_FILE MATCHES "/dynamic_call_results/")
+    set(ENV{ZR_TRACE_DYNAMIC_CALL_SLOT} 1)
+endif()
 file(REMOVE_RECURSE "${TEST_WORK_DIR}")
 file(MAKE_DIRECTORY "${TEST_WORK_DIR}/src")
 configure_file("${SOURCE_FILE}" "${TEST_WORK_DIR}/src/main.zr" COPYONLY)
@@ -11,6 +14,9 @@ if(EXECUTION_MODE STREQUAL "compile" OR EXECUTION_MODE STREQUAL "binary")
         RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 40)
     if(NOT status EQUAL 0 OR NOT EXISTS "${TEST_WORK_DIR}/bin/main.zro")
         message(FATAL_ERROR "Inline struct compile failed (${status}): ${output}\n${error}")
+    endif()
+    if(SOURCE_FILE MATCHES "/dynamic_call_results/")
+        message(STATUS "dynamic compile path: ${error}")
     endif()
     if(EXECUTION_MODE STREQUAL "compile")
         return()
