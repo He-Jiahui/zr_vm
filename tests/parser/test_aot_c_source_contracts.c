@@ -1684,7 +1684,7 @@ static void test_aot_c_source_mirrors_scalar_stack_copy_to_c_locals(void) {
             "sourceLocalStaticCType = backend_aot_c_scalar_stack_copy_static_type_from_locals(functionIr, sourceSlot)",
             "sourceLocalStaticCType != ZR_STATIC_C_TYPE_DYNAMIC",
             "staticCType = sourceLocalStaticCType;",
-            "if (!hasSourceLocal && !sourceIsParameter)",
+            "b->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK",
             "if (!forceValueSlotWrite && hasSourceLocal && hasDestinationLocal)",
             "zr_aot_b_value = zr_aot_b%u;",
             "zr_aot_b%u = (TZrBool)(zr_aot_b_value != 0u);",
