@@ -6,6 +6,10 @@
 
 #include "utf8proc/utf8proc.h"
 
+TZrUInt32 ZrCore_Utf8_SimpleCase(TZrUInt32 scalar, TZrBool upper) {
+    return (TZrUInt32)(upper ? utf8proc_toupper((utf8proc_int32_t)scalar) : utf8proc_tolower((utf8proc_int32_t)scalar));
+}
+
 /* 多个公开入口共用同一严格解码判定，避免长度和偏移计算接受不同的字节序列。 */
 static TZrBool zr_utf8_decode_internal(TZrNativeString string,
                                        TZrSize length,

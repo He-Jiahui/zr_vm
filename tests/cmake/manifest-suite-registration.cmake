@@ -249,6 +249,9 @@ if (TARGET zr_vm_parser_test AND
             HOST_BINARY_DIR "${CMAKE_BINARY_DIR}"
             RUN_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
+    if(TARGET zr_vm_cli_executable)
+        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED text_provider_fixture)
+    endif()
 endif ()
 
 set(container_executables "")
