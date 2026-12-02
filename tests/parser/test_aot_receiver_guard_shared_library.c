@@ -798,6 +798,29 @@ static void test_scalar_liveness_pins_match_interpreter(void) {
 #endif
 }
 
+static void test_boxed_receiver_after_scalar_matches_interpreter(void) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
+#else
+    const char *source = read_text_file_or_fail(ZR_VM_TESTS_REPO_ROOT
+            "/tests/fixtures/parser/gd_h2_e5/r5_13_receiver_once_nested_args.zr");
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *function = compile_source(state, source);
+    TZrInt64 expected;
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &expected));
+    TEST_ASSERT_EQUAL_INT64(0, expected);
+    ZrCore_Function_Free(state, function);
+    ZrTests_Runtime_State_Destroy(state);
+    execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+            ZR_LIBRARY_EXECUTED_VIA_AOT_C, "r5_13_c", "aot_c");
+    execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_LLVM, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM,
+            ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM, "r5_13_llvm", "aot_llvm");
+    free((void *)source);
+#endif
+}
+
 /* T1 and r03 use typed v + const, whose LLVM lowering is outside U1. */
 static void test_aot_c_cached_call_preserves_receiver_independent_argument_liveness(void) {
 #if !defined(ZR_PLATFORM_UNIX)
@@ -904,6 +927,7 @@ static void test_aot_llvm_container_element_spread_method(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
+    RUN_TEST(test_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);
     RUN_TEST(test_aot_c_container_element_method_stops_at_receiver_redefinition);
     RUN_TEST(test_aot_llvm_container_element_method);

@@ -904,6 +904,21 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_kind_from_three_arg_cal
     return ZR_AOT_SCALAR_LOCAL_KIND_NONE;
 }
 
+/* Member-call operand1[0] identifies a receiver/member encoding, not a local
+ * containing the callee. Treat it as unresolved until the binding proves it. */
+static const SZrFunction *scalar_call_result_callee(const SZrFunction *f, TZrUInt32 pc) {
+    const TZrInstruction *op = &f->instructionsList[pc];
+    switch (op->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+            return ZR_NULL;
+        default:
+            return backend_aot_c_scalar_locals_resolve_callable_slot_function_before_instruction(
+                    f, pc, op->instruction.operand.operand1[0], 0u);
+    }
+}
+
 static EZrAotScalarLocalKind backend_aot_c_scalar_locals_kind_from_call_result_callee(
         const SZrFunction *function,
         TZrUInt32 callInstructionIndex) {
@@ -930,11 +945,7 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_kind_from_call_result_c
         return ZR_AOT_SCALAR_LOCAL_KIND_NONE;
     }
 
-    calleeFunction = backend_aot_c_scalar_locals_resolve_callable_slot_function_before_instruction(
-            function,
-            callInstructionIndex,
-            instruction->instruction.operand.operand1[0],
-            0u);
+    calleeFunction = scalar_call_result_callee(function, callInstructionIndex);
     switch (argumentCount) {
         case 0u:
             return backend_aot_c_scalar_locals_kind_from_no_arg_callable_return(calleeFunction);
@@ -2294,8 +2305,7 @@ static void backend_aot_c_scalar_locals_record_call_result_destinations(EZrAotSc
         destinationSlot = instruction->instruction.operandExtra;
         if (backend_aot_c_scalar_call_result_has_nonprimitive_type(
                     function,
-                    backend_aot_c_scalar_locals_resolve_callable_slot_function_before_instruction(
-                            function, instructionIndex, instruction->instruction.operand.operand1[0], 0u),
+                    scalar_call_result_callee(function, instructionIndex),
                     instructionIndex,
                     destinationSlot)) {
             continue;
@@ -3071,8 +3081,7 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_write(EZrAotScal
         }
         if (backend_aot_c_scalar_call_result_has_nonprimitive_type(
                     function,
-                    backend_aot_c_scalar_locals_resolve_callable_slot_function_before_instruction(
-                            function, execInstructionIndex, instruction->instruction.operand.operand1[0], 0u),
+                    scalar_call_result_callee(function, execInstructionIndex),
                     execInstructionIndex,
                     destinationSlot)) {
             backend_aot_c_scalar_locals_set_slot(
@@ -3081,15 +3090,7 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_write(EZrAotScal
         }
         kind = backend_aot_c_scalar_locals_kind_from_call_result_callee(
                 function, execInstructionIndex);
-        if (kind == ZR_AOT_SCALAR_LOCAL_KIND_NONE) {
-            kind = backend_aot_c_scalar_locals_semir_kind_for_exec_destination(
-                    function, execInstructionIndex, destinationSlot);
-        }
-        if (kind == ZR_AOT_SCALAR_LOCAL_KIND_NONE &&
-            declaredSlotKinds != ZR_NULL &&
-            destinationSlot < slotCount) {
-            kind = declaredSlotKinds[destinationSlot];
-        }
+        /* A slot-wide kind cannot establish the type of this new definition. */
         backend_aot_c_scalar_locals_set_slot(slotKinds, slotCount, destinationSlot, kind);
         return;
     }
