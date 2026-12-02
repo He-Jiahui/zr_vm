@@ -219,7 +219,10 @@ static SZrGcDomainMutatorRecord *gc_domain_wait_for_entry_boundary_locked(
         SZrGcDomain *domain,
         SZrState *state,
         SZrGcDomainMutatorRecord *record) {
-    if (record != ZR_NULL && record->mutationDepth > 0u) {
+    /* A critical callback already prevents collection. Its nested writes and
+     * same-mode calls must be allowed to finish before it can leave and park. */
+    if (record != ZR_NULL && (record->mutationDepth > 0u ||
+            record->status == ZR_GC_DOMAIN_MUTATOR_STATUS_NO_SAFEPOINT_CRITICAL)) {
         return record;
     }
     while (record != ZR_NULL && domain->pauseRequested &&
@@ -661,8 +664,8 @@ void ZrCore_GcDomain_MutatorUnwindScopes(SZrState *state) {
     ZrCore_GcDomain_Lock(domain);
     record = gc_domain_find_mutator_locked(domain, state);
     if (record != ZR_NULL) {
-        /* BUG: attached-domain worker 只在循环前进入一次作用域；单个 Job 抛异常后
-         * 此处清零外层深度，TryRun 返回后 worker 继续处理 Job 却被 GC 当作 inactive。 */
+        /* Only legacy forwarding abandons every scope. A local TryRun restores
+         * its entry snapshot, including the attached worker's execution depth. */
         record->executionDepth = 0u;
         record->nativeDepth = 0u;
         record->nativeMode = ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE;
@@ -767,10 +770,7 @@ TZrBool ZrCore_GcDomain_NativeEnter(
     domain = state->gcDomain;
     ZrCore_GcDomain_Lock(domain);
     record = gc_domain_find_mutator_locked(domain, state);
-    /* A critical callback already blocks the pause. It must be able to finish
-     * a same-mode nested call and leave; waiting here deadlocks both sides. */
-    if (!record || !record->nativeDepth || record->nativeMode != ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL)
-        record = gc_domain_wait_for_entry_boundary_locked(domain, state, record);
+    record = gc_domain_wait_for_entry_boundary_locked(domain, state, record);
     if (record == ZR_NULL ||
         (ZR_UNLIKELY(state->executionBudget != ZR_NULL) && !ZrCore_ExecutionBudget_Poll(state, ZR_FALSE))) {
         ZrCore_GcDomain_Unlock(domain);

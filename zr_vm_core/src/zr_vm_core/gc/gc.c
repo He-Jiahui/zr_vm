@@ -948,7 +948,10 @@ TZrBool ZrCore_GarbageCollector_HasRememberedObject(SZrGlobalState *global, SZrR
         return ZR_FALSE;
     }
 
-    return garbage_collector_remembered_registry_contains(global->garbageCollector, object);
+    ZrCore_GcDomain_MutationLock(global->gcDomain);
+    TZrBool remembered = garbage_collector_remembered_registry_contains(global->garbageCollector, object);
+    ZrCore_GcDomain_MutationUnlock(global->gcDomain);
+    return remembered;
 }
 
 /* 对象跨作用域、模块或宿主持有时登记逸出，通知闭包捕获传播。 */
