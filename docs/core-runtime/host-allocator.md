@@ -14,4 +14,4 @@ python3 tests/cmake/run_gc_fail_after.py build/bin/zr_vm_gc_fail_after gc
 python3 tests/cmake/run_gc_fail_after.py build/bin/zr_vm_gc_fail_after minor
 ```
 
-The Rust `host_allocator` test injects and removes a zero budget and reads a returned value after dropping its runtime handle.
+The Rust `host_allocator` test denies compilation and execution, retries each, and reads a returned VM string after dropping the runtime. It checks that dropping the last value frees the remaining host blocks.

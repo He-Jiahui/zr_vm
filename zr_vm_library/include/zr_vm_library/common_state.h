@@ -20,16 +20,18 @@ typedef struct SZrLibrary_CommonState SZrLibrary_CommonState;
 ZR_LIBRARY_API TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZrPtr pointer, TZrSize originalSize,
                                                              TZrSize newSize, TZrInt64 flag);
 
-/** @brief 读取配置并建立供 CLI、测试或嵌入式宿主使用的 global。
- *  @return 成功时返回持有 Project 和源码加载器的 global；配置或 Project 加载失败返回 NULL。构造时尝试挂接 native registry，挂接失败目前不影响返回值。
- *  @note 返回值必须由 CommonGlobalState_Free 释放，且不可早于所有使用它的线程。
- *  @note GlobalState_New 分配失败时当前实现可能在返回前解引用 NULL，见实现中的 BUG 标记。
- *  @note TODO: Attach 可因分配失败返回 false；需明确构造成功是否应保证 registry 就绪，或由后续调用重试挂接。
+/** @brief Load a managed project with its source loader and native registry attached.
+ * Returns NULL if startup fails. On success the caller releases the global
+ * with CommonGlobalState_Free after all users (including workers) finish.
  */
-/* Allocator and context must remain valid until the last dependent global is freed. */
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath);
+
+/** As above, using the supplied realloc-style allocator for the managed VM.
+ * A null callback selects the built-in allocator. Otherwise the callback and
+ * its context must remain valid until the last dependent global is freed.
+ */
 ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(
         TZrNativeString configFilePath, FZrAllocator allocator, TZrPtr context);
-ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath);
 
 ZR_LIBRARY_API void ZrLibrary_CommonState_CommonGlobalState_Free(SZrGlobalState *globalState);
 
