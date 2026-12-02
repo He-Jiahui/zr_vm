@@ -158,13 +158,16 @@ done:
 }
 
 /* v2 项目构造需先具备非空基础定位字段，再建立声明数组。 */
+const char *library_project_manifest_missing_field(cJSON *manifestJson, TZrUInt32 version) {
+    static const char *const fields[] = {"name", "version", "kind", "source", "binary", "entry"};
+    for (size_t i = version < 2u ? 3u : 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        if (!library_project_manifest_v2_has_required_string(manifestJson, fields[i])) return fields[i];
+    }
+    return ZR_NULL;
+}
+
 TZrBool library_project_manifest_v2_validate_base(cJSON *manifestJson) {
-    return library_project_manifest_v2_has_required_string(manifestJson, "name") &&
-           library_project_manifest_v2_has_required_string(manifestJson, "version") &&
-           library_project_manifest_v2_has_required_string(manifestJson, "kind") &&
-           library_project_manifest_v2_has_required_string(manifestJson, "source") &&
-           library_project_manifest_v2_has_required_string(manifestJson, "binary") &&
-           library_project_manifest_v2_has_required_string(manifestJson, "entry");
+    return library_project_manifest_missing_field(manifestJson, 2u) == ZR_NULL;
 }
 
 static const TZrChar *library_project_manifest_v2_string_text(const SZrString *value) {
