@@ -24,26 +24,28 @@ typedef struct CacheProbe {
     uint64_t options;
     unsigned remaining;
     size_t bytesLeft;
+    ZrCacheDiskSourceAllowed allowed;
+    void *context;
 } CacheProbe;
 typedef struct CacheRecord {
     uint64_t key, interfaceHash, imageHash;
 } CacheRecord;
 static uint64_t mix(uint64_t h, const void *bytes, size_t length) {
-    uint64_t field = ZrCli_Project_StableHashBytes(bytes, length);
+    uint64_t field = zr_cache_hash(bytes, length);
     return (h ^ field ^ ((uint64_t) length << 32)) * UINT64_C(1099511628211);
 }
 static uint64_t text(uint64_t h, const char *s) { return mix(h, s ? s : "", s ? strlen(s) : 0); }
 static int valid_key(const char *name) {
     return name && *name && strlen(name) < PATH_CAP && !strchr(name, '\n') && !strchr(name, '\r');
 }
-static int setup(CacheProbe *p, SZrState *state, int user) {
+static int setup(CacheProbe *p, SZrState *state, const SZrLibrary_Project *project, int user, int create) {
     p->state = state;
-    p->project = ZrLibrary_Project_GetFromGlobal(state->global);
+    p->project = project;
     p->remaining = MAX_EDGES;
     p->bytesLeft = ZR_CACHE_LIMIT;
-    if (!p->project ||
-        !zr_cache_location(ZrCore_String_GetNativeString(p->project->directory), user, 1, p->root, sizeof(p->root)) ||
-        !zr_cache_prepare_tag(p->root))
+    if (!project || !project->file || !project->directory || project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC ||
+        !zr_cache_location(ZrCore_String_GetNativeString(project->directory), user, create, p->root, sizeof(p->root)) ||
+        !zr_cache_prepare_tag(p->root, create))
         return 0;
     uint64_t h = text(1, ZR_CACHE_BUILD_ID);
     h = text(h, ZrCore_String_GetNativeString(p->project->file));
@@ -65,7 +67,7 @@ static int dependency(CacheProbe *p, const char *parent, const char *name, unsig
         CacheRecord child;
         char *source;
         size_t n;
-        if (!zr_cache_read(path, p->bytesLeft, &source, &n))
+        if ((p->allowed && !p->allowed(p->context, path)) || !zr_cache_read_text(path, p->bytesLeft, &source, &n))
             return 0;
         p->bytesLeft -= n;
         int ok = current(p, key, source, n, depth + 1, &child);
@@ -134,29 +136,86 @@ static TZrBytePtr read_buffer(SZrState *state, TZrPtr data, TZrSize *n) {
     b->length = 0;
     return *n ? b->bytes : NULL;
 }
-static SZrFunction *load(CacheProbe *p, const char *module, const CacheRecord *r) {
+static SZrIoSource *read_image(CacheProbe *p, const char *module, const CacheRecord *r) {
     char path[PATH_CAP], *bytes;
     size_t n;
     if (!zr_cache_path(path, sizeof(path), p->root, module, ".zro") || !zr_cache_read(path, ZR_CACHE_LIMIT, &bytes, &n))
         return NULL;
-    SZrFunction *fn = NULL;
-    if (ZrCli_Project_StableHashBytes((TZrByte *) bytes, n) == r->imageHash) {
+    SZrIoSource *result = NULL;
+    if (zr_cache_hash(bytes, n) == r->imageHash) {
         SZrIo io;
         ReadBuffer buffer = {(unsigned char *) bytes, n};
         ZrCore_Io_Init(p->state, &io, read_buffer, NULL, &buffer);
         SZrIoSource *bin = ZrCore_Io_TryReadCachedSource(&io);
         char hash[17];
         snprintf(hash, sizeof(hash), "%016" PRIx64, r->key);
-        if (bin && bin->modulesLength == 1 && bin->modules[0].name && bin->modules[0].md5 &&
+        if (bin && bin->modulesLength == 1 && bin->modules && bin->modules[0].name && bin->modules[0].md5 &&
             bin->modules[0].entryFunction && !strcmp(ZrCore_String_GetNativeString(bin->modules[0].name), module) &&
             !strcmp(ZrCore_String_GetNativeString(bin->modules[0].md5), hash) &&
             bin->modules[0].entryFunction->moduleSignatureHash == r->interfaceHash)
-            fn = ZrCore_Io_LoadEntryFunctionToRuntime(p->state, bin);
-        ZrCore_Io_ReadSourceFree(p->state->global, bin);
+            result = bin;
+        else
+            ZrCore_Io_ReadSourceFree(p->state->global, bin);
     }
     free(bytes);
-    return fn;
+    return result;
 }
+#ifdef ZR_CACHE_LSP_READER
+typedef struct MetadataAttempt {
+    CacheProbe probe;
+    const char *module, *source;
+    size_t size, exportCount;
+    char signature[17];
+} MetadataAttempt;
+
+static void read_metadata(SZrState *state, void *data) {
+    MetadataAttempt *a = data;
+    CacheRecord r;
+    if (!current(&a->probe, a->module, a->source, a->size, 0, &r))
+        return;
+    SZrIoSource *image = read_image(&a->probe, a->module, &r);
+    if (!image)
+        return;
+    a->exportCount = image->modules[0].entryFunction->typedExportedSymbolsLength;
+    snprintf(a->signature, sizeof(a->signature), "%016" PRIx64, r.interfaceHash);
+    ZrCore_Io_ReadSourceFree(state->global, image);
+}
+
+int zr_cache_read_metadata(SZrState *state, const SZrLibrary_Project *project, const char *module,
+                           ZrCacheDiskSourceAllowed allowed, void *context, char signature[17], size_t *exportCount) {
+    char path[PATH_CAP], *source, *manifest;
+    size_t n;
+    const char *disabled = getenv("ZR_VM_NO_CACHE");
+    MetadataAttempt a = {.probe = {.allowed = allowed, .context = context}, .module = module};
+    if (!state || !project || !module || !allowed || state->threadStatus != ZR_THREAD_STATUS_FINE ||
+        state->hasCurrentException || (disabled && !strcmp(disabled, "1")) ||
+        (!setup(&a.probe, state, project, 0, 0) && !setup(&a.probe, state, project, 1, 0)) ||
+        !ZrLibrary_Project_ResolveSourcePath(project, module, path, sizeof(path)) || !allowed(context, path) ||
+        !zr_cache_read_text(ZrCore_String_GetNativeString(project->file), RECORD_LIMIT, &manifest, &n))
+        return 0;
+    int manifestMatches = !memchr(manifest, 0, n) && ZrLibrary_Project_HashManifest(manifest) == project->compileManifestHash;
+    free(manifest);
+    if (!manifestMatches || !zr_cache_read_text(path, ZR_CACHE_LIMIT, &source, &n))
+        return 0;
+    a.source = source;
+    a.size = n;
+    for (int user = 0; user < 2 && !a.signature[0]; ++user) {
+        if (!setup(&a.probe, state, project, user, 0))
+            continue;
+        a.probe.bytesLeft -= n;
+        ZrCore_Exception_TryRun(state, read_metadata, &a);
+        if (state->hasCurrentException)
+            ZrCore_Exception_ClearCurrent(state);
+        state->threadStatus = ZR_THREAD_STATUS_FINE;
+    }
+    free(source);
+    if (!a.signature[0])
+        return 0;
+    memcpy(signature, a.signature, sizeof(a.signature));
+    *exportCount = a.exportCount;
+    return 1;
+}
+#else
 static int cmp_name(const void *a, const void *b) { return strcmp(*(const char *const *) a, *(const char *const *) b); }
 static void save(CacheProbe *p, const char *module, const char *source, size_t size, SZrFunction *fn) {
     if (fn->staticImportLength > MAX_EDGES || fn->compileTimeFunctionInfoLength || fn->compileTimeVariableInfoLength)
@@ -200,7 +259,7 @@ static void save(CacheProbe *p, const char *module, const char *source, size_t s
         char *bytes;
         size_t n;
         if (zr_cache_read(path, ZR_CACHE_LIMIT, &bytes, &n)) {
-            uint64_t digest = ZrCli_Project_StableHashBytes((TZrByte *) bytes, n);
+            uint64_t digest = zr_cache_hash(bytes, n);
             free(bytes);
             ZrAtomicFile out;
             FILE *f = ZrAtomicFile_Open(&out, stamp);
@@ -224,8 +283,13 @@ typedef struct CacheAttempt {
 static void attempt_load(SZrState *state, void *data) {
     CacheAttempt *a = data;
     (void) state;
-    if (current(a->probe, a->module, a->source, a->size, 0, &a->record))
-        a->fn = load(a->probe, a->module, &a->record);
+    if (current(a->probe, a->module, a->source, a->size, 0, &a->record)) {
+        SZrIoSource *image = read_image(a->probe, a->module, &a->record);
+        if (image) {
+            a->fn = ZrCore_Io_LoadEntryFunctionToRuntime(state, image);
+            ZrCore_Io_ReadSourceFree(state->global, image);
+        }
+    }
 }
 static void attempt_save(SZrState *state, void *data) {
     CacheAttempt *a = data;
@@ -241,11 +305,12 @@ static void attempt(SZrState *state, FZrTryFunction work, CacheAttempt *a) {
     state->threadStatus = ZR_THREAD_STATUS_FINE;
 }
 static SZrFunction *cached_compile(SZrState *state, const char *source, TZrSize length, SZrString *name) {
-    CacheProbe p;
+    CacheProbe p = {0};
     char module[PATH_CAP];
     int use = state && state == state->global->mainThreadState && name &&
               state->threadStatus == ZR_THREAD_STATUS_FINE && !state->hasCurrentException &&
-              (setup(&p, state, 0) || setup(&p, state, 1)) &&
+              (setup(&p, state, ZrLibrary_Project_GetFromGlobal(state->global), 0, 1) ||
+               setup(&p, state, ZrLibrary_Project_GetFromGlobal(state->global), 1, 1)) &&
               ZrLibrary_Project_DeriveCurrentModuleKey(p.project, ZrCore_String_GetNativeString(name), NULL, module,
                                                        sizeof(module), NULL, 0);
     CacheAttempt a = {.probe = &p, .module = module, .source = source, .size = length};
@@ -270,3 +335,4 @@ void ZrCli_CacheAttach(SZrGlobalState *global) {
     if (global && global->compileSource == ZrParser_Source_Compile)
         global->compileSource = cached_compile;
 }
+#endif

@@ -58,6 +58,16 @@ if (TARGET zr_vm_language_server_static)
 endif ()
 # 模块变体建立并链接完毕后，按统一首方规则导出安装目标。
 zr_install_module(${zr_curr_module_name})
+foreach(linkage IN ITEMS static shared)
+    set(target zr_vm_language_server_${linkage})
+    if(TARGET ${target} AND NOT EMSCRIPTEN)
+        zr_cache_target(${target} ${linkage})
+        set(cache_src "${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli")
+        target_sources(${target} PRIVATE "${cache_src}/runtime/cache_storage.c" "${cache_src}/runtime/cache_compile.c")
+        target_include_directories(${target} PRIVATE "${cache_src}")
+        target_compile_definitions(${target} PRIVATE ZR_CACHE_LSP_READER=1)
+    endif()
+endforeach()
 # stdio 是可关闭的原生协议入口；其 CTest 由 tests/CMakeLists.txt 按目标存在性注册。
 option(BUILD_LANGUAGE_SERVER_STDIO "Build native stdio LSP server" ON)
 

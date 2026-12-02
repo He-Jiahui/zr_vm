@@ -33,12 +33,12 @@ static int plain(const char *path, int dir) {
     return lstat(path, &s) == 0 && (dir ? S_ISDIR(s.st_mode) : S_ISREG(s.st_mode));
 #endif
 }
-int zr_cache_read(const char *path, size_t limit, char **out, size_t *n) {
+static int read_limited(const char *path, size_t limit, int text, char **out, size_t *n) {
     *out = NULL;
     *n = 0;
     if (!plain(path, 0))
         return 0;
-    FILE *f = fopen(path, "rb");
+    FILE *f = fopen(path, text ? "r" : "rb");
     if (!f)
         return 0;
     int ok = 0;
@@ -46,10 +46,11 @@ int zr_cache_read(const char *path, size_t limit, char **out, size_t *n) {
         long end = ftell(f);
         if (end >= 0 && (unsigned long) end <= limit && !fseek(f, 0, SEEK_SET)) {
             char *p = malloc((size_t) end + 1);
-            if (p && fread(p, 1, (size_t) end, f) == (size_t) end && fgetc(f) == EOF && !ferror(f)) {
-                p[end] = 0;
+            size_t bytes = p ? fread(p, 1, (size_t) end, f) : 0;
+            if (p && (text || bytes == (size_t) end) && fgetc(f) == EOF && !ferror(f)) {
+                p[bytes] = 0;
                 *out = p;
-                *n = (size_t) end;
+                *n = bytes;
                 ok = 1;
             } else
                 free(p);
@@ -57,6 +58,13 @@ int zr_cache_read(const char *path, size_t limit, char **out, size_t *n) {
     }
     fclose(f);
     return ok;
+}
+int zr_cache_read(const char *path, size_t limit, char **out, size_t *n) {
+    return read_limited(path, limit, 0, out, n);
+}
+int zr_cache_read_text(const char *path, size_t limit, char **out, size_t *n) {
+    /* Match the source loader's CRT text mode on Windows. The record and image are always binary. */
+    return read_limited(path, limit, 1, out, n);
 }
 static int marker(const char *root, const char *name, const char *value, int create) {
     char path[PATH_CAP], *data;
@@ -83,6 +91,9 @@ static int marker(const char *root, const char *name, const char *value, int cre
     return ok;
 }
 int zr_cache_location(const char *projectDir, int user, int create, char *root, size_t size) {
+#ifdef ZR_CACHE_LSP_READER
+    if (create) return 0;
+#endif
     char absolute[PATH_CAP], base[PATH_CAP];
     const char *override = getenv("ZR_VM_CACHE_DIR"), *parent;
     if (!ZrLibrary_File_NormalizePath((TZrNativeString) projectDir, absolute, sizeof(absolute)))
@@ -110,7 +121,7 @@ int zr_cache_location(const char *projectDir, int user, int create, char *root, 
                 return 0;
         }
         if (!fits(snprintf(root, size, "%s/%016llx", base,
-                           (unsigned long long) ZrCli_Project_StableHashBytes((const TZrByte *) absolute,
+                           (unsigned long long) zr_cache_hash((const TZrByte *) absolute,
                                                                               strlen(absolute))),
                   size))
             return 0;
@@ -157,6 +168,7 @@ int zr_cache_path(char *out, size_t size, const char *root, const char *module, 
 }
 /* Walk only marked cache roots and producer directories. Do not follow links
  * or touch unrelated files, including for a user-supplied cache prefix. */
+#ifndef ZR_CACHE_LSP_READER
 typedef struct CacheFile {
     char *path;
     long long time;
@@ -242,17 +254,22 @@ int zr_cache_trim(const char *root, int clean) {
     free(all.v);
     return ok;
 }
-int zr_cache_prepare_tag(const char *root) {
+#endif
+int zr_cache_prepare_tag(const char *root, int create) {
+#ifdef ZR_CACHE_LSP_READER
+    if (create) return 0;
+#endif
     char tag[ZR_CACHE_TAG_BUFFER], dir[PATH_CAP];
     if (!zr_cache_tag(tag, sizeof(tag)) || !join(dir, sizeof(dir), root, tag) ||
-        !ZrLibrary_File_CreateDirectories(dir) || !plain(dir, 1))
+        (create && !ZrLibrary_File_CreateDirectories(dir)) || !plain(dir, 1))
         return 0;
 #ifndef _WIN32
-    if (access(dir, W_OK) != 0)
+    if (create && access(dir, W_OK) != 0)
         return 0;
 #endif
-    return marker(dir, ".zr-producer", "zr bytecode cache v1\n", 1);
+    return marker(dir, ".zr-producer", "zr bytecode cache v1\n", create);
 }
+#ifndef ZR_CACHE_LSP_READER
 int zr_cache_parents(const char *root, const char *file) {
     char path[PATH_CAP];
     size_t n = strlen(root), length = strlen(file);
@@ -281,3 +298,4 @@ int ZrCli_CacheClean(const char *project) {
             return 1;
     return 0;
 }
+#endif
