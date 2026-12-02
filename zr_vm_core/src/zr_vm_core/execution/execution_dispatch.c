@@ -7861,12 +7861,18 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(POW) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                PROTECT_E(state, callInfo, {
-                    TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
-                            A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
-                            ZR_META_POW, E(instruction), &ret);
-                    if (!succeeded) OPERATOR_FAILED("**");
-                });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    if (lhs == 0 && rhs <= 0) ZrCore_Debug_RunError(state, "power domain error");
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Math_IntPower(lhs, rhs));
+                } else {
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_POW, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("**");
+                    });
+                }
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(POW_SIGNED) {
@@ -7916,12 +7922,17 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(SHIFT_LEFT) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                PROTECT_E(state, callInfo, {
-                    TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
-                            A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
-                            ZR_META_SHIFT_LEFT, E(instruction), &ret);
-                    if (!succeeded) OPERATOR_FAILED("<<");
-                });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Integer_ShiftLeft(lhs, (TZrUInt64)rhs));
+                } else {
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_SHIFT_LEFT, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("<<");
+                    });
+                }
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(SHIFT_LEFT_INT) {
@@ -7934,12 +7945,17 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(SHIFT_RIGHT) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                PROTECT_E(state, callInfo, {
-                    TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
-                            A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
-                            ZR_META_SHIFT_RIGHT, E(instruction), &ret);
-                    if (!succeeded) OPERATOR_FAILED(">>");
-                });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Integer_ShiftRight(lhs, (TZrUInt64)rhs));
+                } else {
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_SHIFT_RIGHT, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED(">>");
+                    });
+                }
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(SHIFT_RIGHT_INT) {
