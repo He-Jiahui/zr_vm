@@ -95,3 +95,10 @@ endif ()
 install(TARGETS ${zr_curr_module_exec}
         ARCHIVE DESTINATION exec
         LIBRARY DESTINATION exec)
+
+# Keep the legacy executable for build scripts and embedders. Both installed
+# names run exactly the same dispatcher, including in multi-config builds.
+add_custom_command(TARGET ${zr_curr_module_exec} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${zr_curr_module_exec}>"
+                "$<TARGET_FILE_DIR:${zr_curr_module_exec}>/zr${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
+install(PROGRAMS "$<TARGET_FILE:${zr_curr_module_exec}>" DESTINATION bin RENAME "zr${CMAKE_EXECUTABLE_SUFFIX}")

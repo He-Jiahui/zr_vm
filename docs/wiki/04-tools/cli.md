@@ -78,3 +78,21 @@ binary decoder。
 edit，`--check` 不改文件，`--write` 通过当前 parser 重验证后才原子覆盖。退出码约定：0
 成功，1 用户程序/测试失败，2 命令误用，3 runner/VM
 基础设施失败。宿主可用 `ZrCli_Command_Parse` 直接获得结构化 command 对象。
+
+### Source files and project directories
+
+`zr_vm_cli hello.zr` runs top-level code using the file’s directory as its source root. Sibling modules resolve there even when the shell is in another directory. This implicit project needs no `.zrp` and creates no temporary manifest. `zr_vm_cli .` selects the directory’s single `.zrp`; if several exist, specify one of the reported paths. Explicit manifest paths and module overrides still use the declared project roots.
+
+### The `zr` command
+
+Install the CLI with CMake’s install step and put its `bin` directory on `PATH`. Both `zr` and `zr_vm_cli` accept the same commands. `zr help` lists the verbs; `zr help build` shows the build form. Existing flag-based invocations remain available.
+
+| Command | Effect |
+| --- | --- |
+| `zr new demo` | Create `demo/demo.zrp`, `src/main.zr`, and ignores for generated files in a new directory. |
+| `zr demo` or `zr run demo` | Run the project. A `.zr` file runs directly. |
+| `zr build [project]` | Incrementally compile reachable modules. The default project is the current directory. |
+| `zr check [project]` | Compile reachable source for diagnostics without running the program or publishing artifacts. |
+| `zr fmt file.zr` | Format a source file in place with the editor indentation rules. |
+| `zr test [project]` | Discover and run the project tests. |
+| `zr repl` | Start an interactive session. |
