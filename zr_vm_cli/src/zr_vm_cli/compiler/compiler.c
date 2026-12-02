@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 #include "compiler/compiler.h"
 #include "compiler/compiler_aot.h"
 #include "compiler/strict_scalar.h"
@@ -107,64 +108,11 @@ static TZrBool zr_cli_comptime_cache_write_atomically(
         const TZrChar *path,
         const TZrByte *bytes,
         TZrSize size) {
-    TZrChar temporaryPath[ZR_LIBRARY_MAX_PATH_LENGTH];
-    FILE *file = ZR_NULL;
-    TZrBool wrote = ZR_FALSE;
-    TZrUInt32 attempt;
-
-#ifdef _WIN32
-    TZrUInt32 processId = (TZrUInt32)GetCurrentProcessId();
-#else
-    TZrUInt32 processId = (TZrUInt32)getpid();
-#endif
-
-    if (path == ZR_NULL || bytes == ZR_NULL ||
-        !ZrCli_Project_EnsureParentDirectory(path)) {
-        return ZR_FALSE;
-    }
-
-    for (attempt = 0U; attempt < 128U; attempt++) {
-        if (snprintf(temporaryPath,
-                     sizeof(temporaryPath),
-                     "%s.zr-cache-tmp.%u.%u",
-                     path,
-                     processId,
-                     attempt) < 0 ||
-            strlen(temporaryPath) >= sizeof(temporaryPath)) {
-            return ZR_FALSE;
-        }
-        file = fopen(temporaryPath, "wbx");
-        if (file != ZR_NULL) {
-            break;
-        }
-        if (errno != EEXIST) {
-            return ZR_FALSE;
-        }
-    }
-    if (file == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    if ((size == 0U || fwrite(bytes, 1U, size, file) == size) && fflush(file) == 0) {
-        wrote = ZR_TRUE;
-    }
-    fclose(file);
-    if (!wrote) {
-        remove(temporaryPath);
-        return ZR_FALSE;
-    }
-#ifdef _WIN32
-    if (MoveFileExA(temporaryPath, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        remove(temporaryPath);
-        return ZR_FALSE;
-    }
-#else
-    if (rename(temporaryPath, path) != 0) {
-        remove(temporaryPath);
-        return ZR_FALSE;
-    }
-#endif
-    return ZR_TRUE;
+    ZrAtomicFile output;
+    if (path == ZR_NULL || bytes == ZR_NULL || !ZrCli_Project_EnsureParentDirectory(path)) return ZR_FALSE;
+    FILE *file = ZrAtomicFile_Open(&output, path);
+    if (file == NULL) return ZR_FALSE;
+    return ZrAtomicFile_Finish(&output, fwrite(bytes, 1, size, file) == size);
 }
 
 static void zr_cli_module_collection_init(SZrCliModuleCollection *collection) {
