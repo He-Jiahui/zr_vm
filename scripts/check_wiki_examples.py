@@ -15,7 +15,7 @@ FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\n]*)$')
 
 def blocks(path):
     marker = None
-    for line, raw in enumerate(path.read_text().splitlines(), 1):
+    for line, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         if marker is None:
             m = FENCE.match(raw)
             if m:
@@ -35,7 +35,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__); p.add_argument('--cli', type=Path); p.add_argument('--list', action='store_true'); args = p.parse_args()
     if not args.list and not args.cli: p.error('supply --cli or --list')
     cli = args.cli.resolve() if args.cli else None
-    expected = json.loads((ROOT/'tests/fixtures/wiki-expected-errors.json').read_text())
+    expected = json.loads((ROOT/'tests/fixtures/wiki-expected-errors.json').read_text(encoding='utf-8'))
     seen, errors, total = set(), [], 0
     with tempfile.TemporaryDirectory(prefix='zr-wiki-') as temp:
         for path in sorted((ROOT/'docs/wiki').rglob('*.md')):
@@ -56,9 +56,17 @@ def main():
                     run = subprocess.run([str(cli), '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
                 except subprocess.TimeoutExpired:
                     errors.append(loc + ': compiler timed out'); continue
-                # A crash, timeout or wrong diagnostic cannot satisfy an intentional negative example.
-                ok = run.returncode == 0 if not spec else run.returncode == 1 and spec['diagnostic'].lower() in run.stdout.lower()
-                if not ok: errors.append(f'{loc}: status {run.returncode}; expected {spec["diagnostic"] if spec else "successful compilation"}\n{run.stdout[-700:]}')
+                image = project / 'bin/main.zro'
+                if spec:
+                    # A crash, wrong diagnostic or published entry is not an expected rejection.
+                    ok = (run.returncode == 1 and spec['diagnostic'].casefold() in run.stdout.casefold()
+                          and not image.exists())
+                    expectation = f'diagnostic {spec["diagnostic"]!r} and no entry bytecode'
+                else:
+                    ok = run.returncode == 0 and image.is_file() and image.stat().st_size > 0
+                    expectation = 'successful compilation and nonempty bin/main.zro'
+                if not ok: errors.append(f'{loc}: status {run.returncode}; expected {expectation}\n{run.stdout[-700:]}')
+    if not total: errors.append('no zr fences found in docs/wiki')
     errors += ['stale expected-error entry: ' + key for key in sorted(expected.keys()-seen)]
     if errors: print('\n'.join(errors))
     print(f'{total} wiki examples; {len(seen)} intentionally invalid; {len(errors)} errors')

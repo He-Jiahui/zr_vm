@@ -1,4 +1,8 @@
 {
+  "docs/wiki/02-language/cookbook.md#c17f50ad88c6d8d37705b1548af28118b1c0e45f4b20897155dca0d894dbbbf7": {
+    "diagnostic": "Missing ';' after",
+    "reason": "The first declaration deliberately omits its terminating semicolon."
+  },
   "docs/wiki/02-language/type-expression-reference.md#fe878cd639e77b1704a37ba941341087ad0d57d68552eef3624c49618bdec9bb": {
     "diagnostic": "function type fat arrow",
     "reason": "Removed callable fat-arrow syntax."

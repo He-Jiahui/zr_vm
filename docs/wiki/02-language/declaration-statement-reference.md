@@ -87,6 +87,11 @@ module-segment    ::= identifier | "test"
 
 ~~~zr
 module app.server;
+~~~
+
+另一个文件可以属于不同的模块：
+
+~~~zr
 module test.fixtures;
 ~~~
 
