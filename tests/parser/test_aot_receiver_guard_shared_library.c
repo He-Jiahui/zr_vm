@@ -484,10 +484,14 @@ static void execute_source_backend(const char *source,
                                                           ZR_TRUE));
 
     ZrCore_Value_ResetAsNull(&result);
-    TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_AotRuntime_ExecuteEntry(state,
-                                                               backendKind,
-                                                               &result),
-                             ZrLibrary_AotRuntime_GetLastError(state->global));
+    TZrBool executed = ZrLibrary_AotRuntime_ExecuteEntry(state, backendKind, &result);
+    if (!executed) {
+        char diagnostic[1024];
+        const char *error = ZrLibrary_AotRuntime_GetLastError(state->global);
+        snprintf(diagnostic, sizeof(diagnostic), "%s: %s", artifactName,
+                 error && *error ? error : "AOT entry failed without a diagnostic");
+        TEST_FAIL_MESSAGE(diagnostic);
+    }
     TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_INT(result.type));
     TEST_ASSERT_EQUAL_INT64(expectedResult, result.value.nativeObject.nativeInt64);
     TEST_ASSERT_EQUAL_INT(expectedExecutedVia,
@@ -798,7 +802,7 @@ static void test_scalar_liveness_pins_match_interpreter(void) {
 #endif
 }
 
-static void test_boxed_receiver_after_scalar_matches_interpreter(void) {
+static void check_boxed_receiver_after_scalar(TZrBool llvm) {
 #if !defined(ZR_PLATFORM_UNIX)
     TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
 #else
@@ -813,13 +817,16 @@ static void test_boxed_receiver_after_scalar_matches_interpreter(void) {
     TEST_ASSERT_EQUAL_INT64(0, expected);
     ZrCore_Function_Free(state, function);
     ZrTests_Runtime_State_Destroy(state);
-    execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+    if (!llvm) execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
             ZR_LIBRARY_EXECUTED_VIA_AOT_C, "r5_13_c", "aot_c");
-    execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_LLVM, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM,
+    else execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_LLVM, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM,
             ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM, "r5_13_llvm", "aot_llvm");
     free((void *)source);
 #endif
 }
+
+static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
+static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
 
 /* T1 and r03 use typed v + const, whose LLVM lowering is outside U1. */
 static void test_aot_c_cached_call_preserves_receiver_independent_argument_liveness(void) {
@@ -927,7 +934,8 @@ static void test_aot_llvm_container_element_spread_method(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
-    RUN_TEST(test_boxed_receiver_after_scalar_matches_interpreter);
+    RUN_TEST(test_c_boxed_receiver_after_scalar_matches_interpreter);
+    RUN_TEST(test_llvm_boxed_receiver_after_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);
     RUN_TEST(test_aot_c_container_element_method_stops_at_receiver_redefinition);
     RUN_TEST(test_aot_llvm_container_element_method);
