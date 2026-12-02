@@ -1388,6 +1388,10 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveSourcePath(const SZrLibrary_Proj
                                                            const TZrChar *moduleName,
                                                            TZrChar *buffer,
                                                            TZrSize bufferSize) {
+    if (project && project->implicitSource && moduleName &&
+        strcmp(moduleName, project_resolver_string_text(project->entry)) == 0) {
+        return ZrLibrary_File_NormalizePath((TZrNativeString)project_resolver_string_text(project->file), buffer, bufferSize);
+    }
     return project_resolver_resolve_module_path(project,
                                                 moduleName,
                                                 ZR_VM_SOURCE_MODULE_FILE_EXTENSION,

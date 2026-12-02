@@ -28,6 +28,11 @@ ZR_LIBRARY_API TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZ
  */
 ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath);
 
+/** Build an in-memory managed project rooted at the source file’s parent. */
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_NewForSource(TZrNativeString sourcePath);
+
+ZR_LIBRARY_API void ZrLibrary_CommonState_DescribeLoadFailure(const char *path, char *out, size_t size);
+
 ZR_LIBRARY_API void ZrLibrary_CommonState_CommonGlobalState_Free(SZrGlobalState *globalState);
 
 #endif // ZR_VM_LIBRARY_COMMON_STATE_H

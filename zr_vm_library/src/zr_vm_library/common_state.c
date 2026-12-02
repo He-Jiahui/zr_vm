@@ -9,6 +9,7 @@
 #include "project/project_manifest_v2.h"
 
 #include <stdarg.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -78,7 +79,7 @@ TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZrPtr pointer, T
     return (TZrPtr) realloc(pointer, newSize);
 }
 
-SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath) {
+static SZrGlobalState *common_state_new_with_manifest(TZrNativeString configFilePath, TZrNativeString configContent) {
     SZrCallbackGlobal callback = {
             .afterStateInitialized = ZR_NULL,
             .afterThreadInitialized = ZR_NULL,
@@ -86,21 +87,11 @@ SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString conf
             .beforeThreadReleased = ZR_NULL,
     };
 
-    EZrLibrary_File_Exist exist = ZrLibrary_File_Exist(configFilePath);
-    zr_library_common_state_trace("begin config='%s' exist=%d",
-                                  configFilePath != ZR_NULL ? configFilePath : "<null>",
-                                  (int)exist);
-    if (exist != ZR_LIBRARY_FILE_IS_FILE) {
-        return ZR_NULL;
-    }
-
-    TZrNativeString configContent = library_project_manifest_read_file(configFilePath);
     EZrLibrary_ProjectMemoryPolicy policy = ZrLibrary_Project_InspectMemoryPolicy(configContent);
     if (policy != ZR_LIBRARY_PROJECT_MEMORY_POLICY_MANAGED) {
         if (policy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC) {
             fprintf(stderr, "StrictNoGC project requires the strict runtime: %s\n", configFilePath);
         }
-        free(configContent);
         return ZR_NULL;
     }
 
@@ -110,12 +101,10 @@ SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString conf
                                   global != ZR_NULL ? (void *)global->mainThreadState : ZR_NULL);
 
     if (global == ZR_NULL) {
-        free(configContent);
         return ZR_NULL;
     }
 
     SZrLibrary_Project *project = ZrLibrary_Project_New(global->mainThreadState, configContent, configFilePath);
-    free(configContent);
     zr_library_common_state_trace("project=%p", (void *)project);
     if (project == ZR_NULL) {
         ZrCore_GlobalState_Free(global);
@@ -133,6 +122,37 @@ SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString conf
     return global;
 }
 
+SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath) {
+    TZrNativeString content = library_project_manifest_read_file(configFilePath);
+    if (content == ZR_NULL) return ZR_NULL;
+    SZrGlobalState *global = common_state_new_with_manifest(configFilePath, content);
+    free(content);
+    return global;
+}
+
+SZrGlobalState *ZrLibrary_CommonState_NewForSource(TZrNativeString sourcePath) {
+    SZrLibrary_File_Info info;
+    if (!ZrLibrary_File_QueryInfo(sourcePath, &info) || info.existence != ZR_LIBRARY_FILE_IS_FILE) return ZR_NULL;
+    size_t length = strlen(info.name);
+    if (length <= 3 || strcmp(info.name + length - 3, ".zr") != 0) return ZR_NULL;
+    info.name[length - 3] = '\0';
+    char module[ZR_LIBRARY_MAX_PATH_LENGTH];
+    const char *entry = ZrLibrary_Project_NormalizeModuleKey(info.name, module, sizeof(module)) &&
+                        strcmp(info.name, module) == 0 ? info.name : "script_entry";
+    cJSON *manifest = cJSON_CreateObject();
+    SZrGlobalState *global = ZR_NULL;
+    if (manifest && cJSON_AddStringToObject(manifest, "name", "script") &&
+        cJSON_AddStringToObject(manifest, "source", ".") && cJSON_AddStringToObject(manifest, "binary", "bin") &&
+        cJSON_AddStringToObject(manifest, "entry", entry)) {
+        char *text = cJSON_PrintUnformatted(manifest);
+        if (text) global = common_state_new_with_manifest(info.path, text);
+        cJSON_free(text);
+    }
+    cJSON_Delete(manifest);
+    if (global) ((SZrLibrary_Project *)global->userData)->implicitSource = ZR_TRUE;
+    return global;
+}
+
 void ZrLibrary_CommonState_CommonGlobalState_Free(SZrGlobalState *globalState) {
     if (globalState == ZR_NULL) {
         return;
@@ -143,4 +163,25 @@ void ZrLibrary_CommonState_CommonGlobalState_Free(SZrGlobalState *globalState) {
     ZrLibrary_NativeRegistry_Free(globalState);
 
     ZrCore_GlobalState_Free(globalState);
+}
+
+void ZrLibrary_CommonState_DescribeLoadFailure(const char *path, char *out, size_t size) {
+    if (!out || !size || !path) return;
+    const char *reason = "invalid manifest fields or unresolved project resources";
+    char *content = library_project_manifest_read_file((TZrNativeString)path);
+    cJSON *json = content ? cJSON_ParseWithOpts(content, NULL, 1) : NULL;
+    if (!content) reason = "could not read file";
+    else if (!cJSON_IsObject(json)) reason = "expected a JSON object";
+    else {
+        static const char *const required[] = {"source", "binary", "entry"};
+        for (size_t i = 0; i < sizeof(required)/sizeof(required[0]); i++) {
+            const cJSON *field = cJSON_GetObjectItemCaseSensitive(json, required[i]);
+            if (!cJSON_IsString(field) || !field->valuestring[0]) {
+                snprintf(out, size, "missing or invalid field '%s' in %s", required[i], path);
+                cJSON_Delete(json); free(content); return;
+            }
+        }
+    }
+    snprintf(out, size, "%s: %s", path, reason);
+    cJSON_Delete(json); free(content);
 }

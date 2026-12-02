@@ -78,3 +78,7 @@ binary decoder。
 edit，`--check` 不改文件，`--write` 通过当前 parser 重验证后才原子覆盖。退出码约定：0
 成功，1 用户程序/测试失败，2 命令误用，3 runner/VM
 基础设施失败。宿主可用 `ZrCli_Command_Parse` 直接获得结构化 command 对象。
+
+### Source files and project directories
+
+`zr_vm_cli hello.zr` runs top-level code using the file’s directory as its source root. Sibling modules resolve there even when the shell is in another directory. This implicit project needs no `.zrp` and creates no temporary manifest. `zr_vm_cli .` selects the directory’s single `.zrp`; if several exist, specify one of the reported paths. Explicit manifest paths and module overrides still use the declared project roots.
