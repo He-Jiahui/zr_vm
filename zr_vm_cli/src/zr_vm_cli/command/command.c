@@ -392,6 +392,13 @@ TZrBool ZrCli_Command_Parse(int argc,
 
     if (argc > 1) {
         const char *verb = argv[1];
+        if (!strcmp(verb, "cache")) {
+            if (argc < 3 || argc > 4 || strcmp(argv[2], "clean")) {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "expected cache clean [project]"); return ZR_FALSE;
+            }
+            outCommand->mode = ZR_CLI_MODE_CACHE_CLEAN;
+            outCommand->projectPath = argc == 4 ? argv[3] : "."; return ZR_TRUE;
+        }
         if (!strcmp(verb, "help")) {
             if (argc > 3) { zr_cli_write_error(errorBuffer, errorBufferSize, "help takes at most one verb"); return ZR_FALSE; }
             outCommand->helpVerb = argc == 3 ? argv[2] : NULL;
@@ -412,6 +419,7 @@ TZrBool ZrCli_Command_Parse(int argc,
     for (index = 1; index < argc; index++) {
         const TZrChar *argument = argv[index];
 
+        if (!strcmp(argument, "--no-cache")) { outCommand->noCache = ZR_TRUE; continue; }
         if (index == 1 && !strcmp(argument, "run")) {
             if (argc == 2 || argv[2][0] == '-') {
                 zr_cli_write_error(errorBuffer, errorBufferSize, "run expects a file or project path"); return ZR_FALSE;

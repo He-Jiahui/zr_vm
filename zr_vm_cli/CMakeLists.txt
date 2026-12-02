@@ -102,3 +102,22 @@ add_custom_command(TARGET ${zr_curr_module_exec} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${zr_curr_module_exec}>"
                 "$<TARGET_FILE_DIR:${zr_curr_module_exec}>/zr${CMAKE_EXECUTABLE_SUFFIX}" VERBATIM)
 install(PROGRAMS "$<TARGET_FILE:${zr_curr_module_exec}>" DESTINATION bin RENAME "zr${CMAKE_EXECUTABLE_SUFFIX}")
+
+set(zr_cache_linkage static)
+if(BUILD_SHARED_LIB)
+    set(zr_cache_linkage shared)
+endif()
+set(zr_cache_header "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>/zr_cache_build.h")
+add_custom_command(OUTPUT "${zr_cache_header}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>"
+    COMMAND ${CMAKE_COMMAND} "-Dout=${zr_cache_header}" "-Dconfig=$<CONFIG>"
+        "-Dos=${CMAKE_SYSTEM_NAME}" "-Darch=${CMAKE_SYSTEM_PROCESSOR}"
+        "-Dparser=$<TARGET_FILE:zr_vm_parser_${zr_cache_linkage}>"
+        "-Dcore=$<TARGET_FILE:zr_vm_core_${zr_cache_linkage}>"
+        "-Dlibrary=$<TARGET_FILE:zr_vm_library_${zr_cache_linkage}>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cache_build_id.cmake"
+    DEPENDS zr_vm_parser_${zr_cache_linkage} zr_vm_core_${zr_cache_linkage} zr_vm_library_${zr_cache_linkage}
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cache_build_id.cmake" VERBATIM)
+add_custom_target(zr_vm_cli_cache_identity DEPENDS "${zr_cache_header}")
+add_dependencies(${zr_curr_module_exec} zr_vm_cli_cache_identity)
+target_include_directories(${zr_curr_module_exec} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cache-id/$<CONFIG>")
