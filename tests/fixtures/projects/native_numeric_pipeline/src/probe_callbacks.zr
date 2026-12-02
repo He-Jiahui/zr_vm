@@ -17,7 +17,7 @@ fn runProbeImpl() {
     system.console.printLine("probe:signal");
     var tensorInfo = tensor.runTensorPass();
     system.console.printLine("probe:tensor");
-    var callbackValue = math.invokeCallback(scaleValue, vectorInfo.dot);
+    var callbackValue = math.invokeCallback(scaleValue, <float>vectorInfo.dot);
     system.console.printLine("probe:invokeCallback");
     var exportedValue = system.vm.callModuleExport("probe_callbacks", "summarizeProbe", [callbackValue]);
     system.console.printLine("probe:callModuleExport");
