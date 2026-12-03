@@ -146,6 +146,29 @@ TZrBool backend_aot_c_try_get_f64_arg0_negate_return(const SZrFunction *function
                      returnInstruction->instruction.operand.operand1[0] == resultSlot);
 }
 
+/* The bytecode optimizer also encodes a constant directly in operand B. */
+static TZrBool backend_aot_c_f64_fused_constant_return(const SZrFunction *function,
+                                                        EZrInstructionCode opcode,
+                                                        TZrFloat64 *outValue) {
+    TZrUInt32 i = 0u;
+    TZrUInt32 argSlot = 0u;
+    if (function->instructionsLength == 3u) {
+        const TZrInstruction *copy = &function->instructionsList[i++];
+        if (copy->instruction.operationCode != ZR_INSTRUCTION_ENUM(GET_STACK) ||
+            copy->instruction.operand.operand2[0] != 0u) return ZR_FALSE;
+        argSlot = copy->instruction.operandExtra;
+    } else if (function->instructionsLength != 2u) return ZR_FALSE;
+    const TZrInstruction *op = &function->instructionsList[i++];
+    const TZrInstruction *ret = &function->instructionsList[i];
+    if (op->instruction.operationCode != opcode || op->instruction.operand.operand1[0] != argSlot ||
+        ret->instruction.operationCode != ZR_INSTRUCTION_ENUM(FUNCTION_RETURN) ||
+        ret->instruction.operand.operand1[0] != op->instruction.operandExtra) return ZR_FALSE;
+    const SZrTypeValue *constant = backend_aot_c_get_constant_value(function, op->instruction.operand.operand1[1]);
+    if (constant == ZR_NULL || !ZR_VALUE_IS_TYPE_FLOAT(constant->type)) return ZR_FALSE;
+    *outValue = constant->value.nativeObject.nativeDouble;
+    return ZR_TRUE;
+}
+
 TZrBool backend_aot_c_try_get_f64_arg0_add_constant_return(const SZrFunction *function,
                                                                   TZrFloat64 *outValue) {
     const TZrInstruction *addInstruction;
@@ -168,6 +191,8 @@ TZrBool backend_aot_c_try_get_f64_arg0_add_constant_return(const SZrFunction *fu
         outValue == ZR_NULL) {
         return ZR_FALSE;
     }
+
+    if (backend_aot_c_f64_fused_constant_return(function, ZR_INSTRUCTION_ENUM(ADD_FLOAT_CONST), outValue)) return ZR_TRUE;
 
     if (function->instructionsLength == 3u) {
         const TZrInstruction *loadInstruction = &function->instructionsList[0];
@@ -322,6 +347,8 @@ TZrBool backend_aot_c_try_get_f64_arg0_multiply_constant_return(const SZrFunctio
         outValue == ZR_NULL) {
         return ZR_FALSE;
     }
+
+    if (backend_aot_c_f64_fused_constant_return(function, ZR_INSTRUCTION_ENUM(MUL_FLOAT_CONST), outValue)) return ZR_TRUE;
 
     if (function->instructionsLength == 3u) {
         const TZrInstruction *loadInstruction = &function->instructionsList[0];

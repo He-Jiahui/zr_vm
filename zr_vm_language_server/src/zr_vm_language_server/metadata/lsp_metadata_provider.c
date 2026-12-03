@@ -1557,6 +1557,7 @@ TZrBool ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(
         !ZrLanguageServer_LspVirtualDocuments_FindTypeMemberDeclaration(provider->state,
                                                                         resolvedMember->module.nativeDescriptor,
                                                                         resolvedMember->declarationUri,
+                                                                        resolvedMember->ownerTypeDescriptor,
                                                                         declarationIdentity,
                                                                         resolvedMember->memberKind,
                                                                         &resolvedMember->declarationRange)) {

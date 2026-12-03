@@ -94,3 +94,14 @@ HostJitCodeHandle 的 record/codeIdentity/leased 与 SDK service 的 SZrExecutio
 baseline fixture由 `tests/cmake/ssa-tests.cmake:1325` 编译本C与测试，CTest在1332登记；optional fixture在host开关下链接JIT目标，在1350登记。core普通模块经CommonMacros递归C glob纳入本源，无需LLVM。
 
 baseline源码覆盖target/选项/导入/发布声明拒绝、重复身份、lease overflow注入、manager count注入、退休后Deinit保留、归还后Collect；optional源码覆盖descriptor直接派发、fallback/零入口和Shutdown顺序。assert须启用。2026-10-13 在实际 checkout 使用 MSVC 19.44 Debug、显式 /UNDEBUG 的定向 driver，修改前 configure/build 和 optional CTest 均退出0，测试1/1通过；最终注释版本复用同一构建目录与配置执行 clean-first 重编译，日志确认实际编译，build/CTest也均退出0，optional测试1/1通过，四个模块源文件、测试及所用core实现的SHA在运行前后保持。三个JIT C/C++文件的Clang raw lexer非注释token及行首标志一致，CMake非注释行一致；最终结果与词法证据分别登记于 `E:/cargo-targets/zr_vm/reports/first-party-review-01a13463/jit-summary-recompile-after-results.json` 和 `jit-summary-comment-equivalence.json`。本次没有重跑 core-only baseline fixture；其上述项目仅为源码覆盖证据。WSL启动实际返回 E_ACCESSDENIED，不能据 Windows 结果授予 Linux 或两架构验证信用。实际代码页/W^X系统调用、图内容与平台登记、ORC resolver、lowering与性能仍不在本模块已实现信用内。计划与历史验收文件是设计/历史来源，不替代当前运行证据。
+
+Release configurations also execute the assertions in the host JIT contract test programs. These exercise the facade and its registration state; they do not imply native code generation. On POSIX, the high-descriptor networking regression raises its soft descriptor limit if possible and restores the previous limit before returning. An insufficient hard limit is reported as a skip.
+
+## Strategy decision still open
+
+The optional provider validates contracts and publication facts. It does not generate machine code. Two product directions remain open:
+
+- Ship the interpreter and explicit AOT only. Revisit archiving the facade only after deciding how to preserve its embedding contracts and test coverage.
+- Implement a scoped baseline JIT after the provider pre-gate: first prove executable page ownership, W^X transitions, root maps, unwinding, deoptimization and interpreter fallback on supported hosts. Admit a small opcode subset and compare both the result type and value to the interpreter before widening it. No OSR or tiering is promised.
+
+There is no product strategy selection or JIT performance claim in this revision.

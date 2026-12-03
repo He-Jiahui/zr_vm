@@ -1870,7 +1870,12 @@ unsafe extern "C" fn native_callback_trampoline(
             value.raw = ptr::null_mut();
             sys::ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_OK
         }
-        Ok(Err(error)) => error.status,
+        Ok(Err(error)) => {
+            if let Ok(message) = CString::new(error.message) {
+                sys::ZrRustBinding_NativeCallContext_SetErrorMessage(context.raw, message.as_ptr());
+            }
+            error.status
+        }
         Err(_) => sys::ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
     }
 }

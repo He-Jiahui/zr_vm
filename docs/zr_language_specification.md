@@ -180,3 +180,16 @@ no `design-pending` entries. The application entry imports its host module and
 returns checksum `7` in interpreter and binary-first project execution. AOT,
 artifact, reflection, pooling, compile-time, async, iterator, testing, and LSP
 contracts are additionally enforced by their owner-gate test matrices.
+
+## Language revision and conformance plan
+
+This document owns the language rules. Pin revision 1 with `"languageVersion": "1"` in a project manifest. An omitted field selects the current revision for compatibility. Unknown revisions, duplicate keys and non-string revisions are errors. Pinning a language revision does not pin an ABI or permit historical syntax that was already removed. For future removals, revision N must issue a warning with the replacement and a structured fix before revision N+1 can reject the old form. Do not silently reinterpret an existing pin.
+
+The English specification is the reference for new language rules. Retain the Chinese guide as a user-facing translation. Promote a proposed rule to normative text with positive and negative compiler fixtures and, for observable behavior, an interpreter expectation. Backends must match that expectation to claim support.
+
+| Chapter to complete | Required conformance evidence |
+| --- | --- |
+| Grammar and declarations | Lexer keyword inventory, parser precedence, evaluation-order fixtures with side effects |
+| Static typing and inference | Conversion ranking, overload ambiguity, generic substitution, definite assignment across merges and loops; pin strict and gradual outcomes separately |
+| Numeric operations | Signed bounds, unsigned arithmetic, float signed zero, infinities and NaN; compare runtime values and type tags across backends |
+| Memory and concurrency | Transfer invalidates the source owner; publication and lock tests distinguish shared identity from visibility; document mode-specific limits |

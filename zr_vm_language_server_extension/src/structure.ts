@@ -51,6 +51,7 @@ interface OpenTargetPayload {
 
 /** zr/projectModules 的扩展侧投影；sourceKind 数值必须与服务端来源枚举保持一致。 */
 interface ProjectModuleSummaryPayload {
+    compiledExportCount?: number;
     sourceKind: number;
     isEntry: boolean;
     moduleName: string;
@@ -431,6 +432,7 @@ async function buildProjectRoots(context: vscode.ExtensionContext): Promise<Tree
     // 可选请求在客户端未启动或服务端不支持时返回空结果，清单入口仍须可见。
     const summaries = await sendLanguageServerRequest<ProjectModuleSummaryPayload[]>('zr/projectModules', {
         uri: selectedProject.uri.toString(),
+        includeBytecodeMetadata: true,
     }) ?? [];
     const projectModuleSummaries = ensureManifestProjectEntrySummary(
         selectedProject,
@@ -573,7 +575,9 @@ function createProjectModuleNode(summary: ProjectModuleSummaryPayload): TreeNode
         nodeType: 'module',
         label: summary.displayName || summary.moduleName,
         description,
-        tooltip: navigationUri ? navigationUri.toString() : summary.moduleName,
+        tooltip: [navigationUri ? navigationUri.toString() : summary.moduleName,
+            summary.compiledExportCount === undefined ? undefined : `Compiled exports: ${summary.compiledExportCount}`,
+        ].filter((line) => line !== undefined).join('\n'),
         uri: navigationUri,
         icon: projectModuleIcon(summary.sourceKind),
         collapsibleState: vscode.TreeItemCollapsibleState.None,

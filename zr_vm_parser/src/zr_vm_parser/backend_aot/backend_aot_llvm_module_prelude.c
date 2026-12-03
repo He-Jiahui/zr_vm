@@ -300,6 +300,8 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_Try(ptr, ptr, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_EndTry(ptr, ptr, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_Throw(ptr, ptr, i32, ptr)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_RaiseArithmeticFault(ptr, ptr, i32, ptr)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_TakeArithmeticResume(ptr, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_RequireNonNull(ptr, ptr, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_IsNull(ptr, ptr, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_Catch(ptr, ptr, i32)\n");
@@ -345,7 +347,7 @@ void backend_aot_llvm_write_module_prelude(FILE *file,
     fprintf(file, "%%SZrTypeValueOnStack = type { [%llu x i8] }\n",
             (unsigned long long)sizeof(SZrTypeValueOnStack));
     fprintf(file,
-            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32 }\n");
+            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32 }\n");
     fprintf(file, "%%ZrAotGeneratedDirectCall = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, i1, i1 }\n");
     fprintf(file,
             "%%SZrFfiAggregateFieldContract = type { [32 x i8], i32, i32, i32, i32 }\n"
