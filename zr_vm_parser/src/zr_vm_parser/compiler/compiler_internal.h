@@ -189,6 +189,13 @@ TZrBool compiler_semantic_ir_bind_result_value(
         TZrTypeId typeId,
         TZrValueId valueId,
         SZrFileRange sourceRange);
+/* Call for a write that pre-SemIR does not record, so the slot's previous
+ * occupant cannot supply the new value's type, symbol or value identity.
+ * resultType may be null when the result is dynamic. */
+void compiler_semantic_ir_forget_unrecorded_result(
+        SZrCompilerState *cs,
+        TZrUInt32 resultSlot,
+        const SZrInferredType *resultType);
 TZrBool compiler_semantic_ir_prepare_optional_merge(
         SZrCompilerState *cs,
         TZrUInt32 mergeSlot,
