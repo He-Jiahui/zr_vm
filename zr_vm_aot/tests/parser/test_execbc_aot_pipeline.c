@@ -3456,7 +3456,7 @@ static void test_aot_backends_lower_benchmark_style_generic_div_paths(void) {
         TEST_ASSERT_TRUE(strstr(cText, "ZrLibrary_AotRuntime_Div(state, &frame,") != ZR_NULL ||
                          strstr(cText, "ZrLibrary_AotRuntime_DivSigned(state, &frame,") != ZR_NULL ||
                          strstr(cText, "ZrLibrary_AotRuntime_DivSignedConst(state, &frame,") != ZR_NULL ||
-                         strstr(cText, "zr_aot_result = zr_aot_left_scalar / zr_aot_right_literal;") != ZR_NULL);
+                         strstr(cText, "zr_aot_result = ZrCore_Integer_Divide(state, zr_aot_left_scalar, zr_aot_right_literal);") != ZR_NULL);
         TEST_ASSERT_NULL(strstr(cText, "aot_c lowering unsupported"));
         TEST_ASSERT_NULL(strstr(cText, "ZrLibrary_AotRuntime_InvokeActiveShim"));
 

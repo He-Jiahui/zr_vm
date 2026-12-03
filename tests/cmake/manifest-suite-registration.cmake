@@ -250,7 +250,8 @@ if (TARGET zr_vm_parser_test AND
             RUN_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
     if(TARGET zr_vm_cli_executable)
-        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED collection_algorithms_fixture)
+        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED
+                dynamic_call_result_fixture collection_algorithms_fixture)
     endif()
 endif ()
 
