@@ -121,3 +121,11 @@ install(CODE "
         COMMAND_ERROR_IS_FATAL ANY)
     list(APPEND CMAKE_INSTALL_MANIFEST_FILES \"\${CMAKE_INSTALL_PREFIX}/bin/zr${CMAKE_EXECUTABLE_SUFFIX}\")
 ")
+
+if(BUILD_STATIC_LIB)
+    zr_cache_target(${zr_curr_module_exec} static)
+else()
+    zr_cache_target(${zr_curr_module_exec} shared)
+endif()
+
+target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_STANDALONE_RUN=1)

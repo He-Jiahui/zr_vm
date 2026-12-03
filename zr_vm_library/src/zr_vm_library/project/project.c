@@ -2165,6 +2165,7 @@ static TZrBool library_project_attach_runtime_packages(SZrState *state,SZrLibrar
 
 static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString raw,
                                                 TZrNativeString file, TZrBool analysis) {
+    if (!state || !state->global || !raw || !file) return ZR_NULL;
     SZrGlobalState *global = state->global;
     SZrLibrary_Project *project =
             ZrCore_Memory_RawMallocWithType(global, sizeof(SZrLibrary_Project), ZR_MEMORY_NATIVE_TYPE_PROJECT);
@@ -2173,6 +2174,7 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
     }
     memset(project, 0, sizeof(SZrLibrary_Project));
     project->signature = ZR_LIBRARY_PROJECT_SIGNATURE;
+    project->compileManifestHash = ZrLibrary_Project_HashManifest(raw);
 
     cJSON *projectJson = cJSON_ParseWithOpts(raw, ZR_NULL, 1);
     project->memoryPolicy = library_project_manifest_memory_policy(projectJson, &project->manifestVersion);
