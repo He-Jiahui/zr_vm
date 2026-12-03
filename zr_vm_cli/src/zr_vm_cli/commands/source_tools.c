@@ -33,7 +33,7 @@ int ZrCli_NewProject(const char *name) {
     snprintf(ignore, sizeof(ignore), "%s/.gitignore", name);
     snprintf(text, sizeof(text), "{\n  \"name\": \"%s\",\n  \"source\": \"src\",\n  \"binary\": \"bin\",\n  \"entry\": \"main\"\n}\n", name);
     if (make_directory(name) != 0) { perror(name); return 1; }
-    if (make_directory(src) || !write_new(manifestPath, text) || !write_new(mainFile, "return \"Hello, ZR!\";\n") ||
+    if (make_directory(src) || !write_new(manifestPath, text) || !write_new(mainFile, "println(\"Hello, ZR!\");\n") ||
         !write_new(ignore, ".zrcache/\n.zr/deps/\nbin/\n")) { fprintf(stderr, "could not finish project %s\n", name); return 1; }
     printf("Created %s. Run: zr run %s\n", name, name);
     return 0;
