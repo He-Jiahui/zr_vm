@@ -166,6 +166,11 @@ if (TARGET zr_vm_language_server_stdio AND ZR_VM_NODE_EXECUTABLE)
 endif ()
 
 if (TARGET zr_vm_cli_executable AND ZR_VM_NODE_EXECUTABLE)
+    if(TARGET zr_vm_language_server_stdio AND NOT EMSCRIPTEN AND NOT (BUILD_STATIC_LIB AND BUILD_SHARED_LIB))
+        add_test(NAME language_server_stdio_readonly_bytecode_cache
+            COMMAND ${ZR_VM_NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/language_server/stdio_readonly_cache.js
+                    $<TARGET_FILE:zr_vm_language_server_stdio> $<TARGET_FILE:zr_vm_cli_executable>)
+    endif()
     add_test(
             NAME cli_repl_expression_aggregate_smoke
             COMMAND ${ZR_VM_NODE_EXECUTABLE}

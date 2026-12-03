@@ -108,7 +108,7 @@ return 42;
 ]=])
 execute_process(COMMAND "${CLI_EXE}" --require-strict-no-gc --compile "${manifest}"
         RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
-string(REGEX MATCHALL "strict_no_gc_new" new_diagnostics "${error}")
+string(REGEX MATCHALL "error\\[strict_no_gc_new\\]" new_diagnostics "${error}")
 list(LENGTH new_diagnostics new_count)
 if(NOT status STREQUAL "1" OR NOT new_count EQUAL 2 OR NOT error MATCHES "strict_no_gc_into_gc" OR
         error MATCHES "requires the strict runtime")

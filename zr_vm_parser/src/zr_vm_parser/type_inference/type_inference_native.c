@@ -2635,8 +2635,10 @@ static TZrBool validate_member_call_arguments(SZrCompilerState *cs,
         }
     }
 
-    while (parameterSlotCount > 0) {
-        TZrSize trailingIndex = parameterSlotCount - 1U;
+    /* Optional native arguments may be absent. Keep the allocated extent for both cleanup paths. */
+    TZrSize checkedSlotCount = parameterSlotCount;
+    while (checkedSlotCount > 0) {
+        TZrSize trailingIndex = checkedSlotCount - 1U;
         EZrParameterPassingMode passingMode =
                 member_call_parameter_passing_mode_at(parameterPassingModes, trailingIndex);
         if (argumentNodes[trailingIndex] != ZR_NULL ||
@@ -2647,11 +2649,11 @@ static TZrBool validate_member_call_arguments(SZrCompilerState *cs,
             trailingIndex < (TZrSize)minArgumentCount) {
             break;
         }
-        parameterSlotCount--;
+        checkedSlotCount--;
     }
 
-    ZrCore_Array_Init(cs->state, &argTypes, sizeof(SZrInferredType), parameterSlotCount);
-    for (TZrSize index = 0; index < parameterSlotCount; index++) {
+    ZrCore_Array_Init(cs->state, &argTypes, sizeof(SZrInferredType), checkedSlotCount);
+    for (TZrSize index = 0; index < checkedSlotCount; index++) {
         SZrAstNode *argNode = argumentNodes[index];
         SZrAstNode *defaultNode = member_info_parameter_default_node_at(memberInfo, index);
         SZrInferredType *paramType =
@@ -2684,12 +2686,12 @@ static TZrBool validate_member_call_arguments(SZrCompilerState *cs,
         ZrCore_Array_Push(cs->state, &argTypes, &argType);
     }
 
-    for (TZrSize index = 0; index < parameterTypes->length && index < parameterSlotCount; index++) {
+    for (TZrSize index = 0; index < parameterTypes->length && index < checkedSlotCount; index++) {
         EZrParameterPassingMode passingMode = ZR_PARAMETER_PASSING_MODE_VALUE;
         SZrInferredType *paramType =
                 (SZrInferredType *)ZrCore_Array_Get((SZrArray *)parameterTypes, index);
         SZrInferredType *argType = (SZrInferredType *)ZrCore_Array_Get(&argTypes, index);
-        SZrAstNode *argNode = index < parameterSlotCount ? argumentNodes[index] : ZR_NULL;
+        SZrAstNode *argNode = argumentNodes[index];
         TZrChar errorBuffer[ZR_PARSER_DETAIL_BUFFER_LENGTH];
 
         if (paramType == ZR_NULL || argType == ZR_NULL) {

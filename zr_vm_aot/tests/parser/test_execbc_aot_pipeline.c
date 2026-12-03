@@ -18,6 +18,7 @@
 #include "zr_vm_lib_math/module.h"
 #include "zr_vm_lib_system/module.h"
 #include "zr_vm_library/aot_runtime.h"
+#include "zr_vm_library/native_registry.h"
 #include "zr_vm_library/project.h"
 #include "zr_vm_parser.h"
 #include "compiler/compiler_internal.h"
@@ -9211,55 +9212,70 @@ static void test_resource_unique_drop_vm_and_aot_preserve_cleanup_order_contract
 }
 
 // 只验证 benchmark 字符串构建模块能序列化并加载入口。TODO: 当前不执行基准主体，不能证明运行时拼接行为。
-static void test_benchmark_string_build_binary_roundtrip_loads_runtime_entry(void) {
-    SZrExecBcAotTestTimer timer;
-    const char *testSummary = "Benchmark String Build Binary Roundtrip Loads Runtime Entry";
+static void assert_string_build_entry_loads(const char *path, const ZrLibModuleDescriptor *provider) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrBinaryFixtureReader reader;
+    TZrByte *binaryBytes = ZR_NULL;
+    TZrSize binaryLength = 0;
+    SZrIo io;
+    SZrIoSource *sourceObject = ZR_NULL;
+    SZrFunction *runtimeFunction = ZR_NULL;
 
-    timer.startTime = clock();
-    ZR_TEST_START(testSummary);
-    ZR_TEST_INFO("benchmark binary roundtrip loading",
-                 "Testing that the frozen format-47 string_build image parses and reloads into a runtime function instead of failing at the project entry load step");
-
-    {
-        SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
-        SZrBinaryFixtureReader reader;
-        TZrByte *binaryBytes = ZR_NULL;
-        TZrSize binaryLength = 0;
-        SZrIo io;
-        SZrIoSource *sourceObject = ZR_NULL;
-        SZrFunction *runtimeFunction = ZR_NULL;
-
-        TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_NOT_NULL(state);
+    if (provider != ZR_NULL) {
+        TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, provider));
+    } else {
         TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
-
-        binaryBytes = read_repo_binary_file_owned("tests/fixtures/bytecode_compat/string-build-v47.zro", &binaryLength);
-        TEST_ASSERT_NOT_NULL(binaryBytes);
-        TEST_ASSERT_TRUE(binaryLength > 0);
-
-        memset(&reader, 0, sizeof(reader));
-        reader.bytes = binaryBytes;
-        reader.length = binaryLength;
-        ZrCore_Io_Init(state, &io, binary_fixture_reader_read, binary_fixture_reader_close, &reader);
-        io.isBinary = ZR_TRUE;
-
-        sourceObject = ZrCore_Io_ReadSourceNew(&io);
-        TEST_ASSERT_NOT_NULL(sourceObject);
-        TEST_ASSERT_EQUAL_UINT32(1u, sourceObject->modulesLength);
-        TEST_ASSERT_NOT_NULL(sourceObject->modules[0].entryFunction);
-
-        runtimeFunction = ZrCore_Io_LoadEntryFunctionToRuntime(state, sourceObject);
-        TEST_ASSERT_NOT_NULL(runtimeFunction);
-        TEST_ASSERT_TRUE(runtimeFunction->instructionsLength > 0u);
-
-        ZrCore_Function_Free(state, runtimeFunction);
-        ZrCore_Io_ReadSourceFree(state->global, sourceObject);
-        free(binaryBytes);
-        ZrTests_Runtime_State_Destroy(state);
     }
 
-    timer.endTime = clock();
-    ZR_TEST_PASS(timer, testSummary);
-    ZR_TEST_DIVIDER();
+    binaryBytes = read_repo_binary_file_owned(path, &binaryLength);
+    TEST_ASSERT_NOT_NULL(binaryBytes);
+    TEST_ASSERT_TRUE(binaryLength > 0);
+
+    memset(&reader, 0, sizeof(reader));
+    reader.bytes = binaryBytes;
+    reader.length = binaryLength;
+    ZrCore_Io_Init(state, &io, binary_fixture_reader_read, binary_fixture_reader_close, &reader);
+    io.isBinary = ZR_TRUE;
+
+    sourceObject = ZrCore_Io_ReadSourceNew(&io);
+    TEST_ASSERT_NOT_NULL(sourceObject);
+    TEST_ASSERT_EQUAL_UINT32(1u, sourceObject->modulesLength);
+    TEST_ASSERT_NOT_NULL(sourceObject->modules[0].entryFunction);
+
+    runtimeFunction = ZrCore_Io_LoadEntryFunctionToRuntime(state, sourceObject);
+    TEST_ASSERT_NOT_NULL(runtimeFunction);
+    TEST_ASSERT_TRUE(runtimeFunction->instructionsLength > 0u);
+
+    ZrCore_Function_Free(state, runtimeFunction);
+    ZrCore_Io_ReadSourceFree(state->global, sourceObject);
+    free(binaryBytes);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_benchmark_string_build_binary_roundtrip_loads_runtime_entry(void) {
+    /* Register the eight-type ABI recorded in the original image, before Array and Span gained sort. */
+    static const char *const names[] = {"Array", "Map", "Set", "Pair", "LinkedList", "LinkedNode", "Span", "ReadOnlySpan"};
+    ZrLibModuleDescriptor legacy = *ZrVmLibContainer_GetModuleDescriptor();
+    ZrLibTypeDescriptor types[ZR_ARRAY_COUNT(names)];
+    TEST_ASSERT_TRUE(legacy.typeCount >= ZR_ARRAY_COUNT(types));
+    memcpy(types, legacy.types, sizeof(types));
+    for (size_t i = 0; i < ZR_ARRAY_COUNT(types); ++i) {
+        TEST_ASSERT_EQUAL_STRING(names[i], types[i].name);
+        if (strcmp(types[i].name, "Array") == 0 || strcmp(types[i].name, "Span") == 0) {
+            TEST_ASSERT_TRUE(types[i].methodCount > 0);
+            TEST_ASSERT_EQUAL_STRING("sort", types[i].methods[0].name);
+            ++types[i].methods;
+            --types[i].methodCount;
+        }
+    }
+    legacy.types = types;
+    legacy.typeCount = ZR_ARRAY_COUNT(types);
+    assert_string_build_entry_loads("tests/fixtures/bytecode_compat/string-build-v47.zro", &legacy);
+}
+
+static void test_string_build_binary_loads_with_collection_algorithms(void) {
+    assert_string_build_entry_loads("tests/fixtures/bytecode_compat/string-build-v47-collections.zro", ZR_NULL);
 }
 
 // 手工构造扩展数值 opcode 并检查严格双后端均无 unsupported 标记；运行时语义仍需独立执行验证。
@@ -9867,6 +9883,7 @@ int main(void) {
     RUN_TEST(test_binary_roundtrip_preserves_set_to_map_bucket_values);
     RUN_TEST(test_binary_roundtrip_preserves_container_matrix_native_call_arguments);
     RUN_TEST(test_benchmark_string_build_binary_roundtrip_loads_runtime_entry);
+    RUN_TEST(test_string_build_binary_loads_with_collection_algorithms);
     RUN_TEST(test_execbc_quickens_zero_arg_tail_call_sites_without_changing_semir_contracts);
     RUN_TEST(test_execbc_quickens_array_int_index_sites_and_true_aot_lowers_specialized_helpers);
     RUN_TEST(test_execbc_quickens_array_int_add_bursts_to_dedicated_dispatch_opcode);
