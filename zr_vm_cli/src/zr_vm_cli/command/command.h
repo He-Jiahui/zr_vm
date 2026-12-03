@@ -87,6 +87,8 @@ typedef struct SZrCliCommand {
     EZrCliMigrationFormat migrationFormat;
     /* 查询条件按值传到分派层；优化记录存储由编译器或运行时持有。 */
     SZrCliExplainOptimizeOptions explainOptimize;
+    FZrAllocator allocator;
+    TZrPtr allocatorContext;
 } SZrCliCommand;
 
 /** @brief 将命令行语法和跨模式约束归一化为单一可分派命令。

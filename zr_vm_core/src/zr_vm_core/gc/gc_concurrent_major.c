@@ -104,8 +104,7 @@ TZrSize garbage_collector_concurrent_major_mark_slice(
         }
         work += ZrGarbageCollectorPropagateMark(state);
     }
-    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
-    /* BUG: gc.c 允许多个 RUNNING mutator 同时进入此函数；锁外普通字段累加形成数据竞争。 */
+    /* The work and its telemetry are one mutation-lock transaction. */
     collector->concurrentMajorWork += work;
     durationUs = concurrent_major_elapsed_us(startedUs);
     collector->statsSnapshot.concurrentMajorMarkSliceCount++;
@@ -113,6 +112,7 @@ TZrSize garbage_collector_concurrent_major_mark_slice(
     if (collector->statsSnapshot.concurrentMajorMarkMaxUs < durationUs) {
         collector->statsSnapshot.concurrentMajorMarkMaxUs = durationUs;
     }
+    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
     return work;
 }
 /* 仅在标记排空后由停世界路径调用，再交给既有 major remark/sweep/可选压缩流程。 */
