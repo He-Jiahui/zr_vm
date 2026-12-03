@@ -5,8 +5,8 @@ related_code:
   - zr_vm_core/include/zr_vm_core/task_runtime.h
   - zr_vm_library/include/zr_vm_library/task_runtime.h
   - zr_vm_library/src/zr_vm_library/task_runtime.c
-  - zr_vm_lib_task/include/zr_vm_lib_task/module.h
-  - zr_vm_lib_task/src/zr_vm_lib_task/module.c
+  - archive/zr_vm_lib_task/include/zr_vm_lib_task/module.h
+  - archive/zr_vm_lib_task/src/zr_vm_lib_task/module.c
 implementation_files:
   - zr_vm_cli/src/zr_vm_cli/project/project.c
   - zr_vm_library/src/zr_vm_library/task_runtime.c
@@ -24,7 +24,7 @@ doc_type: api-reference
 
 当前顶层构建和 CLI 注册的是 `ZrCore_TaskRuntime_RegisterBuiltins(global)` 提供的
 `zr.task` v3 descriptor，公开 `Task<T>`、`Job<T>`、`Scheduler`、`currentScheduler`、
-`yieldNow` 与 `delay`。仓库还保留 `zr_vm_lib_task` 旧版实现，但顶层 CMake 未纳入构建，
+`yieldNow` 与 `delay`。仓库还保留 `archive/zr_vm_lib_task` 旧版实现，但顶层 CMake 未纳入构建，
 CLI 也不注册它；其 `Async/spawn/...` 名称不能当作当前 `zr.task` 的公开 API。
 
 ## 语言侧 async

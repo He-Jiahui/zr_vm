@@ -92,7 +92,7 @@ sizeof(type) 和 alignof(type) 只对有有效 FFI lowering 的 type 成功。nu
 
 ## 动态 zr.ffi schema
 
-动态 API 的 signature object 至少描述 return 和 parameters；可选字段包括 calling convention、
+动态 API 的 signature object 至少描述 `returnType` 和 `parameters`；可选字段包括 calling convention、
 struct fields、pointer target/length、string encoding、ownership、version symbol 和 callback
 thread policy。LibraryHandle.getSymbol(name, signature) 在返回 SymbolHandle 前完成
 parse/lookup/contract validation；`getContractSymbol(index:int)` 用编译器生成的整数索引
@@ -102,9 +102,8 @@ parse/lookup/contract validation；`getContractSymbol(index:int)` 用编译器�
 let ffi = import("zr.ffi");
 let lib = ffi.loadLibrary("libsample");
 let signature = {
-    return: "i32",
-    parameters: ["i32", "i32"],
-    callingConvention: "default"
+    returnType: "i32";
+    parameters: [{type: "i32";}, {type: "i32";}];
 };
 let add = lib.getSymbol("add", signature);
 let answer = add.call([20, 22]);
@@ -124,10 +123,11 @@ PointerHandle 默认 borrowed，BufferHandle 的 owner mode 是 owned。`read`�
 `read`、`write`、`slice` 仍可操作字节；已关闭 pointer 的 `as` 仍可创建空地址别名。
 
 ~~~zr
+let ffi = import("zr.ffi");
 let buffer = ffi.BufferHandle.allocate(8);
 buffer.write(0, [72, 105, 0]);
 let ptr = buffer.pin();
-let bytes = ptr.span();
+let bytes = buffer.read(0, 3);
 ptr.close();
 buffer.close();
 ~~~

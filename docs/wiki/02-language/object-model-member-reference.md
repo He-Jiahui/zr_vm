@@ -74,10 +74,9 @@ variant，最多只能出现一次。因此不要把 `@` 当作通用 decorator 
 ### 2.1 声明头、继承与泛型
 
 ```zr
-pub class CacheEntry<K, V>: Entry, Inspectable
-where K: class, V: new() {
-    // members
-}
+class Entry {}
+pub class CacheEntry<K, V> where V: new() { var value: V; }
+class NamedEntry: Entry { pub fn label(): string { return "cache"; } }
 ```
 
 class 头的处理顺序是：前置 decorator、访问修饰符、`abstract/final`、`class`、名称、可选
@@ -217,8 +216,16 @@ struct body 支持字段、方法、meta function 与统一 property，成员的
 值形态通常使用 `init TypeRef(...)` 建立构造 AST：
 
 ```zr
-var point: SyntaxReferencePoint = init SyntaxReferencePoint(1, 2);
-var view: Span<int> = init Span<int>();
+struct SyntaxReferencePoint {
+    var x: int;
+    var y: int;
+
+    pub @constructor(x: int, y: int) {
+        this.x = x;
+        this.y = y;
+    }
+}
+var point = init SyntaxReferencePoint(1, 2);
 ```
 
 `init` 后必须接 `TypeRef` 与参数括号。named argument、`ref`/`out` marker 和 ordinary call
@@ -230,6 +237,7 @@ var view: Span<int> = init Span<int>();
 ```zr
 resource class SyntaxReferenceOwned {
     var value: int;
+    pub const fn read(): int { return this.value; }
     pub @constructor(value: int) { this.value = value; }
 }
 

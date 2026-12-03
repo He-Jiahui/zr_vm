@@ -33,7 +33,8 @@ copy/drop/GC scan 由 `T` 的 canonical `TypeLayout` 决定。所有 index API �
 ## Array
 
 ```zr
-let values: zr.container.Array<int> = init zr.container.Array<int>(4);
+let c = import("zr.container");
+let values = new c.Array<int>(4);
 values.add(10);
 values.insert(0, 5);
 let first = values[0];
@@ -74,13 +75,14 @@ Map 的 key lookup 先按 hash 定位，再按 equality 确认；修改 entries 
 而不是元素本身。
 
 ```zr
-let map = init zr.container.Map<string, int>();
+let c = import("zr.container");
+let map = new c.Map<string, int>();
 map["ok"] = 1;
 if (map.containsKey("ok")) {
     let value = map["ok"];
 }
-let set = init zr.container.Set<string>();
-set.add("zr");
+let names = new c.Set<string>();
+names.add("zr");
 ```
 
 ## LinkedList 和 LinkedNode

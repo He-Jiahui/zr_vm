@@ -73,24 +73,19 @@ pool handle 都有不同的生命周期模型：
 文件 I/O 与集合操作最好由一个显式资源范围和错误边界包围：
 
 ```zr
-let container = import("zr.container");
-
-fn readLines(path: string): container.Array<string> {
-    let fs = import("zr.system.fs");
-    let values = init container.Array<string>();
-    let file = init fs.File(path);
-
-    using (let stream = file.open("r")) {
-        try {
-            let line = stream.readLine();
-            while (line != null) {
-                values.add(line);
-                line = stream.readLine();
-            }
-        } finally {
-            stream.flush();
+let c = import("zr.container");
+let fs = import("zr.system.fs");
+fn readLines(path: string): c.Array<string> {
+    let values = new c.Array<string>();
+    let file = new fs.File(path);
+    let stream = file.open("r");
+    try {
+        var line = stream.readLine();
+        while (line != null) {
+            values.add(<string>line);
+            line = stream.readLine();
         }
-    }
+    } finally { stream.close(); }
     return values;
 }
 ```
@@ -102,27 +97,12 @@ buffer 或 `values.span()` 取得地址后跨过 `readLine`、`add`、`flush` �
 
 ### `typeof`、`typeid` 与可构造类型
 
-当前 syntax fixture 覆盖的反射形状如下：
+先比较静态类型的标识和值的运行时类型：
 
 ```zr
-let reflection = import("zr.reflection");
-
-struct Point {
-    pub var x: int;
-}
-
-fn create(typeValue: reflection.Type): object {
-    let constructible = reflection.requireConstructible(typeValue);
-    return constructible.createInstance(7);
-}
-
-fn pointType(): reflection.Type {
-    return reflection.resolve(typeid(Point));
-}
-
-fn runtimeType(value: object): reflection.TypeOf {
-    return typeof(value);
-}
+struct Point { pub var x: int; }
+let identity = typeid(Point);
+let observed = typeof(7);
 ```
 
 `typeid(Point)` 是编译期可定位的 type identity；`typeof(value)` 是值的运行时投影；

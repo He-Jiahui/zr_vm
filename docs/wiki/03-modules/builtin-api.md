@@ -78,18 +78,13 @@ meta operation：
 phase 会把 receiver 视为 writable Place，并在借用冲突时拒绝。
 
 ~~~zr
-fn sum<T extends zr.builtin.IArrayLike<T>>(items: T): int {
-    var total: int = 0;
-    var i: int = 0;
-    while (i < items.length) {
-        total += <int>items[i];
-        i += 1;
-    }
-    return total;
+let builtin = import("zr.builtin");
+class IntSeries<T> where T: builtin.IArrayLike<int> {
+    var values: T;
 }
 ~~~
 
-上例只展示协议约束；实际 generic parameter 应使用元素类型而不是把容器本身当作 T。
+上例的 `T` 是容器类型；协议的 `int` 是元素类型。
 如果 provider 的 index key 不是 int，应发布自己的 protocol/descriptor，不能伪装成
 IArrayLike。
 
@@ -138,6 +133,8 @@ reflection TypeInfo。box 的 wrapper 会在对象隐藏字段 __zr_builtin_boxe
 原始 SZrTypeValue；这个字段不是用户可见 API，不能直接读取或修改。
 
 ~~~zr
+struct MyRecord { pub var count: int; }
+let value = 42;
 let objectType = zr.builtin.Object.type(value);
 let boxed = zr.builtin.Object.box(42);
 let typeIdentity = typeid(MyRecord);

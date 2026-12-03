@@ -125,7 +125,7 @@ fn produce(value: out int): void { value = 7; }
 struct Point { var x: float; var y: float; }
 readonly struct Size { let width: int; let height: int; }
 class Document { pri var text: string; }
-resource class FileHandle { pub fn close(): void; }
+resource class FileHandle { pub fn close(): void {} }
 interface Printable { fn print(): void; }
 enum Color: int { Red; Green; Blue; }
 union Result { Ok(value: int); Error(message: string); }
@@ -140,8 +140,8 @@ class Counter {
     pri var stored: int = 0;
 
     pub property value: int {
-        pub get { return stored; }
-        pri set { stored = value; }
+        pub get { return this.stored; }
+        pri set { this.stored = value; }
     }
 }
 ```
@@ -153,12 +153,23 @@ property 由一个可见的 property symbol 和 getter/setter/init accessor symb
 支持字面量、名称、数组/对象构造、成员访问、索引、调用、算术/比较/逻辑、条件、类型转换、ownership intrinsic、`typeof/typeid` 和 `await` 等。
 
 ```zr
-let sum = left + right;
+let prices = [10, 20];
+let quantity = 2;
+let total = prices[0] * quantity;
 let label = total > 0 ? "active" : "empty";
-let first = values[0];
-let name = service.load(id).name;
-let optionalName = maybeService?.load(id)?.name;
-let answer = callback?.(input);
+let customer = { name: "Ada" };
+resource class Account {
+    pub const fn balance(): int { return 4; }
+}
+fn readBalance(): int {
+    var owner = own Account();
+    var shared = share(owner);
+    var weak = degrade(shared);
+    var amount = weak?.balance();
+    if (amount == null) { return 0; }
+    return amount;
+}
+return readBalance();
 ```
 
 可选调用的规范写法是 `callable?.(args)`；对象目标使用 `receiver?.member` 或 `receiver?.method(args)`。缺失目标会跳过完整剩余 postfix suffix 和参数求值；普通 `.` 在 null/absent 上抛出 `NullReferenceError`。
@@ -166,23 +177,17 @@ let answer = callback?.(input);
 ## 语句与控制流
 
 ```zr
-if (ready) { start(); } else { reset(); }
-
-for (var i: int = 0; i < values.length; i += 1) {
-    consume(values[i]);
-}
-
-for (let item in values) {
-    consume(item);
-}
-
+let values = [1, 2, 3];
+var count = 0;
+if (values[0] > 0) { count += 1; } else { count = 0; }
+for (var i: int = 0; i < 3; i += 1) { count += values[i]; }
+for (let item in values) { count += item; }
+let exception = import("zr.system.exception");
 try {
-    run();
-} catch (error: RuntimeError) {
-    report(error);
-} finally {
-    cleanup();
-}
+    if (count < 0) { throw new exception.RuntimeError("negative count"); }
+} catch (error: exception.RuntimeError) { count = 0; }
+finally { count += 1; }
+return count;
 ```
 
 `return`、`throw`、`break`、`continue` 都是显式控制转移；异常处理器和 `using`/Drop cleanup 会在这些边上生成统一 cleanup CFG。`switch` 可以匹配 enum/union variant，并由 CFG/dataflow 做穷尽性与不可达检查。
@@ -190,14 +195,12 @@ try {
 ## 泛型、引用与异步语法
 
 ```zr
+let task = import("zr.task");
+let iteration = import("zr.iteration");
 fn identity<T>(value: T): T { return value; }
-fn tryGet<T>(key: string, value: out T): bool { value = default(T); return true; }
-
-async fn load(): zr.task.Task<string> {
-    return await readText("config");
-}
-
-fn range(end: int): zr.iteration.Iterator<int> {
+async fn readText(): task.Task<string> { return "hello"; }
+fn load(): task.Task<string> { return readText(); }
+fn range(end: int): iteration.Iterator<int> {
     for (var i: int = 0; i < end; i += 1) { yield i; }
 }
 ```
@@ -206,20 +209,21 @@ fn range(end: int): zr.iteration.Iterator<int> {
 
 ## 编译期、attribute 与测试
 
-```zr
-const stride: usize = sizeOf<Vertex>();
+下面的项目配置声明了 `simd` 特性：
 
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"],"profiles":{"debug":{"enableFeatures":["simd"]}}}}
+```
+
+```zr
 let compile = import("zr.compile");
 comptime if (compile.build.feature("simd")) {
-    const selectedWidth: int = 4;
+    fn lanes(): int { return 4; }
+} else {
+    fn lanes(): int { return 1; }
 }
-
-let testing = import("zr.testing");
-
-#zr.testing.test#
-fn comparesIntegers(): void {
-    testing.assert(1 < 2, "expected ordered integers");
-}
+return lanes();
 ```
 
 `comptime` 代码只读取规范 build facts 和编译期导入；attribute 是带 metadata role 的只读结构。测试是普通 module-scope function 加 `zr.testing` metadata，而不是独立 `test` 关键字。

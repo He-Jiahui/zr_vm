@@ -73,15 +73,9 @@ ZR 的类型系统同时服务解释执行、AOT、GC 和 native ABI。编译器
 3. **Loan** 是带 region 的借用记录，记录读/写模式、来源 place 和结束点。
 
 ```zr
-fn normalize(ref v: Vector3): void {
-    v = v.normalized();
-}
-
-fn consume(stream: own FileStream): void {
-    using (stream) {
-        stream.flush();
-    }
-} // pending cleanup 即使 flush 抛异常也执行
+resource class FileStream { pub fn flush(): void {} }
+fn normalize(value: ref int): void { if (value < 0) { value = 0; } }
+fn consume(stream: Unique<FileStream>): void { drop(stream); }
 ```
 
 上例中的 `ref v` 要求调用方传入可写 place，而 `own stream` 把 close 责任转移到函数。
@@ -108,8 +102,9 @@ inline span 直到下一个 safepoint 都是不安全的。
 通过默认参数表达“可省略”：
 
 ```zr
+let console = import("zr.system.console");
 fn readLineOr(defaultValue: string = ""): string {
-    let line = import("zr.system.console").readLine();
+    let line = console.readLine();
     if (line == null) { return defaultValue; }
     return line;
 }

@@ -78,6 +78,7 @@ array-size-constraint = nonnegative-integer
 最小的类型表达式是名称：
 
 ```zr
+struct Point { pub var x: int; }
 var count: i32 = 0;
 var title: string = "ZrVm";
 var point: Point;
@@ -100,8 +101,11 @@ parser 将 `i32`、`string` 和 `Point` 都保存为 `SZrType.name` 指向的标
 ## 泛型类型与内建 ownership 包装
 
 ```zr
-var names: Array<string>;
-var pair: Map<string, i32>;
+let c = import("zr.container");
+resource class FileHandle {}
+resource class Session {}
+var names: c.Array<string>;
+var pair: c.Map<string, i32>;
 var owner: Unique<FileHandle>;
 var shared: Shared<Session>;
 var weak: Weak<Session>;
@@ -112,7 +116,9 @@ var weak: Weak<Session>;
 因此嵌套类型可写成常见形式：
 
 ```zr
-var table: Map<string, Array<Shared<Record>>>;
+let c = import("zr.container");
+resource class Record {}
+var table: c.Map<string, c.Array<Shared<Record>>>;
 ```
 
 `Unique<T>`、`Shared<T>` 和 `Weak<T>` 是当前识别的首字母大写 ownership generic 名称。
@@ -147,9 +153,9 @@ var mixed: [string, i32, bool];
 ```zr
 var dynamicValues: i32[];
 var matrix: f64[][];
-var fixedHeader: byte[16];
-var atLeastOne: byte[1..];
-var bounded: byte[4..64];
+var fixedHeader: u8[16];
+var atLeastOne: u8[1 .. ];
+var bounded: u8[4 .. 64];
 ```
 
 `[N]` 的 `N` 必须为非负整数；`[M..N]` 要求 `N >= M`；`[M..]` 表示只有下界。若方括号内
@@ -172,9 +178,10 @@ var bounded: byte[4..64];
 函数类型使用细箭头 `->`，而不是匿名函数体的胖箭头 `=>`：
 
 ```zr
-var transform: fn(i32) -> i32;
-var compare: fn(left: string, right: string) -> i32;
-var sink: fn(... string) -> void;
+fn apply(transform: fn(i32) -> i32, value: i32): i32 { return transform(value); }
+fn compareWith(compare: fn(left: string, right: string) -> i32): i32 {
+    return compare("a", "b");
+}
 ```
 
 完整摘要如下：
@@ -204,29 +211,23 @@ effect 和 effect flags 都会参与其语义表示。因此，`fn(ref i32) -> v
 `scoped ref readonly` 是**参数传递契约**。它们出现在可选 `name:` 后、TypeRef 前：
 
 ```zr
-fn copy(source: in Buffer, destination: out Buffer): void {
-    destination = source;
-}
-
-fn normalize(value: ref Vector3): void {
-    value = value.normalized();
-}
-
-fn inspect(value: ref readonly Vector3): f32 {
-    return value.length();
-}
-
-fn transient(value: scoped ref readonly Span<byte>): void {
-    // scoped 使借用的可逃逸范围更严格；不是跨调用长期 owner。
-}
+fn copy(source: in int, destination: out int): void { destination = source; }
+fn normalize(value: ref int): void { if (value < 0) { value = 0; } }
+fn inspect(value: ref readonly int): int { return value; }
+fn transient(value: scoped ref readonly int): int { return value; }
 ```
 
 `in` 和 `out` 不是一般 TypeRef prefix；它们由参数 parser 消费并写入 `SZrParameter` 的
 `passingMode` / `sourcePassingForm`。调用处相应的显式 marker 只有 `ref` 和 `out`：
 
 ```zr
+fn normalize(value: ref int): void { if (value < 0) { value = 0; } }
+fn copy(source: in int, destination: out int): void { destination = source; }
+var vector = -3;
+var target = 0;
 normalize(ref vector);
-copy(source, out target);
+copy(vector, out target);
+return target;
 ```
 
 调用方是否提供了可写 Place、所有路径是否初始化 `out`、以及 caller/callee 的方向是否匹配，
@@ -237,17 +238,14 @@ copy(source, out target);
 下列词序是有意严格的：
 
 ```zr
-// 合法
-var writable: ref Buffer;
-var readOnly: ref readonly Buffer;
-var temporary: scoped ref readonly Buffer;
-var capability: readonly Buffer;
+fn read(value: ref readonly int): int { return value; }
+fn bind(value: scoped ref readonly int): int { return value; }
+```
 
-// 非法：readonly 必须跟在 ref 后。
-var wrongOrder: readonly ref Buffer;
+错误：下面的参数把 `readonly` 放在 `ref` 前面。
 
-// 非法：不要写嵌套引用；对表达式重新借用。
-var nested: ref ref Buffer;
+```zr
+fn wrong(value: readonly ref int): void {}
 ```
 
 `scoped` 只能修饰 `ref` 或 `ref readonly`，不能单独作为 type keyword。AST 中
@@ -269,7 +267,7 @@ fn identity<T>(value: T): T {
 }
 
 struct Window<const Width: i32> {
-    var pixels: byte[Width];
+    var pixels: u8[Width];
 }
 ```
 
@@ -339,23 +337,34 @@ semantic context 成为永久、跨线程、跨 reload 的句柄。
 ## 合法/非法用例清单
 
 ```zr
-// 合法：命名、泛型、tuple、数组后缀和 callable type。
-var handler: fn(ref readonly Packet, out i32) -> bool;
-var queue: Array<Shared<Job>>[];
+let c = import("zr.container");
+resource class Job {}
+struct Packet { pub var code: i32; }
+var queue: c.Array<Shared<Job>>[];
 var key: [string, i32];
+fn inspect(predicate: fn(ref readonly Packet) -> bool, packet: ref readonly Packet): bool {
+    return predicate(ref packet);
+}
+```
 
-// 合法：参数名可省略，契约仍然存在。
-var predicate: fn(ref readonly Record) -> bool;
+非法：function type 用错箭头。
 
-// 非法：function type 用错箭头。
+```zr
 var brokenCallable: fn(i32) => i32;
+```
 
-// 非法：scoped 不是独立类型修饰符。
+非法：scoped 不是独立类型修饰符。
+
+```zr
 var brokenScope: scoped Buffer;
+```
 
-// 非法：nested ref 不能表示更长借用。
+非法：nested ref 不能表示更长借用。
+
+```zr
 var brokenRef: ref ref Buffer;
 ```
+
 
 遇到失败时先看 diagnostic 的 source range：词法/括号/箭头问题是 parser 层；名称、约束、
 owner、`out` definite assignment、跨 await escape 和 ABI layout 问题不是修正 token 后就能

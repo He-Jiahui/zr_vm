@@ -57,6 +57,7 @@ GC-traced 函数值，不保存裸 slot。
 
 测试声明使用结构化 metadata：
 
+<!-- zr-example-test passed=1 skipped=0 -->
 ```zr
 let testing = import("zr.testing");
 

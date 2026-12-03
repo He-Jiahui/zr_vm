@@ -50,21 +50,17 @@ doc_type: module-detail
 ## import 形式
 
 ```zr
-let system = import("zr.system");
-let local = import("./math/vector");
-let parent = import("..shared.types");
-let aliased = import("#graphics/render");
-let packageModule = import("@math/matrix");
-let external = import("file:///opt/sdk/physics.zrm");
+let math = import("zr.math");
+return math.abs(-4);
 ```
 
-规范化规则：
+上例导入内建模块，不需要额外文件。项目内的相对模块使用前导点；`./math/vector` 这样的文件系统写法会被拒绝。下列路径与别名需要项目提供对应源码、依赖或清单映射：
 
 | 原文 | 规范 identity |
 |---|---|
 | `core.math.quaternion` / `core/math/quaternion` | 同一 absolute logical path |
-| `.math.quaternion` / `./math/quaternion` | 当前模块的相对 child |
-| `..math.quaternion` / `../math/quaternion` | 父级相对 path |
+| `.math.quaternion` | 当前模块的相对 child |
+| `..math.quaternion` | 父级相对 path |
 | `@math.matrix` / `@math/matrix` | package `math` 的子模块 |
 | `#lib/tool` | manifest alias `#lib` 展开后的 target |
 

@@ -105,11 +105,11 @@ flag 与 contract hash。
 
 ```zr
 let container = import("zr.container");
-let values = init container.Array<int>();
+let values = new container.Array<int>();
 values.add(1);
 
 let fs = import("zr.system.fs");
-let file = init fs.File("data.txt");
+let file = new fs.File("data.txt");
 ```
 
 根模块的字段是 module link，不是复制的子模块。`import("zr.network")` 与直接导入
@@ -155,12 +155,14 @@ Map/Set key 必须同时保持 equality/hash 一致；修改参与 hash 的字�
 | `ReadOnlySpan<T>` | `slice`、index GET | 只读借用 view |
 
 ```zr
-let map = init zr.container.Map<string, int>();
+let c = import("zr.container");
+let console = import("zr.system.console");
+let map = new c.Map<string, int>();
 map["attempts"] = 1;
-let list = init zr.container.LinkedList<string>();
+let list = new c.LinkedList<string>();
 list.addLast("parse");
 for (let step in list) {
-    import("zr.system.console").printLine(step);
+    console.printLine(step);
 }
 ```
 
@@ -193,8 +195,7 @@ pool destroy 使用 handle 前必须重新 `isLive/Validate`。详见 [Container
 
 Complex 的 `phase()` 返回弧度；compare 按模长平方，不按分量字典序。
 **TODO:** NaN 或双方平方溢出时比较落到 0，需确认 VM 的 unordered 策略。
-**BUG:** 极大有限输入 `(1e200, 0)` 的平方中间值溢出，可使 magnitude 返回无穷、
-normalized 返回零复数。**TODO:** toString 的字符串 helper 返回 true 并不自行确认结果
+`magnitude` 和 `normalized` 避免平方和中间溢出。**TODO:** toString 的字符串 helper 返回 true 并不自行确认结果
 槽写入，分配失败是否抛错仍需核实。详细调用限制见 [Complex API](math-api.md#complex-quaternion)。
 
 向量/矩阵 meta 运算通常返回新值；Tensor 需要检查 shape、rank、index 和内存分配。NaN、
@@ -268,10 +269,9 @@ let ffi = import("zr.ffi");
 let library = ffi.loadLibrary("sample");
 let symbol = library.getSymbol(
     "add",
-    {return: "i32", parameters: ["i32", "i32"]}
+    {returnType: "i32"; parameters: [{type: "i32";}, {type: "i32";}];}
 );
 let sum = symbol.call([20, 22]);
-symbol.close();
 library.close();
 ```
 
@@ -288,10 +288,13 @@ sampling profile。evaluate 默认拒绝写入、阻塞、文件/网络和线程
 
 Testing provider 只在 Test phase 可 materialize：
 
+<!-- zr-example-test passed=1 skipped=0 -->
 ```zr
+let testing = import("zr.testing");
+
 #zr.testing.test#
 fn add_case(): void {
-    zr.testing.equal(20 + 22, 42);
+    testing.assert(20 + 22 == 42);
 }
 ```
 
@@ -342,7 +345,7 @@ if (!ZrLibrary_NativeRegistry_Attach(global) ||
 ```
 
 CLI 已使用 `ZrCore_TaskRuntime_RegisterBuiltins` 注册当前 `zr.task` v3 descriptor；
-`zr_vm_lib_task` 的旧入口未进入顶层构建，不能作为这个表格中的可链接注册函数。
+`archive/zr_vm_lib_task` 的旧入口未进入顶层构建，不能作为这个表格中的可链接注册函数。
 真实宿主应按构建配置决定是否注册 network/debug/thread/testing，并在每次失败后立即读取
 registry 错误；不要继续注册依赖失败 provider。共享库发行时由 loader 调用统一入口
 `ZrVm_GetNativeModule_v1()`，静态 getter 名称不会成为动态 ABI。

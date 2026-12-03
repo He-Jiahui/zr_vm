@@ -107,7 +107,8 @@ BUG: `Channel` 没有释放其 native FIFO、同步原语和未读消息的 drop
 let thread = import("zr.thread");
 var mutex = new thread.UniqueMutex<int>(0);
 var guard = mutex.lock();
-guard.store(guard.load() + 1);
+let current = guard.load();
+guard.store(current + 1);
 guard.unlock();
 ```
 

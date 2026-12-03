@@ -53,19 +53,21 @@ parser 不再为每个功能增加一个关键字。
 
 ## 导入与源语法
 
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"]}}
+```
+
 ```zr
 let compile = import("zr.compile");
 
 comptime if (compile.build.feature("simd")) {
-    fn transform(values: Span<float>): void { simdTransform(values); }
+    fn width(): int { return 4; }
 } else {
-    fn transform(values: Span<float>): void { scalarTransform(values); }
+    fn width(): int { return 1; }
 }
 
-comptime {
-    compile.assert(sizeOf<int>() == 4, "this module requires 32-bit int");
-    compile.warning("slow fallback selected", target: typeid(transform));
-}
+return width();
 ```
 
 `comptime if` 的所有分支都会先解析，只有 predicate 为真的分支进入 name binding、
@@ -89,7 +91,13 @@ type、effect 和 minimum phase，evaluator 按 role 查找，绝不按函数名
 
 ## Conditional attribute
 
+<!-- zr-example-project -->
+```json
+{"build":{"features":["trace"]}}
+```
+
 ```zr
+let console = import("zr.system.console");
 #zr.compile.conditional("trace")#
 fn trace(message: string): void {
     console.printLine(message);

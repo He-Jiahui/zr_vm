@@ -54,16 +54,21 @@ attribute 必须紧邻它标注的 declaration 或 member。未知 attribute 可
 
 ## compile-time block 和阶段
 
-```zr
-comptime if (import("zr.compile").build.feature("simd")) {
-    fn dot(v: Vector4): float { return dotSimd(v); }
-} else {
-    fn dot(v: Vector4): float { return dotScalar(v); }
-}
+下面的 `.zrp` 配置声明 `simd` 特性；将这个 `build` 字段加到示例项目中：
 
-comptime {
-    import("zr.compile").assert(sizeOf<int>() == 4, "requires 32-bit int");
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"],"profiles":{"debug":{"enableFeatures":["simd"]}}}}
+```
+
+```zr
+let compile = import("zr.compile");
+comptime if (compile.build.feature("simd")) {
+    fn batchWidth(): int { return 4; }
+} else {
+    fn batchWidth(): int { return 1; }
 }
+return batchWidth();
 ```
 
 所有 `comptime if` 分支先解析成 AST；只有选中的分支进入 name binding、类型推断和 lowering。
@@ -93,10 +98,16 @@ binding、别名、临时对象和 private helper。runtime 代码调用 compile
 
 ## conditional call-elision
 
+<!-- zr-example-project -->
+```json
+{"build":{"features":["trace"]}}
+```
+
 ```zr
+let console = import("zr.system.console");
 #zr.compile.conditional("trace")#
 fn trace(message: string): void {
-    import("zr.system.console").printLine(message);
+    console.printLine(message);
 }
 
 fn update(): void {
@@ -112,15 +123,16 @@ override、无 ref/out 参数和无 callable/dynamic conversion 的函数。要�
 ## declaration transform
 
 ```zr
+let declaration = import("zr.compile.declaration");
 #zr.compile.declarationTransform#
-pub comptime fn addMarker(target: zr.compile.declaration.Struct): zr.compile.declaration.Patch {
-    let field = init zr.compile.declaration.GeneratedField(
+pub comptime fn addMarker(target: declaration.Struct): declaration.Patch {
+    let field = init declaration.GeneratedField(
         name: "generated",
         type: typeid(bool),
-        visibility: zr.compile.declaration.Visibility.public,
-        mutability: zr.compile.declaration.Mutability.let
+        visibility: declaration.Visibility.public,
+        mutability: declaration.Mutability.let
     );
-    return init zr.compile.declaration.Patch(
+    return init declaration.Patch(
         target: target.symbolId,
         additions: [field]
     );

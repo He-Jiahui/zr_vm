@@ -62,9 +62,10 @@ interface AsyncIterator<T> {
 ## `for` 降低
 
 ```zr
-for (let item in source) {
-    consume(item);
-}
+let source = [3, 4, 5];
+var total = 0;
+for (let item in source) { total += item; }
+return total;
 ```
 
 parser 先解析 `for-in`，枚举绑定器调用

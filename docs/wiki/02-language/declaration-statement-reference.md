@@ -87,6 +87,11 @@ module-segment    ::= identifier | "test"
 
 ~~~zr
 module app.server;
+~~~
+
+另一个文件可以属于不同的模块：
+
+~~~zr
 module test.fixtures;
 ~~~
 
@@ -114,7 +119,8 @@ array-pattern        ::= "[" [identifier {"," identifier}] "]"
 ~~~zr
 var count = 0;
 let limit: int = 10;
-var socket: Socket;
+let endpoint = {host: "localhost"; port: 443;};
+let pair = [1, 2];
 let {host, port} = endpoint;
 var [first, second] = pair;
 ~~~
@@ -216,10 +222,10 @@ class-member      ::= field | method | property | meta-function
 示例：
 
 ~~~zr
-pub abstract class Reader: Disposable {
+pub abstract class Reader {
     var position: int = 0;
-    virtual fn read(count: int): Span<byte> { return []; }
-    property length: int { get => position; }
+    virtual fn read(count: int): int { return count; }
+    property length: int { get { return this.position; } }
 }
 ~~~
 
@@ -300,9 +306,12 @@ accessor             ::= [access] ("get" | "set" | "init")
 ```
 
 ~~~zr
-property value: int {
-    get => backing;
-    set { backing = value; }
+class Counter {
+    var backing: int = 0;
+    pub property value: int {
+        get { return this.backing; }
+        set { this.backing = value; }
+    }
 }
 ~~~
 
@@ -323,7 +332,39 @@ destructor、算术、比较、转换、`CALL`、getter/setter、index、`CLOSE`
 
 ~~~zr
 #zr.testing.test# fn smoke(): void { }
-#zr.compile.declaration.transform# fn make_patch(view: DeclarationView): DeclarationPatch { }
+let declaration = import("zr.compile.declaration");
+
+// 编译期变换声明字段与属性补丁，供属性和变换路径的编译测试读取。
+#zr.reflection.attributeUsage(
+    targets: zr.reflection.AttributeTargets.type,
+    retention: zr.reflection.AttributeRetention.artifact,
+    repeatable: false,
+    inherited: false
+)#
+pub readonly struct SyntaxReferenceLabel {
+    pub let value: int;
+}
+
+#zr.compile.declarationTransform#
+pub comptime fn deriveSyntaxReference(
+    target: declaration.Struct
+): declaration.Patch {
+    let generated = init declaration.GeneratedField(
+        name: "generated",
+        type: typeid(bool),
+        visibility: declaration.Visibility.public,
+        mutability: declaration.Mutability.let
+    );
+    let label = init declaration.AttributeData(
+        typeId: typeid(SyntaxReferenceLabel),
+        fieldValues: [14]
+    );
+    return init declaration.Patch(
+        target: target.symbolId,
+        additions: [generated],
+        attributeAdds: [label]
+    );
+}
 ~~~
 
 装饰器 parser 只建立表达式节点；attribute role、target、retention、重复性和 provider
@@ -344,8 +385,8 @@ extern-member ::= [decorator] [access] "fn" identifier "(" [parameter-list] ")"
 
 ~~~zr
 native extern("libcrypto") {
-    pub fn hash(data: Span<byte>): Span<byte>;
-    delegate Callback(value: int): void;
+    pub fn hash(value: i32): i32;
+    delegate Callback(value: i32): void;
 }
 ~~~
 
@@ -361,10 +402,8 @@ comptime-declaration ::= "comptime" (function-declaration | if-expression | bloc
 ```
 
 ~~~zr
-comptime {
-    let feature = 1;
-}
-comptime if (feature == 1) { fn fast(): int { return 1; } }
+comptime fn enabled(): bool { return true; }
+comptime if (enabled()) { fn fast(): int { return 1; } }
 ~~~
 
 `SZrCompileTimeDeclaration` 记录 declaration type、selected branch、是否 conditional
@@ -394,8 +433,10 @@ while-statement ::= "while" "(" expression ")" block
 ```
 
 ~~~zr
-if (ready) { start(); } else if (retry) { wait(); } else { fail(); }
-while (queue.length() > 0) { consume(queue.pop()); }
+var remaining = 2;
+if (remaining > 0) { remaining += 1; } else { remaining = 1; }
+while (remaining > 0) { remaining -= 1; }
+return remaining;
 ~~~
 
 parser 将 if 保存为 `SZrIfExpression`，并设置 `isStatement`；同一个节点类型也可被
@@ -411,9 +452,12 @@ foreach-statement ::= "for" "(" ("var" | "let") pattern [":" TypeRef] "in" expre
 ```
 
 ~~~zr
-for (var i: int = 0; i < 10; i += 1) { use(i); }
-for (let item: Item in items) { use(item); }
-for (var {key, value} in table) { use(key, value); }
+var total = 0;
+for (var index: int = 0; index < 4; index += 1) {
+    total += index;
+}
+for (let item in [1, 2, 3]) { total += item; }
+return total;
 ~~~
 
 C 风格 `for` 的 init 可以是变量声明或表达式，三个槽位允许为空；header 内的变量声明
@@ -430,11 +474,15 @@ switch-statement ::= "switch" "(" expression ")" "{"
 ```
 
 ~~~zr
-switch (result) {
-    (ok(value)) { return value; }
-    (error(code, message)) { log(code, message); }
-    () { return 0; }
+union State { Ready; Busy(value: int); Idle; }
+var state: State = State.Busy(7);
+var observed = 0;
+switch (state) {
+    (Ready) { observed = 1; }
+    (Busy(value)) { observed = value; }
+    () { observed = -1; }
 }
+return observed;
 ~~~
 
 空 `()` 是 default case，普通 case 的值可为常量表达式、union tuple move pattern 或
@@ -451,15 +499,15 @@ catch-parameter ::= ["const"] identifier [":" TypeRef]
 ```
 
 ~~~zr
+var score = 0;
 try {
-    read();
-} catch (error: IOError) {
-    report(error);
-} catch (error: Exception) {
-    recover(error);
+    throw "retry";
+} catch (reason) {
+    score = 1;
 } finally {
-    close();
+    score += 10;
 }
+return score;
 ~~~
 
 catch 参数复用 parameter-list 节点，可带类型和 passing mode，但不支持默认值语义。多个
@@ -477,17 +525,16 @@ using-short  ::= "using" ("let" | "var") (array-pattern | object-pattern)
 ```
 
 ~~~zr
-using (new File("input.txt")) {
-    consume();
-}
-
-using (let plugin = import("zr.pluginprobe")) {
-    plugin.run();
+union Option<T> { None; @Some(value: T); }
+var score = 0;
+var empty: Option<int> = Option<int>.None;
+using (var [item]: Option.Some = empty) {
+    score = item;
 } else {
-    fallback();
+    score = -1;
 }
-
-using let [head, tail] = pair;
+using [extra] = Option<int>.Some(10);
+return score + extra;
 ~~~
 
 第一种形式是 drop/resource scope；第二种是 pattern 或 plugin guard，只有 guard 才允许
@@ -521,12 +568,10 @@ meta dispatch 见[运算符、元方法与类型转换](operators-conversions.md
 形式如下：
 
 ~~~zr
-let callback: fn(int) -> int;
-let transform = fn(value: int): int => value;
+struct Point { pub var x: int; }
+let transform: fn(int) -> int = fn(value: int): int => value;
 let canonical = typeid(Point);
-let runtimeType = typeof(value);
-let owner = new Resource();
-let shared = share(owner);
+let runtimeType = typeof(transform(2));
 ~~~
 
 函数类型必须使用 `fn(params) -> ReturnType`，声明和 lambda 的返回类型仍使用 `:`。

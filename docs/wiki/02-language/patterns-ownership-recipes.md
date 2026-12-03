@@ -48,16 +48,15 @@ foreach          ::= "for" "(" ("var" | "let") pattern [":" TypeRef]
                      "in" expression ")" block
 ```
 
-当前 parser 的对象 pattern key 可以和局部名相同或不同，数组 pattern 按位置绑定：
+下面使用 union 的默认变体演示两种解构：`localHost: host` 把字段 `host` 绑定到局部名 `localHost`；元组变体按位置绑定。
 
 ```zr
-let {host, port} = endpoint;
-let {remote: localHost, port: localPort} = endpoint;
-let [first, second] = pair;
-
-for (let {name, size} in files) {
-    print(name, size);
-}
+union Endpoint { @Address { host: string; port: int; } }
+var endpoint = Endpoint.Address { host: "localhost", port: 8080 };
+using {localHost: host, port} = endpoint;
+union Pair { @Both(first: int, second: int); }
+using [first, second] = Pair.Both(1, 2);
+return port + first + second;
 ```
 
 pattern 节点记录 source range、entry 顺序和 optional type/value；它不是运行时 object literal。
@@ -70,35 +69,47 @@ pattern 节点记录 source range、entry 顺序和 optional type/value；它不
 兼容输入。下面三种初始化路径的后续规则不同：
 
 ```zr
-var inferred = makeValue();       // 从 initializer 推断
-let count: int = 0;               // 显式类型并初始化
-var handle: FileStream;           // 仅声明，等待后续 definite assignment
+fn makeValue(): int { return 4; }
+var inferred = makeValue();
+let count: int = 0;
+var handle: int;
+handle = inferred + count;
+return handle;
 ```
 
-`var handle` 只有在 flow 能证明每个读取路径已写入时才可用。`let`/`const` 不能在声明后
+此处 `handle` 是整数示例，不持有文件资源。`var handle` 只有在 flow 能证明每个读取路径已写入时才可用。`let`/`const` 不能在声明后
 再次赋值；构造函数中的 `const` 字段可由 compiler 追踪一次性初始化。`var const x` 不
 是合法的“var + 后缀 const”语法。赋值右侧若包含 `await`、throw 或移交 ownership，flow
 会把初始化拆成不同 basic block，确保失败路径不释放未初始化 slot。
 
 ## 3. ownership qualifier 和 intrinsic
 
-类型引用可携带 `owner`、`unique`、`shared`、`weak`、`borrowed` 等语义（具体组合受
+资源类型可由 `Unique<T>`、`Shared<T>`、`Weak<T>` 等包装（具体组合受
 canonical type 约束）。ownership intrinsic 用函数形状表达，不是普通成员调用：
 
 ```zr
-let uniqueFile = own File("data.txt");
-let sharedFile = share(uniqueFile);
-let weakFile = degrade(sharedFile);
-let borrowedFile = wake(weakFile);
-let gcOwner = intoGc(uniqueFile);
-drop(gcOwner);
+resource class Handle {
+    pub const fn read(): int { return 7; }
+}
+fn useHandle(): void {
+    var owner: Unique<Handle> = own Handle();
+    var sharedHandle = share(owner);
+    var weakHandle = degrade(sharedHandle);
+    var live = wake(weakHandle);
+    drop(sharedHandle);
+}
+fn readBoxed(): int {
+    var owner: Unique<Handle> = own Handle();
+    var boxed: GcBox<Handle> = intoGc(owner);
+    return boxed.read();
+}
 ```
 
 其意图是：
 
 | 形式 | 语义 | 失败条件 |
 | --- | --- | --- |
-| `own(expr)` | 建立唯一 owner | expr 不是可拥有 resource/value |
+| `own T(args)` | 建立唯一 owner | expr 不是可拥有 resource/value |
 | `share(owner)` | 增加共享控制块引用 | owner 已移动或不支持 shared |
 | `degrade(shared)` | 产生 weak handle，不延长寿命 | 非 shared owner |
 | `wake(weak)` | 尝试升级为可用借用/共享视图 | 对象已回收，结果可能是 null |
@@ -111,48 +122,53 @@ drop(gcOwner);
 
 ## 4. `using` 的三种形式
 
-### 4.1 资源绑定块
+### 4.1 显式变体与成功分支
 
 ```zr
-using (let stream = init import("zr.system.fs").File("out.txt").open("w")) {
-    stream.writeText("hello");
-}
+union Packet { Empty; Data(size: int); }
+var packet = Packet.Data(4);
+using (var [size]: Packet.Data = packet) {
+    return size;
+} else { return 0; }
 ```
 
-compiler 为 block 建立 cleanup registration；正常落出、`return`、`break`、`continue`、
-`throw` 和 `yield` 都先走同一个 close/drop edge。`close` 是否幂等由 resource descriptor
-定义，但重复 close 不应成为依赖；推荐让 `using` 独占资源的最终释放职责。
+`Packet.Data` 匹配时，第一个块能读取 `size`；其它变体进入 `else`。这段代码没有打开或关闭资源。
 
-### 4.2 expression guard
+### 4.2 无块形式与默认变体
 
 ```zr
-using (lockGuard = mutex.lock()) {
-    updateSharedState(lockGuard);
-}
+union Packet { Empty; @Data(size: int); }
+var packet = Packet.Data(4);
+using [size] = packet;
+return size;
 ```
 
-guard expression 必须产生带 cleanup contract 的值。若没有 block，当前 parser 只接受对象
-或数组 pattern 的 guard 形式，便于绑定声明范围；裸 `using (open())` 无 block 会被拒绝。
+`@Data` 指定了默认变体，因此后面的语句可用 `using [size]` 取得其载荷。需要处理不同变体时，使用显式类型和 `else`。
 
-### 4.3 多资源和错误路径
+### 4.3 嵌套匹配和失败路径
 
 ```zr
-using (let input = openInput(); let output = openOutput()) {
-    copy(input, output);
-}
+union Packet { Empty; Data(size: int); }
+var input = Packet.Data(4);
+var output = Packet.Empty;
+using (var [n]: Packet.Data = input) {
+    using (var [m]: Packet.Data = output) { return n + m; }
+    else { return n; }
+} else { return 0; }
 ```
 
-资源按声明的逆序释放；如果第二个 initializer 失败，第一个已成功资源立即清理。cleanup
-本身抛错时，runtime 按 exception policy 保留原始异常并把 cleanup failure 作为 related
-information；不要在 finally 中吞掉两者。
+这里 `output` 是 `Empty`，所以第二次匹配失败，内层 `else` 仍能读取外层绑定的 `n`。
 
 ## 5. 函数参数 passing mode
 
 ```zr
-fn inspect(value: in Record): int { return value.id; }
-fn replace(value: out Record): void { value = Record(); }
-fn mutate(value: ref Record): void { value.id += 1; }
-fn consume(value: scoped Resource): void { drop(value); }
+fn inspect(value: in int): int { return value; }
+fn replace(value: out int): void { value = 7; }
+fn mutate(value: ref int): void { value += 1; }
+var value: int = 0;
+replace(out value);
+mutate(ref value);
+return inspect(value);
 ```
 
 | mode | 调用者要求 | callee 能做什么 | 是否可跨 await |
@@ -172,16 +188,16 @@ validation 阶段失败。调用端不能用临时 literal 充当 `ref`/`out` pl
 推断按“initializer -> pattern shape -> declared TypeRef -> generic constraint”顺序进行：
 
 ```zr
-let {x, y} = point;             // 从 point 的字段推断 x/y
-let [head, tail]: [int, int] = pair;
-let values = init zr.container.Array<int>();
-for (let value: int in values) {
-    use(value);
-}
+union Shape { @Point { x: int; y: int; } }
+var point = Shape.Point { x: 2, y: 3 };
+using {x, y} = point;
+union Pair { @Both(first: int, second: int); }
+using [head, tail] = Pair.Both(x, y);
+return head + tail;
 ```
 
 若显式类型与 shape 冲突，报告 pattern mismatch；若类型是 open generic 或 unknown，
-compiler 不能用字段名猜测其 shape。对象 pattern 的 `remote: local` 只改变局部绑定名，
+compiler 不能用字段名猜测其 shape。上述 `using` 中的 `local: field` 只改变局部绑定名，
 不改变 source key；数组 pattern 不会自动收集剩余元素，超出声明的元素需由容器 API 另行
 访问。
 
@@ -190,17 +206,15 @@ compiler 不能用字段名猜测其 shape。对象 pattern 的 `remote: local` 
 union 变体在 `switch` 中通过 pattern 选择：
 
 ```zr
-union Result<T> {
-    Ok(T);
-    Error(string);
-}
-
-fn unwrap<T>(result: Result<T>): T {
+union Result { Ok(value: int); Err(code: int); }
+fn unwrap(result: Result): int {
     switch (result) {
         (Ok(value)) { return value; }
-        (Error(message)) { throw message; }
+        (Err(code)) { return -code; }
     }
+    return 0;
 }
+return unwrap(Result.Ok(7));
 ```
 
 parser 为每个 case 保存 pattern AST；semantic phase 检查 variant 名称、payload shape 和
@@ -211,17 +225,14 @@ payload 类型不匹配属于 semantic error，不是 parser error。
 ## 8. async、frame safety 和所有权
 
 ```zr
-async fn readFirst(path: string): zr.task.Task<string> {
-    let file = init File(path);
-    using (let stream = file.open("r")) {
-        let line = await stream.readLineAsync();
-        return line;
-    }
+let task = import("zr.task");
+async fn nextValue(value: int): task.Task<int> {
+    await task.yieldNow();
+    return value + 1;
 }
 ```
 
-`async fn` 必须显式返回 `zr.task.Task<T>`。compiler 在每个 `await` 建立 suspend/resume
-edge，并检查：
+`async fn` 显式声明任务返回类型。上例是源码 `await` 的正向编译用例；解析器能表示挂起点，并不表示当前字节码后端已经能编译它。只有生成字节码后才能验证此路径。挂起和恢复必须满足以下条件：
 
 - 活动 `ref`、`in` borrow、`scoped` guard 已结束或可安全 frame 化；
 - resource owner 被放入挂起 frame，恢复时仍属于同一 state/domain；
@@ -237,11 +248,13 @@ edge，并检查：
 ```zr
 fn makeCounter(): fn() -> int {
     var total = 0;
-    return () => {
+    return fn(): int {
         total += 1;
         return total;
     };
 }
+var next = makeCounter();
+return next();
 ```
 
 lambda parser 产生 child function 和 capture reference；compiler 的
@@ -252,24 +265,14 @@ lambda parser 产生 child function 和 capture reference；compiler 的
 ## 10. 综合配方：安全文件处理
 
 ```zr
-fn copyText(sourcePath: string, targetPath: string): bool {
-    using (let source = init File(sourcePath).open("r")) {
-        using (let target = init File(targetPath).open("w")) {
-            while (true) {
-                let chunk = source.readText(4096);
-                if (chunk == null) { break; }
-                target.writeText(chunk);
-            }
-        }
-    }
-    return true;
+let system = import("zr.system");
+fn copyText(sourcePath: string, targetPath: string): void {
+    var text = system.fs.readText(sourcePath);
+    system.fs.writeText(targetPath, text);
 }
 ```
 
-这里的静态事实是：`source`/`target` 在各自 block 内可用，inner target 先关闭，读取 EOF
-用 ZR `null` 表示，I/O failure 走 exception；C 层的 `ZR_NULL` 指针只用于 API 失败检查。
-如果把 `source` 存入返回值、跨 await 或传给另一个 thread，compiler 会分别报告 ownership
-escape、frame-safety 或 Send/Sync 问题。
+`readText` 和 `writeText` 处理整个文件，调用者持有文本而不是流句柄。调用 `copyText` 时须传入可读取的源路径和可写的目标路径。
 
 ## 11. C/AST 验证对应关系
 

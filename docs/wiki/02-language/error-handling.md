@@ -60,10 +60,12 @@ throw-statement = "throw", expr, ";" ;
 `finally` 总会运行，包括 `return`、`throw`、`break`、`continue`、`yield` 和异常传播。
 
 ```zr
+let fs = import("zr.system.fs");
+let exception = import("zr.system.exception");
 fn readConfig(path: string): string {
     try {
-        return import("zr.system.fs").readText(path);
-    } catch (error: import("zr.system.exception").IOException) {
+        return fs.readText(path);
+    } catch (error: exception.IOException) {
         throw error;
     } finally {
         // 临时 guard 在这里释放
@@ -137,10 +139,14 @@ generation 保存诊断时调用复制 API，把 range 和 message 复制到宿�
 
 ## unhandled handler
 
+当前 provider 的动态调用可注册具名类型的回调；静态调用仍需统一 `function` 与类型化 callable 的描述。
+
 ```zr
+let console = import("zr.system.console");
 let exception = import("zr.system.exception");
-exception.registerUnhandledException((error: exception.Error) => {
-    import("zr.system.console").printErrorLine(error.message);
+let hooks: object = exception;
+hooks.registerUnhandledException(fn(error: exception.Error) => {
+    console.printErrorLine(error.message);
     return false; // 返回值的解释由实际调用 handler 的宿主决定
 });
 ```

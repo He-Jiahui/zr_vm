@@ -86,14 +86,15 @@ console.printLine("ready");
 
 ```zr
 let env = import("zr.system.env");
+let console = import("zr.system.console");
 let home = env.getVariable("HOME");
 if (home != null) {
-    import("zr.system.console").printLine(home);
+    console.printLine(home);
 }
 
 let process = import("zr.system.process");
 for (let argument in process.arguments) {
-    import("zr.system.console").printLine(argument);
+    console.printLine(argument);
 }
 process.sleepMilliseconds(10);
 ```
@@ -206,13 +207,15 @@ dispatcher 交付 null。不能把 C 回调的 false 统一解释为脚本布尔
 method：
 
 ```zr
-let file = init import("zr.system.fs").File("notes.txt");
-using (let stream = file.open("w+")) {
+let fs = import("zr.system.fs");
+let file = new fs.File("notes.txt");
+let stream = file.open("w+");
+try {
     stream.writeText("header\n");
     stream.seek(0, "begin");
     let text = stream.readText();
 }
-// guard 成功 close 后，再次 close 幂等
+finally { stream.close(); }
 ```
 
 `readBytes/readText(count = -1)` 从当前位置读取，`-1` 表示剩余全部；`write*` 返回实际写入

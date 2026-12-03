@@ -41,7 +41,6 @@ contract 校验通过后执行 marshalling。裸地址、未声明的 variadic �
 ## 源语法
 
 ```zr
-module app.native;
 
 native extern("libsample") {
     fn add(left: i32, right: i32): i32;

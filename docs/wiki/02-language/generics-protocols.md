@@ -7,7 +7,7 @@ related_code:
   - zr_vm_core/include/zr_vm_core/canonical_consumer.h
   - zr_vm_lib_container/src/zr_vm_lib_container/module.c
   - zr_vm_lib_iteration/src/zr_vm_lib_iteration/runtime/descriptor.c
-  - zr_vm_lib_task/src/zr_vm_lib_task/runtime/runtime.c
+  - archive/zr_vm_lib_task/src/zr_vm_lib_task/runtime/runtime.c
 implementation_files:
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler.c
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler_types.c
@@ -44,12 +44,13 @@ constraint          = "class" | "struct" | "new", "(", ")"
 整数参数的 TypeRef。推荐在公共 API 中让 `where` 紧邻声明头，使 descriptor 文档和源码一致：
 
 ```zr
-struct Box<T> where T: IEquatable<T> {
+let builtin = import("zr.builtin");
+struct Box<T> where T: builtin.IEquatable<T> {
     pub let value: T;
 }
 
-fn same<T>(left: in T, right: in T): bool where T: IEquatable<T> {
-    return left.equals(right);
+fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
+    return left == right;
 }
 ```
 
@@ -61,12 +62,9 @@ identity 和 C 实例表见[泛型参数、约束与实例化参考](generic-par
 ## interface 与 implements
 
 ```zr
-interface Iterable<T> {
-    fn getEnumerator(): zr.iteration.Enumerator<T>;
-}
-
-struct Numbers implements Iterable<int> {
-    fn getEnumerator(): zr.iteration.Enumerator<int> { ... }
+interface Producer { fn current(): int; }
+class Numbers: Producer {
+    pub fn current(): int { return 3; }
 }
 ```
 
@@ -102,6 +100,10 @@ share zr.container.Array<int>
 调用点可以显式传入实参，也可以从 value/expected type 推断：
 
 ```zr
+let builtin = import("zr.builtin");
+fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
+    return left == right;
+}
 let a = same<int>(1, 1);
 let b = same(2, 2); // 从两个 in 参数推断 T=int
 ```
@@ -117,7 +119,8 @@ compiler 报 ambiguous overload；不会按运行时值随机选择。native des
 `IEquatable<T>`。这不是文档建议，而是 descriptor 的正式约束：
 
 ```zr
-let counts: zr.container.Map<string, int> = init zr.container.Map<string, int>();
+let c = import("zr.container");
+let counts = new c.Map<string, int>();
 counts["ok"] = 1;
 ```
 

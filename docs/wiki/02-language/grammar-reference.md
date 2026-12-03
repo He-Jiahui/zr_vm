@@ -69,7 +69,7 @@ resolver 阶段完成，不能由字符串拼接替代。
 ```zr
 module app.main;
 let fs = import("zr.system.fs");
-let helper = import("./helper");
+let console = import("zr.system.console");
 ```
 
 以下写法会在 parser 阶段失败：
@@ -130,7 +130,7 @@ passing-mode          = "in" | "ref" | "out" ;
 
 ```zr
 fn add(a: int, b: int): int { return a + b; }
-let twice: fn(int) -> int = (x: int) => x * 2;
+let twice: fn(int) -> int = fn(x: int): int => x * 2;
 ```
 
 `async fn` 必须显式返回 `zr.task.Task<T>`，不能依靠普通 `T` 推断为任务。`ref`/`out`

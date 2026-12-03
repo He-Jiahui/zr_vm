@@ -1,0 +1,86 @@
+{
+  "docs/wiki/02-language/cookbook.md#c17f50ad88c6d8d37705b1548af28118b1c0e45f4b20897155dca0d894dbbbf7": {
+    "diagnostic": "Missing ';' after",
+    "reason": "The first declaration deliberately omits its terminating semicolon."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#fe878cd639e77b1704a37ba941341087ad0d57d68552eef3624c49618bdec9bb": {
+    "diagnostic": "function type fat arrow",
+    "reason": "Removed callable fat-arrow syntax."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#dd0acefbd4f64bdcd5d2a922347191be6f2ddb527278445b810fb6c2b0436dc0": {
+    "diagnostic": "'scoped' must modify a ref",
+    "reason": "scoped requires ref."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#9b4cb2af743f1d5ce2a17151dca4e207e27329e59d60b577b837d545bceca671": {
+    "diagnostic": "Nested 'ref ref T' types are invalid",
+    "reason": "Nested references are invalid."
+  },
+  "docs/wiki/02-language/attribute-comptime-contract-reference.md#bedf3df327ae34f894f40392d1a1f642c840799812abf33a0ac4b171cfa97b68": {
+    "diagnostic": "Legacy syntax 'comptime decorator type' was removed",
+    "reason": "This migration example explicitly demonstrates removed comptime declarations."
+  },
+  "docs/wiki/02-language/cookbook.md#64d8b6c6b0078befdda9b6d49f09b06d6bce716651c7fbb83438a89c7961b6ad": {
+    "diagnostic": "function type fat arrow",
+    "reason": "The error example uses the removed fat arrow in a function type."
+  },
+  "docs/wiki/02-language/cookbook.md#6ae859a671c4d044633ff19a73c590995fc19d87153ab36ba11d7a86ca42b937": {
+    "diagnostic": "Optional computed access '?.[' is not supported",
+    "reason": "The error example uses unsupported optional computed access."
+  },
+  "docs/wiki/02-language/cookbook.md#988ce5f93dc847fe0a20b6780ab0e6260fca639baa5fd91edba8a3a3adee51f2": {
+    "diagnostic": "using_else_without_guard",
+    "reason": "The error example attaches else to a non-guard using expression."
+  },
+  "docs/wiki/02-language/cookbook.md#c9cb9036f2abf396c3dc132f574e1ad938fa0764606af0c10322a28c0da47c09": {
+    "diagnostic": "Missing closing '}' for switch body",
+    "reason": "The error example uses case/colon instead of the ZR pattern and block."
+  },
+  "docs/wiki/02-language/cookbook.md#dcc8f5e6b1009676b71f1919c24d70a6cc871ddc2a138f1305272a9bd6b03e2e": {
+    "diagnostic": "async functions must declare a closed",
+    "reason": "The error example returns int directly from an async function."
+  },
+  "docs/wiki/02-language/cookbook.md#8dced57521e13e9f264458c4204724afa1b9685bcbb77a96920edf1af2eae475": {
+    "diagnostic": "Expected string literal library spec",
+    "reason": "The error example uses a variable instead of an extern library literal."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#6203ae00cc7234132e48a95bfbdff97ce7131c3aae14bf2572a9d0a3c489f431": {
+    "diagnostic": "Legacy syntax 'Borrow<T>/Loan<T> ownership type'",
+    "reason": "Migration example of removed borrow/loan spellings."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#61b20f920dc60f261b9f31b3a0015f1a697342995a7ba2efcc76dc3ae0f1f22f": {
+    "diagnostic": "'readonly' must follow 'ref'",
+    "reason": "Forbidden parameter qualifier order is demonstrated separately from the valid forms."
+  },
+  "docs/wiki/02-language/callable-async-iterator-reference.md#1018ed0bffa34637113f27937364a3f0dbd3a97f24dce5979d01fc70a922a835": {
+    "diagnostic": "cannot escape to caller through escaping closure return",
+    "reason": "Explicit negative example: a returned closure captures a borrow of a local."
+  },
+  "docs/wiki/02-language/callable-async-iterator-reference.md#00f16eb5b04d6fbf28ae71ce79760aea27da30a513f2511bdcf16dc846482c97": {
+    "diagnostic": "cannot cross an await suspension",
+    "reason": "Explicit negative example: a borrowed local is used after await."
+  },
+  "docs/wiki/02-language/grammar-reference.md#b005d248720faf3ee9d51cda6aae42c77c696c5691500e64839dd52d0982f4f6": {
+    "diagnostic": "requires a string literal module path",
+    "reason": "Deliberate non-literal/bare imports demonstrate rejected syntax."
+  },
+  "docs/wiki/02-language/lexical-structure.md#a7e8d068f616eb630df56bdf5719cd013c938f7b5dd78244623bcc65585b12c5": {
+    "diagnostic": "Missing ';' after variable declaration",
+    "reason": "Demonstrates missing semicolon at a newline."
+  },
+  "docs/wiki/02-language/module-import-native-ffi-reference.md#d85c60f719cd7fc9ae936df3df7236e82d9fbd2b0e44a766b77c83f1877ddfc3": {
+    "diagnostic": "'bare import path'",
+    "reason": "Examples of removed and non-literal import syntax."
+  },
+  "docs/wiki/02-language/scope-binding-reference.md#3bfdd86c52d68c45c0636a7a8fefd8929b145ca2908879ab960fc3d606573da8": {
+    "diagnostic": "cannot cross an await suspension",
+    "reason": "Explicit negative example: a live borrowed view crosses await."
+  },
+  "docs/wiki/02-language/generic-parameter-instantiation-reference.md#f3d81c422c3b04024e3712c9f58102802189da2f6ca8140cc81e27108dd650ef": {
+    "diagnostic": "does not satisfy new() constraint",
+    "reason": "Explicit negative example: an interface is not constructible."
+  },
+  "docs/wiki/02-language/expressions.md#cf3b82fb765208c87797b9926dfcd035df1b7abf226c103f2b25885b5c609bc3": {
+    "diagnostic": "Ownership intrinsic must be called with exactly one positional argument",
+    "reason": "This deliberately invalid example tries to use share as a first-class callable."
+  }
+}

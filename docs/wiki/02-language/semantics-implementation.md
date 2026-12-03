@@ -139,11 +139,14 @@ overlap 结果是 equal、disjoint、overlap 或 unknown。只有可写且不冲
 assignment/ref/out 的目标。
 
 ```zr
-var account: Account = init Account();
-account.balance = 10;       // field/property Place
+class Account {
+    pub var balance: int = 0;
+}
+var account = new Account();
+account.balance = 10;
+var entries = [0, 1];
 var slot = 0;
-account.entries[slot] += 1;  // index projection
-ref view = ref account.balanceStorage;
+entries[slot] += 1;
 ```
 
 property get/set 可能最终映射到 accessor callable；只有 accessor 明确提供 ref contract 时，
@@ -282,12 +285,12 @@ module/function generation，不应写进 `.zri`/`.zro`。
 以 `using` 中的一次调用为例：
 
 ```zr
-fn read(value: in int): int { return value + 1; }
-
-fn run(): int {
-    using (let file = openFile("data.txt")) {
-        return read(file.size());
-    }
+let fs = import("zr.system.fs");
+fn run(path: string): string {
+    let file = new fs.File(path);
+    let stream = file.open("r");
+    try { return stream.readText(); }
+    finally { stream.close(); }
 }
 ```
 

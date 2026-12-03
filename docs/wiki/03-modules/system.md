@@ -39,7 +39,6 @@ doc_type: module-detail
 ## 导入和叶子模块
 
 ```zr
-module app.main;
 let system = import("zr.system");
 let fs = system.fs;
 let text = fs.readText("config.zr");
