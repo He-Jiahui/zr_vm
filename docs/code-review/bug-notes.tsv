@@ -661,7 +661,7 @@ ffac87ddb48dae06	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/metadata/compi
 42d5dad53331a290	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/compiler/metadata/compiler_parameter_metadata.c	138	新建 metadataObject 尚未放入 metadataRoot，就分配 parametersArray；后者 OOM 触发 GC 可回收前者。
 b4f48332de2390b9	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/module_init_binary_metadata.c	15	read 为空但预装缓冲区非空时仍通过；截断输入耗尽缓冲区后 core 的 io_refill 会调用空 read。
 5dcd91f3104000a2	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/module_init_binary_metadata.c	23	底层读取器在版本拒绝或截断输入失败时可能返回 NULL 而泄漏已分配的源树；本层无法回收未返回的指针。
-3b47ce37ef4a6d80	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/compiler/semantic/compiler_semantic_ir_call.c	77	Array_Init 不返回分配状态；内存耗尽时 operands.head 仍为 NULL，首个 Push 在调试构建触发断言、 在禁用断言时写空指针，无法以 false/CFG fallback 报告资源不足。证据见 array.h:36-42,73-88。
+3b47ce37ef4a6d80	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/compiler/semantic/compiler_semantic_ir_call.c	83	Array_Init 不返回分配状态；内存耗尽时 operands.head 仍为 NULL，首个 Push 在调试构建触发断言、 在禁用断言时写空指针，无法以 false/CFG fallback 报告资源不足。证据见 array.h:36-42,73-88。
 98f75381c1bd10cd	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/compiler/semantic/compiler_semantic_ir_optional.c	264	扩容分配失败时 Array_Push 会覆盖 head 并继续向空指针写入，调用方无法收到失败状态；见 zr_vm_core/include/zr_vm_core/array.h:76-89。
 b41f9e1dbfc4196e	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/compiler/tool/compile_tool_binding.c	30	扩容分配失败时 Array_Push 仍向空指针复制，且不返回失败状态；OOM 会使编译进程崩溃，本函数也无法回报登记失败。
 d0237d7b812cd003	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/tool/compile_tool_evaluator.h	10	typed 构造的字段名驻留失败可使下层 helper 返回 false，但此入口仅检查编译器错误标志，可能仍返回 true 且 *handled=true；struct-init 调用方会将未建立的 result 当作求值成功。

@@ -981,8 +981,21 @@ TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
                                                                           &staticCType,
                                                                           &hasSourceLocal);
     }
-    if (!hasSourceLocal && !sourceIsParameter) {
-        return ZR_FALSE;
+    if (!hasSourceLocal) {
+        /* A parameter slot can later hold an unrelated local. Only its own
+         * parameter declaration licenses a guarded scalar read at entry. */
+        if (!sourceIsParameter) return ZR_FALSE;
+        const SZrFunction *f = functionIr->function;
+        staticCType = ZR_STATIC_C_TYPE_DYNAMIC;
+        for (TZrUInt32 i = 0; i < f->typedLocalBindingLength; ++i) {
+            const SZrFunctionTypedLocalBinding *b = &f->typedLocalBindings[i];
+            if (b->stackSlot == sourceSlot && (b->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK)) {
+                staticCType = backend_aot_c_scalar_stack_copy_static_type_from_type_ref(&b->type);
+                break;
+            }
+        }
+        if (staticCType == ZR_STATIC_C_TYPE_DYNAMIC) return ZR_FALSE;
+        forceValueSlotWrite = ZR_TRUE;
     }
 
     switch (staticCType) {
