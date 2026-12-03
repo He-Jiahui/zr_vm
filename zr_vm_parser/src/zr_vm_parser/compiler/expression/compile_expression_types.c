@@ -2769,9 +2769,24 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             cs, &receiverGuards, member, i,
                             currentSegmentGuarded)) {
                     TZrChar diagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
-                    snprintf(diagnostic, sizeof(diagnostic), "Unknown static member '%s.%s'",
-                             ZrCore_String_GetNativeString(rootTypeName),
-                             ZrCore_String_GetNativeString(memberName));
+                    const char *wanted = ZrCore_String_GetNativeString(memberName);
+                    const char *suggestion = NULL;
+                    SZrTypePrototypeInfo *owner = find_compiler_type_prototype(cs, rootTypeName);
+                    for (size_t n = 0; owner && n < owner->members.length; ++n) {
+                        const SZrTypeMemberInfo *candidate = ZrCore_Array_Get(&owner->members, n);
+                        if (!candidate || !candidate->name || !candidate->isStatic ||
+                            candidate->accessModifier != ZR_ACCESS_PUBLIC || candidate->isMetaMethod ||
+                            candidate->accessorRole != ZR_PROPERTY_ACCESSOR_ROLE_NONE) continue;
+                        const char *text = ZrCore_String_GetNativeString(candidate->name);
+                        if (!text || !compiler_names_one_edit_apart(wanted, text)) continue;
+                        if (suggestion && strcmp(suggestion, text)) { suggestion = NULL; break; }
+                        suggestion = text;
+                    }
+                    if (suggestion) snprintf(diagnostic, sizeof(diagnostic),
+                        "Unknown static member '%s.%s'\nhelp: did you mean '%s'?",
+                        ZrCore_String_GetNativeString(rootTypeName), wanted, suggestion);
+                    else snprintf(diagnostic, sizeof(diagnostic), "Unknown static member '%s.%s'",
+                        ZrCore_String_GetNativeString(rootTypeName), wanted);
                     ZrParser_Compiler_Error(cs, diagnostic, member->location);
                     goto cleanup;
                 }

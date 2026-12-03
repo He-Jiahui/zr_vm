@@ -1,0 +1,1 @@
+`string-build-v47.zro` is a frozen positive bytecode compatibility input for `test_benchmark_string_build_binary_roundtrip_loads_runtime_entry`. It is not an ordinary benchmark build output. Keep the original bytes while the reader supports this format.
