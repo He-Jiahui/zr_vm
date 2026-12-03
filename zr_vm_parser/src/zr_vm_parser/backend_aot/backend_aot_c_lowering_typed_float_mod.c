@@ -1,6 +1,6 @@
 #include "backend_aot/backend_aot_c_emitter.h"
 
-/* MOD_FLOAT 的直写分支在生成代码内保留运行时类型及零除数检查；
+/* MOD_FLOAT 的直写分支在生成代码内保留运行时类型检查；
  * 函数体分派器调用它后，结果直接写入目的值槽并失效可调用值来源。 */
 void backend_aot_write_c_direct_mod_float(FILE *file,
                                           TZrUInt32 destinationSlot,
@@ -26,10 +26,6 @@ void backend_aot_write_c_direct_mod_float(FILE *file,
             "        }\n"
             "        zr_aot_left_scalar = zr_aot_left->value.nativeObject.nativeDouble;\n"
             "        zr_aot_right_scalar = zr_aot_right->value.nativeObject.nativeDouble;\n"
-            "        if (ZR_UNLIKELY(zr_aot_right_scalar == 0.0)) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeDouble,\n"
             "                          fmod(zr_aot_left_scalar, zr_aot_right_scalar),\n"

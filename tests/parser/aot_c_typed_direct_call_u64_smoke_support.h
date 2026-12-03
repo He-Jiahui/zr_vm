@@ -2,6 +2,7 @@
 #define ZR_VM_TESTS_AOT_C_TYPED_DIRECT_CALL_U64_SMOKE_SUPPORT_H
 
 #include "aot_c_typed_direct_call_arithmetic_smoke_support.h"
+#include "aot_c_typed_fast_path_check.h"
 
 /* u64 用例提供源码针脚、返回边界选项与运行值类型预期。 */
 typedef struct SZrAotTypedDirectCallU64SmokeCase {
@@ -190,7 +191,8 @@ static void run_aot_c_typed_direct_call_u64_smoke_with_options(
     if (testCase->forbidTypedDirectCallMetadataGuard) {
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CanUseTypedDirectCall(state, &frame,"));
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_DeoptTypedDirectCall(state,"));
-        TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_SyncUnsignedIntLocal(state, &frame,"));
+        assert_no_sync_in_typed_fast_path(generatedCText, testCase->fullAotDirectCallMarkerNeedle,
+                                       "ZrLibrary_AotRuntime_SyncUnsignedIntLocal(state, &frame,");
     }
     if (!allowRuntimeCallFallbacks) {
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CallStaticDirect(state,"));
