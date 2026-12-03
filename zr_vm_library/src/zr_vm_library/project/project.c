@@ -307,6 +307,8 @@ static void library_project_free_dependencies(SZrGlobalState *global, SZrLibrary
 
     for (TZrSize index = 0; index < project->dependencyPackageCount; index++) {
         SZrLibrary_ProjectDependencyPackage *package = &project->dependencyPackages[index];
+        cJSON_Delete(package->sourceExports);
+        package->sourceExports = ZR_NULL;
         if (package->zrmArchiveOpen) {
             ZrLibrary_Zrm_Close(&package->zrmArchive);
             package->zrmArchiveOpen = ZR_FALSE;
@@ -1291,6 +1293,11 @@ static TZrBool library_project_parse_dependency_package_fields(SZrState *state,
         return ZR_FALSE;
     }
 
+    const cJSON *exports = cJSON_GetObjectItemCaseSensitive(manifestJson,"exports");
+    if (cJSON_IsObject(exports)) {
+        package->sourceExports = cJSON_Duplicate(exports, 1);
+        if (!package->sourceExports) return ZR_FALSE;
+    }
     package->artifactKind = ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_PROJECT;
     package->name = ZrCore_String_CreateTryHitCache(state, name);
     package->assemblyName = ZrCore_String_CreateTryHitCache(state, assemblyName);
@@ -1424,6 +1431,14 @@ static TZrBool library_project_parse_dependency_entry(SZrState *state,
         goto cleanup_text;
     }
 
+    cJSON *packageNameJson = cJSON_GetObjectItemCaseSensitive(manifestJson,"name");
+    if (cJSON_IsString(packageNameJson) && packageNameJson->valuestring[0]=='@' &&
+        !strcmp(packageNameJson->valuestring+1,dependencyName)) {
+        cJSON *normalized = cJSON_CreateString(dependencyName);
+        if (!normalized || !cJSON_ReplaceItemInObjectCaseSensitive(manifestJson,"name",normalized)) {
+            cJSON_Delete(normalized); goto cleanup_json;
+        }
+    }
     if (!library_project_get_manifest_assembly_identity(manifestJson,
                                                         &manifestName,
                                                         &manifestVersion,
@@ -2108,6 +2123,46 @@ static TZrBool library_project_parse_references(SZrState *state,
 
 /* 公共项目构造入口把 v1 依赖图与 v2 声明、AOT 选项及资源统一装入运行时视图；失败回收原生数组。
  * BUG: project->file 和 directory 的 GC 字符串创建结果未检查，短暂分配失败后仍可能交付项目；CLI runtime 会读取 file，import 解析会读取 directory。用字符串分配故障注入验证。 */
+/* Attach materialized source packages to the existing version-aware resolver. Catalog-only
+ * manifests still open without installation; a runtime import then reports a missing package. */
+static TZrBool library_project_attach_runtime_packages(SZrState *state,SZrLibrary_Project *project,
+                                                       const char *directory) {
+    if (!project->manifestDependencyCount) return ZR_TRUE;
+    char lockPath[ZR_LIBRARY_MAX_PATH_LENGTH]; ZrLibrary_File_PathJoin(directory,"zr.lock",lockPath);
+    TZrBool locked = ZrLibrary_File_Exist(lockPath)==ZR_LIBRARY_FILE_IS_FILE;
+    if (locked) {
+        char *lock = library_project_manifest_read_file(lockPath);
+        char message[256] = {0};
+        TZrBool valid = lock && ZrLibrary_ProjectManifestV2_ReadDependencyLock(state,project,lock,message,sizeof(message));
+        free(lock); if(!valid) return ZR_FALSE;
+    }
+    for (TZrSize i=0;i<project->manifestDependencyCount;++i) {
+        const SZrLibrary_ProjectManifestDependency *dep=&project->manifestDependencies[i];
+        const char *name=dep->packageIdentity.packageName, *path=NULL, *version=NULL;
+        char selected[ZR_LIBRARY_MAX_PATH_LENGTH], location[ZR_LIBRARY_MAX_PATH_LENGTH], key[ZR_LIBRARY_MAX_PATH_LENGTH];
+        if (locked) {
+            for (TZrSize j=0;j<project->manifestDependencyLockEntryCount;++j) {
+                const SZrLibrary_ProjectManifestDependencyLockEntry *pin=&project->manifestDependencyLockEntries[j];
+                if(pin->providerPhase!=ZR_LIBRARY_PROVIDER_PHASE_RUNTIME || strcmp(pin->packageIdentity.packageName,name)) continue;
+                const char *hash=pin->transitiveIdentity;
+                if(strncmp(hash,"sha256:",7)||strlen(hash)!=50||strspn(hash+7,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")!=43) return ZR_FALSE;
+                snprintf(selected,sizeof(selected),".zr/deps/%s/package.zrp",hash+7); path=selected; version=pin->resolvedVersion; break;
+            }
+            if(!path) return ZR_FALSE;
+        } else if(dep->sourceKind==ZR_LIBRARY_PROJECT_MANIFEST_DEPENDENCY_SOURCE_PATH) {
+            path=library_project_string_text(dep->source);
+        }
+        if(!path || !library_project_resolve_manifest_path(directory,path,location,sizeof(location)) ||
+            ZrLibrary_File_Exist(location)!=ZR_LIBRARY_FILE_IS_FILE) continue;
+        if(snprintf(key,sizeof(key),"$%s",name)>=(int)sizeof(key)) return ZR_FALSE;
+        cJSON *holder=cJSON_CreateObject(),*entry=holder?cJSON_AddObjectToObject(holder,key):NULL;
+        TZrBool ok=entry && cJSON_AddStringToObject(entry,"path",path) && (!version || cJSON_AddStringToObject(entry,"version",version)) &&
+                library_project_parse_dependency_entry(state,project,entry,directory,0,ZR_FALSE);
+        cJSON_Delete(holder); if(!ok)return ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
 static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString raw,
                                                 TZrNativeString file, TZrBool analysis) {
     if (!state || !state->global || !raw || !file) return ZR_NULL;
@@ -2329,7 +2384,9 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
                 cJSON_IsBool(supportMultithread) ? (cJSON_IsTrue(supportMultithread) ? ZR_TRUE : ZR_FALSE) : ZR_FALSE;
     }
     if (project->manifestVersion >= 2u &&
-        !library_project_manifest_v2_parse_declarations(state, project, projectJson)) {
+        (!library_project_manifest_v2_parse_declarations(state, project, projectJson) ||
+         !library_project_attach_runtime_packages(state, project, path))) {
+        library_project_manifest_v2_free_declarations(global, project);
         cJSON_Delete(projectJson);
         library_project_free_feature_switches(global, project);
         library_project_free_resources(global, project);

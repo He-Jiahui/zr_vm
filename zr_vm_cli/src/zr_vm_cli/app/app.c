@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/package_cli.h"
 #include "runtime/startup_probe.h"
 #include "runtime/cache_storage.h"
 
@@ -64,6 +65,8 @@ static int resolve_project_input(const char *path, char *resolved, size_t capaci
 static const char *const verbs[][2] = {
     {"run", "zr run <file.zr|directory|project.zrp> [-- args...]"},
     {"build", "zr build [project] [--emit-aot-c|--emit-zrm]"},
+    {"add", "zr add <path|git-url[@rev]>"}, {"install", "zr install"},
+    {"package", "zr package add <source> | restore | pack [project]"},
     {"test", "zr test [project-or-module] [--list|--filter pattern]"},
     {"cache", "zr cache clean [project]"}, {"new", "zr new <name>"}, {"fmt", "zr fmt <file.zr>"},
     {"check", "zr check [file.zr|directory|project.zrp]"}, {"repl", "zr repl"}, {"help", "zr help [verb]"}
@@ -79,6 +82,20 @@ int ZrCli_App_Run(int argc, char **argv) {
     char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
     TZrChar error[ZR_CLI_ERROR_BUFFER_LENGTH];
 
+    if (argc > 1) {
+        int i = !strcmp(argv[1], "package") ? 2 : 1;
+        const char *verb = i < argc ? argv[i] : "";
+        if (i == 2 && !strcmp(verb, "pack") && argc <= 4) {
+            char *publishArgs[] = {argv[0], "--compile", argc == 4 ? argv[3] : ".", "--emit-zrm", NULL};
+            return ZrCli_App_Run(4, publishArgs);
+        }
+        if (!strcmp(verb, "add") && argc == i+2) return ZrCli_PackageCommand("add", argv[i+1]);
+        if ((!strcmp(verb, "install") || (i == 2 && !strcmp(verb, "restore"))) && argc == i+1)
+            return ZrCli_PackageCommand("install", NULL);
+        if (i == 2 || !strcmp(verb, "add") || !strcmp(verb, "install")) {
+            fprintf(stderr,"invalid package arguments\nsee `zr help %s`\n", argv[1]); return 2;
+        }
+    }
     if (!ZrCli_Command_Parse(argc, argv, &command, error, sizeof(error))) {
         fprintf(stderr, "%s\nsee `zr help %s`\n", error, argc > 1 && verb_usage(argv[1]) ? argv[1] : "run");
         return 2;

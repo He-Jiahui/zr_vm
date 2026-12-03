@@ -66,6 +66,13 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
+    if(ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
+        add_test(NAME cli_package_lock_restore COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_package_workflow.py")
+    endif()
+    add_test(NAME cli_package_workflow COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+            "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_package_workflow.cmake")
+    set_tests_properties(cli_package_workflow PROPERTIES FIXTURES_SETUP cli_packages)
     add_test(NAME collection_algorithms COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_collection_algorithms.cmake")
     set_tests_properties(collection_algorithms PROPERTIES FIXTURES_SETUP collection_algorithms_fixture)
     add_test(NAME native_lambda_loops
