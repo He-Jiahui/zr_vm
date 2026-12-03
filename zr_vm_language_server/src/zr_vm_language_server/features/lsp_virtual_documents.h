@@ -80,12 +80,13 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspVirtualDocuments_RenderDeclar
 ZR_LANGUAGE_SERVER_API SZrFileRange ZrLanguageServer_LspVirtualDocuments_ModuleEntryRange(SZrString *uri);
 /**
  * @brief 从描述符身份查找字段或方法在虚拟投影中的唯一声明范围。
- * @pre declarationIdentity 必须来自当前 descriptor 树；只接受字段和方法类别。
+ * @pre ownerTypeDescriptor 和 declarationIdentity 必须属于当前 descriptor 树；允许不同类型共用成员表。
  * @note 作用域声明页沿用文本投影，物理插件文件沿用兼容性紧凑记录；失败时 outRange 清零。
  */
 TZrBool ZrLanguageServer_LspVirtualDocuments_FindTypeMemberDeclaration(SZrState *state,
                                                                        const ZrLibModuleDescriptor *descriptor,
                                                                        SZrString *uri,
+                                                                       const ZrLibTypeDescriptor *ownerTypeDescriptor,
                                                                        const void *declarationIdentity,
                                                                        TZrInt32 memberKind,
                                                                        SZrFileRange *outRange);

@@ -210,6 +210,7 @@ typedef struct SZrAotExecIrFunction {
     TZrUInt32 firstInstructionOffset;
     TZrUInt32 instructionCount;
     TZrUInt32 execInstructionCount;
+    TZrBool genericDivisionMayReturnNull;
     TZrBool callableReturnTypeKnown;
     SZrFunctionTypedTypeRef callableReturnType;
     TZrBool directInlineReturnLayoutKnown;

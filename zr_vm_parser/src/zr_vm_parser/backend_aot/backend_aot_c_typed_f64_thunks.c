@@ -95,10 +95,7 @@ static void backend_aot_c_write_f64_three_arg_thunk_definition(FILE *file,
 static void backend_aot_c_write_f64_three_arg_divide_thunk_definition(FILE *file, TZrUInt32 flatIndex) {
     fprintf(file,
             "static TZrFloat64 zr_aot_typed_f64_fn_%u(struct SZrState *state, TZrFloat64 zr_aot_arg0, TZrFloat64 zr_aot_arg1, TZrFloat64 zr_aot_arg2) {\n"
-            "    if (ZR_UNLIKELY(zr_aot_arg1 == 0.0 || zr_aot_arg2 == 0.0)) {\n"
-            "        ZrCore_Debug_RunError(state, \"generated AOT float three-arg divide by zero\");\n"
-            "        return (TZrFloat64)0.0;\n"
-            "    }\n"
+            "    (void)state;\n"
             "    return (TZrFloat64)(zr_aot_arg0 / zr_aot_arg1 / zr_aot_arg2);\n"
             "}\n",
             (unsigned)flatIndex);
@@ -107,10 +104,7 @@ static void backend_aot_c_write_f64_three_arg_divide_thunk_definition(FILE *file
 static void backend_aot_c_write_f64_three_arg_modulo_thunk_definition(FILE *file, TZrUInt32 flatIndex) {
     fprintf(file,
             "static TZrFloat64 zr_aot_typed_f64_fn_%u(struct SZrState *state, TZrFloat64 zr_aot_arg0, TZrFloat64 zr_aot_arg1, TZrFloat64 zr_aot_arg2) {\n"
-            "    if (ZR_UNLIKELY(zr_aot_arg1 == 0.0 || zr_aot_arg2 == 0.0)) {\n"
-            "        ZrCore_Debug_RunError(state, \"generated AOT float three-arg modulo by zero\");\n"
-            "        return (TZrFloat64)0.0;\n"
-            "    }\n"
+            "    (void)state;\n"
             "    return (TZrFloat64)fmod(fmod(zr_aot_arg0, zr_aot_arg1), zr_aot_arg2);\n"
             "}\n",
             (unsigned)flatIndex);
@@ -119,10 +113,7 @@ static void backend_aot_c_write_f64_three_arg_modulo_thunk_definition(FILE *file
 static void backend_aot_c_write_f64_two_arg_divide_thunk_definition(FILE *file, TZrUInt32 flatIndex) {
     fprintf(file,
             "static TZrFloat64 zr_aot_typed_f64_fn_%u(struct SZrState *state, TZrFloat64 zr_aot_arg0, TZrFloat64 zr_aot_arg1) {\n"
-            "    if (ZR_UNLIKELY(zr_aot_arg1 == 0.0)) {\n"
-            "        ZrCore_Debug_RunError(state, \"generated AOT float divide by zero\");\n"
-            "        return (TZrFloat64)0.0;\n"
-            "    }\n"
+            "    (void)state;\n"
             "    return (TZrFloat64)(zr_aot_arg0 / zr_aot_arg1);\n"
             "}\n",
             (unsigned)flatIndex);
@@ -131,10 +122,7 @@ static void backend_aot_c_write_f64_two_arg_divide_thunk_definition(FILE *file, 
 static void backend_aot_c_write_f64_two_arg_modulo_thunk_definition(FILE *file, TZrUInt32 flatIndex) {
     fprintf(file,
             "static TZrFloat64 zr_aot_typed_f64_fn_%u(struct SZrState *state, TZrFloat64 zr_aot_arg0, TZrFloat64 zr_aot_arg1) {\n"
-            "    if (ZR_UNLIKELY(zr_aot_arg1 == 0.0)) {\n"
-            "        ZrCore_Debug_RunError(state, \"generated AOT float modulo by zero\");\n"
-            "        return (TZrFloat64)0.0;\n"
-            "    }\n"
+            "    (void)state;\n"
             "    return (TZrFloat64)fmod(zr_aot_arg0, zr_aot_arg1);\n"
             "}\n",
             (unsigned)flatIndex);
