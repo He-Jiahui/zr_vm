@@ -260,6 +260,7 @@ fn module_export_argument_ptrs<'a>(
 pub struct RuntimeBuilder {
     options: RuntimeOptions,
     standard: bool,
+    allocator: Option<(sys::HostAllocator, sys::TZrPtr)>,
 }
 
 impl RuntimeBuilder {
@@ -267,6 +268,7 @@ impl RuntimeBuilder {
         Self {
             options: RuntimeOptions::default(),
             standard: false,
+            allocator: None,
         }
     }
 
@@ -274,6 +276,7 @@ impl RuntimeBuilder {
         Self {
             options: RuntimeOptions::default(),
             standard: true,
+            allocator: None,
         }
     }
 
@@ -282,11 +285,38 @@ impl RuntimeBuilder {
         self
     }
 
+    /// Route managed VM heap allocations through a host callback.
+    ///
+    /// # Safety
+    /// The callback must be thread-safe, never unwind, and implement realloc semantics.
+    /// Its code and context must outlive every dependent session and value, even if
+    /// the Runtime is dropped first. A failed resize must preserve the old allocation.
+    pub unsafe fn with_allocator(
+        mut self,
+        callback: sys::HostAllocator,
+        context: sys::TZrPtr,
+    ) -> Self {
+        self.allocator = Some((callback, context));
+        self
+    }
+
     pub fn build(self) -> Result<Runtime, Error> {
         let mut raw = ptr::null_mut();
         let options = to_sys_runtime_options(self.options);
         let status = unsafe {
-            if self.standard {
+            if let Some((callback, context)) = self.allocator {
+                let extended = sys::ZrRustBindingRuntimeOptionsEx {
+                    structSize: std::mem::size_of::<sys::ZrRustBindingRuntimeOptionsEx>(),
+                    runtime: options,
+                    allocator: Some(callback),
+                    allocatorContext: context,
+                };
+                if self.standard {
+                    sys::ZrRustBinding_Runtime_NewStandardEx(&extended, &mut raw)
+                } else {
+                    sys::ZrRustBinding_Runtime_NewBareEx(&extended, &mut raw)
+                }
+            } else if self.standard {
                 sys::ZrRustBinding_Runtime_NewStandard(&options, &mut raw)
             } else {
                 sys::ZrRustBinding_Runtime_NewBare(&options, &mut raw)
