@@ -166,6 +166,12 @@ struct ZR_STRUCT_ALIGN SZrGlobalState {
     TZrBool isValid;
     TZrBool registryInitialized;
     TZrUInt8 empty;
+    /* Installed only by a script host. Key borrowed for the entry invocation. */
+    TZrBool scriptPreludeEnabled;
+    const char *scriptEntryKey;
+    TZrBool scriptMainReturned;
+    int scriptMainExitCode;
+
 };
 
 
