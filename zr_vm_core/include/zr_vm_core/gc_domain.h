@@ -69,7 +69,7 @@ typedef enum EZrGcNativeSafepointMode {
 
 /**
  * @brief 报告暂停超时或调用者自身处于不可暂停原生区时的阻塞位置。
- * @note blockingState 和 blockingNativeFrame 是借用指针；state 及对应调用帧仍存活时才可解引用。
+ * @note blockingState identifies the blocking mutator. blockingNativeFrame is NULL for a running mutator.
  */
 typedef struct SZrGcDomainPauseDiagnostic {
     TZrBool timedOut;

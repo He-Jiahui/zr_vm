@@ -678,8 +678,14 @@ void ZrCore_GarbageCollector_Free(SZrGlobalState *global, SZrGarbageCollector *c
     collector->regionCount = 0;
     collector->regionCapacity = 0;
 
-    free(collector->permanentRoots);
-    free(collector->minorRewriteObjects);
+    if (collector->permanentRoots != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(global, collector->permanentRoots,
+                collector->permanentRootCapacity * sizeof(*collector->permanentRoots), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
+    if (collector->minorRewriteObjects != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(global, collector->minorRewriteObjects,
+                collector->minorRewriteCapacity * sizeof(*collector->minorRewriteObjects), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
     ZrCore_Memory_RawFreeWithType(global, collector, sizeof(SZrGarbageCollector), ZR_MEMORY_NATIVE_TYPE_MANAGER);
 }
 
@@ -702,6 +708,7 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
     global = state->global;
     collector = global->garbageCollector;
     ZrCore_ExecutionBudget_GcBegin(state);
+    ZrCore_GcDomain_MutationLock(state->gcDomain);
     collector->gcLastStepWork = 0;
     collector->minorCollectionDeferred = ZR_FALSE;
     debtBefore = ZrCore_GarbageCollector_GetDebtSpace(collector);
@@ -717,6 +724,7 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
             collector->statsSnapshot.lastStepDurationUs = 0u;
             collector->statsSnapshot.lastStepWork = 0u;
             garbage_collector_refresh_cumulative_snapshot(collector);
+            ZrCore_GcDomain_MutationUnlock(state->gcDomain);
             ZrCore_ExecutionBudget_GcEnd(state);
             return;
         }
@@ -727,6 +735,8 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
             collector->concurrentMajorActive &&
             !collector->concurrentMajorMarkDrained;
     if (!concurrentMarkSlice) {
+        /* Mutators must be free to reach the pause boundary. */
+        ZrCore_GcDomain_MutationUnlock(state->gcDomain);
         if (!ZrCore_GcDomain_StopTheWorldBegin(
                     state, ZR_GC_DOMAIN_PAUSE_TIMEOUT_MILLISECONDS, ZR_NULL)) {
             ZrCore_ExecutionBudget_GcEnd(state);
@@ -746,8 +756,7 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
         }
         collector->statsSnapshot.collectionPhase = collector->collectionPhase;
         if (concurrentMarkSlice) {
-            /* BUG: 多个 RUNNING mutator 可同时到达此分支；扫描本体虽持 mutation lock，
-             * 切片累计与本函数的共享遥测写入在锁外，形成数据竞争。 */
+            /* Keep the slice and its outer accounting under the same lock. */
             collector->gcLastStepWork =
                     garbage_collector_concurrent_major_mark_slice(
                             state,
@@ -824,6 +833,8 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
     collector->gcLastCompletedRunningStatus = collector->gcRunningStatus;
     if (domainPaused) {
         ZrCore_GcDomain_StopTheWorldEnd(state);
+    } else {
+        ZrCore_GcDomain_MutationUnlock(state->gcDomain);
     }
     ZrCore_ExecutionBudget_GcEnd(state);
 }
@@ -943,7 +954,10 @@ TZrBool ZrCore_GarbageCollector_HasRememberedObject(SZrGlobalState *global, SZrR
         return ZR_FALSE;
     }
 
-    return garbage_collector_remembered_registry_contains(global->garbageCollector, object);
+    ZrCore_GcDomain_MutationLock(global->gcDomain);
+    TZrBool remembered = garbage_collector_remembered_registry_contains(global->garbageCollector, object);
+    ZrCore_GcDomain_MutationUnlock(global->gcDomain);
+    return remembered;
 }
 
 /* 对象跨作用域、模块或宿主持有时登记逸出，通知闭包捕获传播。 */

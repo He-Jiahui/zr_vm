@@ -52,6 +52,7 @@ typedef TZrBool (*FZrCliProjectGlobalBootstrap)(SZrGlobalState *global, TZrPtr u
 /** @brief 为无项目的内联运行、单文件测试或迁移建立独立全局态；调用方释放结果。 */
 SZrGlobalState *ZrCli_Project_CreateBareGlobal(void);
 /** @brief 按 .zrp 建立拥有项目配置的全局态；调用方释放结果。 */
+SZrGlobalState *ZrCli_Project_CreateProjectGlobalWithAllocator(const TZrChar *projectPath, FZrAllocator allocator, TZrPtr context);
 SZrGlobalState *ZrCli_Project_CreateProjectGlobal(const TZrChar *projectPath);
 /** @brief 注册 CLI 运行及编译共用的标准提供者。 */
 TZrBool ZrCli_Project_RegisterStandardModules(SZrGlobalState *global);
