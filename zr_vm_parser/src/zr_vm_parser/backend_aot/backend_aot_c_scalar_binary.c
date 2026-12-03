@@ -383,15 +383,11 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
                 (unsigned)leftSlot,
                 hasRightLiteral ? 0u : (unsigned)rightSlot);
         if (hasRightLiteral) {
-            if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-                semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
-                fprintf(file,
-                        "        if ((TZrInt64)%lld == 0) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n",
-                        (long long)rightLiteral);
-            }
+            fprintf(file,
+                    "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s%u, (TZrInt64)%lld);\n",
+                    operatorText[0],
+                    (unsigned)leftSlot,
+                    (long long)rightLiteral);
             fprintf(file,
                     "        zr_aot_s%u = %s(state, zr_aot_s%u, (TZrInt64)%lld);\n",
                     (unsigned)destinationSlot,
@@ -399,15 +395,11 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
                     (unsigned)leftSlot,
                     (long long)rightLiteral);
         } else {
-            if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-                semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
-                fprintf(file,
-                        "        if (zr_aot_s%u == 0) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n",
-                        (unsigned)rightSlot);
-            }
+            fprintf(file,
+                    "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s%u, zr_aot_s%u);\n",
+                    operatorText[0],
+                    (unsigned)leftSlot,
+                    (unsigned)rightSlot);
             fprintf(file,
                     "        zr_aot_s%u = %s(state, zr_aot_s%u, zr_aot_s%u);\n",
                     (unsigned)destinationSlot,
@@ -464,15 +456,11 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
                     (unsigned)leftSlot);
         }
         if (hasRightLiteral) {
-            if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-                semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
-                fprintf(file,
-                        "        if ((TZrInt64)%lld == 0) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n",
-                        (long long)rightLiteral);
-            }
+            fprintf(file,
+                    "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s%u, (TZrInt64)%lld);\n",
+                    operatorText[0],
+                    (unsigned)leftSlot,
+                    (long long)rightLiteral);
             fprintf(file,
                     "        zr_aot_s%u = %s(state, zr_aot_s%u, (TZrInt64)%lld);\n",
                     (unsigned)destinationSlot,
@@ -486,15 +474,11 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
                         (unsigned)rightSlot,
                         (unsigned)rightSlot);
             }
-            if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-                semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
-                fprintf(file,
-                        "        if (zr_aot_s%u == 0) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n",
-                        (unsigned)rightSlot);
-            }
+            fprintf(file,
+                    "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s%u, zr_aot_s%u);\n",
+                    operatorText[0],
+                    (unsigned)leftSlot,
+                    (unsigned)rightSlot);
             fprintf(file,
                     "        zr_aot_s%u = %s(state, zr_aot_s%u, zr_aot_s%u);\n",
                     (unsigned)destinationSlot,
@@ -518,14 +502,7 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
                     "        zr_aot_s_right = frame.slotBase[%u].value.value.nativeObject.nativeInt64;\n",
                     (unsigned)rightSlot);
         }
-        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-            semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
-            fprintf(file,
-                    "        if (zr_aot_s_right == 0) {\n"
-                    "            ZrCore_Debug_RunError(state, \"generated AOT integer divide by zero\");\n"
-                    "            ZR_AOT_C_FAIL();\n"
-                    "        }\n");
-        }
+        fprintf(file, "        ZR_AOT_ARITH_CHECK('%c', zr_aot_s_left, zr_aot_s_right);\n", operatorText[0]);
         fprintf(file,
                 "        zr_aot_s_result = %s(state, zr_aot_s_left, zr_aot_s_right);\n",
                 checkedOperator);
@@ -582,10 +559,11 @@ static void backend_aot_write_c_scalar_u64_binary(FILE *file,
                 semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
                 fprintf(file,
                         "        if ((TZrUInt64)%llu == 0u) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT unsigned integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
+                        "            ZR_AOT_ARITH_FAULT(%s);\n"
                         "        }\n",
-                        (unsigned long long)rightLiteral);
+                        (unsigned long long)rightLiteral,
+                        semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD ? "ZR_AOT_ARITHMETIC_MODULO_ZERO"
+                                                                             : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO");
             }
             fprintf(file,
                     "        zr_aot_u%u = zr_aot_u%u %s (TZrUInt64)%llu;\n",
@@ -598,10 +576,11 @@ static void backend_aot_write_c_scalar_u64_binary(FILE *file,
                 semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
                 fprintf(file,
                         "        if (zr_aot_u%u == 0u) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT unsigned integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
+                        "            ZR_AOT_ARITH_FAULT(%s);\n"
                         "        }\n",
-                        (unsigned)rightSlot);
+                        (unsigned)rightSlot,
+                        semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD ? "ZR_AOT_ARITHMETIC_MODULO_ZERO"
+                                                                             : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO");
             }
             fprintf(file,
                     "        zr_aot_u%u = zr_aot_u%u %s zr_aot_u%u;\n",
@@ -678,10 +657,11 @@ static void backend_aot_write_c_scalar_u64_binary(FILE *file,
                 semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
                 fprintf(file,
                         "        if ((TZrUInt64)%llu == 0u) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT unsigned integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
+                        "            ZR_AOT_ARITH_FAULT(%s);\n"
                         "        }\n",
-                        (unsigned long long)rightLiteral);
+                        (unsigned long long)rightLiteral,
+                        semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD ? "ZR_AOT_ARITHMETIC_MODULO_ZERO"
+                                                                             : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO");
             }
             fprintf(file,
                     "        zr_aot_u%u = zr_aot_u%u %s (TZrUInt64)%llu;\n",
@@ -700,10 +680,11 @@ static void backend_aot_write_c_scalar_u64_binary(FILE *file,
                 semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
                 fprintf(file,
                         "        if (zr_aot_u%u == 0u) {\n"
-                        "            ZrCore_Debug_RunError(state, \"generated AOT unsigned integer divide by zero\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
+                        "            ZR_AOT_ARITH_FAULT(%s);\n"
                         "        }\n",
-                        (unsigned)rightSlot);
+                        (unsigned)rightSlot,
+                        semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD ? "ZR_AOT_ARITHMETIC_MODULO_ZERO"
+                                                                             : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO");
             }
             fprintf(file,
                     "        zr_aot_u%u = zr_aot_u%u %s zr_aot_u%u;\n",
@@ -732,9 +713,10 @@ static void backend_aot_write_c_scalar_u64_binary(FILE *file,
             semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
             fprintf(file,
                     "        if (zr_aot_u_right == 0u) {\n"
-                    "            ZrCore_Debug_RunError(state, \"generated AOT unsigned integer divide by zero\");\n"
-                    "            ZR_AOT_C_FAIL();\n"
-                    "        }\n");
+                    "            ZR_AOT_ARITH_FAULT(%s);\n"
+                    "        }\n",
+                    semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD ? "ZR_AOT_ARITHMETIC_MODULO_ZERO"
+                                                                         : "ZR_AOT_ARITHMETIC_DIVIDE_ZERO");
         }
         fprintf(file,
                 "        zr_aot_u_result = zr_aot_u_left %s zr_aot_u_right;\n",
@@ -784,12 +766,10 @@ static void backend_aot_write_c_scalar_f64_binary(FILE *file,
                 (unsigned)destinationSlot,
                 (unsigned)leftSlot,
                 (unsigned)rightSlot);
-        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-            semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
+        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
             fprintf(file,
                     "        if (zr_aot_f%u == 0.0) {\n"
-                    "            ZrCore_Debug_RunError(state, \"generated AOT float divide by zero\");\n"
-                    "            ZR_AOT_C_FAIL();\n"
+                    "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                     "        }\n",
                     (unsigned)rightSlot);
         }
@@ -867,12 +847,10 @@ static void backend_aot_write_c_scalar_f64_binary(FILE *file,
                     (unsigned)rightSlot,
                     (unsigned)rightSlot);
         }
-        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-            semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
+        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
             fprintf(file,
                     "        if (zr_aot_f%u == 0.0) {\n"
-                    "            ZrCore_Debug_RunError(state, \"generated AOT float divide by zero\");\n"
-                    "            ZR_AOT_C_FAIL();\n"
+                    "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                     "        }\n",
                     (unsigned)rightSlot);
         }
@@ -901,12 +879,10 @@ static void backend_aot_write_c_scalar_f64_binary(FILE *file,
                 "        zr_aot_f_right = frame.slotBase[%u].value.value.nativeObject.nativeDouble;\n",
                 (unsigned)leftSlot,
                 (unsigned)rightSlot);
-        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_DIV ||
-            semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
+        if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {
             fprintf(file,
                     "        if (zr_aot_f_right == 0.0) {\n"
-                    "            ZrCore_Debug_RunError(state, \"generated AOT float divide by zero\");\n"
-                    "            ZR_AOT_C_FAIL();\n"
+                    "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                     "        }\n");
         }
         if (semIrInstruction->semIrOpcode == ZR_SEMIR_OPCODE_MOD) {

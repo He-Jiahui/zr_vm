@@ -2244,7 +2244,7 @@ static inline TZrInt64 execution_integral_operand(const SZrTypeValue *v) {
     return v->value.nativeObject.nativeInt64;
 }
 
-static TZrBool execution_raise_vm_runtime_error(SZrState *state,
+TZrBool execution_raise_vm_runtime_error(SZrState *state,
                                                 SZrCallInfo **ioCallInfo,
                                                 const TZrChar *format,
                                                 ...) {

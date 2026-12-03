@@ -454,6 +454,10 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_GetProjectModules(SZrState *
                                                                      SZrString *projectUri,
                                                                      SZrArray *result);
 
+/** Read current compiled export metadata for a saved project source, without executing or publishing bytecode. */
+ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_GetCachedModuleMetadata(SZrState *state, SZrLspContext *context,
+        SZrString *projectUri, SZrString *moduleName, char signature[17], size_t *exportCount);
+
 /** @brief 归还 GetProjectModules 的摘要项和数组；其中的 VM 字符串不单独释放。 */
 ZR_LANGUAGE_SERVER_API void ZrLanguageServer_Lsp_FreeProjectModules(SZrState *state, SZrArray *result);
 /** @brief 归还扩展悬停的所有角色片段及容器。 */

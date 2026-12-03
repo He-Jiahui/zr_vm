@@ -697,11 +697,7 @@ fn native_argument_views_read_byte_arrays_by_length_and_checked_index(
                 })?;
                 Value::new_int(checksum)
             })
-            .parameter(
-                "bytes",
-                "int[4]",
-                "borrowed byte-array argument",
-            )
+            .parameter("bytes", "int[4]", "borrowed byte-array argument")
             .return_type("int")
             .documentation("Reads byte arguments without materializing an owned vector."),
         )
@@ -894,5 +890,38 @@ fn unsigned_values_beyond_i64_are_rejected_by_as_int_and_read_int(
         ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT
     );
     assert!(error.message.contains("does not fit in int64"));
+    Ok(())
+}
+
+#[test]
+fn callback_arity_error_drops_locals_before_script_catch() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _guard = acquire_test_lock();
+    let temp = tempfile::tempdir()?;
+    let workspace = ProjectWorkspace::scaffold(&temp.path().join("arity"), "arity")?;
+    fs::write(
+        workspace.project_root()?.join("src/main.zr"),
+        "let host = import(\"arity_host\"); try { return host.check(); } catch (e) { return 42; }",
+    )?;
+    let drops = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&drops);
+    let module = ModuleBuilder::new("arity_host")
+        .module_version("1.0.0")
+        .add_function(
+            FunctionBuilder::new("check", 0, 0, move |context| {
+                let _probe = DropProbe {
+                    counter: Arc::clone(&counter),
+                };
+                context.check_arity(1, 1)?;
+                Value::new_int(0)
+            })
+            .return_type("int"),
+        )
+        .build()?;
+    let mut runtime = RuntimeBuilder::standard().build()?;
+    let _registration = runtime.register_native_module(module)?;
+    let result = workspace.run(&mut runtime, &RunOptions::default())?;
+    assert_eq!(result.as_int()?, 42);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
     Ok(())
 }
