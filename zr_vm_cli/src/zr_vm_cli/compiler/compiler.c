@@ -1,3 +1,4 @@
+#include "zr_vm_parser/diagnostic_render.h"
 #include "zr_vm_common/zr_atomic_file.h"
 #include "compiler/compiler.h"
 #include "compiler/compiler_aot.h"
@@ -659,8 +660,8 @@ static TZrBool zr_cli_collect_imports_from_ast(SZrAstNode *node, SZrCliStringLis
 
 static void report_strict_source_diagnostic(void *context, const SZrFileRange *location,
                                             const TZrChar *code, const TZrChar *message) {
-    fprintf(stderr, "%s:%d:%d: error %s: %s\n", (const TZrChar *)context,
-            location->start.line, location->start.column, code, message);
+    ZrParser_Diagnostic_Render(NULL,ZR_LOG_LEVEL_ERROR,(const char*)context,location->start.line,location->start.column,
+            code,message,NULL,0,NULL);
 }
 
 static TZrBool collect_strict_import(const SZrAstNode *node, void *context) {
