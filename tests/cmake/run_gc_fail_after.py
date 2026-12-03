@@ -5,7 +5,7 @@ import subprocess
 
 parser = argparse.ArgumentParser()
 parser.add_argument('exe')
-parser.add_argument('phase', choices=('init', 'gc'))
+parser.add_argument('phase', choices=('init', 'gc', 'minor'))
 parser.add_argument('--limit', type=int, help='exercise only the first N cutoffs')
 args = parser.parse_args()
 
@@ -23,6 +23,10 @@ def run(cutoff):
 count = run(2**63 - 1)
 if not count:
     raise SystemExit('allocator did not observe the selected phase')
-for cutoff in range(min(args.limit, count) if args.limit is not None else count):
+tested = count if args.limit is None else min(count, args.limit)
+if tested <= 0:
+    raise SystemExit('expected a positive cutoff count')
+for cutoff in range(tested):
     if run(cutoff) <= cutoff:
         raise SystemExit(f'{args.phase} cutoff {cutoff} was never exercised')
+print(f'{args.phase}: passed {tested}/{count} measured cutoffs (0..{tested - 1})')

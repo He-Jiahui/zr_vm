@@ -56,9 +56,17 @@ expect_run(13 binary "${project}")
 file(REMOVE "${root}/src/main.zr" "${root}/src/value.zr")
 expect_run(13 binary "${project}")
 
-# A corrupt artifact is still an error, including when matching source exists.
+# Corruption in an import falls back while the valid entry stays binary.
+file(WRITE "${root}/src/value.zr" "pub fn answer(): int { return 17; }\n")
+file(WRITE "${root}/bin/value.zro" "truncated")
+expect_run(17 binary "${project}")
+
+# A corrupt entry is recoverable only when its source exists.
 file(WRITE "${root}/src/main.zr" "return 1;\n")
-file(WRITE "${root}/bin/main.zro" "invalid binary")
+configure_file("${CMAKE_CURRENT_LIST_DIR}/../fixtures/invalid_bytecode/invalid-signature.zro"
+               "${root}/bin/main.zro" COPYONLY)
+expect_run(1 interp "${project}")
+file(REMOVE "${root}/src/main.zr")
 execute_process(COMMAND "${CLI_EXE}" "${project}" --execution-mode binary --emit-executed-via
     RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 20)
 if(status EQUAL 0 OR output MATCHES "executed_via=")

@@ -39,15 +39,10 @@ b8c4fe93ecfb7cb1	S2	core	zr_vm_core/include/zr_vm_core/reflection.h	715	同域�
 2e67b8ca2c16b1a1	S2	core	zr_vm_core/src/zr_vm_core/execution/execution_memory.c	63	同域两个 mutator 可并发调用；A 完成申请而尚未记账时，B 可先释放 另一块并记账，随后 A 的记账会漏掉两块曾同时存活的峰值，堆预算可能低报。
 0e32b938c0eeacbb	S2	allocation-failure	zr_vm_core/src/zr_vm_core/function/function_graph.c	147	flatIndex>0 的暂存分配失败返回 NULL；LinkCallBindings 第二轮解析 未检查结果便取 callSiteCaches，前一轮校验不能保证这次分配成功。
 4d158483c9149257	S2	core	zr_vm_core/src/zr_vm_core/function/function_metadata_binding.c	680	先遇 unmatched、后续绑定写入失败时，仅凭 unmatched 计数会把失败误报为成功，留下不完整 sidecar。
-b18f3a0c9d455812	S1	concurrency	zr_vm_core/src/zr_vm_core/gc/gc.c	749	多个 RUNNING mutator 可同时到达此分支；扫描本体虽持 mutation lock， 切片累计与本函数的共享遥测写入在锁外，形成数据竞争。
-30cc6311456dadc0	S1	allocation-failure	zr_vm_core/src/zr_vm_core/gc/gc.c	758	minor 疏散时复制分配 OOM 可由 Exception_Throw longjmp； 受保护调用因此跳过 StopTheWorldEnd/GcEnd，暂停请求残留。
-6b39a0b4f9f546cf	S2	core	zr_vm_core/src/zr_vm_core/gc/gc.c	872	Other region allocation paths still need the same lock to make the entire region/pressure telemetry snapshot race-free.
+30cc6311456dadc0	S1	allocation-failure	zr_vm_core/src/zr_vm_core/gc/gc.c	767	minor 疏散时复制分配 OOM 可由 Exception_Throw longjmp； 受保护调用因此跳过 StopTheWorldEnd/GcEnd，暂停请求残留。
+6b39a0b4f9f546cf	S2	core	zr_vm_core/src/zr_vm_core/gc/gc.c	883	Other region allocation paths still need the same lock to make the entire region/pressure telemetry snapshot race-free.
 aec24fd2eb30df76	S1	concurrency	zr_vm_core/src/zr_vm_core/gc/gc_concurrent_major.c	72	gc.c/gc_cycle.c 仍在此锁外读取 active/drained 选择切片或收尾；该调用者竞态待另行处理。
-e66659084c70548f	S1	concurrency	zr_vm_core/src/zr_vm_core/gc/gc_concurrent_major.c	108	gc.c 允许多个 RUNNING mutator 同时进入此函数；锁外普通字段累加形成数据竞争。
 b531096e5c24f683	S2	core	zr_vm_core/src/zr_vm_core/gc/gc_concurrent_major.c	137	这里同步完成 atomic/remark、sweep 与 finalizer；remarkBudgetUs 未限制这段停顿。
-64aa4596ec8ebed8	S2	core	zr_vm_core/src/zr_vm_core/gc/gc_domain_mutator.c	664	attached-domain worker 只在循环前进入一次作用域；单个 Job 抛异常后 此处清零外层深度，TryRun 返回后 worker 继续处理 Job 却被 GC 当作 inactive。
-8693cd4e81370a43	S2	core	zr_vm_core/src/zr_vm_core/gc/gc_domain_mutator.c	770	critical 原生层内嵌套 NativeEnter 遇到 pauseRequested 时先在入口边界等待； collector 同时把该 NO_SAFEPOINT_CRITICAL 记录当作阻塞者，只能等到暂停超时。
-8d660d5d9b52386c	S1	concurrency	zr_vm_core/src/zr_vm_core/gc/gc_domain_mutator.c	962	blocker 仍运行时会无协调锁地改写 callInfoList；跨线程读取 形成数据竞争，且返回的帧指针可能在调用方使用前失效。
 e9e0a77ee3930560	S2	core	zr_vm_core/src/zr_vm_core/gc/gc_internal.h	209	RawObject_New 可由同域 mutator 并发命中快路和 cached 回退而未持 mutation lock（gc_object.c:1069; gc_object.c:1094; gc_object.c:1101; memory.c:49）；共享 region 账本写入可丢失（gc_internal.h:240; gc_internal.h:241; gc_internal.h:242）。
 24c44d7fef9c633a	S2	core	zr_vm_core/src/zr_vm_core/gc/gc_internal.h	353	Barrier 在 major inactive 时可由多个 mutator 无锁读取或扩容该 registry，索引/数组读取会竞争（gc_mark.c:1658; gc_mark.c:1689; gc_domain_mutator.c:334; gc_domain_mutator.c:343）。
 28b651d0f1fb04c8	S1	concurrency	zr_vm_core/src/zr_vm_core/gc/gc_internal.h	354	Barrier 仅在 concurrentMajorActive 时持域 mutation lock；并发追加可覆写槽、漏记 minor root（gc_mark.c:1667; gc_mark.c:1689; gc_mark.c:1709; gc_domain_mutator.c:334; gc_domain_mutator.c:341; gc_cycle.c:1079）。
