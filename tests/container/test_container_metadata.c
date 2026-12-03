@@ -140,7 +140,10 @@ static void test_container_metadata_open_module_info_exposes_generic_shapes(void
     TEST_ASSERT_NOT_NULL(typesValue);
     TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_ARRAY, typesValue->type);
     typesArray = ZR_CAST_OBJECT(state, typesValue->value.object);
-    TEST_ASSERT_EQUAL_UINT64(8, ZrContainerTests_GetArrayLength(typesArray));
+    TEST_ASSERT_EQUAL_UINT64(11, ZrContainerTests_GetArrayLength(typesArray));
+    TEST_ASSERT_NOT_NULL(ZrContainerTests_FindNamedEntryInArray(state, typesArray, "name", "Queue"));
+    TEST_ASSERT_NOT_NULL(ZrContainerTests_FindNamedEntryInArray(state, typesArray, "name", "Stack"));
+    TEST_ASSERT_NOT_NULL(ZrContainerTests_FindNamedEntryInArray(state, typesArray, "name", "PriorityQueue"));
 
     arrayEntry = ZrContainerTests_FindNamedEntryInArray(state, typesArray, "name", "Array");
     mapEntry = ZrContainerTests_FindNamedEntryInArray(state, typesArray, "name", "Map");

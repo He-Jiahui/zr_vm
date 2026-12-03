@@ -145,7 +145,7 @@ static void test_aot_c_source_lowers_typed_power_to_direct_c(void) {
             "ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_left->type)",
             "ZR_VALUE_IS_TYPE_UNSIGNED_INT(zr_aot_left->type)",
             "ZR_VALUE_IS_TYPE_FLOAT(zr_aot_left->type)",
-            "power domain error",
+            "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_POWER_DOMAIN)",
             "zr_aot_power_result *= zr_aot_power_base",
             "zr_aot_power_exponent >>= 1",
             "zr_aot_s%u = (TZrInt64)zr_aot_power_result;",

@@ -50,6 +50,13 @@ function(zr_declare_module module_name use_common_lib)
         set_target_properties(${zr_module_shared} PROPERTIES
                 OUTPUT_NAME ${zr_module_name}
                 WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        if(UNIX AND NOT DEFINED CMAKE_INSTALL_RPATH)
+            if(APPLE)
+                set_target_properties(${zr_module_shared} PROPERTIES INSTALL_RPATH "@loader_path")
+            else()
+                set_target_properties(${zr_module_shared} PROPERTIES INSTALL_RPATH "$ORIGIN")
+            endif()
+        endif()
         # ELF 默认导出全部全局符号，MSVC DLL 只导出 __declspec(dllexport)。
         # 测试会调用未标 ZR_API 的内部函数；不导出时 Windows 链接报 LNK2019。
 
