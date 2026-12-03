@@ -251,7 +251,9 @@ if (TARGET zr_vm_parser_test AND
     )
     if(TARGET zr_vm_cli_executable)
         set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED
-                dynamic_call_result_fixture collection_algorithms_fixture text_provider_fixture data_providers_fixture)
+                zr_script_onboarding dynamic_call_result_fixture collection_algorithms_fixture)
+        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED text_provider_fixture)
+        set_property(TEST language_pipeline APPEND PROPERTY FIXTURES_REQUIRED data_providers_fixture)
     endif()
 endif ()
 

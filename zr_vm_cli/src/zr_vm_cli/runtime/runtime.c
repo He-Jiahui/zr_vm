@@ -947,6 +947,7 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
              sizeof(outPrepared->effectiveEntryModule),
              "%s",
              effectiveEntryModule != ZR_NULL ? effectiveEntryModule : "");
+    outPrepared->global->scriptEntryKey = outPrepared->effectiveEntryModule;
     snprintf(outPrepared->entryIdentifier,
              sizeof(outPrepared->entryIdentifier),
              "%s",
@@ -1245,6 +1246,7 @@ TZrBool ZrCli_Runtime_RunPreparedProjectCapture(SZrCliPreparedProjectRuntime *pr
     }
 
     /* 仅在所有附加报告完成后转移 VM；result 中的 GC 对象依赖此 global 的有效期。 */
+    prepared->global->scriptEntryKey = NULL;
     outCapture->global = prepared->global;
     outCapture->result = result;
     snprintf(outCapture->executedVia,
@@ -1345,7 +1347,8 @@ int ZrCli_Runtime_RunProject(const SZrCliCommand *command) {
     }
 
     state = capture.global != ZR_NULL ? capture.global->mainThreadState : ZR_NULL;
-    if (!zr_cli_runtime_print_result(state, &capture.result)) {
+    int exitCode = capture.global->scriptMainReturned ? capture.global->scriptMainExitCode : 0;
+    if (!capture.global->scriptMainReturned && !zr_cli_runtime_print_result(state, &capture.result)) {
         ZrCli_Runtime_RunCapture_Free(&capture);
         return 1;
     }
@@ -1360,7 +1363,7 @@ int ZrCli_Runtime_RunProject(const SZrCliCommand *command) {
         return 1;
     }
     ZrCli_Runtime_RunCapture_Free(&capture);
-    return 0;
+    return exitCode;
 }
 
 TZrBool ZrCli_Runtime_RunProjectCapture(const SZrCliCommand *command, SZrCliRunCapture *outCapture) {
