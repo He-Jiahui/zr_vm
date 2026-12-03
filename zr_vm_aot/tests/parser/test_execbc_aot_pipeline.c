@@ -9218,7 +9218,7 @@ static void test_benchmark_string_build_binary_roundtrip_loads_runtime_entry(voi
     timer.startTime = clock();
     ZR_TEST_START(testSummary);
     ZR_TEST_INFO("benchmark binary roundtrip loading",
-                 "Testing that the checked-in string_build benchmark main.zro parses and reloads into a runtime function instead of failing at the project entry load step");
+                 "Testing that the frozen format-47 string_build image parses and reloads into a runtime function instead of failing at the project entry load step");
 
     {
         SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -9232,7 +9232,7 @@ static void test_benchmark_string_build_binary_roundtrip_loads_runtime_entry(voi
         TEST_ASSERT_NOT_NULL(state);
         TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
 
-        binaryBytes = read_repo_binary_file_owned("tests/benchmarks/cases/string_build/zr/bin/main.zro", &binaryLength);
+        binaryBytes = read_repo_binary_file_owned("tests/fixtures/bytecode_compat/string-build-v47.zro", &binaryLength);
         TEST_ASSERT_NOT_NULL(binaryBytes);
         TEST_ASSERT_TRUE(binaryLength > 0);
 

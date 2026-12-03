@@ -47,6 +47,7 @@ static void zr_cli_command_init(SZrCliCommand *command) {
         return;
     }
 
+    *command = (SZrCliCommand){0};
     command->mode = ZR_CLI_MODE_REPL;
     command->executionMode = ZR_CLI_EXECUTION_MODE_INTERP;
     command->projectPath = ZR_NULL;
@@ -420,6 +421,9 @@ TZrBool ZrCli_Command_Parse(int argc,
             if (argc == 2 || argv[2][0] == '-') {
                 zr_cli_write_error(errorBuffer, errorBufferSize, "run expects a file or project path"); return ZR_FALSE;
             }
+            primaryMode = ZR_CLI_PRIMARY_MODE_POSITIONAL_PROJECT;
+            positionalSeen = ZR_TRUE;
+            positionalPath = argv[++index];
             continue;
         }
         if (index == 1 && !strcmp(argument, "build")) {
