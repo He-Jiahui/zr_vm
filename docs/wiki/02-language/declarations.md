@@ -77,8 +77,9 @@ binding-pattern = identifier | "[", binding-list, "]" | "{", object-bindings, "}
 ```zr
 let immutable: int = 1;
 var mutable: int;
-const compileConstant: usize = 4;
+const compileConstant: int = 4;
 var [first, second] = [10, 20];
+let record = {name: "ZR"; id: 42;};
 var {name: displayName, id} = record;
 ```
 
@@ -141,7 +142,8 @@ fn apply(factory: fn(int) -> int): int {
 匿名函数可以使用 block body 或 `=> expression` body，也可以带 `async`：
 
 ```zr
-let asyncTransform = async fn(value: int): Task<int> => value + 1;
+let task = import("zr.task");
+let asyncTransform = async fn(value: int): task.Task<int> => value + 1;
 ```
 
 声明 parser 与 function-type parser 是两条路径：前者需要函数体 `{}`，后者在类型上下文中需要 `->`。调用表达式会把 lambda、方法、native function 和变量中的 callable 统一视为可调用值，但 descriptor/closure capture 仍由 compiler 生成。
@@ -149,7 +151,8 @@ let asyncTransform = async fn(value: int): Task<int> => value + 1;
 ## struct、class 与 resource class
 
 ```zr
-ref struct View { var data: Span<int>; }
+let c = import("zr.container");
+ref struct View { var data: c.Span<int>; }
 
 struct Point {
     var x: int;
@@ -180,9 +183,10 @@ resource class FileHandle {
 ## interface
 
 ```zr
-interface Printable<T>: Renderable {
+interface Renderable { fn render(): void; }
+interface Printable: Renderable {
     property text: string { get; }
-    fn print(value: T): void;
+    fn print(value: string): void;
 }
 ```
 
@@ -215,7 +219,6 @@ class Account {
     pub property balance: int {
         pub get { return this.balanceStorage; }
         pri set { this.balanceStorage = value; }
-        init { this.balanceStorage = 0; }
     }
 }
 ```
@@ -229,15 +232,38 @@ class Account {
 decorator 由 `#` 包围完整 expression：
 
 ```zr
+let declaration = import("zr.compile.declaration");
+
+// 编译期变换声明字段与属性补丁，供属性和变换路径的编译测试读取。
 #zr.reflection.attributeUsage(
     targets: zr.reflection.AttributeTargets.type,
-    retention: zr.reflection.AttributeRetention.artifact
+    retention: zr.reflection.AttributeRetention.artifact,
+    repeatable: false,
+    inherited: false
 )#
-pub readonly struct Label { pub let value: int; }
+pub readonly struct SyntaxReferenceLabel {
+    pub let value: int;
+}
 
 #zr.compile.declarationTransform#
-pub comptime fn derive(target: declaration.Struct): declaration.Patch {
-    return init declaration.Patch(target: target.symbolId);
+pub comptime fn deriveSyntaxReference(
+    target: declaration.Struct
+): declaration.Patch {
+    let generated = init declaration.GeneratedField(
+        name: "generated",
+        type: typeid(bool),
+        visibility: declaration.Visibility.public,
+        mutability: declaration.Mutability.let
+    );
+    let label = init declaration.AttributeData(
+        typeId: typeid(SyntaxReferenceLabel),
+        fieldValues: [14]
+    );
+    return init declaration.Patch(
+        target: target.symbolId,
+        additions: [generated],
+        attributeAdds: [label]
+    );
 }
 ```
 
@@ -248,7 +274,7 @@ decorator expression 在 declaration 前收集到 AST metadata；它不是注释
 native/接口方法、委托和仅声明不实现的成员必须写分号：
 
 ```zr
-interface Reader { fn read(out buffer: Span<byte>): int; }
+interface Reader { fn read(buffer: out int): int; }
 native extern("libzr_demo") {
     fn nativeValue(): i32;
 }

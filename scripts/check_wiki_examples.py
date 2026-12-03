@@ -75,17 +75,22 @@ def main():
                     seen.add(key)
                 if args.list:
                     print(loc, 'expected-error' if spec else 'compile'); continue
-                project = Path(temp) / str(total); (project/'src').mkdir(parents=True)
-                (project/'src/main.zr').write_text(source, encoding='utf-8')
+                project = Path(temp) / str(total)
+                # A declared module must live at its matching path in the project.
+                module = re.match(r'\s*module\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;', source, re.ASCII)
+                entry = module[1].replace('.', '/') if module else 'main'
+                source_path = project / 'src' / (entry + '.zr')
+                source_path.parent.mkdir(parents=True)
+                source_path.write_text(source, encoding='utf-8')
                 manifest = project/'example.zrp'
-                cfg = dict(name='wiki', source='src', binary='bin', entry='main')
+                cfg = dict(name='wiki', source='src', binary='bin', entry=entry)
                 if context: cfg.update(manifestVersion=2, version='1.0.0', kind='application', **context)
                 manifest.write_text(json.dumps(cfg), encoding='utf-8')
                 try:
                     run = subprocess.run([str(cli), '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
                 except subprocess.TimeoutExpired:
                     errors.append(loc + ': compiler timed out'); continue
-                image = project / 'bin/main.zro'
+                image = project / 'bin' / (entry + '.zro')
                 if spec:
                     # A crash, wrong diagnostic or published entry is not an expected rejection.
                     ok = (run.returncode == 1 and spec['diagnostic'].casefold() in run.stdout.casefold()
@@ -93,7 +98,7 @@ def main():
                     expectation = f'diagnostic {spec["diagnostic"]!r} and no entry bytecode'
                 else:
                     ok = run.returncode == 0 and image.is_file() and image.stat().st_size > 0
-                    expectation = 'successful compilation and nonempty bin/main.zro'
+                    expectation = f'successful compilation and nonempty bin/{entry}.zro'
                 if not ok: errors.append(f'{loc}: status {run.returncode}; expected {expectation}\n{run.stdout[-700:]}')
     if not total: errors.append('no zr fences found in docs/wiki')
     errors += ['stale expected-error entry: ' + key for key in sorted(expected.keys()-seen)]

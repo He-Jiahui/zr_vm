@@ -18,5 +18,29 @@
   "docs/wiki/02-language/attribute-comptime-contract-reference.md#bedf3df327ae34f894f40392d1a1f642c840799812abf33a0ac4b171cfa97b68": {
     "diagnostic": "Legacy syntax 'comptime decorator type' was removed",
     "reason": "This migration example explicitly demonstrates removed comptime declarations."
+  },
+  "docs/wiki/02-language/cookbook.md#64d8b6c6b0078befdda9b6d49f09b06d6bce716651c7fbb83438a89c7961b6ad": {
+    "diagnostic": "function type fat arrow",
+    "reason": "The error example uses the removed fat arrow in a function type."
+  },
+  "docs/wiki/02-language/cookbook.md#6ae859a671c4d044633ff19a73c590995fc19d87153ab36ba11d7a86ca42b937": {
+    "diagnostic": "Optional computed access '?.[' is not supported",
+    "reason": "The error example uses unsupported optional computed access."
+  },
+  "docs/wiki/02-language/cookbook.md#988ce5f93dc847fe0a20b6780ab0e6260fca639baa5fd91edba8a3a3adee51f2": {
+    "diagnostic": "using_else_without_guard",
+    "reason": "The error example attaches else to a non-guard using expression."
+  },
+  "docs/wiki/02-language/cookbook.md#c9cb9036f2abf396c3dc132f574e1ad938fa0764606af0c10322a28c0da47c09": {
+    "diagnostic": "Missing closing '}' for switch body",
+    "reason": "The error example uses case/colon instead of the ZR pattern and block."
+  },
+  "docs/wiki/02-language/cookbook.md#dcc8f5e6b1009676b71f1919c24d70a6cc871ddc2a138f1305272a9bd6b03e2e": {
+    "diagnostic": "async functions must declare a closed",
+    "reason": "The error example returns int directly from an async function."
+  },
+  "docs/wiki/02-language/cookbook.md#8dced57521e13e9f264458c4204724afa1b9685bcbb77a96920edf1af2eae475": {
+    "diagnostic": "Expected string literal library spec",
+    "reason": "The error example uses a variable instead of an extern library literal."
   }
 }
