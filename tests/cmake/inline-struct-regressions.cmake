@@ -58,6 +58,16 @@ if(TARGET zr_vm_cli_executable)
                 TIMEOUT 90 LABELS "gd_h2_e4;inline_struct;${defect}")
         endforeach()
     endforeach()
+    foreach(case control q2 q4)
+        foreach(mode interp binary)
+            add_test(NAME dynamic_call_result_${case}_${mode} COMMAND ${CMAKE_COMMAND}
+                "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+                "-DSOURCE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/parser/dynamic_call_results/${case}.zr"
+                "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/dynamic_result_${case}_${mode}"
+                "-DEXECUTION_MODE=${mode}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_inline_struct_regression.cmake")
+            set_tests_properties(dynamic_call_result_${case}_${mode} PROPERTIES TIMEOUT 90 FIXTURES_SETUP dynamic_call_result_fixture)
+        endforeach()
+    endforeach()
     file(GLOB e5_regression_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/parser/gd_h2_e5/*.zr"
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/parser/gd_h2_e5/*/src/main.zr")

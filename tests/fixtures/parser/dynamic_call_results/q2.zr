@@ -1,0 +1,4 @@
+fn produce(n: int) { return "x"; }
+fn apply(cb) { var xs = [10]; var first = xs[0]; var r = cb(3); return r + 1; }
+if (apply(produce) != "x1") { throw "wrong dynamic result"; }
+return 0;
