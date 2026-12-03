@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import assetLayout from '../asset-layout.json';
+import { findInstalledCli, isExecutableFile } from './installedCli';
 import { resolveConfiguredPath, resolvePreferredCliSetting } from './executablePath';
 import {
     pickFirstExistingDirectoryWithFiles,
@@ -163,10 +164,10 @@ function resolveNativeExecutable(
         workspaceFolderPaths: orderedWorkspaceFolderPaths(),
         extensionPath: extensionRoot,
     });
-    // BUG: resolveConfiguredPath 只检查存在性；用户把设置指向现存目录时这里仍返回目录，
-    // 桌面 LSP 的 command 或 CLI 的 ProcessExecution/spawn 随后无法执行它。
-    if (explicitPath) {
-        return explicitPath;
+    if (explicitPath && isExecutableFile(explicitPath)) return explicitPath;
+    if (kind === 'cli') {
+        const installed = findInstalledCli(process.env.PATH ?? '');
+        if (installed) return installed;
     }
 
     const assetDirectory = resolveNativeAssetDirectory(context);

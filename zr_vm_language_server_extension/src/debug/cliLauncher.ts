@@ -47,18 +47,16 @@ export class ZrCliLauncher {
             ? config.debugAddress
             : '127.0.0.1:0';
         const executionMode = config.executionMode ?? 'interp';
-        // BUG: launch.json 的 args 若包含 CLI 的 `--` 程序参数分隔符，后续追加的
-        // --debug 系列标志会被 CLI 当作程序参数；调试端点不启动，随后提前退出或超时。
         const args = [
             projectPath,
             '--execution-mode',
             executionMode,
-            ...(Array.isArray(config.args) ? config.args : []),
             '--debug',
             '--debug-address',
             debugAddress,
             '--debug-wait',
             '--debug-print-endpoint',
+            ...(Array.isArray(config.args) ? config.args : []),
         ];
 
         const child = spawn(cliPath, args, {

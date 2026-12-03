@@ -880,6 +880,9 @@ export class ZrDebugAdapter implements vscode.DebugAdapter {
         const resolvedCwd = cwd && cwd.trim().length > 0
             ? path.resolve(cwd)
             : projectRoot;
+        if (path.extname(resolvedProjectPath).toLowerCase() === '.zr') {
+            return { projectPath: resolvedProjectPath, projectRoot, sourceRoot: projectRoot, binaryRoot: path.join(projectRoot, 'bin'), cwd: resolvedCwd };
+        }
         const fallbackSourceRoot = path.resolve(projectRoot, 'src');
         const fallbackBinaryRoot = path.resolve(projectRoot, 'bin');
 
