@@ -6001,7 +6001,7 @@ TZrBool ZrLibrary_AotRuntime_Div(SZrState *state,
         if (rightInt == 0) {
             ZrCore_Debug_RunError(state, "divide by zero");
         }
-        ZrCore_Value_InitAsInt(state, destinationValue, leftInt / rightInt);
+        ZrCore_Value_InitAsInt(state, destinationValue, ZrCore_Integer_Divide(state, leftInt, rightInt));
         return ZR_TRUE;
     }
 
@@ -6022,15 +6022,12 @@ TZrBool ZrLibrary_AotRuntime_Div(SZrState *state,
         if (rightInt == 0) {
             ZrCore_Debug_RunError(state, "divide by zero");
         }
-        ZrCore_Value_InitAsInt(state, destinationValue, leftInt / rightInt);
+        ZrCore_Value_InitAsInt(state, destinationValue, ZrCore_Integer_Divide(state, leftInt, rightInt));
         return ZR_TRUE;
     }
 
     if (aot_runtime_extract_numeric_double(leftValue, &leftDouble) &&
         aot_runtime_extract_numeric_double(rightValue, &rightDouble)) {
-        if (rightDouble == 0.0) {
-            ZrCore_Debug_RunError(state, "divide by zero");
-        }
         ZrCore_Value_InitAsFloat(state, destinationValue, leftDouble / rightDouble);
         return ZR_TRUE;
     }
@@ -7080,7 +7077,7 @@ TZrBool ZrLibrary_AotRuntime_DivSigned(SZrState *state,
         if (rightInt == 0) {
             ZrCore_Debug_RunError(state, "divide by zero");
         }
-        ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(destinationPointer), leftInt / rightInt);
+        ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(destinationPointer), ZrCore_Integer_Divide(state, leftInt, rightInt));
         return ZR_TRUE;
     }
 
