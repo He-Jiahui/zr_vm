@@ -1,3 +1,16 @@
+---
+related_code:
+  - zr_vm_lib_system/include/zr_vm_lib_system/data_providers.h
+implementation_files:
+  - zr_vm_lib_system/src/zr_vm_lib_system/data/data_providers.c
+plan_sources:
+  - docs/wiki/03-modules/index.md
+tests:
+  - tests/cmake/run_data_providers.cmake
+  - tests/library/test_official_provider_convergence.c
+doc_type: module
+---
+
 # Clocks, randomness, encoding and JSON
 
 Import `zr.clock` for integer millisecond timestamps. `unixMilliseconds()` is wall time and can jump; subtract two `monotonicMilliseconds()` readings in one process for elapsed time. `zr.task.delay(turns)` counts scheduler turns; it is not a clock or a sleep in milliseconds.
