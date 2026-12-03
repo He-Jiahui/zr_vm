@@ -636,11 +636,11 @@ static TZrBool zr_cli_runtime_prepare_and_execute_entry(SZrState *state,
     return success;
 }
 
-static SZrIoSource *zr_cli_runtime_read_binary_source(SZrState *state, const TZrChar *path) {
+static SZrIoSource *zr_cli_runtime_read_binary_source(SZrState *state, const TZrChar *path, TZrBool hasSource) {
     SZrIo io;
     SZrIoSource *source;
     if (!ZrCli_Project_OpenFileIo(state, path, ZR_TRUE, &io)) return ZR_NULL;
-    source = ZrCore_Io_ReadSourceNew(&io);
+    source = hasSource ? ZrCore_Io_TryReadCachedSource(&io) : ZrCore_Io_ReadSourceNew(&io);
     if (io.close != ZR_NULL) io.close(state, io.customData);
     return source;
 }
@@ -685,23 +685,25 @@ static TZrBool zr_cli_runtime_load_entry_function(SZrState *state,
 
     /* Prefer current bytecode; missing or stale artifacts fall back to source. */
     if (preferBinary && ZrLibrary_File_Exist(entryBinaryPath) == ZR_LIBRARY_FILE_IS_FILE) {
-        SZrIoSource *ioSource = zr_cli_runtime_read_binary_source(state, entryBinaryPath);
-
-        if (ioSource == ZR_NULL) {
-            return ZR_FALSE;
-        }
-
-        if (!hasSource || zr_cli_runtime_binary_matches_source(ioSource, entrySourcePath)) {
-            *outFunction = ZrCore_Io_LoadEntryFunctionToRuntime(state, ioSource);
+        SZrIoSource *ioSource = zr_cli_runtime_read_binary_source(state, entryBinaryPath, hasSource);
+        if (ioSource != ZR_NULL) {
+            if (!hasSource || zr_cli_runtime_binary_matches_source(ioSource, entrySourcePath)) {
+                *outFunction = ZrCore_Io_LoadEntryFunctionToRuntime(state, ioSource);
+            }
             ZrCore_Io_ReadSourceFree(state->global, ioSource);
-            if (*outFunction == ZR_NULL) return ZR_FALSE;
+        }
+        if (*outFunction != ZR_NULL) {
             *outLoadedBinary = ZR_TRUE;
             if (loadedPathBuffer != ZR_NULL && loadedPathBufferSize > 0) {
                 snprintf(loadedPathBuffer, loadedPathBufferSize, "%s", entryBinaryPath);
             }
             return ZR_TRUE;
         }
-        ZrCore_Io_ReadSourceFree(state->global, ioSource);
+        if (!hasSource) {
+            ZrCore_Log_Error(state, "cannot load bytecode '%s': unreadable or invalid; no source available\n", entryBinaryPath);
+            return ZR_FALSE;
+        }
+        zr_cli_runtime_trace("bytecode miss: %s", entryBinaryPath);
     }
 
     if (hasSource) {
@@ -787,14 +789,23 @@ static TZrBool zr_cli_runtime_binary_first_loader(SZrState *state, TZrNativeStri
             ZrLibrary_File_Exist(sourcePath) == ZR_LIBRARY_FILE_IS_FILE);
     if (ZrCli_Project_ResolveBinaryPath(&project, path, binaryPath, sizeof(binaryPath)) &&
         ZrLibrary_File_Exist(binaryPath) == ZR_LIBRARY_FILE_IS_FILE) {
-        TZrBool current = ZR_TRUE;
-        if (hasSource) {
-            SZrIoSource *binary = zr_cli_runtime_read_binary_source(state, binaryPath);
-            if (binary == ZR_NULL) return ZR_FALSE;
-            current = zr_cli_runtime_binary_matches_source(binary, sourcePath);
+        if (ZrCli_Project_OpenFileIo(state, binaryPath, ZR_TRUE, io)) {
+            if (!hasSource) return ZR_TRUE;
+            /* Validate and reuse the same open file: a concurrent rename must not
+             * swap different bytes in between validation and import. */
+            SZrLibrary_File_Reader *reader = (SZrLibrary_File_Reader *)io->customData;
+            SZrIoSource *binary = ZrCore_Io_TryReadCachedSource(io);
+            TZrBool current = binary != ZR_NULL && zr_cli_runtime_binary_matches_source(binary, sourcePath);
             ZrCore_Io_ReadSourceFree(state->global, binary);
+            if (current && fseek(reader->file, 0, SEEK_SET) == 0) {
+                ZrCore_Io_Init(state, io, ZrLibrary_File_SourceReadImplementation,
+                               ZrLibrary_File_SourceCloseImplementation, reader);
+                io->isBinary = ZR_TRUE;
+                return ZR_TRUE;
+            }
+            io->close(state, reader);
         }
-        if (current) return ZrCli_Project_OpenFileIo(state, binaryPath, ZR_TRUE, io);
+        if (hasSource) zr_cli_runtime_trace("bytecode miss: %s", binaryPath);
     }
 
     if (hasSource) {
@@ -866,7 +877,7 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
     zr_cli_runtime_reset_prepared_project(outPrepared);
 
     zr_cli_runtime_trace("create project global '%s'", command->projectPath);
-    outPrepared->global = ZrCli_Project_CreateProjectGlobal(command->projectPath);
+    outPrepared->global = ZrCli_Project_CreateProjectGlobalWithAllocator(command->projectPath, command->allocator, command->allocatorContext);
     zr_cli_runtime_trace("global=%p", (void *)outPrepared->global);
     if (outPrepared->global == ZR_NULL) {
         ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", command->projectPath);

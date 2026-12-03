@@ -79,6 +79,11 @@ TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZrPtr pointer, T
 }
 
 SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath) {
+    return ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(configFilePath, ZR_NULL, ZR_NULL);
+}
+
+SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(
+        TZrNativeString configFilePath, FZrAllocator allocator, TZrPtr context) {
     SZrCallbackGlobal callback = {
             .afterStateInitialized = ZR_NULL,
             .afterThreadInitialized = ZR_NULL,
@@ -105,7 +110,7 @@ SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString conf
     }
 
     SZrGlobalState *global =
-            ZrCore_GlobalState_New(ZrLibrary_CommonState_BuiltinAllocator, ZR_NULL, 0x1234567890ABCDEF, &callback);
+            ZrCore_GlobalState_New(allocator ? allocator : ZrLibrary_CommonState_BuiltinAllocator, context, 0x1234567890ABCDEF, &callback);
     zr_library_common_state_trace("global=%p mainThread=%p", (void *)global,
                                   global != ZR_NULL ? (void *)global->mainThreadState : ZR_NULL);
 
