@@ -35,16 +35,15 @@ static SZrLspHandlerResult create_semantic_tokens_response(SZrStdioServer *serve
         return stdio_handler_result_from_json(server->context, cJSON_CreateNull());
     }
 
-    /* BUG: 首次语法错误使 AST 缺失时，Acquire 可返回 NULL，但文本 token 仍生成成功。
-     * 此处 resultId 退化为 zr-snapshot:0:<长度>；同长度的下一版 token 若内容变化，
-     * delta 的同 ID 快速路径会给客户端空编辑，留下过期高亮。
-     */
-    ZrLanguageServer_LspSemanticSnapshot_FormatResultId(snapshot, tokens.length, resultId, sizeof(resultId));
-    result = range != ZR_NULL ? serialize_semantic_tokens_range_result(&tokens, *range)
-                              : serialize_semantic_tokens_result(&tokens, resultId);
-    /* delta 的比较基线应是 full/delta 的完整流，故 range 不能覆盖它。 */
-    if (range == ZR_NULL && result != NULL) {
-        upsert_semantic_token_snapshot(server, uriText, resultId, &tokens);
+    if (range != ZR_NULL) {
+        result = serialize_semantic_tokens_range_result(&tokens, *range);
+    } else if (snapshot == ZR_NULL) {
+        /* Text-only tokens have no semantic generation to use as a delta baseline. */
+        result = serialize_semantic_tokens_result(&tokens, NULL);
+    } else {
+        ZrLanguageServer_LspSemanticSnapshot_FormatResultId(snapshot, tokens.length, resultId, sizeof(resultId));
+        result = serialize_semantic_tokens_result(&tokens, resultId);
+        if (result != NULL) upsert_semantic_token_snapshot(server, uriText, resultId, &tokens);
     }
     ZrCore_Array_Free(server->state, &tokens);
     if (ownsSnapshot) {
@@ -101,15 +100,14 @@ SZrLspHandlerResult handle_semantic_tokens_full_delta_request(SZrStdioServer *se
         return stdio_handler_result_from_json(server->context, cJSON_CreateNull());
     }
 
-    /* BUG: 无 AST 时 snapshot 可为 NULL；两版 token 长度相同会复用固定 ID，
-     * 下方序列化器据此返回空编辑，即使文本扫描所得 token 数值已改变。
-     */
-    ZrLanguageServer_LspSemanticSnapshot_FormatResultId(snapshot, tokens.length, resultId, sizeof(resultId));
-    previousSnapshot = find_semantic_token_snapshot(server, uriText);
-    result =
-        serialize_semantic_tokens_delta_result(&tokens, previousLength, previousResultIdText, previousSnapshot, resultId);
-    if (result != NULL) {
-        upsert_semantic_token_snapshot(server, uriText, resultId, &tokens);
+    if (snapshot == ZR_NULL) {
+        result = serialize_semantic_tokens_result(&tokens, NULL);
+    } else {
+        ZrLanguageServer_LspSemanticSnapshot_FormatResultId(snapshot, tokens.length, resultId, sizeof(resultId));
+        previousSnapshot = find_semantic_token_snapshot(server, uriText);
+        result = serialize_semantic_tokens_delta_result(&tokens, previousLength, previousResultIdText,
+                                                       previousSnapshot, resultId);
+        if (result != NULL) upsert_semantic_token_snapshot(server, uriText, resultId, &tokens);
     }
     ZrCore_Array_Free(server->state, &tokens);
     if (ownsSnapshot) {

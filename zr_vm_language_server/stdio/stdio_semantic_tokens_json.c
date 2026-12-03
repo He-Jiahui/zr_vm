@@ -51,7 +51,7 @@ cJSON *serialize_semantic_tokens_result(SZrArray *tokens, const char *resultId) 
         cJSON_AddItemToArray(data, cJSON_CreateNumber((double)semantic_tokens_value_at(tokens, index)));
     }
 
-    cJSON_AddStringToObject(result, ZR_LSP_FIELD_RESULT_ID, resultId);
+    if (resultId != NULL) cJSON_AddStringToObject(result, ZR_LSP_FIELD_RESULT_ID, resultId);
     cJSON_AddItemToObject(result, ZR_LSP_FIELD_DATA, data);
     return result;
 }

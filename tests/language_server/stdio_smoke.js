@@ -4098,6 +4098,23 @@ async function main() {
             semanticTokenTypes.indexOf('property'),
             0),
     'semanticTokens/full must not infer an unresolved member token from punctuation');
+    // No last-good tree exists: shifting a keyword changes its encoded position
+    // but leaves the token count unchanged. A stale delta request must get fresh data.
+    const textOnlyDocument = { uri: semanticDeltaUri.replace('stdio-semantic-delta', 'stdio-text-only') };
+    client.notify('textDocument/didOpen', { textDocument: {
+        ...textOnlyDocument, languageId: 'zr', version: 1, text: 'let broken = ;\n',
+    } });
+    const textOnly = await client.request('textDocument/semanticTokens/full', { textDocument: textOnlyDocument });
+    assert(textOnly.data.length > 0 && textOnly.resultId === undefined);
+    client.notify('textDocument/didChange', { textDocument: { ...textOnlyDocument, version: 2 },
+        contentChanges: [{ text: '  let broken = ;\n' }],
+    });
+    const textOnlyDelta = await client.request('textDocument/semanticTokens/full/delta', {
+        textDocument: textOnlyDocument, previousResultId: `zr-snapshot:0000000000000000:${textOnly.data.length}`,
+    });
+    assert(textOnlyDelta.resultId === undefined && textOnlyDelta.data.length === textOnly.data.length);
+    assert(textOnlyDelta.data[1] === textOnly.data[1] + 2);
+    client.notify('textDocument/didClose', { textDocument: textOnlyDocument });
     // delta 同时检查陈旧 resultId 的全量替换、未变快照的空编辑和局部改名的最小编辑。
     const staleSemanticResultId = `zr-snapshot:0000000000000000:${semanticTokens.data.length}`;
     const semanticDeltaTokens = await client.request('textDocument/semanticTokens/full/delta', {
