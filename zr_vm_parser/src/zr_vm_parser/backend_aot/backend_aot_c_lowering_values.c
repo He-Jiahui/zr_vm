@@ -225,6 +225,13 @@ static TZrBool backend_aot_c_function_exports_stack_slot(const SZrFunction *func
     return ZR_FALSE;
 }
 
+/* An exported slot is visible to other modules and a captured slot to a child
+ * closure. A known local consumer does not license skipping either write. */
+static TZrBool backend_aot_c_function_shares_stack_slot(const SZrFunction *function, TZrUInt32 stackSlot) {
+    return (TZrBool)(backend_aot_c_function_exports_stack_slot(function, stackSlot) ||
+                     backend_aot_c_scalar_locals_slot_is_captured(function, stackSlot));
+}
+
 /* TODO: 此处只匹配紧邻跳转等局部条件；跳过 reset 前仍需核查后继槽活性及旧值所有权。 */
 TZrBool backend_aot_c_reset_null_consumed_by_local_jump_if(
         const SZrAotExecIrFunction *functionIr,
@@ -243,7 +250,7 @@ TZrBool backend_aot_c_reset_null_consumed_by_local_jump_if(
     function = functionIr->function;
     jumpInstructionIndex = resetInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         resetInstructionIndex >= function->instructionsLength ||
         jumpInstructionIndex >= function->instructionsLength) {
@@ -286,7 +293,7 @@ TZrBool backend_aot_c_reset_null_consumed_by_local_logical_not(
     function = functionIr->function;
     logicalNotInstructionIndex = resetInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         resetInstructionIndex >= function->instructionsLength ||
         logicalNotInstructionIndex >= function->instructionsLength) {
@@ -345,8 +352,8 @@ static TZrBool backend_aot_c_reset_null_stack_copy_candidate(
         resetInstructionIndex >= function->instructionsLength ||
         stackCopyInstructionIndex >= function->instructionsLength ||
         resetInstructionIndex + 1u != stackCopyInstructionIndex ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
-        backend_aot_c_function_exports_stack_slot(function, copiedSlot)) {
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, copiedSlot)) {
         return ZR_FALSE;
     }
 
