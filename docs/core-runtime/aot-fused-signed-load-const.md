@@ -121,7 +121,7 @@ covered by the hand-built rows only.
 
 ### Scalar copies, calls and division
 
-The C emitter may read a parameter as an unboxed primitive only when a reaching scalar local or that parameter's own declaration proves the kind. A reused destination slot does not prove a dynamic call result is an integer. Member-call receiver operands are not callable slots. Otherwise the boxed result remains authoritative. Generated signed division uses the same checked helper as the runtime, including the `INT64_MIN / -1` boundary; floating-point division retains IEEE results.
+The C emitter may read a parameter as an unboxed primitive only when a reaching scalar local or that parameter's own declaration proves the kind. A reused destination slot does not prove a dynamic call result is an integer. Member-call receiver operands are not callable slots. Otherwise the boxed result remains authoritative. Generated signed division uses the same checked helper as the runtime, including the `INT64_MIN / -1` boundary; typed floating-point division retains IEEE results. Generic `DIV` on floating operands returns null for a zero divisor.
 
 The receiver shared-library suite includes the nested receiver/argument `r5_13` fixture on the interpreter and both AOT backends. These checks do not by themselves establish parity for the full fixture set or approve native caching.
 

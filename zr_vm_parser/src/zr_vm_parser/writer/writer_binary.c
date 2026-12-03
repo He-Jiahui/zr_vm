@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 #include "writer_binary_internal.h"
 
 #include <string.h>
@@ -58,7 +59,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteBinaryFileWithOptions(SZrState *state
         moduleHash = options->moduleHash;
     }
 
-    file = fopen(filename, "wb");
+    ZrAtomicFile output;
+    file = ZrAtomicFile_Open(&output, filename);
     if (file == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -83,16 +85,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteBinaryFileWithOptions(SZrState *state
     writer_binary_write_native_string_with_length(file, moduleHash);
     fwrite(&importsLength, sizeof(TZrUInt64), 1, file);
     fwrite(&declaresLength, sizeof(TZrUInt64), 1, file);
-    /* fwrite 的结果未逐次检查；缓冲区写满时的刷新失败只置流错误标志，此后若无待写数据 fclose 仍返回 0。 */
-    if (!ZrParser_Writer_WriteIoFunction(state, file, function, "__entry", options) || ferror(file) != 0) {
-        fclose(file);
-        return ZR_FALSE;
-    }
-
-    if (fclose(file) != 0) {
-        return ZR_FALSE;
-    }
-    return ZR_TRUE;
+    return ZrAtomicFile_Finish(&output,
+            ZrParser_Writer_WriteIoFunction(state, file, function, "__entry", options));
 }
 
 /* 直接测试和轻量调用方沿用无模块选项入口，统一委托给同一格式 writer。 */

@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 /* LLVM writer 依次建立 ExecIR、发射函数体并发布模块描述符；失败路径须释放临时表。 */
 /* TODO: 归档 README 称后端退出主构建，但 parser CMake 当前仍收集本目录源码；
  * 核对预期支持边界并同步构建配置或归档说明。 */
@@ -41,7 +42,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
         return ZR_FALSE;
     }
 
-    file = fopen(filename, "wb");
+    ZrAtomicFile output;
+    file = ZrAtomicFile_Open(&output, filename);
     if (file == ZR_NULL) {
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
@@ -90,8 +92,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
 
     backend_aot_llvm_write_function_thunk_table(file, &functionTable, stripGeneratedSymbols);
     if (!backend_aot_llvm_write_call_bindings(file, state, &functionTable, callBindingRowCount)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
@@ -108,14 +109,12 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     /* 缓冲写入的失败（如磁盘写满）可能拖到 flush 或 close 才暴露；任一步失败都尝试删除
      * 已截断的产物并返回失败，调用方不能把空白或截断的 LLVM 文件当成功产物。 */
     if (fflush(file) != 0 || ferror(file) != 0 || backend_aot_reject_unsupported(&report, options)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
     }
-    if (fclose(file) != 0) {
-        remove(filename);
+    if (!ZrAtomicFile_Finish(&output, 1)) {
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
