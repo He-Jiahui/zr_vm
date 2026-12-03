@@ -369,6 +369,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     """将统一校验结果映射成 CI 退出码；错误逐项输出以便定位源文件。"""
 
     args = _build_parser().parse_args(argv)
+    if (Path(args.root) / 'zr_vm_parser/src/zr_vm_parser/syntax/lexer_tokens.c').is_file():
+        import subprocess
+        generator = Path(__file__).with_name('generate_reference_tables.py')
+        if subprocess.run([sys.executable, str(generator), '--check', '--root', str(args.root)]).returncode:
+            return 1
     result = validate(args.root, site_dir=args.site_dir)
     for error in result.errors:
         print(f"ERROR: {error}", file=sys.stderr)

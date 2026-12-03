@@ -301,6 +301,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     TZrSize dependencyRefCapacity;
     TZrBool supportMultithread;
     EZrLibrary_ProjectMemoryPolicy memoryPolicy;
+    TZrBool implicitSource; /* file names the entry source, not a manifest */
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;
