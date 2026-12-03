@@ -193,9 +193,9 @@ static void test_aot_c_source_lowers_generic_numeric_float_binary_local_before_b
             "zr_aot_u%u = zr_aot_u%u %% zr_aot_u%u;",
             "zr_aot_s%u = ZrCore_Integer_NegateUnsigned(state, zr_aot_u%u);",
             "if (zr_aot_f%u == (TZrFloat64)0.0)",
-            "ZrCore_Debug_RunError(state, \\\"divide by zero\\\")",
+            "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO)",
             "zr_aot_f%u = zr_aot_f%u / zr_aot_f%u;",
-            "ZrCore_Debug_RunError(state, \\\"modulo by zero\\\")",
+            "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)",
             "zr_aot_f%u = fmod(zr_aot_f%u, zr_aot_f%u);",
             "zr_aot_f%u = -zr_aot_f%u;",
             "zr_aot_f%u = %s%u %s %s%u;",
@@ -315,7 +315,7 @@ static void test_aot_c_source_lowers_generic_numeric_float_binary_local_before_b
     static const char *const runtimeValuesNeedles[] = {
             "#include <math.h>",
             "ZrLibrary_AotRuntime_GenericNumericMod(SZrState *state,",
-            "modulo by zero",
+            "ZR_AOT_ARITHMETIC_MODULO_ZERO",
             "fmod(leftFloat, rightFloat)",
     };
     static const char *const functionBodyNeedles[] = {

@@ -1,1 +1,1 @@
-{"name":"swarm_regression","source":"src","binary":"bin","entry":"main"}
+{"name":"swarm_regression","typing":"gradual","source":"src","binary":"bin","entry":"main"}

@@ -32,6 +32,7 @@ TZrBool ZrCli_Compiler_ApplyProjectAotWriterOptions(const SZrCliProjectContext *
 int ZrCli_Compiler_DispatchStrict(const SZrCliCommand *command);
 /* Verifies current StrictNoGC source without loading or writing an executable. */
 int ZrCli_Compiler_LintStrictProject(const TZrChar *projectPath);
+int ZrCli_Compiler_CheckProject(const char *path);
 int ZrCli_Compiler_CompileProject(const SZrCliCommand *command);
 
 #endif

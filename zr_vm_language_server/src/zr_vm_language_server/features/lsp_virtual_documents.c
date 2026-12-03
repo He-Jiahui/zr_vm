@@ -334,6 +334,7 @@ SZrFileRange ZrLanguageServer_LspVirtualDocuments_ModuleEntryRange(SZrString *ur
 TZrBool ZrLanguageServer_LspVirtualDocuments_FindTypeMemberDeclaration(SZrState *state,
                                                                        const ZrLibModuleDescriptor *descriptor,
                                                                        SZrString *uri,
+                                                                       const ZrLibTypeDescriptor *ownerTypeDescriptor,
                                                                        const void *declarationIdentity,
                                                                        TZrInt32 memberKind,
                                                                        SZrFileRange *outRange) {
@@ -346,16 +347,12 @@ TZrBool ZrLanguageServer_LspVirtualDocuments_FindTypeMemberDeclaration(SZrState 
         memset(outRange, 0, sizeof(*outRange));
     }
     if (state == ZR_NULL || descriptor == ZR_NULL || uri == ZR_NULL ||
-        declarationIdentity == ZR_NULL || outRange == ZR_NULL ||
+        ownerTypeDescriptor == ZR_NULL || declarationIdentity == ZR_NULL || outRange == ZR_NULL ||
         (memberKind != ZR_LSP_METADATA_MEMBER_FIELD && memberKind != ZR_LSP_METADATA_MEMBER_METHOD)) {
         return ZR_FALSE;
     }
     kind = memberKind == ZR_LSP_METADATA_MEMBER_FIELD
             ? ZR_LSP_VIRTUAL_DECLARATION_FIELD : ZR_LSP_VIRTUAL_DECLARATION_METHOD;
-    if (virtual_documents_uri_is_virtual_declaration(uri)) {
-        return ZrLanguageServer_LspNativeDeclarationProjection_Find(
-                state, descriptor, uri, kind, declarationIdentity, outRange);
-    }
 
     if (!virtual_documents_collect_records(state, descriptor, uri, &records)) {
         return ZR_FALSE;
@@ -364,6 +361,7 @@ TZrBool ZrLanguageServer_LspVirtualDocuments_FindTypeMemberDeclaration(SZrState 
     for (TZrSize index = 0; index < records.length; index++) {
         SZrLspVirtualRecord *record = (SZrLspVirtualRecord *)ZrCore_Array_Get(&records, index);
         if (record == ZR_NULL || record->kind != kind ||
+            record->ownerTypeDescriptor != ownerTypeDescriptor ||
             record->declarationIdentity != declarationIdentity) {
             continue;
         }

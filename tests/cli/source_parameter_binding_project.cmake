@@ -1,7 +1,7 @@
 file(MAKE_DIRECTORY "${ZR_VM_TEST_WORK_DIR}/src")
 set(project "${ZR_VM_TEST_WORK_DIR}/parameters.zrp")
 file(WRITE "${project}" [=[
-{"name":"parameter_binding","source":"src","binary":"bin","entry":"main"}
+{"name":"parameter_binding","typing":"gradual","source":"src","binary":"bin","entry":"main"}
 ]=])
 file(WRITE "${ZR_VM_TEST_WORK_DIR}/src/main.zr" [=[
 fn withDefault(value: int = 7): int { return value; }

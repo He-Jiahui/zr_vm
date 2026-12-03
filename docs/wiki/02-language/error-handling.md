@@ -106,21 +106,15 @@ body -> set pending control -> close innermost using/loan
 
 ## native callback 错误
 
-`FZrLibBoundCallback` 返回 `TZrBool`，但失败语义不是“返回 false 给脚本”。callback 应使用
-`ZrLib_CallContext_RaiseTypeError`/`RaiseArityError` 或 core exception helper 设置当前 state
-的异常，再返回 false。调用 bridge 会恢复保存的 call-info、stack top、handler depth 和
-pending control；native callback 不得 longjmp 离开 VM，也不得保存 context 指针。
+`ZrLib_CallContext_CheckArity` is a non-raising predicate. In C, C++, or Rust, report a callback failure with `ZrLib_CallContext_SetErrorMessage` and return false. The bridge copies the message and creates the script error after the callback returns and leaves its native GC region. A Rust callback can return `Err`; Rust destructors run normally. Never retain the call context.
+
+`RaiseTypeError`, `RaiseArityError`, and argument readers that invoke them can longjmp. They are C-only raising APIs; do not call them across Rust frames or C++ frames with destructors.
 
 ```c
-TZrBool my_native(ZrLibCallContext *context, SZrTypeValue *result) {
-    TZrInt64 value = 0;
-    if (!ZrLib_CallContext_CheckArity(context, 1u, 1u)) {
-        return ZR_FALSE;
-    }
-    if (!ZrLib_CallContext_ReadInt(context, 0u, &value)) {
-        ZrLib_CallContext_RaiseTypeError(context, 0u, "int");
-    }
-    ZrLib_Value_SetInt(context->state, result, value + 1);
+TZrBool answer(ZrLibCallContext *ctx, SZrTypeValue *result) {
+    if (!ZrLib_CallContext_CheckArity(ctx, 0, 0))
+        return ZrLib_CallContext_SetErrorMessage(ctx, "answer takes no arguments");
+    ZrLib_Value_SetInt(ctx->state, result, 42);
     return ZR_TRUE;
 }
 ```

@@ -2,6 +2,7 @@
 #define ZR_VM_TESTS_AOT_C_TYPED_DIRECT_CALL_BOOL_SMOKE_SUPPORT_H
 
 #include "aot_c_typed_direct_call_arithmetic_smoke_support.h"
+#include "aot_c_typed_fast_path_check.h"
 
 /* bool 用例同时指定源码针脚、可选 full AOT 守卫与运行结果。 */
 typedef struct SZrAotTypedDirectCallBoolSmokeCase {
@@ -183,7 +184,8 @@ static void run_aot_c_typed_direct_call_bool_smoke_with_options(
     if (testCase->forbidTypedDirectCallMetadataGuard) {
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CanUseTypedDirectCall(state, &frame,"));
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_DeoptTypedDirectCall(state,"));
-        TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_SyncBoolLocal(state, &frame,"));
+        assert_no_sync_in_typed_fast_path(generatedCText, testCase->fullAotDirectCallMarkerNeedle,
+                                       "ZrLibrary_AotRuntime_SyncBoolLocal(state, &frame,");
     }
     if (!allowRuntimeCallFallbacks) {
         TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CallStaticDirect(state,"));

@@ -539,7 +539,7 @@ static void test_cli_incremental_decorator_import_compile_skips_clean_rebuild_an
     TEST_ASSERT_EQUAL_UINT32(0u, (unsigned int)firstSummary.removedCount);
 
     TEST_ASSERT_TRUE(load_manifest_for_project(projectPath, &projectContext, &manifest));
-    TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.version);
+    TEST_ASSERT_EQUAL_UINT32(4u, (unsigned int)manifest.version);
     TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.count);
 
     TEST_ASSERT_TRUE(ZrCli_Project_ResolveBinaryPath(&projectContext, "main", mainZroPath, sizeof(mainZroPath)));
@@ -595,7 +595,7 @@ static void test_cli_incremental_decorator_import_compile_skips_clean_rebuild_an
 
     memset(&projectContext, 0, sizeof(projectContext));
     TEST_ASSERT_TRUE(load_manifest_for_project(projectPath, &projectContext, &manifest));
-    TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.version);
+    TEST_ASSERT_EQUAL_UINT32(4u, (unsigned int)manifest.version);
     TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.count);
 
     mainEntry = ZrCli_Project_FindManifestEntryConst(&manifest, "main");
@@ -704,7 +704,7 @@ static void test_cli_incremental_decorator_import_prunes_removed_modules_and_kee
 
     memset(&projectContext, 0, sizeof(projectContext));
     TEST_ASSERT_TRUE(load_manifest_for_project(projectPath, &projectContext, &manifest));
-    TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.version);
+    TEST_ASSERT_EQUAL_UINT32(4u, (unsigned int)manifest.version);
     TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)manifest.count);
 
     mainEntry = ZrCli_Project_FindManifestEntryConst(&manifest, "main");
@@ -835,7 +835,7 @@ static void test_cli_incremental_decorator_import_rename_reuses_clean_dependenci
 
     memset(&projectContext, 0, sizeof(projectContext));
     TEST_ASSERT_TRUE(load_manifest_for_project(projectPath, &projectContext, &manifest));
-    TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.version);
+    TEST_ASSERT_EQUAL_UINT32(4u, (unsigned int)manifest.version);
     TEST_ASSERT_EQUAL_UINT32(3u, (unsigned int)manifest.count);
 
     TEST_ASSERT_TRUE(ZrCli_Project_ResolveBinaryPath(&projectContext,

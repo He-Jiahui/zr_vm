@@ -3,7 +3,7 @@ file(REMOVE_RECURSE "${TEST_WORK_DIR}")
 file(MAKE_DIRECTORY "${TEST_WORK_DIR}/src")
 file(COPY "${SOURCE_DIR}/" DESTINATION "${TEST_WORK_DIR}/src")
 set(project "${TEST_WORK_DIR}/probe.zrp")
-file(WRITE "${project}" "{\"name\":\"e5_callable_regression\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
+file(WRITE "${project}" "{\"name\":\"e5_callable_regression\",\"typing\":\"gradual\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
 
 if(EXECUTION_MODE STREQUAL "compile" OR EXECUTION_MODE STREQUAL "binary")
     execute_process(COMMAND "${CLI_EXE}" --compile "${project}"
