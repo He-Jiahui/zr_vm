@@ -106,7 +106,7 @@ let signature = {
     parameters: [{type: "i32";}, {type: "i32";}];
 };
 let add = lib.getSymbol("add", signature);
-let answer = add(20, 22);
+let answer = add.call([20, 22]);
 lib.close();
 ~~~
 
@@ -127,7 +127,7 @@ let ffi = import("zr.ffi");
 let buffer = ffi.BufferHandle.allocate(8);
 buffer.write(0, [72, 105, 0]);
 let ptr = buffer.pin();
-let bytes = ptr.span();
+let bytes = buffer.read(0, 3);
 ptr.close();
 buffer.close();
 ~~~
