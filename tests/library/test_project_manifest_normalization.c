@@ -487,6 +487,23 @@ static void test_project_manifest_normalization_defaults_assembly_identity_field
     destroy_test_project(state, project);
 }
 
+static void test_native_cache_preference_does_not_promote_execution(void) {
+    static const char *const values[] = {"null", "\"off\"", "\"background\"", "\"eager\"", "true", "\"unknown\""};
+    static const int requests[] = {ZR_PROJECT_NATIVE_CACHE_OFF, ZR_PROJECT_NATIVE_CACHE_OFF,
+        ZR_PROJECT_NATIVE_CACHE_BACKGROUND, ZR_PROJECT_NATIVE_CACHE_EAGER, ZR_PROJECT_NATIVE_CACHE_OFF, ZR_PROJECT_NATIVE_CACHE_OFF};
+    for (size_t i = 0; i < sizeof(values)/sizeof(values[0]); ++i) {
+        char manifest[256];
+        snprintf(manifest, sizeof(manifest), "{\"name\":\"test\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\",\"aotCache\":%s}", values[i]);
+        SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+        TEST_ASSERT_NOT_NULL(state);
+        SZrLibrary_Project *project = ZrLibrary_Project_New(state, manifest, "test.zrp");
+        TEST_ASSERT_NOT_NULL(project);
+        TEST_ASSERT_EQUAL_INT(requests[i], project->nativeCacheRequest);
+        TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_AOT_MODE_HYBRID, project->aotMode);
+        destroy_test_project(state, project);
+    }
+}
+
 static void test_project_manifest_normalization_parses_full_aot_mode(void) {
     SZrState *state;
     SZrLibrary_Project *project;
@@ -981,6 +998,7 @@ int main(void) {
     RUN_TEST(test_project_manifest_normalization_rejects_invalid_legacy_assembly_name);
     RUN_TEST(test_project_manifest_normalization_rejects_invalid_legacy_version);
     RUN_TEST(test_project_manifest_normalization_defaults_assembly_identity_fields);
+    RUN_TEST(test_native_cache_preference_does_not_promote_execution);
     RUN_TEST(test_project_manifest_normalization_parses_full_aot_mode);
     RUN_TEST(test_project_manifest_normalization_rejects_invalid_aot_mode);
     RUN_TEST(test_project_manifest_normalization_parses_preserve_rules);
