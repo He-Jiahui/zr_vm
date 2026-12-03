@@ -584,6 +584,8 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetCalla
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetArgumentCount(
         const ZrRustBindingNativeCallContext *context,
         TZrSize *outArgumentCount);
+ZR_RUST_BINDING_API void ZrRustBinding_NativeCallContext_SetErrorMessage(
+        ZrRustBindingNativeCallContext *context, const char *message);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_CheckArity(
         const ZrRustBindingNativeCallContext *context,
         TZrSize minArgumentCount,

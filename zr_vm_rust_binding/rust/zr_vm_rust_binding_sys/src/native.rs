@@ -346,6 +346,10 @@ extern "C" {
         context: *const ZrRustBindingNativeCallContext,
         outArgumentCount: *mut TZrSize,
     ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_NativeCallContext_SetErrorMessage(
+        context: *mut ZrRustBindingNativeCallContext,
+        message: *const c_char,
+    );
     pub fn ZrRustBinding_NativeCallContext_CheckArity(
         context: *const ZrRustBindingNativeCallContext,
         minArgumentCount: TZrSize,

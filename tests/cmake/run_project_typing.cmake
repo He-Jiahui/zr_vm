@@ -5,7 +5,7 @@ function(project setting)
     file(WRITE "${manifest}" "{\"name\":\"typed\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"${setting}}")
 endfunction()
 function(compile expected diagnostic)
-    execute_process(COMMAND "${CLI_EXE}" --compile --incremental "${manifest}" RESULT_VARIABLE rc
+    execute_process(COMMAND "${CLI_EXE}" --compile "${manifest}" --incremental RESULT_VARIABLE rc
             OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
     if(NOT rc EQUAL expected OR (diagnostic AND NOT error MATCHES "${diagnostic}"))
         message(FATAL_ERROR "expected ${expected}/${diagnostic}; got ${rc}\n${output}\n${error}")
