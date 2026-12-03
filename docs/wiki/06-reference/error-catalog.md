@@ -350,6 +350,12 @@ Expected ownership type '%s' but found '%s'
 
 Array index must be an integer
 
+### nullable_receiver
+
+**Possibly null receiver.** warning, type, ID 2024.
+
+Use optional access or narrow the value to a non-null binding.
+
 ### strict_parameter_type
 
 **Parameter requires a type.** error, type, ID 2021.

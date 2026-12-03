@@ -3,6 +3,7 @@
 //
 
 #include "compiler/expression/compile_expression_internal.h"
+#include "zr_vm_parser/diagnostic_render.h"
 #include "type_inference/type_inference_internal.h"
 
 static TZrBool primary_expression_starts_with_member_call(const SZrPrimaryExpression *primary);
@@ -725,6 +726,19 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
     }
 
     SZrPrimaryExpression *primary = &node->data.primaryExpression;
+    if (cs->state->global->strictProjectTyping && !cs->suppressErrorOutput && cs->typeEnv && primary->property &&
+        primary->property->type == ZR_AST_IDENTIFIER_LITERAL && primary->members && primary->members->count) {
+        const SZrAstNode *part = primary->members->nodes[0];
+        const SZrIdentifier *id = &primary->property->data.identifier;
+        const SZrTypeBinding *bound = ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, id->name, id->syntaxContext);
+        if (bound && bound->type.isNullable && part && part->type == ZR_AST_MEMBER_EXPRESSION &&
+            part->data.memberExpression.accessMode == ZR_POSTFIX_ACCESS_DIRECT) {
+            const SZrFileRange *at = &part->location;
+            ZrParser_Diagnostic_Render(cs->state, ZR_LOG_LEVEL_WARNING,
+                    at->source ? ZrCore_String_GetNativeString(at->source) : NULL, at->start.line, at->start.column,
+                    "nullable_receiver", "Receiver may be null. Use optional access or a non-null binding.", NULL, 0, NULL);
+        }
+    }
     TZrUInt32 unionVariantSlot = ZR_PARSER_SLOT_NONE;
 
     if (try_compile_union_variant_constructor_expression(cs, node, &unionVariantSlot)) {

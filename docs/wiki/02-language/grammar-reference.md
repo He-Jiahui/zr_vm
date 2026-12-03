@@ -184,10 +184,7 @@ tuple-type       = "[", TypeRef, ",", TypeRef, {",", TypeRef}, "]" ;
 ownership-type   = ("Unique" | "Shared" | "Weak"), "<", TypeRef, ">" ;
 ```
 
-注意：`T?` 不是当前源语法中普通 TypeRef 的可选后缀。API 表格为了表达“可省略参数”或
-“可能返回 null”会使用 `?` 记法；源代码应使用 descriptor 要求的默认值、`null` 和
-`?.`/guard 结构。类型 identity 会保留泛型实参和 ownership qualifier，不能只按显示名称
-比较。
+A type annotation may end in `?`, as in `name: string?`. This means the value may be null. Strict projects warn about an unguarded nullable receiver; `?.` is optional member access. A conditional expression keeps its separate `? … : …` syntax.
 
 ## 语句和控制流
 

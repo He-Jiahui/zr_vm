@@ -1737,6 +1737,13 @@ TZrBool inferred_type_from_type_name(SZrCompilerState *cs, SZrString *typeName, 
         nativeTypeName = ZrCore_String_GetNativeString(typeName);
         nativeTypeNameLength = nativeTypeName != ZR_NULL ? typeName->longStringLength : 0;
     }
+    if (nativeTypeName && nativeTypeNameLength > 1 && nativeTypeName[nativeTypeNameLength - 1] == '?') {
+        if (nativeTypeName[nativeTypeNameLength - 2] == '?') return ZR_FALSE;
+        SZrString *element = ZrCore_String_Create(cs->state, nativeTypeName, nativeTypeNameLength - 1);
+        if (!element || !inferred_type_from_type_name(cs, element, result)) return ZR_FALSE;
+        result->isNullable = ZR_TRUE;
+        return ZR_TRUE;
+    }
     if (nativeTypeName != ZR_NULL &&
         (strcmp(nativeTypeName, "fn() -> void") == 0 ||
          strcmp(nativeTypeName, "fn() -> null") == 0)) {
