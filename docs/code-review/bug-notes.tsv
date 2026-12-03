@@ -1,14 +1,14 @@
 id	severity	unit	path	line	note
 aa29700850c1674a	S2	cli	zr_vm_cli/include/zr_vm_cli/conf.h	14	物理行超过 1023 字节时，fgets 分段而 REPL 每段都追加换行，改写单行表达式； 恰满 1023 字节时，后续行结束符会被当成空行触发提交；现有 E2E 只覆盖短行。
-d49e986b95c4bcee	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	242	fread 若因 I/O 错误提前返回 0，这里仍将已读前缀当作完整文件 的哈希，可能让增量清单与 .zrm 输入记录错误的内容身份。
-d6bc877f41284e4e	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	1521	删除结果被丢弃却仍计入 removedCount；旧 .zro/.zri/AOT C 被权限或占用阻止删除时，本次编译可成功并留下误导性的过期产物。
+d49e986b95c4bcee	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	243	fread 若因 I/O 错误提前返回 0，这里仍将已读前缀当作完整文件 的哈希，可能让增量清单与 .zrm 输入记录错误的内容身份。
+d6bc877f41284e4e	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	1536	删除结果被丢弃却仍计入 removedCount；旧 .zro/.zri/AOT C 被权限或占用阻止删除时，本次编译可成功并留下误导性的过期产物。
 384ea0e3fab01fef	S2	cli	zr_vm_cli/src/zr_vm_cli/migration/migration.c	79	文件名含换行、制表符等控制字符时会原样进入 JSON 字符串； POSIX 允许这类路径，默认 JSON 报告将无法被解析。
 aa2a5af9df5ae0a5	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	615	Windows UNC 路径如 \\server\share\out.zro 会从 /server 开始逐级 mkdir， 不能正确保留共享根；项目位于网络共享时编译产物目录创建失败。
 a450e4a558b34fa0	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	176	fprintf/fclose/fflush 的失败未传给调用方；输出设备写满时 --profile 仍报告执行成功。
 82914333d7d61bab	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	221	写入或关闭失败未检查；--coverage-output 的文件可能不完整却返回成功。
 2765d8b614ba459b	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	283	HeapSummary 为 void 且内部 fprintf 不报告失败；这里及 stdout 分支又忽略 fclose/fflush，输出设备写满时仍返回 true，文件报告可能不完整。
-0eba7057e0bb1baf	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	482	SetString 无返回值且分配失败时不写 argumentsValue；随后 PushValue 可读取未初始化值。
-48156845730dc76d	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	496	参数字符串分配失败会保留上一次 argumentsValue，随后 PushValue 仍以旧值为输入。
+0eba7057e0bb1baf	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	486	SetString 无返回值且分配失败时不写 argumentsValue；随后 PushValue 可读取未初始化值。
+48156845730dc76d	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	500	参数字符串分配失败会保留上一次 argumentsValue，随后 PushValue 仍以旧值为输入。
 eb0833e95d445690	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_process.c	123	若旧值存在而 malloc 失败，仍会改写环境并在结束时删掉原有变量。 Windows 启动路径应在无法保存旧值时停止，而不是继续启动子进程。
 4d95fa685f0ad97e	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_runner.c	101	512 字节 ID 可在长模块名或函数名处截断，甚至丢失后面的 ordinal； 不同 case 因而共用 exactCaseId，子 worker 会选中多个 case 并报错退出。
 2802328723ea0f9f	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_runner.c	399	--jobs 接受任意正 uint32，模块组超过 MAXIMUM_WAIT_OBJECTS 时 WaitForMultipleObjects 失败且返回值被忽略；随后释放 workers/groups， 未完成的 worker 继续访问这些对象。
@@ -593,7 +593,7 @@ d9e3bb57ec8986da	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot
 5f01f3b500f5ef83	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	225	入口选项只要求 export target 非空，原样写入注释会被终止序列或换行截断。 用含异常字符的 manifestExportDeclarations 调用 writer 并编译生成 C。
 d2703020ac208a4e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	316	元数据导出行沿用未经注释文本转义的 declaration target；令牌校验不校验字符。 用相同异常 target 经过元数据发布路径核对生成 C 注释。
 c2be7b78c400268f	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1244	moduleName/inputHash 可由 writer 选项传入，此处未经注释文本转义。 含注释终止序列或换行会截断描述行并改变生成 C；CLI 的模块名也走此入口。 用带引号、换行及注释终止序列的模块名做生成/编译回归。
-3c0bf531322dfa07	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1571	"与上方描述行同源，原始引号或反斜杠会破坏 C 字符串；本文件的 backend_aot_write_c_string_literal 已有转义逻辑，却未用于这两个字段。 如 moduleName 为 a\""b，生成 C 的模块初始化器无法编译。"
+3c0bf531322dfa07	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1572	"与上方描述行同源，原始引号或反斜杠会破坏 C 字符串；本文件的 backend_aot_write_c_string_literal 已有转义逻辑，却未用于这两个字段。 如 moduleName 为 a\""b，生成 C 的模块初始化器无法编译。"
 052c7ce961b54cfb	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_exports.c	4	递归 import 可扩容 runtime 的 records；PublishModuleExports 在回查前解引用 activeRecord，记录指针失效时此处生成的调用会触发悬空指针访问。
 65233215ada2db02	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_conversion.c	114	compile_expression.c 可把字符串或对象源转为 TO_BOOL；解释器支持字符串 真值、对象默认真及 ZR_META_TO_BOOL，现役 ConvertGenericToBool 对它们报错。
 996a46317387b1f9	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_conversion.c	140	字符串、对象或 null 可由显式 cast 编译为 TO_INT；解释器可调用 ZR_META_TO_INT 或返回默认 0，ConvertGenericToInt 对它们却报 unsupported。
@@ -692,11 +692,11 @@ b6f86aad4e589a54	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/parser/pars
 4adc36cbfd2f1f83	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_loops.c	163	iterable 解析失败时，已取得的 pattern/typeInfo 未释放。
 cb3a2652b8838f4a	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_loops.c	193	块解析失败时，pattern/typeInfo/expr 仍由本函数持有。
 3ff79822aefc8134	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/parser/parser_loops.c	206	最终节点分配失败时四个已解析子对象都未释放。
-7751c1509e192c5c	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	564	首行从非零偏移回溯时循环在 pos==0 停止，未计入首字节； parse_script 等入口据此生成 AST 范围，结束列会比 1-based 列少一。
-0071157db41585c7	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	608	lexer 将单独的 \r 视为换行，而此处只计 \n；旧属性迁移诊断以本 函数生成名称/类型范围，含单独 CR 的源文件会得到上一行的行列。
-b054ed3d0245efcd	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	690	lexer 把单独 CR 当换行，这里的行首/行尾扫描只认 LF； 裸 CR 后的语法错误会把相邻两行拼成一段并错置插入符。
-68edcbf0e5e7dabd	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	727	长行上这里把片段起点退回行首，后续最多复制 127 字节却保留原始列号； 从第 128 列起错误 token 不在片段内，日志中的 ^ 会落在片段右侧。 确保不越界
-2b6bab6d51d50ef4	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	768	expect_token 或模块路径错误会传入栈上 errorMsg；公开的单语句 解析入口返回后仍可读取 ps->errorMessage，该指针已悬空，文本可能损坏。
+7751c1509e192c5c	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	565	首行从非零偏移回溯时循环在 pos==0 停止，未计入首字节； parse_script 等入口据此生成 AST 范围，结束列会比 1-based 列少一。
+0071157db41585c7	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	609	lexer 将单独的 \r 视为换行，而此处只计 \n；旧属性迁移诊断以本 函数生成名称/类型范围，含单独 CR 的源文件会得到上一行的行列。
+b054ed3d0245efcd	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	691	lexer 把单独 CR 当换行，这里的行首/行尾扫描只认 LF； 裸 CR 后的语法错误会把相邻两行拼成一段并错置插入符。
+68edcbf0e5e7dabd	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	728	长行上这里把片段起点退回行首，后续最多复制 127 字节却保留原始列号； 从第 128 列起错误 token 不在片段内，日志中的 ^ 会落在片段右侧。 确保不越界
+2b6bab6d51d50ef4	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/parser/parser_state.c	769	expect_token 或模块路径错误会传入栈上 errorMsg；公开的单语句 解析入口返回后仍可读取 ps->errorMessage，该指针已悬空，文本可能损坏。
 509eff12f8de70fd	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/parser/parser_statements.c	266	表达式已成功构造但语句节点分配失败时，expr 未释放。
 c4d1aa71fd02c262	S2	parser	zr_vm_parser/src/zr_vm_parser/parser/parser_statements.c	344	已解析返回值未移交节点时直接返回，非空 expr 会泄漏。
 400fc5223de9fba3	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/parser/parser_statements.c	436	最终节点分配失败时条件与已解析分支均未释放。

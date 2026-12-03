@@ -345,6 +345,8 @@ TZrBool compiler_receiver_guard_begin_segment(
         SZrReceiverGuardLoweringContext *context,
         TZrBool *outChangedSlot,
         TZrBool *outGuarded);
+TZrBool compiler_names_one_edit_apart(const char *a, const char *b);
+
 TZrBool compiler_receiver_guard_allows_runtime_missing_member(
         SZrCompilerState *cs,
         const SZrReceiverGuardLoweringContext *context,

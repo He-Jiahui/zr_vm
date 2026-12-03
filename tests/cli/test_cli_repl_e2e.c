@@ -1030,7 +1030,7 @@ static int test_repl_incomplete_expression_reports_user_input(void) {
         goto cleanup;
     }
 
-    if (strstr(cli_process_output(&process), "Suggestion: Add the right-hand expression after '+'") == NULL) {
+    if (strstr(cli_process_output(&process), "help: Add the right-hand expression after '+'") == NULL) {
         cli_process_terminate(&process);
         status = cli_fail(testName,
                           "incomplete expression diagnostic did not include an actionable suggestion\nOutput so far:\n%s",

@@ -301,3 +301,17 @@ contract 或生命周期层。
 
 Native module 编写的字段级说明见 [Native Module 编写](native-module-authoring.md)；本页
 描述的 loader 只负责发现和准入，不能替代 C callback 的值生命周期约束。
+
+## Building with the installed SDK
+
+Prefer a pure-ZR library when native calls are unnecessary. For a native provider, install a shared-runtime build into a prefix. Run `zr new --native-plugin example.math`, then configure and build without a source checkout:
+
+```sh
+cmake -S example.math -B example.math/build -DCMAKE_PREFIX_PATH=/path/to/zr
+cmake --build example.math/build --config Release
+cmake --install example.math/build --config Release --prefix /path/to/your/project
+```
+
+The installed `ZRConfig.cmake` exposes `zr_add_native_module(name sources...)` and `ZR::native`. It chooses the loader's portable base name, suffix, public include path and runtime import library. Install places the module under the application's `native/` directory. Make the runtime shared libraries available to the host dynamic loader. The sample uses a non-raising arity check and returns an error message across the callback boundary.
+
+The descriptor entry point and documented C callback surface are the compatibility boundary for a given native plugin ABI. Preserve existing signatures and prefix field layout for that ABI; incompatible changes require a new ABI and explicit rejection of an incompatible plugin. Internal structures and Rust implementation details are outside this promise.
