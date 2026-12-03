@@ -32,12 +32,12 @@ static void test_aot_c_generated_shared_library_executes_static_i64_three_arg_ad
             "}",
             "runtime_static_i64_three_arg_project",
             "static_i64_three_arg_typed_call_smoke",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DECL,
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DEF,
-            "return (TZrInt64)(zr_aot_arg0 + zr_aot_arg1 + zr_aot_arg2);",
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DECL,
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DEF,
+            "return ZrCore_Integer_Add(state, ZrCore_Integer_Add(state, zr_aot_arg0, zr_aot_arg1), zr_aot_arg2);",
             "/* zr_aot_static_i64_three_arg_direct_call */",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             ZR_AOT_I64_THREE_ARG_STATEFUL_CALL,
+            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             42
     };
 
@@ -62,12 +62,12 @@ static void test_aot_c_generated_shared_library_executes_static_i64_three_arg_mu
             "}",
             "runtime_static_i64_three_arg_multiply_project",
             "static_i64_three_arg_multiply_typed_call_smoke",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DECL,
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DEF,
-            "return (TZrInt64)(zr_aot_arg0 * zr_aot_arg1 * zr_aot_arg2);",
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DECL,
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DEF,
+            "return ZrCore_Integer_Multiply(state, ZrCore_Integer_Multiply(state, zr_aot_arg0, zr_aot_arg1), zr_aot_arg2);",
             "/* zr_aot_static_i64_three_arg_direct_call */",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             ZR_AOT_I64_THREE_ARG_STATEFUL_CALL,
+            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             42
     };
 
@@ -92,12 +92,12 @@ static void test_aot_c_generated_shared_library_executes_static_i64_three_arg_su
             "}",
             "runtime_static_i64_three_arg_subtract_project",
             "static_i64_three_arg_subtract_typed_call_smoke",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DECL,
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_DEF,
-            "return (TZrInt64)(zr_aot_arg0 - zr_aot_arg1 - zr_aot_arg2);",
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DECL,
+            ZR_AOT_I64_THREE_ARG_STATEFUL_DEF,
+            "return ZrCore_Integer_Subtract(state, ZrCore_Integer_Subtract(state, zr_aot_arg0, zr_aot_arg1), zr_aot_arg2);",
             "/* zr_aot_static_i64_three_arg_direct_call */",
-            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             ZR_AOT_I64_THREE_ARG_STATEFUL_CALL,
+            ZR_AOT_I64_THREE_ARG_STATE_FREE_CALL,
             42
     };
 

@@ -1,0 +1,3 @@
+# Compiler artifact publication
+
+Bytecode (`.zro`), intermediate listings (`.zri`), generated C and LLVM IR, compile-time cache snapshots, and the incremental manifest are published individually. Writers open an exclusive temporary file in the destination directory, finish encoding, check stream and close errors, and atomically replace the destination. A failed writer discards its own temporary file. Readers see the previous complete file or the replacement; two successful writers may finish in either order. Concurrent writes do not constitute a transaction across a manifest and its artifacts. This protocol does not guarantee durability after power loss.

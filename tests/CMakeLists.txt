@@ -20,6 +20,12 @@ set(ZR_VM_TESTS_FFI_FIXTURE_PATH_HEADER "${CMAKE_BINARY_DIR}/tests_generated/zr_
 
 add_subdirectory(third_party)
 
+add_executable(zr_vm_atomic_publication_test artifact/test_atomic_publication.c)
+target_include_directories(zr_vm_atomic_publication_test PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_common/include)
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/atomic-publication")
+add_test(NAME atomic_artifact_publication COMMAND zr_vm_atomic_publication_test)
+set_tests_properties(atomic_artifact_publication PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/atomic-publication")
+
 set(ZR_VM_TESTS_SOURCE_DIR_NORMALIZED "${CMAKE_SOURCE_DIR}/tests")
 file(TO_CMAKE_PATH "${ZR_VM_TESTS_SOURCE_DIR_NORMALIZED}" ZR_VM_TESTS_SOURCE_DIR_NORMALIZED)
 

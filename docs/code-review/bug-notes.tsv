@@ -1,15 +1,14 @@
 id	severity	unit	path	line	note
 aa29700850c1674a	S2	cli	zr_vm_cli/include/zr_vm_cli/conf.h	14	物理行超过 1023 字节时，fgets 分段而 REPL 每段都追加换行，改写单行表达式； 恰满 1023 字节时，后续行结束符会被当成空行触发提交；现有 E2E 只覆盖短行。
-d49e986b95c4bcee	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	294	fread 若因 I/O 错误提前返回 0，这里仍将已读前缀当作完整文件 的哈希，可能让增量清单与 .zrm 输入记录错误的内容身份。
-d6bc877f41284e4e	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	1573	删除结果被丢弃却仍计入 removedCount；旧 .zro/.zri/AOT C 被权限或占用阻止删除时，本次编译可成功并留下误导性的过期产物。
+d49e986b95c4bcee	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	242	fread 若因 I/O 错误提前返回 0，这里仍将已读前缀当作完整文件 的哈希，可能让增量清单与 .zrm 输入记录错误的内容身份。
+d6bc877f41284e4e	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	1521	删除结果被丢弃却仍计入 removedCount；旧 .zro/.zri/AOT C 被权限或占用阻止删除时，本次编译可成功并留下误导性的过期产物。
 384ea0e3fab01fef	S2	cli	zr_vm_cli/src/zr_vm_cli/migration/migration.c	79	文件名含换行、制表符等控制字符时会原样进入 JSON 字符串； POSIX 允许这类路径，默认 JSON 报告将无法被解析。
-aa2a5af9df5ae0a5	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	613	Windows UNC 路径如 \\server\share\out.zro 会从 /server 开始逐级 mkdir， 不能正确保留共享根；项目位于网络共享时编译产物目录创建失败。
-3c24523622ca61bc	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	943	直接以 wb 截断旧清单且不核对 fprintf/fclose 的结果；磁盘写满时 编译入口仍可能报告成功，下次 --incremental 会在 LoadManifest 处失败。
-a450e4a558b34fa0	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	174	fprintf/fclose/fflush 的失败未传给调用方；输出设备写满时 --profile 仍报告执行成功。
-82914333d7d61bab	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	219	写入或关闭失败未检查；--coverage-output 的文件可能不完整却返回成功。
-2765d8b614ba459b	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	281	HeapSummary 为 void 且内部 fprintf 不报告失败；这里及 stdout 分支又忽略 fclose/fflush，输出设备写满时仍返回 true，文件报告可能不完整。
-0eba7057e0bb1baf	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	480	SetString 无返回值且分配失败时不写 argumentsValue；随后 PushValue 可读取未初始化值。
-48156845730dc76d	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	494	参数字符串分配失败会保留上一次 argumentsValue，随后 PushValue 仍以旧值为输入。
+aa2a5af9df5ae0a5	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	614	Windows UNC 路径如 \\server\share\out.zro 会从 /server 开始逐级 mkdir， 不能正确保留共享根；项目位于网络共享时编译产物目录创建失败。
+a450e4a558b34fa0	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	176	fprintf/fclose/fflush 的失败未传给调用方；输出设备写满时 --profile 仍报告执行成功。
+82914333d7d61bab	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	221	写入或关闭失败未检查；--coverage-output 的文件可能不完整却返回成功。
+2765d8b614ba459b	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	283	HeapSummary 为 void 且内部 fprintf 不报告失败；这里及 stdout 分支又忽略 fclose/fflush，输出设备写满时仍返回 true，文件报告可能不完整。
+0eba7057e0bb1baf	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	482	SetString 无返回值且分配失败时不写 argumentsValue；随后 PushValue 可读取未初始化值。
+48156845730dc76d	S2	allocation-failure	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	496	参数字符串分配失败会保留上一次 argumentsValue，随后 PushValue 仍以旧值为输入。
 eb0833e95d445690	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_process.c	123	若旧值存在而 malloc 失败，仍会改写环境并在结束时删掉原有变量。 Windows 启动路径应在无法保存旧值时停止，而不是继续启动子进程。
 4d95fa685f0ad97e	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_runner.c	101	512 字节 ID 可在长模块名或函数名处截断，甚至丢失后面的 ordinal； 不同 case 因而共用 exactCaseId，子 worker 会选中多个 case 并报错退出。
 2802328723ea0f9f	S2	cli	zr_vm_cli/src/zr_vm_cli/testing/test_runner.c	399	--jobs 接受任意正 uint32，模块组超过 MAXIMUM_WAIT_OBJECTS 时 WaitForMultipleObjects 失败且返回值被忽略；随后释放 workers/groups， 未完成的 worker 继续访问这些对象。
@@ -178,7 +177,7 @@ d8997f76a7e99014	S1	memory-safety	zr_vm_language_server/src/zr_vm_language_serve
 92679f155c476588	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/metadata/lsp_external_metadata_identity.c	116	合法的同名重载可保留不同令牌；若命中第二个重载，provider 按名字取首项， 此处身份复验随即失败，定义与跨快照引用漏掉该目标。生产路径见 module_init_analysis.c 的同名函数导出及 type_inference_import_metadata.c 的逐项投影； 用 tests/parser/test_project_import_canonicalization.c 的 pick(true) 第二重载场景扩展 LSP 回归。
 972bdb42c49cd2ce	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/metadata/lsp_metadata_provider.c	820	原生虚拟文档可分别渲染同名函数并保留 descriptor 身份，但这里仅按名字取首项； 点击第二重载时 semantic_query 会恢复精确声明范围，却显示首项的类型/文档。 见 test_lsp_virtual_declaration_projection_cases.h 的双函数 descriptor。
 a52795340f8dbc52	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/metadata/lsp_metadata_provider.c	851	合法同名重载在模块原型中各有令牌，此按名字取首项的接口会丢失第二重载。 ExternalMetadataIdentity_ResolveMember 精确命中第二项后会经此处回查并在复验时失败； parser/module_init_analysis.c 允许同名函数导出，test_project_import_canonicalization.c 有 pick(true) 场景。
-0e2ab2e899e7913b	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/metadata/lsp_metadata_provider.c	1762	虚拟投影把 enumMembers 也记成 FIELD，identity 指向 enumMember；这里只查 fields， 因此原生虚拟文档中的合法枚举成员无法反向导航。见 lsp_native_declaration_projection.c 的 enumMembers 投影及 tests/module/test_module_system.c 的枚举 descriptor。
+0e2ab2e899e7913b	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/metadata/lsp_metadata_provider.c	1763	虚拟投影把 enumMembers 也记成 FIELD，identity 指向 enumMember；这里只查 fields， 因此原生虚拟文档中的合法枚举成员无法反向导航。见 lsp_native_declaration_projection.c 的 enumMembers 投影及 tests/module/test_module_system.c 的枚举 descriptor。
 11253f3d0b1432b3	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/module/lsp_module_metadata.c	163	这里只替换路径分隔符，未对 #、?、% 等路径字节百分号编码。 合法项目路径含 # 时生成的 file URI 会被 LspUri_FileToNativePath 拒绝， 使二进制定义与插件文件导航失效；应复用 LspUri_FromNativePath。
 fc8d4598ed319adf	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/module/lsp_module_metadata.c	823	CompileTool 解析会产生 COMPILE_TOOL 来源，但这里没有对应标签； 模块悬停因此把该来源显示为 external/unresolved。
 fd7e759438693fbc	S2	language_server	zr_vm_language_server/src/zr_vm_language_server/project/lsp_project.c	800	普通注释或字符串只要包含 native extern 也会命中，登记为 FFI 源并影响导航来源； 触发链为 project_register_source_record -> lsp_project_navigation.c 的 sourceKind 分流。
@@ -244,9 +243,9 @@ d65e80a69fbfe622	S2	language_server_extension	zr_vm_language_server_extension/sr
 2be28df7410c69a2	S2	language_server_extension	zr_vm_language_server_extension/src/richHover.ts	199	loadRenderModel 的非兼容性请求错误会使本次 Promise 拒绝；构造与定时器 以 void refresh 启动且无 catch，导致未处理拒绝并保留旧侧栏内容。
 e8036d7bb9305fce	S3	diagnostics-docs	zr_vm_language_server_extension/src/richHover.ts	501	普通 Hover 文档若有一行恰好提到 command:zr.richHover， 此行会作为“本扩展链接”整体删掉；注入链接前独立的 --- 分隔行反而被保留， 使旧服务端侧栏降级内容丢字或多出分隔线。
 d32e998df047e0ca	S2	language_server_extension	zr_vm_language_server_extension/src/selectedProjectSync.ts	17	client 已存在时，项目扫描失败或未分类通知错误会使本函数拒绝； 桌面选择事件以 void 调用，拒绝无人接收且服务端可能保留旧项目 URI。
-a3eb26c065049a72	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	665	文本正则没有排除块注释；注释内独占一行的 `module fake;` 会成为 当前文件树标题，尽管符号提供器与编译器不会把它当成模块声明。
-aa29c630dcbcb71b	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	682	"直接扫描未分词文本，`// import(""ghost"")` 和字符串里的 import 调用 也会生成可见的 Imports 节点；需改由语法服务或词法状态判定真实调用。"
-0517930be2a1d508	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	768	单段普通模块的同目录回退 URI 未检查文件是否存在；定义提供器 无结果且目标文件不存在时 openTextDocument 拒绝，命令不会回到原导入位置。
+a3eb26c065049a72	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	669	文本正则没有排除块注释；注释内独占一行的 `module fake;` 会成为 当前文件树标题，尽管符号提供器与编译器不会把它当成模块声明。
+aa29c630dcbcb71b	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	686	"直接扫描未分词文本，`// import(""ghost"")` 和字符串里的 import 调用 也会生成可见的 Imports 节点；需改由语法服务或词法状态判定真实调用。"
+0517930be2a1d508	S2	language_server_extension	zr_vm_language_server_extension/src/structure.ts	772	单段普通模块的同目录回退 URI 未检查文件是否存在；定义提供器 无结果且目标文件不存在时 openTextDocument 拒绝，命令不会回到原导入位置。
 ab68a6ee433763a8	S2	language_server_extension	zr_vm_language_server_extension/src/structure/builtinModules.ts	158	普通对象继承原型键；传入 `toString` 返回函数，传入 `__proto__` 返回对象原型，均不符合 BuiltinModuleSnapshot | undefined 契约。
 3ebde048326fb232	S2	language_server_extension	zr_vm_language_server_extension/src/virtualDocuments.ts	13	注册句柄注销时未释放此监听器；它仍持有 provider，重复注册会累积刷新回调。
 4df88212333c5264	S2	language_server_extension	zr_vm_language_server_extension/src/workspaceProjects.ts	461	桌面宿主中，用户在项目 A 的源码编辑器仍活动时手动选 B，选择事件触发 的结构视图/LSP 再调用此函数会选回 A，导致显式选择无法保持。
@@ -275,8 +274,8 @@ dc40334bc4ede796	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/mo
 f4c1039024db1a46	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	4759	触发条件为合法同域C API对正常Map<String,int>新增项，Pair的first新own槽进入Object_SetValue/HashSet_Add。字段名和输入先预热，Map及已有entries backing已正常构造；宿主分配器按sizeof(HashKeyValuePair)/HASH_PAIR拒绝新对象首字段的申请与FullGC重试两次，然后解除拒绝，让异常规范化申请成功。外层TryRun捕获MEMORY_ERROR、ResetThread后继续同一VM。Core临时ignored pin因longjmp越过本地unpin而滞留，TryRun仅恢复AOT根和GC域scope、ResetThread不清ignored registry，后续完整GC仍把未发布对象作为根。TODO: 建立字段写入异常与正常返回等价的unpin清理，并独立核解除临时根之后的字段owner释放职责。 后续字段初始化时已有Shared owner的滞留须另行选择准确分配序号验证，不从首字段失败推定已经复制该owner。 这是当前源码的条件性静态调用链；尚未运行容器故障注入复现。
 508e758942599a2d	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	4802	触发条件为合法同域C API把普通String交给无附加T约束的LinkedList.addFirst/addLast，新节点的value首own槽进入Object_SetValue/HashSet_Add。字段名和输入先预热，LinkedList已正常初始化first/last/count；宿主分配器按sizeof(HashKeyValuePair)/HASH_PAIR拒绝新对象首字段的申请与FullGC重试两次，然后解除拒绝，让异常规范化申请成功。外层TryRun捕获MEMORY_ERROR、ResetThread后继续同一VM。Core临时ignored pin因longjmp越过本地unpin而滞留，TryRun仅恢复AOT根和GC域scope、ResetThread不清ignored registry，后续完整GC仍把未发布对象作为根。TODO: 建立字段写入异常与正常返回等价的unpin清理，并独立核解除临时根之后的字段owner释放职责。 后续next/previous字段失败时已有Shared owner的滞留须另行选择准确分配序号验证。 这是当前源码的条件性静态调用链；尚未运行容器故障注入复现。
 0146876478043971	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	6659	合法同域C API对正常Map<String,int>新增项，会调用make_pair；若其first新own槽的HashPair首次申请及FullGC重试被选择性拒绝、随后异常规范化能成功，外层TryRun/ResetThread后，尚未接入entries的Pair仍遗留Core临时ignored根。TryRun、线程reset和正常GC不自动撤该登记。TODO: 配对清理新增字段写入异常的临时pin；Pair完整创建后storage_push的精确分配序号、已有Shared字段的清理以及追加后count更新的self/entries地址稳定性均须独立核查。已完成的更新/count/结果复制失败不提供事务回滚。
-95e84e0c1c2779a2	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	7919	SetFieldCString 是 void，分配或写入失败时可提前返回；此处仍报成功， Register 可在内建 array 缺少 getIterator 时返回 true。证据见 native_binding_dispatch.c 的 SetFieldCString 失败路径；需用故障注入覆盖。
-dbfd49b877b91a72	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	7969	void setter 不能反馈字段写失败。合法已初始化 global、ARRAY 原型未 ignored、ignored 表已满且无 getIterator 时， 若先拒绝 getter pin 的 ignore 扩容，允许中间闭包创建，再拒绝 setter pin 的扩容，适配与 Register 仍可 true 而字段缺失。 这是一条完整静态可达链，未运行故障注入；仅拒绝一次 setter 扩容不能替代该双阶段条件。
+95e84e0c1c2779a2	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	7942	SetFieldCString 是 void，分配或写入失败时可提前返回；此处仍报成功， Register 可在内建 array 缺少 getIterator 时返回 true。证据见 native_binding_dispatch.c 的 SetFieldCString 失败路径；需用故障注入覆盖。
+dbfd49b877b91a72	S2	lib_container	zr_vm_lib_container/src/zr_vm_lib_container/module.c	7992	void setter 不能反馈字段写失败。合法已初始化 global、ARRAY 原型未 ignored、ignored 表已满且无 getIterator 时， 若先拒绝 getter pin 的 ignore 扩容，允许中间闭包创建，再拒绝 setter pin 的扩容，适配与 Register 仍可 true 而字段缺失。 这是一条完整静态可达链，未运行故障注入；仅拒绝一次 setter 扩容不能替代该双阶段条件。
 208ab6d6f86dd42d	S2	lib_debug	zr_vm_lib_debug/src/zr_vm_lib_debug/debug.c	227	第 100 层及更深的 VM 帧会生成 >= 1000 的 scopeId，与动态变量句柄区间重叠。 ReadScopes 会返回该 ID，但 ReadVariables 把无匹配 handle 的高位 ID 拒绝，导致变量请求失败。 Core 的 GetStack 按链遍历帧且无 99 层上限；可在 100 层递归停点请求 scopes/variables 验证。
 45ff72822f6bb556	S2	lib_debug	zr_vm_lib_debug/src/zr_vm_lib_debug/debug.c	3247	深帧作用域 ID 与动态变量句柄区间重叠，保留既有同族问题。
 f5a652d1bc27ba83	S2	lib_debug	zr_vm_lib_debug/src/zr_vm_lib_debug/debug_internal.h	32	scope ID 用 frameId * 10 + kind 编码；第 100 帧起与本动态句柄区间 重叠。ReadScopes 仍发出该 ID，ReadVariables 在无动态句柄时直接拒绝， 合法深递归帧无法展开变量。证据：debug.c:zr_debug_scope_id、 debug_snapshot.c:ReadScopes/ReadVariables、core/debug.c:GetStack。
@@ -523,8 +522,8 @@ b674c6443f1e2e47	S2	library	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runt
 3a6c2b97703186a7	S1	memory-safety	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	298	float 转 int64 未检查 NaN、无穷和目标范围；越界 C 转换未定义， lowering_generic_conversion 可将运行时浮点输入导向此路径，需加边界回归。
 5e82bb9736241abd	S1	memory-safety	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	344	float 转 uint64 未检查 NaN、负数、无穷或上界；越界 C 转换未定义， 需和 core 的数值转换契约核对并加入边界测试。
 2e8fd45b6e077417	S1	memory-safety	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	527	signed ADD/SUB/MUL 溢出及 INT64_MIN 除/模 -1 触发 C 未定义行为， 当前仅检查除数为零；需明确语言溢出语义并以极值/UBSan 覆盖此生成退路。
-1a4ab89afeec9c71	S1	memory-safety	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	749	signed INT64_MIN 取负触发 C 有符号溢出，unsigned 高位值转 signed 后再取负也可能越界；需加入极值回归并统一解释器/生成器契约。
-1be810ff7115100d	S2	library	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	797	有 ZR_META_POW 时此处直接报 unsupported，而解释器 execution_dispatch.c 会调用该元方法；自定义 POW 在 AOT 下失败。需补同一脚本的 AOT/解释器对照测试。
+1a4ab89afeec9c71	S1	memory-safety	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	755	signed INT64_MIN 取负触发 C 有符号溢出，unsigned 高位值转 signed 后再取负也可能越界；需加入极值回归并统一解释器/生成器契约。
+1be810ff7115100d	S2	library	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_values.c	809	有 ZR_META_POW 时此处直接报 unsupported，而解释器 execution_dispatch.c 会调用该元方法；自定义 POW 在 AOT 下失败。需补同一脚本的 AOT/解释器对照测试。
 6d5d6891703add1c	S1	memory-safety	zr_vm_library/src/zr_vm_library/batch_protocol.c	8	两个 buffer 各自通过核心边界校验并不保证 Map 的输出槽足以容纳 input->elementSize 字节。若输入槽 8 字节、独立输出槽 1 字节且回调按 elementSize 写出（如 test_ssa_batch_vectorization 的 add_one），将越界写入。
 74e0828711a8816e	S2	library	zr_vm_library/src/zr_vm_library/builtin_module.c	80	UInt64 大于 INT64_MAX 时经 nativeInt64 转为 double，符号变负； 不同 Int64 如 2^53 与 2^53+1 也会折成同一 double，但上方精确相等 检查仍判不同，双向 compareTo/IComparer.compare 都返回 +1。
 61f48267ebf08dde	S2	allocation-failure	zr_vm_library/src/zr_vm_library/builtin_module.c	147	底层 void setter 可能因 pin 或字段名分配失败而不写值，本函数却 仍返回成功的包装对象；后续 equals/hashCode 读到的是对象本身。
@@ -532,8 +531,8 @@ b674c6443f1e2e47	S2	library	zr_vm_library/src/zr_vm_library/aot_runtime/aot_runt
 fd6f0ed462af1576	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding.c	759	未检查短写及 fclose 错误；例如目标文件系统写满时仍报告成功。
 053819e210f2fda6	S2	allocation-failure	zr_vm_library/src/zr_vm_library/native_binding/native_binding_call_binding.c	314	native_binding_make_callable_value 忽略此 false；签名分配失败时仍发布零身份 closure， 使直接调用可用而编译后 call binding 无法链接。
 82a0eeac4b9371e6	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding_call_binding.c	476	RemoveFromCache 后同一描述符再次导入会追加同身份 entry，旧 entry 未移除； 此处使可重载模块变为 AMBIGUOUS_TARGET，且没有填充 diagnostic.status。
-471bb788eb2dd57b	S1	memory-safety	zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c	556	这里保存原始栈地址，后续 CheckStackAndAnchor 可调用 Stack_GrowTo 移动栈； 回调报错后 cleanup 用旧地址恢复 stackTop，留下悬空栈指针。
-f7b55a15c2bb0404	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c	1454	Copy 可在克隆对象或取得所有权引用时失败并设置线程错误， 此处仍插入 pair 并增加数组长度；PushValue 随后返回 false，却留下部分写入。
+471bb788eb2dd57b	S1	memory-safety	zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c	569	这里保存原始栈地址，后续 CheckStackAndAnchor 可调用 Stack_GrowTo 移动栈； 回调报错后 cleanup 用旧地址恢复 stackTop，留下悬空栈指针。
+f7b55a15c2bb0404	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c	1459	Copy 可在克隆对象或取得所有权引用时失败并设置线程错误， 此处仍插入 pair 并增加数组长度；PushValue 随后返回 false，却留下部分写入。
 0354dbd390b2bdbb	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding_metadata.c	55	字段写入因固定对象或键创建失败可静默返回；make_module_info 仍导出 缺字段对象，反射读取该字段时会得到空值。见 dispatch.c 的 SetFieldCString。
 57acb29dd8a7aabd	S2	allocation-failure	zr_vm_library/src/zr_vm_library/native_binding/native_binding_metadata.c	68	SetString 分配失败会保持 fieldValue 未初始化，随后仍送入 SetFieldCString； 反射字段写入可读取未定义值。
 e8972dbc2b0827d6	S2	library	zr_vm_library/src/zr_vm_library/native_binding/native_binding_metadata.c	212	SetString 失败时 entryValue 未初始化，PushValue 可能读取未定义值； 返回布尔值不能覆盖这条字符串构造失败路径。
@@ -590,11 +589,11 @@ a84b62baad1fbe0d	S2	allocation-failure	zr_vm_parser/include/zr_vm_parser/semanti
 72a3f231b261e9dc	S2	allocation-failure	zr_vm_parser/include/zr_vm_parser/semantic_query.h	430	合法非空 export 的临时数组首次 Init 分配失败，后续 Push 会断言/空写而非正常 false；见 semantic_query_public_contract.c 的静态链，未注入 OOM。
 109e6cc561ef246c	S2	parser	zr_vm_parser/src/zr_vm_parser/artifact/artifact_metadata_projection.c	65	"此处仅凭非空 propertyName 计数；原生注册还要求访问模式非 NONE 且方法有效。 propertyName 非空、访问模式为 NONE 时，合法的零属性保留数被误拒、错误的一属性数被接受。 test_artifact_schema_metadata_graph.c 的 propertyName=""x"" 夹具保留默认 NONE； 后续应与 native_registry_add_methods 的属性发布条件对齐。"
 031367399834053d	S2	parser	zr_vm_parser/src/zr_vm_parser/artifact/artifact_metadata_projection.c	295	"此计数未应用native_registry_add_methods的有效name/callback和propertyReferenceAccess!=NONE条件；可接受的方法带propertyName但access=NONE时不会发布属性，本投影仍计1，可能误拒retainedPropertyCount=0。tests/parser/test_artifact_schema_metadata_graph.c中的propertyName=""x""输入具有非空名称而access=NONE的组合；本函数不核对发布条件。"
-d9e3bb57ec8986da	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	132	writer 选项中的 generic root 目标和参数原样进入生成 C 的注释行； 若文本含注释终止序列或换行，生成源码会被截断或注入额外文本。 用含这些字符的 manifestPreserveGenericRoots 调用 writer 并编译产物。
-5f01f3b500f5ef83	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	224	入口选项只要求 export target 非空，原样写入注释会被终止序列或换行截断。 用含异常字符的 manifestExportDeclarations 调用 writer 并编译生成 C。
-d2703020ac208a4e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	315	元数据导出行沿用未经注释文本转义的 declaration target；令牌校验不校验字符。 用相同异常 target 经过元数据发布路径核对生成 C 注释。
-c2be7b78c400268f	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1251	moduleName/inputHash 可由 writer 选项传入，此处未经注释文本转义。 含注释终止序列或换行会截断描述行并改变生成 C；CLI 的模块名也走此入口。 用带引号、换行及注释终止序列的模块名做生成/编译回归。
-3c0bf531322dfa07	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1579	"与上方描述行同源，原始引号或反斜杠会破坏 C 字符串；本文件的 backend_aot_write_c_string_literal 已有转义逻辑，却未用于这两个字段。 如 moduleName 为 a\""b，生成 C 的模块初始化器无法编译。"
+d9e3bb57ec8986da	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	133	writer 选项中的 generic root 目标和参数原样进入生成 C 的注释行； 若文本含注释终止序列或换行，生成源码会被截断或注入额外文本。 用含这些字符的 manifestPreserveGenericRoots 调用 writer 并编译产物。
+5f01f3b500f5ef83	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	225	入口选项只要求 export target 非空，原样写入注释会被终止序列或换行截断。 用含异常字符的 manifestExportDeclarations 调用 writer 并编译生成 C。
+d2703020ac208a4e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	316	元数据导出行沿用未经注释文本转义的 declaration target；令牌校验不校验字符。 用相同异常 target 经过元数据发布路径核对生成 C 注释。
+c2be7b78c400268f	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1244	moduleName/inputHash 可由 writer 选项传入，此处未经注释文本转义。 含注释终止序列或换行会截断描述行并改变生成 C；CLI 的模块名也走此入口。 用带引号、换行及注释终止序列的模块名做生成/编译回归。
+3c0bf531322dfa07	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_emitter.c	1571	"与上方描述行同源，原始引号或反斜杠会破坏 C 字符串；本文件的 backend_aot_write_c_string_literal 已有转义逻辑，却未用于这两个字段。 如 moduleName 为 a\""b，生成 C 的模块初始化器无法编译。"
 052c7ce961b54cfb	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_exports.c	4	递归 import 可扩容 runtime 的 records；PublishModuleExports 在回查前解引用 activeRecord，记录指针失效时此处生成的调用会触发悬空指针访问。
 65233215ada2db02	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_conversion.c	114	compile_expression.c 可把字符串或对象源转为 TO_BOOL；解释器支持字符串 真值、对象默认真及 ZR_META_TO_BOOL，现役 ConvertGenericToBool 对它们报错。
 996a46317387b1f9	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_conversion.c	140	字符串、对象或 null 可由显式 cast 编译为 TO_INT；解释器可调用 ZR_META_TO_INT 或返回默认 0，ConvertGenericToInt 对它们却报 unsupported。
@@ -608,27 +607,26 @@ fa199a2f1d9759bd	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot
 8655c2b2c4b1d177	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_logical.c	939	非相邻来源的字符串或对象落到 GenericPrimitiveLogicalNot 后报错； 解释器 LOGICAL_NOT 对字符串/对象有定义的真值结果。
 dd5bf298c9cea879	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_logical.c	965	非相邻来源的字符串或对象条件落到 GenericPrimitiveIsTruthy 后报错； 解释器 execution_is_truthy 支持空字符串与对象条件。
 062e20b95ab210ee	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	200	mixed ADD/SUB/MUL 最终执行 signed C 运算；转型后结果越界会触发 未定义行为，需与纯 i64 路径一起补极值与 UBSan 回归。
-bcafd881ed523674	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	257	仅检查零除；INT64_MIN / -1 或取模仍进入 C signed 运算，触发未定义行为。
-3dafe7c4da827bb2	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	668	INT64_MIN / -1 通过零除检查后进入 C 除法，触发未定义行为。
-e42d20a386dad70c	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	708	INT64_MIN % -1 通过零除检查后进入 C 取模，触发未定义行为。
-b92a30a6fa6eabe6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	929	ADD_STRING 的字符串值在这里落到 GenericNumericAdd，而 runtime 要求 两侧均为 number 并报错；解释器会拼接字符串，模板字符串编译器会发出此 opcode。
-c1cd099d2ece129c	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	931	泛型 ADD 的对象元方法也无法经数值退路执行；解释器有 ZR_META_ADD 分派，AOT 会以 unsupported generic numeric arithmetic 失败。
-5ddc0fa9470b754e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1008	对象的 ZR_META_SUB 在解释器可调用，此退路只接受 number，AOT 报错。
-2ab2bb5ff82eeec6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1084	对象的 ZR_META_MUL 在解释器可调用，此退路只接受 number，AOT 报错。
-0c399c1c90497515	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1160	对象的 ZR_META_DIV 在解释器可调用，此退路只接受 number，AOT 报错。
-891c100fea7389e7	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1221	对象的 ZR_META_MOD 在解释器可调用，此退路只接受 number，AOT 报错。
-58e315bab660cbf3	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1282	对象的 ZR_META_NEG 在解释器可调用，此退路只接受数值，AOT 报错。
+bcafd881ed523674	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	263	仅检查零除；INT64_MIN / -1 或取模仍进入 C signed 运算，触发未定义行为。
+e42d20a386dad70c	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	727	INT64_MIN % -1 通过零除检查后进入 C 取模，触发未定义行为。
+b92a30a6fa6eabe6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	941	ADD_STRING 的字符串值在这里落到 GenericNumericAdd，而 runtime 要求 两侧均为 number 并报错；解释器会拼接字符串，模板字符串编译器会发出此 opcode。
+c1cd099d2ece129c	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	943	泛型 ADD 的对象元方法也无法经数值退路执行；解释器有 ZR_META_ADD 分派，AOT 会以 unsupported generic numeric arithmetic 失败。
+5ddc0fa9470b754e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1020	对象的 ZR_META_SUB 在解释器可调用，此退路只接受 number，AOT 报错。
+2ab2bb5ff82eeec6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1096	对象的 ZR_META_MUL 在解释器可调用，此退路只接受 number，AOT 报错。
+0c399c1c90497515	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1172	对象的 ZR_META_DIV 在解释器可调用，此退路只接受 number，AOT 报错。
+891c100fea7389e7	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1233	对象的 ZR_META_MOD 在解释器可调用，此退路只接受 number，AOT 报错。
+58e315bab660cbf3	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_numeric_arithmetic.c	1294	对象的 ZR_META_NEG 在解释器可调用，此退路只接受数值，AOT 报错。
 d80b209f580b7639	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_generic_power.c	6	有 ZR_META_POW 的值可由 POW opcode 到达 GenericPower，但现役 runtime 对元方法一律报 unsupported；解释器会调用该元方法，AOT 结果不一致。
 2ba285e2c161976a	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	55	两个 unsigned 操作数可进入此 opcode；当前生成代码把两者转 signed 且把结果标为 INT64，与解释器的 UINT64 路径不一致。见 execution_dispatch.c 的 EXECUTE_ADD_INT_BODY；需以 UINT64_MAX 等输入做 AOT/解释器对照。
 c3631a4bf8648ab7	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	58	signed 输入相加越界时生成 C 直接执行 signed 加法，触发未定义行为。
-8f6dda0e182c1af2	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	103	unsigned 左值加 unsigned 常量在解释器返回 UINT64，而此处统一写 INT64； 常量展开又先转 signed，UINT64_MAX 等输入会产生实现相关结果。
-2bc88f1a63c340b6	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	105	signed 左值与常量相加越界时生成 C 直接执行 signed 加法。
-ab1ca3bf743e5c06	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	154	signed 左右值相减越界时生成 C 未检查溢出。
-a3e554ec575beb85	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	201	signed 左值减常量越界时生成 C 未检查溢出。
+8f6dda0e182c1af2	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	104	unsigned 左值加 unsigned 常量在解释器返回 UINT64，而此处统一写 INT64； 常量展开又先转 signed，UINT64_MAX 等输入会产生实现相关结果。
+2bc88f1a63c340b6	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	106	signed 左值与常量相加越界时生成 C 直接执行 signed 加法。
+ab1ca3bf743e5c06	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	156	signed 左右值相减越界时生成 C 未检查溢出。
+a3e554ec575beb85	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_lowering_legacy_int_arithmetic.c	204	signed 左值减常量越界时生成 C 未检查溢出。
 76aba25b4fd6dc1e	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_typed_f64_thunks.c	49	语言的 Infinity/NaN 字面量可进入 f64 常量池；%.17g 将其写成 inf/nan 标识符， 生成 C 在未定义这些标识符时编译失败，需使用合法的非有限值表达式。
-c160cddf119dcc4a	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_typed_f64_thunks.c	180	与前置声明共用形状优先级；一参常量模板的 %.17g 也会把 Infinity/NaN 写成未定义的 inf/nan。
+c160cddf119dcc4a	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_c_typed_f64_thunks.c	168	与前置声明共用形状优先级；一参常量模板的 %.17g 也会把 Infinity/NaN 写成未定义的 inf/nan。
 28517f71fb86e7b9	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_function_table.c	22	constantValueList 若含指向自身的函数值，本预扫描会无限递归并 最终栈溢出；展平阶段的去重到不了。test_aot_reachability.c 已使用 ZrCore_Value_InitAsRawObject 构造函数常量，换成 owner 后经 ZrCore_Closure_GetMetadataFunctionFromValue 可解析回自身；无子函数时 RebindConstantFunctionValuesToChildren 不会移除该自引用。
-5057837aa982c6d6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_llvm_module_prelude.c	332	"公开 options 的名称与哈希只做非空检查；含双引号时原样插入 LLVM c""...""， clang 拒绝等价 IR：a""b 原样失败，逐字节转义后通过。"
+5057837aa982c6d6	S2	parser	zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_llvm_module_prelude.c	334	"公开 options 的名称与哈希只做非空检查；含双引号时原样插入 LLVM c""...""， clang 拒绝等价 IR：a""b 原样失败，逐字节转义后通过。"
 868ea69fbebbe36a	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/compile_time/compile_time_binding_metadata.c	110	顶层变量 initializer 是 identifier 或无 member 的函数 primary 时，将 prefix=NULL 原样写入 path；导入侧用空字符串查询且 FindPath 跳过 NULL path，故函数别名无法查回。
 46ac35ffdb812b2a	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/compile_time/compile_time_declaration_patch_attributes.c	410	有效非空批次任一暂存 RawMallocWithType 失败只清理并返回 false、不设错误标志； class/struct/普通 enum 消费方会在发布 prototype 前返回；无错误标志时顶层继续，声明可能静默缺失；union 会补诊断。
 ac215c91dfe158fa	S2	parser	zr_vm_parser/src/zr_vm_parser/compiler/compile_time/compile_time_declaration_patch_attributes.c	412	declarationTransform 返回的 Patch 若仅存于原生 patchValues、没有其他 GC 根（字段 Object_SetValue 的临时 ignored pin 已解除）， 后续 declarationTransform 的 typed-init Object_New 首次 RawMalloc 失败进入 GcAndMalloc；仅当申请入口 gcMode==INCREMENTAL、isImmediateGcFlag==false、stopGcFlag==false，STW 成功且 full_inc 各阶段均未被 stop/迭代上限短路并完成至 sweep，分配重试成功且继续反序应用时，才会读到已回收 Patch/AttributeData；这是静态条件，未运行复现。
@@ -749,20 +747,20 @@ eab3d958279f8902	S2	allocation-failure	zr_vm_parser/src/zr_vm_parser/type_infere
 919a37b0c97adf97	S1	memory-safety	zr_vm_parser/src/zr_vm_parser/type_inference/type_inference_type_display_alias.h	11	泛型别名深复制的 nested Array_Init OOM 可达，后续 Array_Push 会断言或向空 head 写入。 入口：compiler.c:760 -> compiler_bindings.c:786/719/740；cast 经 type_inference.c:2887、type_inference_cast.c:38-39 到别名解析。 Copy 在 type_system.c:407 后只检查源 head/length (408-410) 并 Push:414；array.h:36-42,74,82-88；尚无 OOM 注入。
 c09c48c76dd016cd	S2	rust_binding	zr_vm_rust_binding/include/zr_vm_rust_binding.h	341	api.c 使用进程级 g_zr_rust_binding_last_error，两个线程交错调用会互相覆盖错误快照。
 803512fd02c2f156	S2	rust_binding	zr_vm_rust_binding/include/zr_vm_rust_binding.h	356	api.c 把项目名直接写入固定长度的 JSON 缓冲区；引号/反斜杠未转义，过长的项目名会截断清单内容。
-6f05076257e4c734	S2	rust_binding	zr_vm_rust_binding/include/zr_vm_rust_binding.h	621	当前句柄的 owner 不持有 VM global，若句柄逃逸到 session 释放之后，读取或释放会访问失效 global。
+6f05076257e4c734	S2	rust_binding	zr_vm_rust_binding/include/zr_vm_rust_binding.h	623	当前句柄的 owner 不持有 VM global，若句柄逃逸到 session 释放之后，读取或释放会访问失效 global。
 86a65eadb4afb3da	S2	rust_binding	zr_vm_rust_binding/rust/zr_vm_rust_binding/src/lib.rs	163	Unix Path 可包含非 UTF-8 字节；to_string_lossy 会替换它们，使 C 侧访问另一个路径。 下一步应以 Unix OsStr 原始字节与 Windows 原生路径约定分别核验，不能把 NUL 检查当作完整编码验证。
 6c57d30b4ad6d58a	S2	rust_binding	zr_vm_rust_binding/rust/zr_vm_rust_binding/src/native.rs	805	C 侧 owner 不保留 VM global，返回的 Value 可被保存到 session 释放之后，随后读或 Drop 会访问失效内存。
 5e82b1d6a9ab28cc	S1	concurrency	zr_vm_rust_binding/src/zr_vm_rust_binding/api.c	16	Rust check_status 紧跟失败调用读取此快照，但它是进程共享状态；并发调用可覆盖彼此的错误文案。
 6063a687ec1b0d50	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/api.c	486	projectName 直接进入固定长度 JSON 缓冲区；引号/反斜杠会破坏清单，长名称可被截断。
 03bc0848696df967	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	184	Rust self_value 返回无回调生命周期的 Value；保存到调用外后，global 释放时该句柄及 root 会悬空。
-e3b5af75b200d364	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	617	后续方法/元方法复制失败会先销毁已复制 callback 的 userData；AddType 返回失败后 Rust PendingCallbackUserData 仍认为未转移而再次释放。需在整体成功前保留调用方所有权。
-d4d1b13c0c6c3a5a	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1293	两次 realloc 若仅一侧失败，下面 free 已成功的新地址而 module 仍持旧地址； AddFunction 报错后模块可能悬空，后续 Free 再次释放。两数组必须分别提交或回滚。
-fdc48ccbd186ae41	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1328	types/typeStorage 任一 realloc 失败时，成功一侧被释放而旧模块指针未更新； AddType 失败后的 builder 继续使用或释放会访问悬空存储。
-3641d639397dccc4	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1544	分配失败时把模块数组中的单个 target 交给 free_constant_array，后者会 free(target)； 非首项为无效释放，首项也会令模块数组悬空。需以分配失败注入核验清理路径。
-e4b4f1eae3c8bb49	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1573	字符串复制失败时 free_type_hint_array 会 free 模块数组中的 target； target 并非单独 malloc 的数组，失败路径会使后续 builder/模块释放使用悬空数组。
-d0b0172bcbd65fc1	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1598	字符串复制失败时 free_module_link_array 会 free 模块数组中的单个 target； AddModuleLink 失败后 builder 仍持有已释放的 moduleLinks 数组。
-34b7655a64905347	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1621	name/returnTypeName/documentation 复制失败时仅释放参数表，已成功复制的文本未释放。
-9d2de1631d73d503	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1673	文本复制失败时先释放 target->parameters/genericParameters，再由 copy_method_array 的清理路径按 target 字段再次释放，触发重复释放。
-47a5c19c706e9138	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1727	文本复制失败时先释放 target->parameters/genericParameters，再由 copy_meta_method_array 的清理路径按 target 字段再次释放，触发重复释放。
-eeebd91d5aa14cfb	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1924	字符串复制失败时 free_enum_member_array 会 free 类型 storage 数组中的单个 target； 随后的 free_type_storage 再读该数组，存在重复释放和悬空访问。
-c2639dcd704793d6	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1952	嵌套数组复制中途失败时 target 对应 count 尚为 0，free_type_storage 无法释放已复制的子项； implementsTypeNames/enumMembers 的 count 也只在全量成功后设置，失败路径泄漏已复制的文本。
+e3b5af75b200d364	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	619	后续方法/元方法复制失败会先销毁已复制 callback 的 userData；AddType 返回失败后 Rust PendingCallbackUserData 仍认为未转移而再次释放。需在整体成功前保留调用方所有权。
+d4d1b13c0c6c3a5a	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1299	两次 realloc 若仅一侧失败，下面 free 已成功的新地址而 module 仍持旧地址； AddFunction 报错后模块可能悬空，后续 Free 再次释放。两数组必须分别提交或回滚。
+fdc48ccbd186ae41	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1334	types/typeStorage 任一 realloc 失败时，成功一侧被释放而旧模块指针未更新； AddType 失败后的 builder 继续使用或释放会访问悬空存储。
+3641d639397dccc4	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1550	分配失败时把模块数组中的单个 target 交给 free_constant_array，后者会 free(target)； 非首项为无效释放，首项也会令模块数组悬空。需以分配失败注入核验清理路径。
+e4b4f1eae3c8bb49	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1579	字符串复制失败时 free_type_hint_array 会 free 模块数组中的 target； target 并非单独 malloc 的数组，失败路径会使后续 builder/模块释放使用悬空数组。
+d0b0172bcbd65fc1	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1604	字符串复制失败时 free_module_link_array 会 free 模块数组中的单个 target； AddModuleLink 失败后 builder 仍持有已释放的 moduleLinks 数组。
+34b7655a64905347	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1627	name/returnTypeName/documentation 复制失败时仅释放参数表，已成功复制的文本未释放。
+9d2de1631d73d503	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1679	文本复制失败时先释放 target->parameters/genericParameters，再由 copy_method_array 的清理路径按 target 字段再次释放，触发重复释放。
+47a5c19c706e9138	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1733	文本复制失败时先释放 target->parameters/genericParameters，再由 copy_meta_method_array 的清理路径按 target 字段再次释放，触发重复释放。
+eeebd91d5aa14cfb	S1	memory-safety	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1930	字符串复制失败时 free_enum_member_array 会 free 类型 storage 数组中的单个 target； 随后的 free_type_storage 再读该数组，存在重复释放和悬空访问。
+c2639dcd704793d6	S2	rust_binding	zr_vm_rust_binding/src/zr_vm_rust_binding/native.c	1958	嵌套数组复制中途失败时 target 对应 count 尚为 0，free_type_storage 无法释放已复制的子项； implementsTypeNames/enumMembers 的 count 也只在全量成功后设置，失败路径泄漏已复制的文本。
