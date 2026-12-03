@@ -1236,7 +1236,8 @@ void ZrCore_RawObject_MarkAsPermanent(SZrState *state, SZrRawObject *object) {
             collector->permanentRootRegistryComplete = ZR_FALSE;
         } else {
             TZrSize capacity = collector->permanentRootCapacity ? collector->permanentRootCapacity * 2u : 256u;
-            SZrRawObject **roots = (SZrRawObject **)realloc(collector->permanentRoots, capacity * sizeof(*roots));
+            SZrRawObject **roots = ZrCore_Memory_Allocate(global, collector->permanentRoots,
+                    collector->permanentRootCapacity * sizeof(*roots), capacity * sizeof(*roots), ZR_MEMORY_NATIVE_TYPE_ARRAY);
             if (roots == ZR_NULL) collector->permanentRootRegistryComplete = ZR_FALSE;
             else { collector->permanentRoots = roots; collector->permanentRootCapacity = capacity; }
         }
