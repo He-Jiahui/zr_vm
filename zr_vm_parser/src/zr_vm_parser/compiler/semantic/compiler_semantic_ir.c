@@ -16,10 +16,93 @@ SZrCompilerSemanticIrSlot *compiler_semantic_ir_find_slot(
                 (SZrCompilerSemanticIrSlot *)ZrCore_Array_Get(
                         &cs->preSemanticIrSlots, index - 1U);
         if (slot != ZR_NULL && slot->stackSlot == stackSlot) {
-            return slot;
+            /* A record without a place marks the slot as forgotten: it hides
+             * every older occupant and reads like a never-recorded slot. */
+            return slot->placeId != ZR_PLACE_ID_INVALID ? slot : ZR_NULL;
         }
     }
     return ZR_NULL;
+}
+
+static TZrBool compiler_semantic_ir_slot_is_forgotten(
+        const SZrCompilerState *cs,
+        TZrUInt32 stackSlot) {
+    for (TZrSize index = cs->preSemanticIrSlots.length; index > 0U; index--) {
+        const SZrCompilerSemanticIrSlot *slot =
+                (const SZrCompilerSemanticIrSlot *)ZrCore_Array_Get(
+                        (SZrArray *)&cs->preSemanticIrSlots, index - 1U);
+        if (slot != ZR_NULL && slot->stackSlot == stackSlot) {
+            return (TZrBool)(slot->placeId == ZR_PLACE_ID_INVALID);
+        }
+    }
+    return ZR_FALSE;
+}
+
+static void compiler_semantic_ir_push_forgotten_slot(
+        SZrCompilerState *cs,
+        TZrUInt32 stackSlot) {
+    SZrCompilerSemanticIrSlot slot;
+
+    memset(&slot, 0, sizeof(slot));
+    slot.stackSlot = stackSlot;
+    slot.placeId = ZR_PLACE_ID_INVALID;
+    slot.valueId = ZR_VALUE_ID_INVALID;
+    slot.typeId = ZR_SEMANTIC_ID_INVALID;
+    slot.symbolId = ZR_SEMANTIC_ID_INVALID;
+    slot.loanId = ZR_SEMANTIC_LOAN_ID_INVALID;
+    slot.regionId = ZR_SEMANTIC_REGION_ID_INVALID;
+    ZrCore_Array_Push(cs->state, &cs->preSemanticIrSlots, &slot);
+}
+
+void compiler_semantic_ir_forget_unrecorded_result(
+        SZrCompilerState *cs,
+        TZrUInt32 resultSlot,
+        const SZrInferredType *resultType) {
+    const SZrCompilerSemanticIrSlot *existing;
+    const SZrParserPlace *place;
+    const SZrCanonicalTypeNode *type;
+
+    if (cs == ZR_NULL || !cs->preSemanticIrInitialized ||
+        cs->preSemanticIrCfgTerminated || resultSlot == ZR_PARSER_SLOT_NONE) {
+        return;
+    }
+    /* The declaration, not the last value written, types a live named local. */
+    for (TZrSize index = cs->localVars.length; index > 0U; index--) {
+        const SZrFunctionLocalVariable *local =
+                (const SZrFunctionLocalVariable *)ZrCore_Array_Get(
+                        &cs->localVars, index - 1U);
+        if (local != ZR_NULL && local->stackSlot == resultSlot &&
+            local->name != ZR_NULL && local->offsetDead == 0) {
+            return;
+        }
+    }
+    existing = compiler_semantic_ir_find_slot(cs, resultSlot);
+    if (existing == ZR_NULL) {
+        /* Mark a fresh slot too: a later copy out of it must be able to tell an
+         * unrecorded call result from an expression that never had a record. */
+        if (!compiler_semantic_ir_slot_is_forgotten(cs, resultSlot)) {
+            compiler_semantic_ir_push_forgotten_slot(cs, resultSlot);
+        }
+        return;
+    }
+    /* A temporary still awaiting its first value is a reserved merge place and
+     * has no stale type or symbol to leak. */
+    place = ZrParser_PlaceGraph_Get(&cs->preSemanticIr.places, existing->placeId);
+    if (place != ZR_NULL && place->base.kind == ZR_PARSER_PLACE_BASE_TEMPORARY &&
+        existing->valueId == ZR_VALUE_ID_INVALID) {
+        return;
+    }
+    /* Keep a record whose primitive type is also the proven result type. */
+    type = ZrParser_CanonicalType_Find(cs->semanticContext, existing->typeId);
+    if (resultType != ZR_NULL && type != ZR_NULL &&
+        type->kind == ZR_CANONICAL_TYPE_PRIMITIVE &&
+        type->data.primitive.valueType == resultType->baseType &&
+        resultType->ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
+        resultType->referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
+        !resultType->isNullable) {
+        return;
+    }
+    compiler_semantic_ir_push_forgotten_slot(cs, resultSlot);
 }
 
 static TZrValueId compiler_semantic_ir_value_for_place(
@@ -2263,6 +2346,21 @@ TZrBool compiler_semantic_ir_transfer_expression_result(
     }
     source = compiler_semantic_ir_find_slot(cs, sourceSlot);
     if (source == ZR_NULL || source->valueId == ZR_VALUE_ID_INVALID) {
+        /* Copying an unrecorded call result also replaces the destination's
+         * previous temporary. Places still awaiting a value are untouched. */
+        if (source == ZR_NULL && cs->preSemanticIrInitialized &&
+            compiler_semantic_ir_slot_is_forgotten(cs, sourceSlot)) {
+            destination = compiler_semantic_ir_find_slot(cs, destinationSlot);
+            destinationPlace = destination != ZR_NULL &&
+                            destination->valueId != ZR_VALUE_ID_INVALID
+                    ? ZrParser_PlaceGraph_Get(
+                              &cs->preSemanticIr.places, destination->placeId)
+                    : ZR_NULL;
+            if (destinationPlace != ZR_NULL &&
+                destinationPlace->base.kind == ZR_PARSER_PLACE_BASE_TEMPORARY) {
+                compiler_semantic_ir_push_forgotten_slot(cs, destinationSlot);
+            }
+        }
         return ZR_TRUE;
     }
     valueId = source->valueId;

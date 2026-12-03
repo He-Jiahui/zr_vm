@@ -53,11 +53,11 @@ struct SZrGlobalState;
  */
 typedef enum EZrVmThreadSchedulerExecutionPolicy {
     /**
-     * worker 附着 caller 的 GcDomain；新 scheduler 构造时固定该执行后端。
+     * 实验性且不安全，须显式选择。worker 附着 caller 的 GcDomain；新 scheduler 构造时固定该执行后端。
      */
     ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN = 0,
     /**
-     * worker 建立独立 GlobalState/GcDomain，捕获与结果须遵守跨域复制预算。
+     * 默认策略。worker 建立独立 GlobalState/GcDomain，捕获与结果须遵守跨域复制预算。
      */
     ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN = 1
 } EZrVmThreadSchedulerExecutionPolicy;

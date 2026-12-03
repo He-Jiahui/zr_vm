@@ -10,11 +10,11 @@ fn summarizeCallbackImpl(value: float) {
 }
 
 // 汇合三个导入模块，并让原生 math 回调脚本函数后通过名称再次调用本模块导出。
-fn runCallbacksImpl(lin, signal, tensor) {
+fn runCallbacksImpl(lin: object, signal: object, tensor: object) {
     var vectorInfo = lin.projectVectors(2.0);
     var signalInfo = signal.mixSignal(5.0);
     var tensorInfo = tensor.runTensorPass();
-    var callbackValue = math.invokeCallback(scaleValue, vectorInfo.dot);
+    var callbackValue = math.invokeCallback(scaleValue, <float>vectorInfo.dot);
     var exportedValue = system.vm.callModuleExport("callbacks", "summarizeCallback", [callbackValue]);
     var modules = system.vm.loadedModules();
     var state = system.vm.state();
