@@ -15,6 +15,15 @@ pub type TZrUInt64 = u64;
 pub type TZrFloat64 = f64;
 pub type TZrPtr = *mut c_void;
 
+pub type HostAllocator = unsafe extern "C" fn(TZrPtr, TZrPtr, usize, usize, i64) -> TZrPtr;
+#[repr(C)]
+pub struct ZrRustBindingRuntimeOptionsEx {
+    pub structSize: usize,
+    pub runtime: ZrRustBindingRuntimeOptions,
+    pub allocator: Option<HostAllocator>,
+    pub allocatorContext: TZrPtr,
+}
+
 mod execution_budget;
 mod native;
 mod project_session_checkpoint;
@@ -155,6 +164,14 @@ pub struct ZrRustBindingValue {
 extern "C" {
     pub fn ZrRustBinding_GetLastErrorInfo(outErrorInfo: *mut ZrRustBindingErrorInfo);
 
+    pub fn ZrRustBinding_Runtime_NewBareEx(
+        options: *const ZrRustBindingRuntimeOptionsEx,
+        outRuntime: *mut *mut ZrRustBindingRuntime,
+    ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_Runtime_NewStandardEx(
+        options: *const ZrRustBindingRuntimeOptionsEx,
+        outRuntime: *mut *mut ZrRustBindingRuntime,
+    ) -> ZrRustBindingStatus;
     pub fn ZrRustBinding_Runtime_NewBare(
         options: *const ZrRustBindingRuntimeOptions,
         outRuntime: *mut *mut ZrRustBindingRuntime,

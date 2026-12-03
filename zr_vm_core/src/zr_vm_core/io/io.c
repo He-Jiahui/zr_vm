@@ -2384,7 +2384,7 @@ TZrSize ZrCore_Io_Read(SZrIo *io, TZrBytePtr buffer, TZrSize size) {
     return requestedSize;
 }
 
-static void io_read_source(SZrIo *io, SZrIoSource *source) {
+static void io_read_source(SZrIo *io, SZrIoSource *source, TZrBool reportFormatError) {
     ZrCore_Io_Read(io, (TZrBytePtr)source->signature, sizeof(source->signature));
     ZR_IO_READ_NATIVE_TYPE(io, source->versionMajor, TZrUInt32);
     ZR_IO_READ_NATIVE_TYPE(io, source->versionMinor, TZrUInt32);
@@ -2401,7 +2401,7 @@ static void io_read_source(SZrIo *io, SZrIoSource *source) {
         memcmp(source->signature, ZR_IO_SOURCE_SIGNATURE, sizeof(source->signature)) == 0 &&
         source->versionMajor == ZR_VM_MAJOR_VERSION && source->versionMinor == ZR_VM_MINOR_VERSION &&
         source->versionPatch < ZR_IO_SOURCE_PATCH_MIN_SUPPORTED) {
-        ZrCore_Log_Error(io->state,
+        if (reportFormatError) ZrCore_Log_Error(io->state,
                 "unsupported .zro format patch %u (minimum %u): recompile from source for the current value/stack ABI\n",
                 (unsigned)source->versionPatch, (unsigned)ZR_IO_SOURCE_PATCH_MIN_SUPPORTED);
         io->hasReadError = ZR_TRUE;
@@ -2432,7 +2432,7 @@ static void io_read_source(SZrIo *io, SZrIoSource *source) {
 
 /* Copy streaming input once so all subsequent count checks can use exact
  * remaining bytes. An endless input callback is bounded by the same limit. */
-SZrIoSource *ZrCore_Io_ReadSourceNew(SZrIo *io) {
+static SZrIoSource *io_read_source_new(SZrIo *io, TZrBool reportFormatError) {
     SZrGlobalState *global;
     SZrIo bounded;
     SZrIoSource *source = ZR_NULL;
@@ -2475,7 +2475,7 @@ SZrIoSource *ZrCore_Io_ReadSourceNew(SZrIo *io) {
             bounded.boundedBinaryInput = ZR_TRUE;
             bounded.allocationBudgetRemaining = ZR_IO_MAX_DECODE_BYTES;
             bounded.decodeDepth = 0;
-            io_read_source(&bounded, source);
+            io_read_source(&bounded, source, reportFormatError);
             io->sourceVersionPatch = bounded.sourceVersionPatch;
             io->allocationBudgetRemaining = bounded.allocationBudgetRemaining;
             io->hasReadError = (TZrBool)(bounded.hasReadError || bounded.remained != 0);
@@ -2491,6 +2491,14 @@ SZrIoSource *ZrCore_Io_ReadSourceNew(SZrIo *io) {
         return ZR_NULL;
     }
     return source;
+}
+
+SZrIoSource *ZrCore_Io_ReadSourceNew(SZrIo *io) {
+    return io_read_source_new(io, ZR_TRUE);
+}
+
+SZrIoSource *ZrCore_Io_TryReadCachedSource(SZrIo *io) {
+    return io_read_source_new(io, ZR_FALSE);
 }
 
 /* 兼容由全局加载器填充的路径：此函数拥有游标与 close，返回源树由调用方持有。 */

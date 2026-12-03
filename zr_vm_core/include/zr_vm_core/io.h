@@ -706,6 +706,8 @@ ZR_CORE_API TZrSize ZrCore_Io_Read(SZrIo *io, TZrBytePtr buffer, TZrSize size);
 /** @pre io 已初始化，且 io->state、state->global 和 io->read 有效。 */
 /** @note 输入头必须匹配本机字节序和 .zro 声明宽度；格式头错误、短读或源树解析错误返回空指针，失败源树由实现回收。 */
 ZR_CORE_API SZrIoSource *ZrCore_Io_ReadSourceNew(SZrIo *io);
+/** Same validation and ownership as ReadSourceNew, but an obsolete header is a silent cache miss. */
+ZR_CORE_API SZrIoSource *ZrCore_Io_TryReadCachedSource(SZrIo *io);
 
 /** @brief 递归回收源树的原生数组；源树中的 GC 字符串和值不由此接口释放。 */
 ZR_CORE_API void ZrCore_Io_ReadSourceFree(struct SZrGlobalState *global, SZrIoSource *source);
