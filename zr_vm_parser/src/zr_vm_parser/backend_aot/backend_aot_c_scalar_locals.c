@@ -2507,11 +2507,12 @@ static void backend_aot_c_scalar_locals_clear_captured_slots(
 
 static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
                                                    TZrUInt32 slotCount,
-                                                   const SZrFunction *function) {
+                                                   const SZrAotExecIrFunction *functionIr) {
+    const SZrFunction *function = functionIr->function;
     /* ExecIR has no edges from a faulting instruction to catch or finally. A
      * handler would read a frame slot whose write a scalar local made redundant,
      * so a function with handlers keeps every value in its frame slot. */
-    if (function != ZR_NULL && function->exceptionHandlerCount > 0) {
+    if (functionIr->genericDivisionMayReturnNull || (function != ZR_NULL && function->exceptionHandlerCount > 0)) {
         return;
     }
     backend_aot_c_scalar_locals_record_typed_locals(slotKinds, slotCount, function);
@@ -3465,7 +3466,7 @@ static TZrBool backend_aot_c_scalar_locals_compute_block_entry_state(
     }
 
     /* 声明候选类型来自静态事实，到达写入仍须沿可达 CFG 边取交集。 */
-    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, function);
+    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, functionIr);
     backend_aot_c_scalar_locals_mark_reachable_blocks(functionIr, reachableBlocks);
     for (blockIndex = 1u; blockIndex < functionIr->basicBlockCount; blockIndex++) {
         if (reachableBlocks[blockIndex]) {
@@ -3655,7 +3656,7 @@ TZrBool backend_aot_c_scalar_locals_instruction_writes_primitive(
     TZrBool result;
 
     if (functionIr == ZR_NULL || functionIr->function == ZR_NULL ||
-        functionIr->function->exceptionHandlerCount > 0) {
+        functionIr->genericDivisionMayReturnNull || functionIr->function->exceptionHandlerCount > 0) {
         return ZR_FALSE;
     }
     function = functionIr->function;
@@ -3675,7 +3676,7 @@ TZrBool backend_aot_c_scalar_locals_instruction_writes_primitive(
     }
 
     backend_aot_c_scalar_locals_record_all(
-            declaredKinds, slotCount, function);
+            declaredKinds, slotCount, functionIr);
     for (TZrUInt32 sourceSlot = 0u; sourceSlot < slotCount; sourceSlot++) {
         if (backend_aot_c_scalar_locals_has_bool_slot(functionIr, sourceSlot) &&
             backend_aot_c_scalar_locals_bool_written_before(
@@ -3768,7 +3769,7 @@ void backend_aot_write_c_scalar_locals(FILE *file, const SZrAotExecIrFunction *f
         return;
     }
 
-    backend_aot_c_scalar_locals_record_all(slotKinds, slotCount, function);
+    backend_aot_c_scalar_locals_record_all(slotKinds, slotCount, functionIr);
 
     if (backend_aot_c_scalar_locals_has_any(slotKinds, slotCount)) {
         fprintf(file, "    /* zr_aot_scalar_locals_begin */\n");
@@ -3806,7 +3807,7 @@ static TZrBool backend_aot_c_scalar_locals_has_slot_kind(const SZrAotExecIrFunct
         return ZR_FALSE;
     }
 
-    backend_aot_c_scalar_locals_record_all(slotKinds, slotCount, function);
+    backend_aot_c_scalar_locals_record_all(slotKinds, slotCount, functionIr);
     kind = slotKinds[slot];
     free(slotKinds);
 
@@ -4040,7 +4041,7 @@ static TZrBool backend_aot_c_scalar_locals_kind_written_before(const SZrAotExecI
 
     if (functionIr == ZR_NULL ||
         functionIr->function == ZR_NULL ||
-        functionIr->function->exceptionHandlerCount > 0 ||
+        functionIr->genericDivisionMayReturnNull || functionIr->function->exceptionHandlerCount > 0 ||
         !backend_aot_c_scalar_locals_slot_is_valid(slot)) {
         return ZR_FALSE;
     }
@@ -4064,7 +4065,7 @@ static TZrBool backend_aot_c_scalar_locals_kind_written_before(const SZrAotExecI
         return ZR_FALSE;
     }
 
-    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, function);
+    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, functionIr);
     result = backend_aot_c_scalar_locals_compute_block_entry_state(
             functionIr,
             function,
@@ -4138,7 +4139,7 @@ TZrBool backend_aot_c_scalar_locals_bool_value_written_before(const SZrAotExecIr
         return ZR_FALSE;
     }
 
-    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, function);
+    backend_aot_c_scalar_locals_record_all(declaredKinds, slotCount, functionIr);
     result = backend_aot_c_scalar_locals_compute_block_entry_state(
             functionIr,
             function,

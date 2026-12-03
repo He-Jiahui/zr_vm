@@ -682,6 +682,51 @@ static TZrUInt32 backend_aot_exec_ir_find_parent_function_index(SZrState *state,
     return ZR_AOT_INVALID_FUNCTION_INDEX;
 }
 
+/* Generic DIV can produce null. Keep values boxed unless a straight-line
+ * constant expression proves every denominator nonzero. Only definite signs
+ * of floats are combined: integer overflow and mixed coercions are not proofs. */
+static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) {
+    const SZrFunction *fn = ir->function;
+    TZrUInt32 last = 0;
+    for (TZrUInt32 i = 0; i < fn->instructionsLength; ++i) {
+        if (fn->instructionsList[i].instruction.operationCode == ZR_INSTRUCTION_ENUM(DIV)) last = i + 1u;
+    }
+    if (!last) return ZR_FALSE;
+    if (ir->basicBlockCount != 1u) return ZR_TRUE;
+    /* 0 unknown, 1/2 positive/negative float, 3 known nonzero integer. */
+    unsigned char known[256] = {0};
+    for (TZrUInt32 i = 0; i < last; ++i) {
+        const TZrInstruction *ins = &fn->instructionsList[i];
+        TZrUInt32 d = ins->instruction.operandExtra, a = ins->instruction.operand.operand1[0],
+                  b = ins->instruction.operand.operand1[1];
+        if (d >= sizeof(known)) return ZR_TRUE;
+        switch (ins->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(GET_CONSTANT): {
+            TZrUInt32 k = ins->instruction.operand.operand2[0];
+            if (!fn->constantValueList || k >= fn->constantValueLength) return ZR_TRUE;
+            const SZrTypeValue *v = &fn->constantValueList[k];
+            known[d] = ZR_VALUE_IS_TYPE_FLOAT(v->type) ? (v->value.nativeObject.nativeDouble > 0 ? 1 : v->value.nativeObject.nativeDouble < 0 ? 2 : 0) :
+                       ZR_VALUE_IS_TYPE_SIGNED_INT(v->type) ? (v->value.nativeObject.nativeInt64 != 0 ? 3 : 0) :
+                       ZR_VALUE_IS_TYPE_UNSIGNED_INT(v->type) && v->value.nativeObject.nativeUInt64 != 0 ? 3 : 0;
+            break;
+        }
+        case ZR_INSTRUCTION_ENUM(GET_STACK): case ZR_INSTRUCTION_ENUM(SET_STACK):
+            a = ins->instruction.operand.operand2[0];
+            known[d] = a < sizeof(known) ? known[a] : 0;
+            break;
+        case ZR_INSTRUCTION_ENUM(ADD):
+            known[d] = a < sizeof(known) && b < sizeof(known) && known[a] == known[b] && known[a] < 3 ? known[a] : 0;
+            break;
+        case ZR_INSTRUCTION_ENUM(DIV):
+            if (b >= sizeof(known) || !known[b]) return ZR_TRUE;
+            known[d] = 0;
+            break;
+        default: return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool backend_aot_exec_ir_build_function(SZrState *state,
                                                   const SZrAotFunctionTable *functionTable,
                                                   const SZrFunction *metadataEntryFunction,
@@ -727,6 +772,8 @@ static TZrBool backend_aot_exec_ir_build_function(SZrState *state,
                 state, entry->function, outFunction, &instructionToBlockIndex)) {
         return ZR_FALSE;
     }
+
+    outFunction->genericDivisionMayReturnNull = generic_division_may_return_null(outFunction);
 
     /* 每条 SemIR 保留其原执行指令索引和调试跨度；只有有效执行指令索引
      * 才能归入 CFG 块，运行时契约则按语义 opcode 汇总。 */
