@@ -1,3 +1,4 @@
+#include "aot_c_typed_fast_path_check.h"
 /* i64 typed 调用烟测：检查零至双参数函数的 thunk 声明、直接调用、栈槽同步消除及 full AOT 运行结果。 */
 #include "unity.h"
 
@@ -50,14 +51,8 @@ void tearDown(void) {}
 static void assert_generated_i64_full_aot_direct_call(const char *generatedCText, const char *fullAotMarkerNeedle) {
     TEST_ASSERT_NOT_NULL(generatedCText);
     TEST_ASSERT_NOT_NULL(fullAotMarkerNeedle);
-    const char *fast = strstr(generatedCText, fullAotMarkerNeedle);
-    TEST_ASSERT_NOT_NULL(fast);
-    const char *end = strchr(fast, '}');
-    TEST_ASSERT_NOT_NULL(end);
-    const char *sync = strstr(fast, "ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame,");
-    /* The native handler branch may sync its boxed return. The full-AOT
-     * thunk itself must still return directly into its scalar destination. */
-    TEST_ASSERT_TRUE(sync == NULL || end < sync);
+    assert_no_sync_in_typed_fast_path(generatedCText, fullAotMarkerNeedle,
+                                       "ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame,");
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CanUseTypedDirectCall(state, &frame,"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_DeoptTypedDirectCall(state,"));
 }
