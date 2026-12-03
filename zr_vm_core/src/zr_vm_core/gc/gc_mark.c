@@ -665,7 +665,7 @@ void ZrGarbageCollectorReallyMarkObject(SZrState *state, SZrRawObject *object) {
             SZrClosureValue *closureValue = ZR_CAST_VM_CLOSURE_VALUE(state, object);
 
             if (ZrCore_ClosureValue_IsClosed(closureValue)) {
-                garbage_collector_minor_record_rewrite(global->garbageCollector, object);
+                garbage_collector_minor_record_rewrite(global, object);
                 ZR_GC_SET_REFERENCED(object);
             } else {
                 garbage_collector_link_to_gray_list(object, &global->garbageCollector->waitToScanObjectList);
@@ -674,7 +674,7 @@ void ZrGarbageCollectorReallyMarkObject(SZrState *state, SZrRawObject *object) {
             break;
         }
         case ZR_RAW_OBJECT_TYPE_NATIVE_DATA: {
-            garbage_collector_minor_record_rewrite(global->garbageCollector, object);
+            garbage_collector_minor_record_rewrite(global, object);
             struct SZrNativeData *nativeData = ZR_CAST(struct SZrNativeData *, object);
 
             ZR_GC_SET_REFERENCED(object);
@@ -707,7 +707,7 @@ static TZrSize garbage_collector_scan_object(SZrState *state, SZrRawObject *obje
         return 0;
     }
 
-    garbage_collector_minor_record_rewrite(state->global->garbageCollector, object);
+    garbage_collector_minor_record_rewrite(state->global, object);
     ZrCore_Profile_RecordMemoryFromState(
             state,
             ZR_PROFILE_MEMORY_SCAN_BYTES,
@@ -1414,7 +1414,7 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
         return;
     }
     TZrBool exclusive = ZrCore_GcDomain_TryExclusiveMutation(state->gcDomain);
-    if (exclusive && valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
+    if (exclusive && !global->garbageCollector->concurrentMajorActive && valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
         !(garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) &&
         ((!ZrCore_GarbageCollector_IsInvariant(global) && !ZrCore_GarbageCollector_IsSweeping(global)) ||
          !garbage_collector_object_is_barrier_source_live(object) || !ZrCore_RawObject_IsMarkInited(valueObject))) {
