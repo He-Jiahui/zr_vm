@@ -682,6 +682,73 @@ static TZrUInt32 backend_aot_exec_ir_find_parent_function_index(SZrState *state,
     return ZR_AOT_INVALID_FUNCTION_INDEX;
 }
 
+/* A generic floating DIV can produce null. A scalar result is valid only if
+ * the divisor cannot be zero. Unknown instructions or control flow keep the
+ * whole function boxed, including later copies and consumers of the result. */
+typedef enum {
+    DIVISOR_UNKNOWN, DIVISOR_POS_FLOAT, DIVISOR_NEG_FLOAT,
+    DIVISOR_NONZERO_INT, DIVISOR_SMALL_POS_INT
+} EZrDivisorFact;
+
+static EZrDivisorFact constant_divisor_fact(const SZrTypeValue *value) {
+    if (ZR_VALUE_IS_TYPE_FLOAT(value->type)) {
+        if (value->value.nativeObject.nativeDouble > 0.0) return DIVISOR_POS_FLOAT;
+        if (value->value.nativeObject.nativeDouble < 0.0) return DIVISOR_NEG_FLOAT;
+    } else if (ZR_VALUE_IS_TYPE_SIGNED_INT(value->type)) {
+        const TZrInt64 n = value->value.nativeObject.nativeInt64;
+        if (n > 0 && n <= INT32_MAX) return DIVISOR_SMALL_POS_INT;
+        if (n != 0) return DIVISOR_NONZERO_INT;
+    } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(value->type) && value->value.nativeObject.nativeUInt64 != 0) {
+        return DIVISOR_NONZERO_INT;
+    }
+    return DIVISOR_UNKNOWN;
+}
+
+static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) {
+    const SZrFunction *fn = ir->function;
+    TZrUInt32 last = 0;
+    for (TZrUInt32 i = 0; i < fn->instructionsLength; ++i) {
+        if (fn->instructionsList[i].instruction.operationCode == ZR_INSTRUCTION_ENUM(DIV)) last = i + 1u;
+    }
+    if (last == 0) return ZR_FALSE;
+    if (ir->basicBlockCount != 1u) return ZR_TRUE;
+    /* Bound compiler scratch space; larger slot indices use boxed evaluation. */
+    TZrUInt8 known[256] = {DIVISOR_UNKNOWN};
+    for (TZrUInt32 i = 0; i < last; ++i) {
+        const TZrInstruction *ins = &fn->instructionsList[i];
+        const TZrUInt32 dest = ins->instruction.operandExtra;
+        const TZrUInt32 left = ins->instruction.operand.operand1[0];
+        const TZrUInt32 right = ins->instruction.operand.operand1[1];
+        const TZrUInt32 source = ins->instruction.operand.operand2[0];
+        if (dest >= sizeof(known)) return ZR_TRUE;
+        switch (ins->instruction.operationCode) {
+            case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
+                if (!fn->constantValueList || source >= fn->constantValueLength) return ZR_TRUE;
+                known[dest] = (TZrUInt8)constant_divisor_fact(&fn->constantValueList[source]);
+                break;
+            case ZR_INSTRUCTION_ENUM(GET_STACK):
+            case ZR_INSTRUCTION_ENUM(SET_STACK):
+                known[dest] = source < sizeof(known) ? known[source] : DIVISOR_UNKNOWN;
+                break;
+            case ZR_INSTRUCTION_ENUM(ADD): {
+                TZrUInt8 result = DIVISOR_UNKNOWN;
+                if (left < sizeof(known) && right < sizeof(known) && known[left] == known[right]) {
+                    if (known[left] == DIVISOR_SMALL_POS_INT) result = DIVISOR_NONZERO_INT;
+                    if (known[left] == DIVISOR_POS_FLOAT || known[left] == DIVISOR_NEG_FLOAT) result = known[left];
+                }
+                known[dest] = result;
+                break;
+            }
+            case ZR_INSTRUCTION_ENUM(DIV):
+                if (right >= sizeof(known) || known[right] == DIVISOR_UNKNOWN) return ZR_TRUE;
+                known[dest] = DIVISOR_UNKNOWN;
+                break;
+            default: return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool backend_aot_exec_ir_build_function(SZrState *state,
                                                   const SZrAotFunctionTable *functionTable,
                                                   const SZrFunction *metadataEntryFunction,
@@ -727,6 +794,8 @@ static TZrBool backend_aot_exec_ir_build_function(SZrState *state,
                 state, entry->function, outFunction, &instructionToBlockIndex)) {
         return ZR_FALSE;
     }
+
+    outFunction->genericDivisionMayReturnNull = generic_division_may_return_null(outFunction);
 
     /* 每条 SemIR 保留其原执行指令索引和调试跨度；只有有效执行指令索引
      * 才能归入 CFG 块，运行时契约则按语义 opcode 汇总。 */

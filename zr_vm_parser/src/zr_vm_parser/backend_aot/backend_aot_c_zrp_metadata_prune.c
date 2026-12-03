@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_io_conf.h"
 #include "backend_aot/backend_aot_c_zrp_metadata_prune.h"
 
 #include "backend_aot/backend_aot_c_zrp_metadata_constant_pool.h"
@@ -1802,6 +1803,14 @@ TZrBool backend_aot_c_prepare_embedded_zrp_metadata(const SZrAotWriterOptions *o
     outMetadata->manifestExportEntries = ZR_NULL;
     outMetadata->manifestExportCount = 0u;
     outMetadata->ownedManifestExportEntries = ZR_NULL;
+
+    /* CLI builds embed the executable ZRO unchanged. Its export entries live
+     * in the generated manifest; only a ZRP table can be pruned or extended. */
+    if (options != ZR_NULL && options->inputKind == ZR_AOT_INPUT_KIND_BINARY &&
+        outMetadata->blob != ZR_NULL && outMetadata->length >= ZR_IO_SOURCE_SIGNATURE_LENGTH &&
+        memcmp(outMetadata->blob, ZR_IO_SOURCE_SIGNATURE, ZR_IO_SOURCE_SIGNATURE_LENGTH) == 0) {
+        return ZR_TRUE;
+    }
 
     if (enableCodeStripping &&
         outMetadata->blob != ZR_NULL &&

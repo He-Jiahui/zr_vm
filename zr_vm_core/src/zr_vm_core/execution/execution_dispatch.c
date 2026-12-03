@@ -2238,7 +2238,7 @@ static ZR_FORCE_INLINE TZrBool execution_member_try_dispatch_same_prototype_inst
     return ZR_TRUE;
 }
 
-static TZrBool execution_raise_vm_runtime_error(SZrState *state,
+TZrBool execution_raise_vm_runtime_error(SZrState *state,
                                                 SZrCallInfo **ioCallInfo,
                                                 const TZrChar *format,
                                                 ...) {
