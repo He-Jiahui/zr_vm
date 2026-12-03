@@ -37,6 +37,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
     ZR_ASSERT(state != ZR_NULL);
 
     cs->state = state;
+    cs->prototypeLookupDepth = 0;
     (void)ZrLibrary_NativeRegistry_Attach(state->global);
     cs->currentFunction = ZR_NULL;
     cs->currentAst = ZR_NULL;
@@ -264,6 +265,11 @@ void ZrParser_CompilerState_Free(SZrCompilerState *cs) {
         return;
     }
 
+
+    while (cs->prototypeLookupDepth) {
+        SZrPrototypeLookupKey *key = &cs->prototypeLookupPath[--cs->prototypeLookupDepth];
+        if (key->longName) ZrCore_Memory_RawFreeWithType(cs->state->global, key->longName, key->length, ZR_MEMORY_NATIVE_TYPE_NATIVE_STRING);
+    }
     // 释放常量池（注意：常量值可能包含 GC 对象，但由 SZrFunction 管理）
     if (cs->constants.isValid && cs->constants.head != ZR_NULL && cs->constants.capacity > 0 &&
         cs->constants.elementSize > 0) {
