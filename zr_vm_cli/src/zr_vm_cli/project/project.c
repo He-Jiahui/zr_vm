@@ -349,10 +349,14 @@ SZrGlobalState *ZrCli_Project_CreateBareGlobal(void) {
 }
 
 SZrGlobalState *ZrCli_Project_CreateProjectGlobal(const TZrChar *projectPath) {
+    return ZrCli_Project_CreateProjectGlobalWithAllocator(projectPath, ZR_NULL, ZR_NULL);
+}
+
+SZrGlobalState *ZrCli_Project_CreateProjectGlobalWithAllocator(const TZrChar *projectPath, FZrAllocator allocator, TZrPtr context) {
     size_t n = projectPath ? strlen(projectPath) : 0;
     if (n >= 3 && strcmp(projectPath + n - 3, ".zr") == 0)
-        return ZrLibrary_CommonState_NewForSource((TZrNativeString)projectPath);
-    return ZrLibrary_CommonState_CommonGlobalState_New((TZrNativeString)projectPath);
+        return ZrLibrary_CommonState_NewForSourceWithAllocator((TZrNativeString)projectPath, allocator, context);
+    return ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator((TZrNativeString)projectPath, allocator, context);
 }
 
 TZrBool ZrCli_Project_RegisterStandardModulesWithBootstrap(SZrGlobalState *global,
