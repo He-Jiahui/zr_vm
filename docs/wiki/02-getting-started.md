@@ -95,18 +95,12 @@ hello_world/
 
 一个当前语法的入口源文件可以是：
 
+<!-- first-program -->
 ```zr
-module hello.main;
-
-let system = import("zr.system");
-
-fn main(): int {
-    system.console.printLine("hello world");
-    return 0;
-}
+println("Hello, ZR!");
 ```
 
-具体 entry 选择由 manifest 的 `entry` 和 CLI command 决定；不要假设所有项目都必须导出名为 `main` 的函数。
+Save this as `hello.zr` and run `zr hello.zr`. The console prelude provides `print(value)` without a newline and `println(value)` with one. Top-level statements run in order. If the entry module declares `main` and contains no return at module scope, ZR calls `main()` after those statements; its integer result becomes the CLI exit code. Imported modules do not automatically call their own `main`. An explicit top-level `return` retains the script-result convention.
 
 ## 执行模式
 
