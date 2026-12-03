@@ -373,7 +373,7 @@ static void test_aot_c_generated_shared_library_executes_static_i64_one_arg_type
     assert_generated_i64_full_aot_direct_call(generatedCText,
                                               "/* zr_aot_static_i64_one_arg_direct_call_full_aot */");
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
-    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(zr_aot_s"));
     TEST_ASSERT_NULL(strstr(generatedCText, "/* zr_aot_static_i64_one_arg_direct_call_sync_stack_slot */"));
     TEST_ASSERT_NULL(strstr(generatedCText, "SZrTypeValue *zr_aot_typed_destination"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZR_VALUE_FAST_SET(zr_aot_typed_destination,"));
@@ -525,7 +525,7 @@ static void test_aot_c_generated_shared_library_executes_static_i64_one_arg_add_
     assert_generated_i64_full_aot_direct_call(generatedCText,
                                               "/* zr_aot_static_i64_one_arg_direct_call_full_aot */");
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
-    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(zr_aot_s"));
     TEST_ASSERT_NULL(strstr(generatedCText, "/* zr_aot_static_i64_one_arg_direct_call_sync_stack_slot */"));
     TEST_ASSERT_NULL(strstr(generatedCText, "SZrTypeValue *zr_aot_typed_destination"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZR_VALUE_FAST_SET(zr_aot_typed_destination,"));
@@ -680,7 +680,7 @@ static void test_aot_c_generated_shared_library_executes_static_i64_two_arg_type
     assert_generated_i64_full_aot_direct_call(generatedCText,
                                               "/* zr_aot_static_i64_two_arg_direct_call_full_aot */");
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
-    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(zr_aot_s"));
     TEST_ASSERT_NULL(strstr(generatedCText, "/* zr_aot_static_i64_two_arg_direct_call_sync_stack_slot */"));
     TEST_ASSERT_NULL(strstr(generatedCText, "SZrTypeValue *zr_aot_typed_destination"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZR_VALUE_FAST_SET(zr_aot_typed_destination,"));
@@ -835,7 +835,7 @@ static void test_aot_c_generated_shared_library_executes_static_i64_two_arg_subt
     assert_generated_i64_full_aot_direct_call(generatedCText,
                                               "/* zr_aot_static_i64_two_arg_direct_call_full_aot */");
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
-    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(state, zr_aot_s"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_typed_i64_fn_1(zr_aot_s"));
     TEST_ASSERT_NULL(strstr(generatedCText, "/* zr_aot_static_i64_two_arg_direct_call_sync_stack_slot */"));
     TEST_ASSERT_NULL(strstr(generatedCText, "SZrTypeValue *zr_aot_typed_destination"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZR_VALUE_FAST_SET(zr_aot_typed_destination,"));

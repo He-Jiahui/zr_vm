@@ -693,7 +693,7 @@ static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) 
     }
     if (!last) return ZR_FALSE;
     if (ir->basicBlockCount != 1u) return ZR_TRUE;
-    /* 0 unknown, 1/2 positive/negative float, 3 known nonzero integer. */
+    /* 0 unknown, 1/2 positive/negative float, 3 nonzero integer, 4 small positive signed integer. */
     unsigned char known[256] = {0};
     for (TZrUInt32 i = 0; i < last; ++i) {
         const TZrInstruction *ins = &fn->instructionsList[i];
@@ -706,7 +706,7 @@ static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) 
             if (!fn->constantValueList || k >= fn->constantValueLength) return ZR_TRUE;
             const SZrTypeValue *v = &fn->constantValueList[k];
             known[d] = ZR_VALUE_IS_TYPE_FLOAT(v->type) ? (v->value.nativeObject.nativeDouble > 0 ? 1 : v->value.nativeObject.nativeDouble < 0 ? 2 : 0) :
-                       ZR_VALUE_IS_TYPE_SIGNED_INT(v->type) ? (v->value.nativeObject.nativeInt64 != 0 ? 3 : 0) :
+                       ZR_VALUE_IS_TYPE_SIGNED_INT(v->type) ? (v->value.nativeObject.nativeInt64 > 0 && v->value.nativeObject.nativeInt64 <= INT32_MAX ? 4 : v->value.nativeObject.nativeInt64 != 0 ? 3 : 0) :
                        ZR_VALUE_IS_TYPE_UNSIGNED_INT(v->type) && v->value.nativeObject.nativeUInt64 != 0 ? 3 : 0;
             break;
         }
@@ -715,7 +715,7 @@ static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) 
             known[d] = a < sizeof(known) ? known[a] : 0;
             break;
         case ZR_INSTRUCTION_ENUM(ADD):
-            known[d] = a < sizeof(known) && b < sizeof(known) && known[a] == known[b] && known[a] < 3 ? known[a] : 0;
+            known[d] = a < sizeof(known) && b < sizeof(known) && known[a] == known[b] ? (known[a] < 3 ? known[a] : known[a] == 4 ? 3 : 0) : 0;
             break;
         case ZR_INSTRUCTION_ENUM(DIV):
             if (b >= sizeof(known) || !known[b]) return ZR_TRUE;
