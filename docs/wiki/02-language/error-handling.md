@@ -146,9 +146,10 @@ generation 保存诊断时调用复制 API，把 range 和 message 复制到宿�
 ## unhandled handler
 
 ```zr
+let console = import("zr.system.console");
 let exception = import("zr.system.exception");
-exception.registerUnhandledException((error: exception.Error) => {
-    import("zr.system.console").printErrorLine(error.message);
+exception.registerUnhandledException(fn(error: exception.Error) => {
+    console.printErrorLine(error.message);
     return false; // 返回值的解释由实际调用 handler 的宿主决定
 });
 ```

@@ -12,7 +12,7 @@
     "reason": "scoped requires ref."
   },
   "docs/wiki/02-language/type-expression-reference.md#9b4cb2af743f1d5ce2a17151dca4e207e27329e59d60b577b837d545bceca671": {
-    "diagnostic": "Nested reference types are invalid",
+    "diagnostic": "Nested 'ref ref T' types are invalid",
     "reason": "Nested references are invalid."
   },
   "docs/wiki/02-language/attribute-comptime-contract-reference.md#bedf3df327ae34f894f40392d1a1f642c840799812abf33a0ac4b171cfa97b68": {
@@ -42,5 +42,41 @@
   "docs/wiki/02-language/cookbook.md#8dced57521e13e9f264458c4204724afa1b9685bcbb77a96920edf1af2eae475": {
     "diagnostic": "Expected string literal library spec",
     "reason": "The error example uses a variable instead of an extern library literal."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#6203ae00cc7234132e48a95bfbdff97ce7131c3aae14bf2572a9d0a3c489f431": {
+    "diagnostic": "Legacy syntax 'Borrow<T>/Loan<T> ownership type'",
+    "reason": "Migration example of removed borrow/loan spellings."
+  },
+  "docs/wiki/02-language/type-expression-reference.md#61b20f920dc60f261b9f31b3a0015f1a697342995a7ba2efcc76dc3ae0f1f22f": {
+    "diagnostic": "'readonly' must follow 'ref'",
+    "reason": "Forbidden parameter qualifier order is demonstrated separately from the valid forms."
+  },
+  "docs/wiki/02-language/callable-async-iterator-reference.md#1018ed0bffa34637113f27937364a3f0dbd3a97f24dce5979d01fc70a922a835": {
+    "diagnostic": "cannot escape to caller through escaping closure return",
+    "reason": "Explicit negative example: a returned closure captures a borrow of a local."
+  },
+  "docs/wiki/02-language/callable-async-iterator-reference.md#00f16eb5b04d6fbf28ae71ce79760aea27da30a513f2511bdcf16dc846482c97": {
+    "diagnostic": "cannot cross an await suspension",
+    "reason": "Explicit negative example: a borrowed local is used after await."
+  },
+  "docs/wiki/02-language/grammar-reference.md#b005d248720faf3ee9d51cda6aae42c77c696c5691500e64839dd52d0982f4f6": {
+    "diagnostic": "requires a string literal module path",
+    "reason": "Deliberate non-literal/bare imports demonstrate rejected syntax."
+  },
+  "docs/wiki/02-language/lexical-structure.md#a7e8d068f616eb630df56bdf5719cd013c938f7b5dd78244623bcc65585b12c5": {
+    "diagnostic": "Missing ';' after variable declaration",
+    "reason": "Demonstrates missing semicolon at a newline."
+  },
+  "docs/wiki/02-language/module-import-native-ffi-reference.md#d85c60f719cd7fc9ae936df3df7236e82d9fbd2b0e44a766b77c83f1877ddfc3": {
+    "diagnostic": "'bare import path'",
+    "reason": "Examples of removed and non-literal import syntax."
+  },
+  "docs/wiki/02-language/scope-binding-reference.md#3bfdd86c52d68c45c0636a7a8fefd8929b145ca2908879ab960fc3d606573da8": {
+    "diagnostic": "cannot cross an await suspension",
+    "reason": "Explicit negative example: a live borrowed view crosses await."
+  },
+  "docs/wiki/02-language/generic-parameter-instantiation-reference.md#f3d81c422c3b04024e3712c9f58102802189da2f6ca8140cc81e27108dd650ef": {
+    "diagnostic": "does not satisfy new() constraint",
+    "reason": "Explicit negative example: an interface is not constructible."
   }
 }

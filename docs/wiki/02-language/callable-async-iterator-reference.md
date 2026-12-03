@@ -103,11 +103,11 @@ source-form        = "in" | "out" | "ref" | "ref", "readonly"
 ```
 
 ```zr
-fn scale(ref value: f64, factor: f64): void {
+fn scale(value: ref f64, factor: f64): void {
     value = value * factor;
 }
 
-fn parse(source: in string, out result: i32): bool {
+fn parse(source: in string, result: out i32): bool {
     result = 42;
     return true;
 }
@@ -145,7 +145,7 @@ var classify = fn(value: int): string {
     return "not-positive";
 };
 
-var waitFor = async fn(value: zr.task.Task<int>): zr.task.Task<int> => await value;
+let answer = increment(2);
 ```
 
 `=>` expression body 被 parser 归一成带 `return` 的 block AST，因此 diagnostics 和 cleanup
@@ -172,8 +172,11 @@ fn invalid(): fn() -> int {
 一个 primary/postfix chain 可以连续追加成员、generic call、直接 call 与 optional call：
 
 ```zr
-let answer = service.client.fetch<int>(key, retries: 3).value;
-let maybeAnswer = callback?.(key);
+resource class Profile { pub const fn rank(): int { return 7; } }
+fn displayRank(profile: Weak<Profile>): int {
+    let rank = profile?.rank();
+    return rank != null ? <int>rank : 0;
+}
 ```
 
 ```ebnf
@@ -192,10 +195,16 @@ expression；它只在 call suffix 的 `<...>(...)` 形状中生效，不能把�
 ### 位置、命名、`ref/out` 与 spread
 
 ```zr
+fn configure(mode: string, retries: int = 1, timeout: int = 2): int { return retries * timeout; }
+fn scale(value: ref f64, factor: f64): void { value = value * factor; }
+fn parse(source: in string, result: out i32): bool { result = 42; return true; }
+fn log(prefix: string, ...names: string[]): int { return names.length; }
+var vector = 3.0;
+var parsed: i32 = 0;
 configure("fast", retries: 3, timeout: 10);
 scale(ref vector, 0.5);
-parse(text, out parsed);
-log("events", ... names);
+parse("42", out parsed);
+log("events", "first", "second");
 ```
 
 规则如下：

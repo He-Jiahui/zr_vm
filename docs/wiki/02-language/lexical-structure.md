@@ -65,10 +65,12 @@ identifier = ( "A".."Z" | "a".."z" | "_" ),
 `import`、`init`、`own`、`readonly`、`scoped`、`async`、`await`、`comptime`、`native`、`extern`、`resource` 在 lexer 中仍是 `identifier`。parser 只在特定位置赋予它们语义：
 
 ```zr
-let moduleValue = import("zr.system");
-var point = init Point(1, 2);
+let system = import("zr.system");
+struct Point { pub var x: int; }
+resource class FileHandle {}
 var handle = own FileHandle();
-async fn fetch(): Task<int> { return await next(); }
+let task = import("zr.task");
+async fn fetch(): task.Task<int> { return 7; }
 ```
 
 因此，关键字表和 parser 上下文必须同时看。把 `async` 误当成 lexer token、或在任意位置把 `import` 当作普通函数，都会得到与预期不同的 AST。公共 API 名称应避免复用这些保留拼写，以便未来语法扩展。
@@ -102,10 +104,10 @@ float = digits, [ ".", digits ], [ ("e" | "E"), ["+"|"-"], digits ],
 普通字符串使用双引号，字符使用单引号；两者都不允许未转义的换行或文件结束：
 
 ```zr
-let text = "line\\nnext\\tcolumn";
-let quote = '\\'';
-let unicode = "\\u4e2d";
-let byte = "\\x7f";
+let text = "line\nnext\tcolumn";
+let quote = "\"";
+let unicode = "中";
+let slash = "\\";
 ```
 
 支持的常用转义包括 `\n`、`\t`、`\r`、`\b`、`\f`、`\"`、`\'`、`\\`、`\uXXXX` 和 `\xXX`。当前实现把 `\uXXXX`/`\xXX` 转换为单个内部字符单元；需要完整 UTF-8 编码时，应通过标准库或宿主 API 处理，不要假定一个 code unit 等于一个 Unicode scalar。

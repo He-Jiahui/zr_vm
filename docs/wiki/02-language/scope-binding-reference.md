@@ -38,7 +38,7 @@ canonical type/owner/receiver contract 是什么。本页描述这个阶段模�
 let math = import("zr.math");
 
 struct Point {
-    var x: f64;
+    pub var x: f64;
 }
 
 fn length(point: Point): f64 {
@@ -91,11 +91,11 @@ cleanup registration 和 depth；退出时标记该 scope 的局部 dead offset�
 
 ```zr
 let label = "outer";
-{
+if (true) {
     let label = "inner";
-    print(label);
+    var innerCopy = label;
 }
-print(label);
+return label;
 ```
 
 parser 将两个 `label` 都记录为 identifier；是否允许同名、它们在特定语言版本/作用域中的
@@ -144,12 +144,8 @@ compiler 可把它登记为 callable value function，使后续 `callable(...)` 
 ## module alias 和 import scope
 
 ```zr
-let renderer = import("engine.render");
-let task = import("zr.task");
-
-async fn draw(): task.Task<void> {
-    renderer.draw();
-}
+let renderer = import("zr.system.console");
+fn draw(): void { renderer.printLine("ready"); }
 ```
 
 import expression 首先是一个静态 module request；把它赋给 `renderer` 后，binding 会将 alias
@@ -193,7 +189,11 @@ fn makeReader(): fn() -> int {
     let stable = 7;
     return fn(): int => stable;
 }
+```
 
+错误：下面的借用穿过 `await`。
+
+```zr
 async fn invalid(task: zr.task.Task<int>): zr.task.Task<int> {
     var owner = "value";
     var view: ref readonly string = ref owner;

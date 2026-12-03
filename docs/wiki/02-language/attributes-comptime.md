@@ -98,10 +98,16 @@ binding、别名、临时对象和 private helper。runtime 代码调用 compile
 
 ## conditional call-elision
 
+<!-- zr-example-project -->
+```json
+{"build":{"features":["trace"]}}
+```
+
 ```zr
+let console = import("zr.system.console");
 #zr.compile.conditional("trace")#
 fn trace(message: string): void {
-    import("zr.system.console").printLine(message);
+    console.printLine(message);
 }
 
 fn update(): void {
@@ -117,15 +123,16 @@ override、无 ref/out 参数和无 callable/dynamic conversion 的函数。要�
 ## declaration transform
 
 ```zr
+let declaration = import("zr.compile.declaration");
 #zr.compile.declarationTransform#
-pub comptime fn addMarker(target: zr.compile.declaration.Struct): zr.compile.declaration.Patch {
-    let field = init zr.compile.declaration.GeneratedField(
+pub comptime fn addMarker(target: declaration.Struct): declaration.Patch {
+    let field = init declaration.GeneratedField(
         name: "generated",
         type: typeid(bool),
-        visibility: zr.compile.declaration.Visibility.public,
-        mutability: zr.compile.declaration.Mutability.let
+        visibility: declaration.Visibility.public,
+        mutability: declaration.Mutability.let
     );
-    return init zr.compile.declaration.Patch(
+    return init declaration.Patch(
         target: target.symbolId,
         additions: [field]
     );
