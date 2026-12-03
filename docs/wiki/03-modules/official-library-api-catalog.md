@@ -105,11 +105,11 @@ flag 与 contract hash。
 
 ```zr
 let container = import("zr.container");
-let values = init container.Array<int>();
+let values = new container.Array<int>();
 values.add(1);
 
 let fs = import("zr.system.fs");
-let file = init fs.File("data.txt");
+let file = new fs.File("data.txt");
 ```
 
 根模块的字段是 module link，不是复制的子模块。`import("zr.network")` 与直接导入
@@ -155,12 +155,14 @@ Map/Set key 必须同时保持 equality/hash 一致；修改参与 hash 的字�
 | `ReadOnlySpan<T>` | `slice`、index GET | 只读借用 view |
 
 ```zr
-let map = init zr.container.Map<string, int>();
+let c = import("zr.container");
+let console = import("zr.system.console");
+let map = new c.Map<string, int>();
 map["attempts"] = 1;
-let list = init zr.container.LinkedList<string>();
+let list = new c.LinkedList<string>();
 list.addLast("parse");
 for (let step in list) {
-    import("zr.system.console").printLine(step);
+    console.printLine(step);
 }
 ```
 
@@ -267,9 +269,9 @@ let ffi = import("zr.ffi");
 let library = ffi.loadLibrary("sample");
 let symbol = library.getSymbol(
     "add",
-    {return: "i32", parameters: ["i32", "i32"]}
+    {returnType: "i32"; parameters: [{type: "i32";}, {type: "i32";}];}
 );
-let sum = symbol.call([20, 22]);
+let sum = symbol(20, 22);
 symbol.close();
 library.close();
 ```

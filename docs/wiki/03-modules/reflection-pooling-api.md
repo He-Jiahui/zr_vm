@@ -34,7 +34,9 @@ handle。两者都强调“身份 + generation + layout”而不是裸地址。
 ## TypeId 和 type descriptor
 
 ~~~zr
-let typeObject = typeid(zr.container.Array<int>);
+let c = import("zr.container");
+let value = new c.Array<int>();
+let typeObject = typeid(c.Array<int>);
 let actualType = typeof(value);
 ~~~
 
@@ -106,14 +108,13 @@ generic signature hash、typeLayoutId 和 layout pointer；RevalidateDynamicGene
 ## Pool handle
 
 ~~~zr
-let pool = init zr.pooling.Pool<int>();
-let handle = pool.deliver(42);
-if (pool.isLive(handle)) {
-    let view = pool.tryRead(handle);
-    let value = view.value;
-    view.close();
+let pooling = import("zr.pooling");
+fn borrow(handle: pooling.PoolHandle<int>, view: out pooling.PoolRef<int>): bool {
+    return handle.tryBorrow(out view);
 }
-pool.recycle(handle);
+fn recycle(handle: pooling.PoolHandle<int>): bool {
+    return handle.recycle();
+}
 ~~~
 
 | 类型/操作 | 语义 |

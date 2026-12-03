@@ -116,9 +116,7 @@ let math = import("zr.math");
 let alpha = 1.25;
 let t = math.clamp(alpha, 0.0, 1.0);
 let angle = math.radians(90.0);
-if (math.almostEqual(math.sin(angle), 1.0)) {
-    math.invokeCallback(fn(x: float): float => x * x, 3.0);
-}
+return math.almostEqual(math.sin(angle) * t, 1.0);
 ```
 
 scalar 实现使用宿主 `<math.h>`；NaN 不应直接参与 `almostEqual` 的 true 判定，调用者需要

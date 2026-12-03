@@ -73,7 +73,7 @@ doc_type: module-detail
 
 ```zr
 let c = import("zr.container");
-var a = c.Array<int>();
+var a = new c.Array<int>();
 a.add(3); a.add(5);
 var s = a.span();
 s[1] = 8;

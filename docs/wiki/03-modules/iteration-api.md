@@ -37,9 +37,10 @@ doc_type: api-reference
 ## foreach 语法
 
 ```zr
-for (let item in collection) {
-    consume(item);
-}
+let collection = [3, 4, 5];
+var sum = 0;
+for (let item in collection) { sum += item; }
+return sum;
 ```
 
 parser 把 foreach 记录为 `in` 形式；semantic phase 查找 `getEnumerator`，然后生成
@@ -54,10 +55,14 @@ invalidated iterator error。异步 iterator 的 `moveNext` 会挂起，collecti
 必须可 frame-safe；活动 `ref` 或 lock 不能跨 await。使用 `using` 或 finally 调用 `close`：
 
 ```zr
+let c = import("zr.container");
+let producer = new c.Array<int>();
+producer.add(7);
+var total = 0;
 let iterator = producer.getEnumerator();
 try {
     while (iterator.moveNext()) {
-        consume(iterator.current);
+        total += iterator.current;
     }
 } finally {
     // 若 concrete iterator 有 close，在这里释放

@@ -74,9 +74,9 @@ function pointer 都会被拒绝或要求显式 contract。
 ```zr
 let ffi = import("zr.ffi");
 let lib = ffi.loadLibrary("libsample");
-let sig = { return: "i32", parameters: ["i32", "i32"] };
+let sig = {returnType: "i32"; parameters: [{type: "i32";}, {type: "i32";}];};
 let add = lib.getSymbol("add", sig);
-let result = add.call([20, 22]);
+let result = add(20, 22);
 lib.close();
 ```
 
@@ -97,6 +97,7 @@ SymbolHandle 最终化后才卸载动态库。**BUG:** 若已有 SymbolHandle �
 | `Char` / `WChar` | struct wrapper | 显式窄/宽字符，不隐式转换编码。 |
 
 ```zr
+let ffi = import("zr.ffi");
 let buffer = ffi.BufferHandle.allocate(16);
 buffer.write(0, [1, 2, 3]);
 let pointer = buffer.pin();
