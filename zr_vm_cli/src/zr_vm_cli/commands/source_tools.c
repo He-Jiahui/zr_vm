@@ -1,3 +1,6 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "commands/source_tools.h"
 #include "project/project.h"
 #include "zr_vm_common/zr_atomic_file.h"
