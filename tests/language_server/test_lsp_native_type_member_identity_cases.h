@@ -22,11 +22,14 @@ static void test_native_type_member_projection_preserves_descriptor_identity(
         {.name = "Shared", .prototypeType = ZR_OBJECT_PROTOTYPE_TYPE_STRUCT,
          .fields = fields, .fieldCount = 2U, .methods = methodRows, .methodCount = 2U},
         {.name = "Shared", .prototypeType = ZR_OBJECT_PROTOTYPE_TYPE_STRUCT,
-         .fields = fields + 2, .fieldCount = 2U, .methods = methodRows + 2, .methodCount = 2U}
+         .fields = fields + 2, .fieldCount = 2U, .methods = methodRows + 2, .methodCount = 2U},
+        /* Separate declarations may intentionally reuse another type's descriptor tables. */
+        {.name = "Alias", .prototypeType = ZR_OBJECT_PROTOTYPE_TYPE_STRUCT,
+         .fields = fields, .fieldCount = 2U, .methods = methodRows, .methodCount = 2U}
     };
     static const ZrLibModuleDescriptor descriptor = {
         .abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION,
-        .moduleName = "zr.test.type.member.identity", .types = types, .typeCount = 2U
+        .moduleName = "zr.test.type.member.identity", .types = types, .typeCount = ZR_ARRAY_COUNT(types)
     };
     const TZrChar *summary = reverse
             ? (methods ? "LSP Native Method Position Preserves Descriptor Identity"
@@ -60,10 +63,10 @@ static void test_native_type_member_projection_preserves_descriptor_identity(
             state, (TZrNativeString)descriptor.moduleName, strlen(descriptor.moduleName));
     member.memberKind = methods ? ZR_LSP_METADATA_MEMBER_METHOD : ZR_LSP_METADATA_MEMBER_FIELD;
     member.memberName = ZrCore_String_Create(state, methods ? "run" : "value", methods ? 3U : 5U);
-    for (TZrSize index = 0U; index < 4U; index++) {
+    for (TZrSize index = 0U; index < ZR_ARRAY_COUNT(types) * 2U; index++) {
         member.ownerTypeDescriptor = &types[index / 2U];
-        member.fieldDescriptor = methods ? ZR_NULL : &fields[index];
-        member.methodDescriptor = methods ? &methodRows[index] : ZR_NULL;
+        member.fieldDescriptor = methods ? ZR_NULL : &member.ownerTypeDescriptor->fields[index % 2U];
+        member.methodDescriptor = methods ? &member.ownerTypeDescriptor->methods[index % 2U] : ZR_NULL;
         failure = "selected descriptor row must determine the declaration range";
         if (!find_position(ZrCore_String_GetNativeString(rendered),
                     methods ? "pub fn run" : "pub var value", index, methods ? 7 : 8, &expected)) {
@@ -98,6 +101,13 @@ static void test_native_type_member_projection_preserves_descriptor_identity(
         }
     }
     if (!reverse) {
+        failure = "a descriptor from another owner must not select its declaration";
+        member.ownerTypeDescriptor = &types[1];
+        if (ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(
+                    &provider, ZR_NULL, &member) || member.hasDeclaration ||
+            member.declarationRange.source != ZR_NULL) {
+            goto cleanup;
+        }
         failure = "a missing descriptor must clear stale projection instead of matching member text";
         member.fieldDescriptor = ZR_NULL;
         member.methodDescriptor = ZR_NULL;

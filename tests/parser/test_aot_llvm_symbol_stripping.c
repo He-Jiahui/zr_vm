@@ -343,7 +343,7 @@ static void test_aot_llvm_strip_generated_symbols_renames_private_function_symbo
 
 // 输出落不了盘时 writer 必须报告失败并删除输出路径；随后同一函数写普通文件成功，证明失败只来自 I/O。
 // 输出路径是指向 /dev/full 的符号链接：失败清理的 remove 只删除该链接，不会触碰设备节点。
-static void test_aot_llvm_writer_fails_and_removes_output_that_cannot_be_flushed(void) {
+static void test_aot_llvm_writer_rejects_device_and_preserves_existing_link(void) {
 #if defined(_WIN32)
     TEST_IGNORE_MESSAGE("LLVM writer flush failure is driven through /dev/full, which Windows does not provide");
 #else
@@ -359,7 +359,7 @@ static void test_aot_llvm_writer_fails_and_removes_output_that_cannot_be_flushed
     TZrBool probeRejectedFlush;
     TZrBool controlWritten;
     TZrBool unflushableWritten;
-    TZrBool outputRemoved;
+    TZrBool preservedLink;
 
     /* 先确认本机 /dev/full 让缓冲写入在 flush 时失败；否则后面的断言没有证明力。 */
     if (stat("/dev/full", &deviceStatus) != 0 || !S_ISCHR(deviceStatus.st_mode)) {
@@ -409,16 +409,14 @@ static void test_aot_llvm_writer_fails_and_removes_output_that_cannot_be_flushed
     /* 先写落不了盘的路径，再用同一 state 把同一函数写进普通文件：
      * 后者成功说明前者的失败只来自 I/O，且失败路径释放临时表后 writer 仍可用。 */
     unflushableWritten = ZrParser_Writer_WriteAotLlvmFileWithOptions(state, function, unflushablePath, &options);
-    outputRemoved = (TZrBool)(lstat(unflushablePath, &linkStatus) != 0);
-    if (!outputRemoved) {
-        (void)unlink(unflushablePath);
-    }
+    preservedLink = (TZrBool)(lstat(unflushablePath, &linkStatus) == 0 && S_ISLNK(linkStatus.st_mode));
+    (void)unlink(unflushablePath);
     controlWritten = ZrParser_Writer_WriteAotLlvmFileWithOptions(state, function, controlPath, &options);
     ZrTests_Runtime_State_Destroy(state);
 
     TEST_ASSERT_FALSE_MESSAGE(unflushableWritten,
                               "LLVM writer reported success for output that could not be flushed");
-    TEST_ASSERT_TRUE_MESSAGE(outputRemoved, "LLVM writer left the unflushable output path behind");
+    TEST_ASSERT_TRUE_MESSAGE(preservedLink, "a failed atomic publish must preserve the previous destination");
     TEST_ASSERT_TRUE_MESSAGE(controlWritten, "the same function must still be writable to a regular file");
 #endif
 }
@@ -842,7 +840,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_aot_llvm_default_preserves_generated_function_symbols);
     RUN_TEST(test_aot_llvm_strip_generated_symbols_renames_private_function_symbols);
-    RUN_TEST(test_aot_llvm_writer_fails_and_removes_output_that_cannot_be_flushed);
+    RUN_TEST(test_aot_llvm_writer_rejects_device_and_preserves_existing_link);
     RUN_TEST(test_aot_llvm_static_direct_call_borrows_readonly_receiver_storage);
     RUN_TEST(test_aot_prepared_vm_call_preserves_native_caller_reserved_frame);
     return UNITY_END();

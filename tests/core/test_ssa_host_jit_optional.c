@@ -1,3 +1,7 @@
+/* Calls inside assert are part of this executable, even in Release. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 /* Focused optional-module contract test for SSA plan 10.02. */
 #include "zr_vm_jit/backend.h"
 
