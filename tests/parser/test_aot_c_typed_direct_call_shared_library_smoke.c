@@ -50,10 +50,16 @@ void tearDown(void) {}
 static void assert_generated_i64_full_aot_direct_call(const char *generatedCText, const char *fullAotMarkerNeedle) {
     TEST_ASSERT_NOT_NULL(generatedCText);
     TEST_ASSERT_NOT_NULL(fullAotMarkerNeedle);
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, fullAotMarkerNeedle));
+    const char *fast = strstr(generatedCText, fullAotMarkerNeedle);
+    TEST_ASSERT_NOT_NULL(fast);
+    const char *end = strchr(fast, '}');
+    TEST_ASSERT_NOT_NULL(end);
+    const char *sync = strstr(fast, "ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame,");
+    /* The native handler branch may sync its boxed return. The full-AOT
+     * thunk itself must still return directly into its scalar destination. */
+    TEST_ASSERT_TRUE(sync == NULL || end < sync);
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CanUseTypedDirectCall(state, &frame,"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_DeoptTypedDirectCall(state,"));
-    TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame,"));
 }
 
 static SZrFunction *compile_source(SZrState *state, const char *source, const char *sourceNameText) {
