@@ -367,6 +367,7 @@ TZrBool ZrCli_Project_RegisterStandardModulesWithBootstrap(SZrGlobalState *globa
         return ZR_FALSE;
     }
 
+    global->scriptPreludeEnabled = ZR_TRUE;
     ZrParser_ToGlobalState_Register(global->mainThreadState);
     return ZrVmLibMath_Register(global) &&
            ZrVmLibSystem_Register(global) &&

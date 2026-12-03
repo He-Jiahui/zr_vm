@@ -59,7 +59,11 @@ const ZrLibModuleDescriptor *ZrSystem_ProcessRegistry_GetModule(void) {
     };
     /* 两个回调各固定一个参数；结构化参数表与类型提示分别供 runtime metadata 和工具侧使用。
      * 未显式初始化的尾部字段为零，dispatchFlags=0 采用分派器 GC-aware 默认模式。 */
+    static const ZrLibParameterDescriptor kEntryName[] = {{"module", "string", "Module key", 0}};
+    static const ZrLibParameterDescriptor kMainResult[] = {{"value", "object", "Exit status", 0}};
     static const ZrLibFunctionDescriptor kFunctions[] = {
+            {"_isScriptEntry", 1, 1, ZrSystem_Process_IsScriptEntry, "bool", "Script entry guard", kEntryName, 1},
+            {"_mainResult", 1, 1, ZrSystem_Process_MainResult, "null", "Return status to script host", kMainResult, 1},
             {"sleepMilliseconds", 1, 1, ZrSystem_Process_SleepMilliseconds, "null", "Sleep for the requested number of milliseconds.", kMillisecondsParameters, ZR_ARRAY_COUNT(kMillisecondsParameters)},
             {"exit", 1, 1, ZrSystem_Process_Exit, "null", "Terminate the process with the given exit code.", kCodeParameters, ZR_ARRAY_COUNT(kCodeParameters)},
     };
