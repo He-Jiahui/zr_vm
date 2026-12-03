@@ -12,6 +12,8 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "zr_vm_core/string.h"
+#include <string.h>
 #include "zr_vm_lib_system/process.h"
 
 #include <errno.h>
@@ -130,4 +132,21 @@ TZrBool ZrSystem_Process_Exit(ZrLibCallContext *context, SZrTypeValue *result) {
     }
 
     exit((int)exitCode);
+}
+
+/* Compiler-generated guards keep imported modules from calling their main. */
+TZrBool ZrSystem_Process_IsScriptEntry(ZrLibCallContext *context, SZrTypeValue *result) {
+    SZrString *name = NULL;
+    if (!ZrLib_CallContext_ReadString(context,0,&name)) return ZR_FALSE;
+    const char *entry = context->state->global->scriptEntryKey;
+    ZrLib_Value_SetBool(context->state,result,entry && !strcmp(entry,ZrCore_String_GetNativeString(name)));
+    return ZR_TRUE;
+}
+TZrBool ZrSystem_Process_MainResult(ZrLibCallContext *context, SZrTypeValue *result) {
+    const SZrTypeValue *value=ZrLib_CallContext_Argument(context,0);
+    if (!value || (!ZR_VALUE_IS_TYPE_NULL(value->type) && !ZR_VALUE_IS_TYPE_SIGNED_INT(value->type)))
+        ZrLib_CallContext_RaiseTypeError(context,0,"int or void");
+    context->state->global->scriptMainExitCode = ZR_VALUE_IS_TYPE_NULL(value->type) ? 0 : (int)value->value.nativeObject.nativeInt64;
+    context->state->global->scriptMainReturned = ZR_TRUE;
+    ZrLib_Value_SetNull(result); return ZR_TRUE;
 }

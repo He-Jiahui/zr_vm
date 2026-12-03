@@ -3,7 +3,7 @@ aa29700850c1674a	S2	cli	zr_vm_cli/include/zr_vm_cli/conf.h	14	物理行超过 10
 d49e986b95c4bcee	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	242	fread 若因 I/O 错误提前返回 0，这里仍将已读前缀当作完整文件 的哈希，可能让增量清单与 .zrm 输入记录错误的内容身份。
 d6bc877f41284e4e	S2	cli	zr_vm_cli/src/zr_vm_cli/compiler/compiler.c	1521	删除结果被丢弃却仍计入 removedCount；旧 .zro/.zri/AOT C 被权限或占用阻止删除时，本次编译可成功并留下误导性的过期产物。
 384ea0e3fab01fef	S2	cli	zr_vm_cli/src/zr_vm_cli/migration/migration.c	79	文件名含换行、制表符等控制字符时会原样进入 JSON 字符串； POSIX 允许这类路径，默认 JSON 报告将无法被解析。
-aa2a5af9df5ae0a5	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	614	Windows UNC 路径如 \\server\share\out.zro 会从 /server 开始逐级 mkdir， 不能正确保留共享根；项目位于网络共享时编译产物目录创建失败。
+aa2a5af9df5ae0a5	S2	cli	zr_vm_cli/src/zr_vm_cli/project/project.c	615	Windows UNC 路径如 \\server\share\out.zro 会从 /server 开始逐级 mkdir， 不能正确保留共享根；项目位于网络共享时编译产物目录创建失败。
 a450e4a558b34fa0	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	176	fprintf/fclose/fflush 的失败未传给调用方；输出设备写满时 --profile 仍报告执行成功。
 82914333d7d61bab	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	221	写入或关闭失败未检查；--coverage-output 的文件可能不完整却返回成功。
 2765d8b614ba459b	S2	cli	zr_vm_cli/src/zr_vm_cli/runtime/runtime.c	283	HeapSummary 为 void 且内部 fprintf 不报告失败；这里及 stdout 分支又忽略 fclose/fflush，输出设备写满时仍返回 true，文件报告可能不完整。
@@ -463,8 +463,8 @@ f72e58ad800b0c30	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/fs/fs_inter
 59151cd37a39c25b	S2	allocation-failure	zr_vm_lib_system/src/zr_vm_lib_system/gc/gc.c	67	void setter 无法上报两类静默遗漏：object/key pin 的 ignored-registry RawMalloc 失败， 或新对象 42 项动态字段写入跨桶阈值时 HashSet bucket Rehash 的 RawOOM。
 63453732d8ff1b0d	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/gc/gc.c	99	首个 enabled 写入不会跨字段桶阈值；但 object/key pin 的 ignored-registry RawMalloc 失败仍会静默漏项。
 6220006b9c235b61	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/gc/gc.c	258	Type_NewInstance 可在 nodeMap 初始化软失败后返回对象；字段写入会重试 void Object_Init，若仍失败只记录日志， 后续投影仍继续，GetStats 因而可能成功发布缺字段对象。
-9422c9cd1e169962	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/process/process.c	66	DWORD 窄化按 2^32 取模；0xFFFFFFFF 变成 INFINITE，0x100000000 变成零，未兑现输入时长。
-8d55fdc9e131c99f	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/process/process.c	71	unsigned int 窄化按 2^32 取模；0x100000000 变成零，未兑现输入时长。
+9422c9cd1e169962	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/process/process.c	68	DWORD 窄化按 2^32 取模；0xFFFFFFFF 变成 INFINITE，0x100000000 变成零，未兑现输入时长。
+8d55fdc9e131c99f	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/process/process.c	73	unsigned int 窄化按 2^32 取模；0x100000000 变成零，未兑现输入时长。
 e67d62bd5a4c7140	S2	lib_system	zr_vm_lib_system/src/zr_vm_lib_system/vm/vm.c	387	PushValue 因 ignored-root pin registry 的 RawMallocWithType 软失败可返回 false； 这里忽略状态，仍发布数组并返回 true，导致某条已加载模块记录静默缺失。
 8f7e5ebfebaf6284	S2	lib_testing	zr_vm_lib_testing/include/zr_vm_lib_testing/module.h	32	testing_copy_bounded 按字节裁剪；86 个“€”的258字节跨256字节边界时会留下不完整字符。 该缺陷可影响宿主副本及脚本异常中的文本，不能把 NUL 结尾解释成有效 UTF-8。
 99714997258cb23c	S1	memory-safety	zr_vm_lib_testing/include/zr_vm_lib_testing/module.h	86	调试格式化含长字符串字段的对象可使core snprintf累计offset越界；入口zr_vm_core/src/zr_vm_core/value/value.c:604、zr_vm_core/src/zr_vm_core/value/value.c:628、zr_vm_core/src/zr_vm_core/value/value.c:695，TLS裁剪不能隔离此core写越界。
