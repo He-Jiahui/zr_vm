@@ -29,11 +29,17 @@ const TZrChar *backend_aot_option_text(const SZrAotWriterOptions *options,
                                        const TZrChar *candidate,
                                        const TZrChar *fallback);
 /** @brief 检查函数指令是否落在现有 AOT emitter 支持的执行子集。 */
+TZrBool backend_aot_instruction_in_legacy_subset(const TZrInstruction *instruction);
 TZrBool backend_aot_function_is_executable_subset(const SZrFunction *function);
 /** @brief 报告函数表中首个不能由目标 emitter 处理的指令。 */
-TZrBool backend_aot_report_first_unsupported_instruction(const TZrChar *backendName,
-                                                         const TZrChar *moduleName,
-                                                         const SZrAotFunctionTable *table);
+typedef struct SZrAotUnsupportedReport {
+    const TZrChar *backend, *module;
+    EZrAotUnsupportedPolicy policy;
+    TZrSize count;
+} SZrAotUnsupportedReport;
+void backend_aot_note_unsupported(SZrAotUnsupportedReport *report, const SZrAotFunctionEntry *entry,
+                                  TZrUInt32 pc, TZrUInt32 opcode);
+TZrBool backend_aot_reject_unsupported(const SZrAotUnsupportedReport *report, const SZrAotWriterOptions *options);
 /** @brief 读取 writer 输入种类供产物元数据记录。 */
 TZrUInt32 backend_aot_option_input_kind(const SZrAotWriterOptions *options);
 /** @brief 依据输入种类选择源码或 ZRO 哈希文本。 */

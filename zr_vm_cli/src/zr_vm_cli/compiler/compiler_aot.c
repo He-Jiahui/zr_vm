@@ -1740,6 +1740,8 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
     options.inputHash = options.zroHash;
     options.embeddedModuleBlob = embeddedBlob;
     options.embeddedModuleBlobLength = embeddedBlobLength;
+    TZrBool fallbackRequested = ZR_FALSE;
+    options.bytecodeFallbackRequested = &fallbackRequested;
     options.requireExecutableLowering = ZR_TRUE;
 
     /* 先固化项目规则，再决定 sidecar 可发布性；旧 sidecar 在不可发布时必须删除。 */
@@ -1761,6 +1763,11 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
         if (canWriteAotC) {
             success = ZrCli_Project_EnsureParentDirectory(aotCPath) &&
                       ZrParser_Writer_WriteAotCFileWithOptions(state, function, aotCPath, &options);
+            if (!success && fallbackRequested) {
+                /* The compiler already published and hashed the bytecode for this module. */
+                success = zr_cli_remove_optional_file(aotCPath) &&
+                          (!hasCompactedMetadataPath || zr_cli_remove_optional_file(compactedMetadataPath));
+            }
         } else {
             (void)remove(aotCPath);
         }

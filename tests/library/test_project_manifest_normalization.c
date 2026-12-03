@@ -483,6 +483,7 @@ static void test_project_manifest_normalization_defaults_assembly_identity_field
     TEST_ASSERT_NULL(project->assemblyPublicKeyToken);
     TEST_ASSERT_EQUAL_STRING("library", test_string_text(project->assemblyKind));
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_AOT_MODE_HYBRID, project->aotMode);
+    TEST_ASSERT_EQUAL_INT(ZR_AOT_UNSUPPORTED_ERROR, project->aotUnsupported);
     destroy_test_project(state, project);
 }
 
@@ -496,6 +497,7 @@ static void test_project_manifest_normalization_parses_full_aot_mode(void) {
             "  \"source\": \"src\",\n"
             "  \"binary\": \"bin\",\n"
             "  \"entry\": \"main\",\n"
+            "  \"aot\": {\"unsupported\":\"warn\"},\n"
             "  \"aotMode\": \"full-aot\"\n"
             "}\n";
 
@@ -504,6 +506,7 @@ static void test_project_manifest_normalization_parses_full_aot_mode(void) {
     project = ZrLibrary_Project_New(state, (TZrNativeString)projectContent, "E:/repo/full-aot.zrp");
     TEST_ASSERT_NOT_NULL(project);
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT, project->aotMode);
+    TEST_ASSERT_EQUAL_INT(ZR_AOT_UNSUPPORTED_WARN, project->aotUnsupported);
     destroy_test_project(state, project);
 }
 

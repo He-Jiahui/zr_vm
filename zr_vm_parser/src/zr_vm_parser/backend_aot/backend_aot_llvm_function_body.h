@@ -10,6 +10,6 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                           SZrState *state,
                                           const SZrAotFunctionTable *functionTable,
                                           const SZrAotFunctionEntry *entry,
-                                          TZrBool stripGeneratedSymbols);
+                                          TZrBool stripGeneratedSymbols, SZrAotUnsupportedReport *report);
 
 #endif
