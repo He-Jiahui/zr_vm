@@ -5,6 +5,7 @@
 #include "zr_vm_core/module.h"
 #include "artifact/artifact_exec_ir.h"
 #include "zr_vm_common/zr_type_conf.h"
+#include "zr_vm_common/zr_aot_abi.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -716,7 +717,7 @@ static void read_phase(const char *path) {
     require_true(ZrCore_ArtifactExecIr_Read(bundle.data, bundle.byteLength,
                                            &nested, NULL) == ZR_ARTIFACT_EXEC_IR_OK,
                  "nested document validates");
-    require_true(nested.abiVersion == ZR_EXECUTION_CONTRACT_ABI_VERSION && nested.sectionCount == 1u,
+    require_true(nested.abiVersion == ZR_VM_AOT_ABI_VERSION && nested.sectionCount == 1u,
                  "nested ABI and section count");
     require_true(ZrCore_ArtifactExecIr_FindSection(&nested,
                  ZR_ARTIFACT_EXEC_IR_SECTION_EXEC_IR, &payload, NULL) ==
@@ -726,7 +727,7 @@ static void read_phase(const char *path) {
     put16(mutated + bundleOffset + 8u, 17u);
     diagnostic = require_rejected(mutated, length,
                                   ZR_ARTIFACT_STATUS_UNSUPPORTED_VERSION);
-    require_true(diagnostic.expectedVersion == ZR_EXECUTION_CONTRACT_ABI_VERSION &&
+    require_true(diagnostic.expectedVersion == ZR_VM_AOT_ABI_VERSION &&
                  diagnostic.actualVersion == 17u,
                  "old nested ABI diagnostic");
     memcpy(mutated, bytes, length);

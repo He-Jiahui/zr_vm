@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 #include "project/project.h"
 
 #include <errno.h>
@@ -353,6 +354,9 @@ SZrGlobalState *ZrCli_Project_CreateProjectGlobal(const TZrChar *projectPath) {
 }
 
 SZrGlobalState *ZrCli_Project_CreateProjectGlobalWithAllocator(const TZrChar *projectPath, FZrAllocator allocator, TZrPtr context) {
+    size_t n = projectPath ? strlen(projectPath) : 0;
+    if (n >= 3 && strcmp(projectPath + n - 3, ".zr") == 0)
+        return ZrLibrary_CommonState_NewForSourceWithAllocator((TZrNativeString)projectPath, allocator, context);
     return ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator((TZrNativeString)projectPath, allocator, context);
 }
 
@@ -444,6 +448,8 @@ TZrBool ZrCli_Project_ResolveSourcePath(const SZrCliProjectContext *context,
         return ZR_FALSE;
     }
 
+    if (context->libraryProject && context->libraryProject->implicitSource)
+        return ZrLibrary_Project_ResolveSourcePath(context->libraryProject, moduleName, buffer, bufferSize);
     if (moduleName != ZR_NULL && moduleName[0] == '$' && context->libraryProject != ZR_NULL &&
         ZrLibrary_Project_ResolveSourcePath(context->libraryProject, moduleName, buffer, bufferSize)) {
         return ZR_TRUE;
@@ -935,9 +941,8 @@ TZrBool ZrCli_Project_SaveManifest(const SZrCliProjectContext *context, const SZ
         return ZR_FALSE;
     }
 
-    /* BUG: 直接以 wb 截断旧清单且不核对 fprintf/fclose 的结果；磁盘写满时
-     * 编译入口仍可能报告成功，下次 --incremental 会在 LoadManifest 处失败。 */
-    file = fopen(context->manifestPath, "wb");
+    ZrAtomicFile output;
+    file = ZrAtomicFile_Open(&output, context->manifestPath);
     if (file == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -959,8 +964,7 @@ TZrBool ZrCli_Project_SaveManifest(const SZrCliProjectContext *context, const SZ
         fprintf(file, "end\n");
     }
 
-    fclose(file);
-    return ZR_TRUE;
+    return ZrAtomicFile_Finish(&output, 1);
 }
 
 SZrCliManifestEntry *ZrCli_Project_FindManifestEntry(SZrCliIncrementalManifest *manifest, const TZrChar *moduleName) {

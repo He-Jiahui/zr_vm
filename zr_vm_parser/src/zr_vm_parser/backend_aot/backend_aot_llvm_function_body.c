@@ -140,6 +140,31 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                                      0);
     fprintf(file, "\n");
     fprintf(file, "%s:\n", failLabel);
+    /* A failed runtime helper may have left a handler in this frame. */
+    if (entry->function->exceptionHandlerCount > 0) {
+        TZrUInt32 resumeTemp = backend_aot_llvm_next_temp(&tempCounter);
+        TZrChar resumeLabel[96];
+        TZrChar failedLabel[96];
+
+        backend_aot_llvm_make_function_label(resumeLabel, sizeof(resumeLabel), entry->flatIndex, "arith_resume");
+        backend_aot_llvm_make_function_label(failedLabel, sizeof(failedLabel), entry->flatIndex, "failed");
+        fprintf(file,
+                "  %%t%u = call i1 @ZrLibrary_AotRuntime_TakeArithmeticResume(ptr %%frame, ptr %%resume_instruction)\n"
+                "  br i1 %%t%u, label %%%s, label %%%s\n%s:\n",
+                (unsigned)resumeTemp,
+                (unsigned)resumeTemp,
+                resumeLabel,
+                failedLabel,
+                resumeLabel);
+        backend_aot_llvm_write_resume_dispatch(file,
+                                               &tempCounter,
+                                               entry->flatIndex,
+                                               instructionCount,
+                                               instructionCount,
+                                               "%resume_instruction",
+                                               failedLabel);
+        fprintf(file, "%s:\n", failedLabel);
+    }
     {
         TZrUInt32 failedTemp = backend_aot_llvm_next_temp(&tempCounter);
         fprintf(file,
