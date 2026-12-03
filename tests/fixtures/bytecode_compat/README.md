@@ -1,0 +1,1 @@
+The two frozen format-47 string-build images must each parse and load an entry with their matching `zr.container` provider. `string-build-v47.zro` preserves the original eight-type provider contract. `string-build-v47-collections.zro` uses the provider with sorting and queues. Neither is a benchmark build output. Keep the original bytes while the reader supports this format.

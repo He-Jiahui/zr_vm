@@ -411,6 +411,28 @@ ZrRustBindingStatus ZrRustBinding_Runtime_NewStandard(const ZrRustBindingRuntime
     return status;
 }
 
+ZrRustBindingStatus ZrRustBinding_Runtime_NewBareEx(const ZrRustBindingRuntimeOptionsEx *options,
+                                                    ZrRustBindingRuntime **outRuntime) {
+    if (!outRuntime) return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "outRuntime is null");
+    *outRuntime = ZR_NULL;
+    if (!options || options->structSize < sizeof(*options)) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "runtime options too small");
+    }
+    ZrRustBindingStatus status = ZrRustBinding_Runtime_NewBare(&options->runtime, outRuntime);
+    if (status == ZR_RUST_BINDING_STATUS_OK) {
+        (*outRuntime)->allocator = options->allocator;
+        (*outRuntime)->allocatorContext = options->allocatorContext;
+    }
+    return status;
+}
+
+ZrRustBindingStatus ZrRustBinding_Runtime_NewStandardEx(const ZrRustBindingRuntimeOptionsEx *options,
+                                                        ZrRustBindingRuntime **outRuntime) {
+    ZrRustBindingStatus status = ZrRustBinding_Runtime_NewBareEx(options, outRuntime);
+    if (status == ZR_RUST_BINDING_STATUS_OK) (*outRuntime)->standardProfile = ZR_TRUE;
+    return status;
+}
+
 ZrRustBindingStatus ZrRustBinding_Runtime_Free(ZrRustBindingRuntime *runtime) {
     zr_rust_binding_runtime_native_registry_free(runtime);
     free(runtime);
@@ -798,6 +820,8 @@ ZrRustBindingStatus ZrRustBinding_Project_Compile(ZrRustBindingRuntime *runtime,
     memset(&summary, 0, sizeof(summary));
     command.mode = ZR_CLI_MODE_COMPILE_PROJECT;
     command.executionMode = ZR_CLI_EXECUTION_MODE_INTERP;
+    command.allocator = runtime ? runtime->allocator : ZR_NULL;
+    command.allocatorContext = runtime ? runtime->allocatorContext : ZR_NULL;
     command.projectPath = workspace->context.projectPath;
     command.emitIntermediate = options != ZR_NULL ? options->emitIntermediate : ZR_FALSE;
     command.incremental = options != ZR_NULL ? options->incremental : ZR_FALSE;
@@ -880,6 +904,8 @@ ZrRustBindingStatus ZrRustBinding_Project_Run(ZrRustBindingRuntime *runtime,
     command.executionMode = options != ZR_NULL && options->executionMode == ZR_RUST_BINDING_EXECUTION_MODE_BINARY
                                     ? ZR_CLI_EXECUTION_MODE_BINARY
                                     : ZR_CLI_EXECUTION_MODE_INTERP;
+    command.allocator = runtime ? runtime->allocator : ZR_NULL;
+    command.allocatorContext = runtime ? runtime->allocatorContext : ZR_NULL;
     command.projectPath = workspace->context.projectPath;
     command.moduleName = options != ZR_NULL ? options->moduleName : ZR_NULL;
     command.programArgs = options != ZR_NULL ? options->programArgs : ZR_NULL;
@@ -956,6 +982,8 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
     exceptionMessage[0] = '\0';
     ZrCore_Value_ResetAsNull(&resultValue);
     zr_rust_binding_init_project_command(&command, workspace, options);
+    command.allocator = runtime ? runtime->allocator : ZR_NULL;
+    command.allocatorContext = runtime ? runtime->allocatorContext : ZR_NULL;
     if ((options == ZR_NULL || options->moduleName == ZR_NULL) &&
         workspace->context.entryModule[0] != '\0' &&
         strcmp(moduleName, workspace->context.entryModule) == 0) {
@@ -1102,6 +1130,8 @@ ZrRustBindingStatus ZrRustBinding_ProjectSession_Start(ZrRustBindingRuntime *run
 
     *outSession = ZR_NULL;
     zr_rust_binding_init_project_command(&command, workspace, options);
+    command.allocator = runtime ? runtime->allocator : ZR_NULL;
+    command.allocatorContext = runtime ? runtime->allocatorContext : ZR_NULL;
 
     if (!ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(&command,
                                                             &prepared,
