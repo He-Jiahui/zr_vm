@@ -350,6 +350,24 @@ Expected ownership type '%s' but found '%s'
 
 Array index must be an integer
 
+### strict_parameter_type
+
+**Parameter requires a type.** error, type, ID 2021.
+
+Annotate the parameter explicitly in strict projects.
+
+### strict_field_type
+
+**Field requires a type.** error, type, ID 2022.
+
+Declare object explicitly when field inference has no more specific type.
+
+### strict_throw_type
+
+**Invalid exception type.** error, type, ID 2023.
+
+Throw a non-null value derived from zr.system.exception.Error.
+
 ### duplicate_type
 
 **Duplicate type definition.** error, semantic, ID 2010.

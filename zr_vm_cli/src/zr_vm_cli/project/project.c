@@ -367,6 +367,7 @@ TZrBool ZrCli_Project_RegisterStandardModulesWithBootstrap(SZrGlobalState *globa
         return ZR_FALSE;
     }
 
+    global->scriptPreludeEnabled = ZR_TRUE;
     ZrParser_ToGlobalState_Register(global->mainThreadState);
     return ZrVmLibMath_Register(global) &&
            ZrVmLibSystem_Register(global) &&
@@ -815,6 +816,7 @@ void ZrCli_Project_Manifest_Init(SZrCliIncrementalManifest *manifest) {
     }
 
     manifest->version = ZR_CLI_MANIFEST_FORMAT_VERSION;
+    manifest->strictTyping = ZR_FALSE;
     manifest->entries = ZR_NULL;
     manifest->count = 0;
     manifest->capacity = 0;
@@ -862,12 +864,14 @@ TZrBool ZrCli_Project_LoadManifest(const SZrCliProjectContext *context, SZrCliIn
     if (line == ZR_NULL ||
         (strcmp(line, "zr_cli_manifest_v1") != 0 &&
          strcmp(line, "zr_cli_manifest_v2") != 0 &&
-         strcmp(line, "zr_cli_manifest_v3") != 0)) {
+         strcmp(line, "zr_cli_manifest_v3") != 0 &&
+         strcmp(line, "zr_cli_manifest_v4") != 0)) {
         free(content);
         ZrCli_Project_Manifest_Free(manifest);
         return ZR_FALSE;
     }
-    manifest->version = strcmp(line, "zr_cli_manifest_v3") == 0 ? 3U :
+    manifest->strictTyping = !strcmp(line, "zr_cli_manifest_v4");
+    manifest->version = manifest->strictTyping ? 4u : strcmp(line, "zr_cli_manifest_v3") == 0 ? 3U :
                         (strcmp(line, "zr_cli_manifest_v2") == 0 ? 2U : 1U);
 
     while ((line = zr_cli_next_line(&cursor)) != ZR_NULL) {
@@ -947,7 +951,7 @@ TZrBool ZrCli_Project_SaveManifest(const SZrCliProjectContext *context, const SZ
         return ZR_FALSE;
     }
 
-    fprintf(file, "zr_cli_manifest_v%u\n", (unsigned)ZR_CLI_MANIFEST_FORMAT_VERSION);
+    fprintf(file, "zr_cli_manifest_v%u\n", context->libraryProject && context->libraryProject->strictTyping ? 4u : (unsigned)ZR_CLI_MANIFEST_FORMAT_VERSION);
     for (TZrSize index = 0; index < manifest->count; index++) {
         const SZrCliManifestEntry *entry = &manifest->entries[index];
 

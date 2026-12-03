@@ -1426,7 +1426,8 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
         success = ZR_FALSE;
         goto cleanup;
     }
-    if (command->incremental &&
+    TZrBool sameTyping = previousManifest.strictTyping == project.libraryProject->strictTyping;
+    if (command->incremental && sameTyping &&
         !zr_cli_comptime_cache_read(
                 project.comptimeCachePath, &comptimeCacheBytes, &comptimeCacheSize)) {
         ZrCore_Log_Metaf(scanGlobal->mainThreadState,
@@ -1449,7 +1450,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
             const SZrCliManifestEntry *manifestEntry =
                     ZrCli_Project_FindManifestEntryConst(&previousManifest, record->moduleName);
 
-            record->dirty = manifestEntry == ZR_NULL ||
+            record->dirty = !sameTyping || manifestEntry == ZR_NULL ||
                             !zr_cli_manifest_entry_matches_record(manifestEntry, record) ||
                             !zr_cli_module_has_required_outputs(record, command->emitIntermediate, command->emitAotC);
         }

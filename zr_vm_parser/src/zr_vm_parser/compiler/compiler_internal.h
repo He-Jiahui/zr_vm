@@ -1488,4 +1488,8 @@ ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitTypeQueryExpression(SZrCompilerSta
                                                                   SZrFileRange location);
 
 TZrUInt32 compile_scalar_argument_into_slot(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot);
+void compiler_typing_error(SZrCompilerState *cs, const SZrAstNode *node, const TZrChar *code,
+                           const TZrChar *message, const TZrChar *help);
+TZrBool compiler_check_strict_parameters(SZrCompilerState *cs, SZrAstNode *root);
+
 #endif // ZR_VM_PARSER_COMPILER_INTERNAL_H

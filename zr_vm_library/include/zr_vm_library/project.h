@@ -263,6 +263,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     SZrString *local;
     TZrPtr aotRuntime;
     EZrLibrary_ProjectAotMode aotMode;
+    TZrBool strictTyping;
     SZrLibrary_ProjectPathAlias *pathAliases;
     TZrSize pathAliasCount;
     SZrLibrary_ProjectManifestAlias *manifestAliases;

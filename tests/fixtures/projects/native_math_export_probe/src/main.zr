@@ -11,7 +11,8 @@ var identity = new math.Matrix4x4();
 var components = init math.Matrix4x4(1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
                                    0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 4.0);
 if (zero.m00 != 0.0 || identity.m00 != 1.0 || components.m33 != 4.0) {
-    throw "Matrix4x4 constructor forms changed";
+    let exc = import("zr.system.exception");
+    throw new exc.RuntimeError("Matrix4x4 constructor forms changed");
 }
 
 return byName + direct.m11 + direct.m22;

@@ -3,7 +3,7 @@ file(REMOVE_RECURSE "${TEST_WORK_DIR}")
 file(MAKE_DIRECTORY "${TEST_WORK_DIR}/src")
 configure_file("${SOURCE_FILE}" "${TEST_WORK_DIR}/src/main.zr" COPYONLY)
 set(project "${TEST_WORK_DIR}/probe.zrp")
-file(WRITE "${project}" "{\"name\":\"struct_array\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
+file(WRITE "${project}" "{\"name\":\"struct_array\",\"typing\":\"gradual\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
 if(EXECUTION_MODE STREQUAL "binary")
     execute_process(COMMAND "${CLI_EXE}" --compile "${project}"
             RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 40)
