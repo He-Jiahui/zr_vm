@@ -4721,16 +4721,15 @@ static void test_container_module_exports_generic_interfaces_and_constraints(voi
         TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_ARRAY, typesValue->type);
         typesArray = ZR_CAST_OBJECT(state, typesValue->value.object);
         TEST_ASSERT_NOT_NULL(typesArray);
-        TEST_ASSERT_EQUAL_UINT64(8, get_array_length(typesArray));
-
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "Array"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "Map"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "Set"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "Pair"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "LinkedList"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "LinkedNode"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "Span"));
-        TEST_ASSERT_NOT_NULL(find_named_entry_in_array(state, typesArray, "name", "ReadOnlySpan"));
+        static const char *const expectedTypes[] = {
+                "Array", "Map", "Set", "Pair", "LinkedList", "LinkedNode", "Span", "ReadOnlySpan",
+                "Queue", "Stack", "PriorityQueue"
+        };
+        TEST_ASSERT_EQUAL_UINT64(ZR_ARRAY_COUNT(expectedTypes), get_array_length(typesArray));
+        for (TZrSize index = 0; index < ZR_ARRAY_COUNT(expectedTypes); ++index) {
+            TEST_ASSERT_NOT_NULL_MESSAGE(find_named_entry_in_array(state, typesArray, "name", expectedTypes[index]),
+                                         expectedTypes[index]);
+        }
 
         arrayLikeEntry = find_named_entry_in_array(state, typesArray, "name", "Array");
         TEST_ASSERT_NOT_NULL(arrayLikeEntry);
