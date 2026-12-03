@@ -661,6 +661,14 @@ static void test_project_manifest_v3_selects_memory_policy_without_a_vm(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrLibrary_Project *project;
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_MANAGED,
+            ZrLibrary_Project_InspectMemoryPolicy("{\"languageVersion\":\"1\"}"));
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID,
+            ZrLibrary_Project_InspectMemoryPolicy(V3_PREFIX ",\"languageVersion\":\"2\"}"));
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID,
+            ZrLibrary_Project_InspectMemoryPolicy("{\"languageVersion\":1}"));
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID,
+            ZrLibrary_Project_InspectMemoryPolicy("{\"languageVersion\":\"1\",\"languageVersion\":\"1\"}"));
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_MANAGED,
                           ZrLibrary_Project_InspectMemoryPolicy("{}"));
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_MANAGED,
                           ZrLibrary_Project_InspectMemoryPolicy(V3_PREFIX "}"));
