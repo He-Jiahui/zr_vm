@@ -622,7 +622,7 @@ static void validate_zraf_phase(const char *v1Path, const char *v2Path) {
         canonical_zraf_require_rejected(
                 status, ZR_HOT_PATCH_ARTIFACT_INVALID, &rejectedToken,
                 &diagnostic, "reject unsupported nested ExecIR ABI");
-        require_true(diagnostic.expected == ZR_EXECUTION_CONTRACT_ABI_VERSION &&
+        require_true(diagnostic.expected == ZR_VM_AOT_ABI_VERSION &&
                      diagnostic.actual == 17u && diagnostic.sourceOffset > 0u &&
                      verify.callCount == 1u && verify.sawFullOuterSpan,
                      "unsupported nested ABI keeps diagnostics after authentication");

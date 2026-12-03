@@ -1140,6 +1140,11 @@ void backend_aot_write_c_set_pending_continue(FILE *file,
                                               TZrUInt32 functionFlatIndex,
                                               TZrUInt32 targetInstructionIndex);
 
+/** @brief Emit the resumable fault check for a ZrCore_Integer_* expression. Other text emits nothing. */
+void backend_aot_write_c_signed_fault_check(FILE *file,
+                                            const char *expressionText,
+                                            const char *leftText,
+                                            const char *rightText);
 void backend_aot_write_c_direct_float_const(FILE *file, const SZrFunction *function, TZrUInt32 destinationSlot, TZrUInt32 leftSlot, TZrUInt32 constantIndex, TZrBool multiply);
 
 #endif

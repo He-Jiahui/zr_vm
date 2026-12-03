@@ -99,7 +99,7 @@ let fs = import "zr.system.fs"; // 缺少括号
 ### 绑定
 
 ```ebnf
-binding-declaration = ["pub" | "private" | "protected"],
+binding-declaration = ["pub" | "pri" | "pro"],
                       ("let" | "var"), pattern, [":", TypeRef],
                       ["=", expr], ";" ;
 pattern             = identifier
@@ -122,7 +122,7 @@ function-declaration = [visibility], ["async"], "fn", identifier,
                        [":", TypeRef], [where-clauses], block ;
 function-type        = "fn", "(", [parameters], ")", "->", TypeRef ;
 parameters            = parameter, {",", parameter}, [",", "...", identifier] ;
-parameter             = [passing-mode], identifier, ":", TypeRef, ["=", expr] ;
+parameter             = [passing-mode], identifier, [":", TypeRef], ["=", expr] ;
 passing-mode          = "in" | "ref" | "out" ;
 ```
 
@@ -180,8 +180,8 @@ primitive-type   = "void" | "bool" | "char" | "wchar" | "string"
 qualified-type   = identifier, {".", identifier} ;
 generic-type     = qualified-type, "<", TypeRef, {",", TypeRef}, ">" ;
 array-type       = TypeRef, "[", "]" ;
-tuple-type       = "(", TypeRef, {",", TypeRef}, ")" ;
-ownership-type   = ("own" | "share" | "weak" | "readonly" | "scoped"), TypeRef ;
+tuple-type       = "[", TypeRef, ",", TypeRef, {",", TypeRef}, "]" ;
+ownership-type   = ("Unique" | "Shared" | "Weak"), "<", TypeRef, ">" ;
 ```
 
 注意：`T?` 不是当前源语法中普通 TypeRef 的可选后缀。API 表格为了表达“可省略参数”或
@@ -257,3 +257,9 @@ code、severity、location、message 和可选 fixes；恢复后 AST 节点会�
 完整可执行正负样例的入口说明见[构建与验证](../04-tools/build-validation.md)；源码 fixture
 位于仓库的 `tests/fixtures/projects/syntax_reference_v1`。另见[诊断与错误恢复](diagnostics.md)。解析 API 的 C 调用顺序见
 [Parser/Compiler C API](../05-interop/c-api-parser.md)。
+
+<!-- BEGIN generated keywords -->
+
+Lexer keywords: `module`, `struct`, `class`, `abstract`, `virtual`, `override`, `final`, `shadow`, `interface`, `enum`, `union`, `fn`, `ref`, `typeid`, `typeof`, `share`, `degrade`, `wake`, `intoGc`, `drop`, `test`, `intermediate`, `var`, `let`, `using`, `pub`, `pri`, `pro`, `if`, `else`, `switch`, `while`, `for`, `break`, `continue`, `return`, `yield`, `super`, `new`, `set`, `get`, `static`, `const`, `in`, `out`, `throw`, `try`, `catch`, `finally`, `Infinity`, `NegativeInfinity`, `NaN`, `true`, `false`, `null`.
+
+<!-- END generated keywords -->

@@ -17,7 +17,7 @@ else()
     target_compile_options(zr_vm_cli_command_boundaries_test PRIVATE -Wall -Wextra -Werror)
 endif()
 foreach(case IN ITEMS timeout_overflow timeout_huge timeout_control jobs_overflow jobs_control
-        compile_interp compile_defaults stale_errno)
+        compile_interp compile_defaults stale_errno cache_default)
     add_test(NAME cli_command_boundary_${case} COMMAND zr_vm_cli_command_boundaries_test ${case})
     set_tests_properties(cli_command_boundary_${case} PROPERTIES TIMEOUT 15)
 endforeach()
