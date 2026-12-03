@@ -659,7 +659,7 @@ static void test_aot_c_source_emits_direct_generated_frame_setup(void) {
             "TZrInt64 zr_aot_arg0 = args[0].value.nativeObject.nativeInt64;",
             "TZrInt64 zr_aot_arg1 = args[1].value.nativeObject.nativeInt64;",
             "TZrInt64 zr_aot_arg2 = args[2].value.nativeObject.nativeInt64;",
-            "zr_aot_return_value = zr_aot_typed_i64_fn_%u(zr_aot_arg0);",
+            "zr_aot_return_value = zr_aot_typed_i64_fn_%u(state, zr_aot_arg0);",
             "zr_aot_return_value = zr_aot_typed_i64_fn_%u(zr_aot_arg0, zr_aot_arg1);",
             "zr_aot_return_value = zr_aot_typed_i64_fn_%u(state, zr_aot_arg0, zr_aot_arg1);",
             "zr_aot_return_value = zr_aot_typed_i64_fn_%u(zr_aot_arg0, zr_aot_arg1, zr_aot_arg2);",
