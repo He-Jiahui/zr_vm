@@ -14,5 +14,9 @@
   "docs/wiki/02-language/type-expression-reference.md#9b4cb2af743f1d5ce2a17151dca4e207e27329e59d60b577b837d545bceca671": {
     "diagnostic": "Nested reference types are invalid",
     "reason": "Nested references are invalid."
+  },
+  "docs/wiki/02-language/attribute-comptime-contract-reference.md#bedf3df327ae34f894f40392d1a1f642c840799812abf33a0ac4b171cfa97b68": {
+    "diagnostic": "Legacy syntax 'comptime decorator type' was removed",
+    "reason": "This migration example explicitly demonstrates removed comptime declarations."
   }
 }

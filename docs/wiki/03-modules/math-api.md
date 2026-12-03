@@ -113,10 +113,11 @@ doc_type: api-reference
 
 ```zr
 let math = import("zr.math");
+let alpha = 1.25;
 let t = math.clamp(alpha, 0.0, 1.0);
 let angle = math.radians(90.0);
 if (math.almostEqual(math.sin(angle), 1.0)) {
-    math.invokeCallback((x: float) => x * x, 3.0);
+    math.invokeCallback(fn(x: float): float => x * x, 3.0);
 }
 ```
 
@@ -168,6 +169,7 @@ setter 不写结果槽，helper 仍返回 true；常规 VM 派发预置 NULL，�
 四元数，因为当前实现不归一化输入，也不对 dot 进行夹紧。
 
 ```zr
+let math = import("zr.math");
 let q0 = init math.Quaternion(0.0, 0.0, 0.0, 1.0);
 let q1 = init math.Quaternion(0.0, 0.0, 1.0, 0.0);
 let halfway = q0.slerp(q1, 0.5);
@@ -205,6 +207,8 @@ NULL 并保留旧块、VM 没有异常，void setter 只记录日志；factory �
 `toString`。Matrix4x4 还提供静态 `translation(x,y,z)`、`scale(x,y,z)`、`rotationX/Y/Z(angle)`。
 
 ```zr
+let math = import("zr.math");
+let position = new math.Vector4(1.0, 0.0, 0.0, 1.0);
 let model = math.Matrix4x4.translation(1.0, 2.0, 0.0)
            .mulMatrix(math.Matrix4x4.rotationZ(math.radians(45.0)));
 let world = model.mulVector(position);
@@ -223,6 +227,7 @@ false；若 VM 没有异常，native dispatcher 将该失败投影为 null。des
 参数签名文字与实现不一致。调用时传入完整数据数组：
 
 ```zr
+let math = import("zr.math");
 let tensor = new math.Tensor([2, 3], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 tensor.set([0, 1], 4.0);
 let value = tensor.get([0, 1]);

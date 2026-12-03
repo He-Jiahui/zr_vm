@@ -15,31 +15,57 @@ FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\n]*)$')
 
 def blocks(path):
     marker = None
+    project = None
+    want_project = False
     for line, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         if marker is None:
+            if raw == '<!-- zr-example-project -->':
+                if want_project or project is not None:
+                    raise ValueError(f'{path}:{line}: duplicate project context')
+                want_project = True
+                continue
             m = FENCE.match(raw)
             if m:
                 marker, lang = m[1], m[2].strip()
                 start, body = line + 1, []
+                if want_project and lang != 'json' or project is not None and lang != 'zr':
+                    raise ValueError(f'{path}:{line}: expected a project JSON fence followed by a zr fence')
         elif re.fullmatch(r' {0,3}' + re.escape(marker[0]) + '{' + str(len(marker)) + r',}\s*', raw):
             if lang == 'zr':
-                yield start, '\n'.join(body) + '\n'
+                yield start, '\n'.join(body) + '\n', project
+                project = None
+            elif want_project:
+                project = json.loads('\n'.join(body))
+                if not isinstance(project, dict) or set(project) != {'build'}:
+                    raise ValueError(f'{path}:{start}: project context must contain a build configuration')
+                want_project = False
             marker = None
         else:
             body.append(raw)
     if marker and lang == 'zr':
         raise ValueError(f'{path}:{start}: unterminated zr fence')
+    if want_project or project is not None:
+        raise ValueError(f'{path}: project context without an example')
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__); p.add_argument('--cli', type=Path); p.add_argument('--list', action='store_true'); args = p.parse_args()
+    p = argparse.ArgumentParser(description=__doc__); p.add_argument('--cli', type=Path); p.add_argument('--list', action='store_true')
+    p.add_argument('--page', type=Path, help='check one Markdown page under docs/wiki'); args = p.parse_args()
     if not args.list and not args.cli: p.error('supply --cli or --list')
     cli = args.cli.resolve() if args.cli else None
     expected = json.loads((ROOT/'tests/fixtures/wiki-expected-errors.json').read_text(encoding='utf-8'))
+    wiki = ROOT/'docs/wiki'
+    if args.page:
+        page = args.page.resolve()
+        if wiki not in page.parents or page.suffix != '.md' or not page.is_file(): p.error('--page must name an existing wiki Markdown page')
+        pages = [page]
+        expected = {key: spec for key, spec in expected.items() if key.partition('#')[0] == page.relative_to(ROOT).as_posix()}
+    else:
+        pages = sorted(wiki.rglob('*.md'))
     seen, errors, total = set(), [], 0
     with tempfile.TemporaryDirectory(prefix='zr-wiki-') as temp:
-        for path in sorted((ROOT/'docs/wiki').rglob('*.md')):
-            for line, source in blocks(path):
+        for path in pages:
+            for line, source, context in blocks(path):
                 total += 1
                 relative = path.relative_to(ROOT).as_posix(); loc = f'{relative}:{line}'
                 key = relative + '#' + hashlib.sha256(source.encode()).hexdigest()
@@ -51,7 +77,10 @@ def main():
                     print(loc, 'expected-error' if spec else 'compile'); continue
                 project = Path(temp) / str(total); (project/'src').mkdir(parents=True)
                 (project/'src/main.zr').write_text(source, encoding='utf-8')
-                manifest = project/'example.zrp'; manifest.write_text('{"name":"wiki","source":"src","binary":"bin","entry":"main"}\n')
+                manifest = project/'example.zrp'
+                cfg = dict(name='wiki', source='src', binary='bin', entry='main')
+                if context: cfg.update(manifestVersion=2, version='1.0.0', kind='application', **context)
+                manifest.write_text(json.dumps(cfg), encoding='utf-8')
                 try:
                     run = subprocess.run([str(cli), '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
                 except subprocess.TimeoutExpired:

@@ -63,13 +63,12 @@ if-statement = "if", "(", expression, ")", block,
 ```
 
 ```zr
-if (ready) {
-    start();
-} else if (retryable) {
-    retry();
-} else {
-    fail();
+fn nextState(ready: bool, retryable: bool): int {
+    if (ready) { return 1; }
+    else if (retryable) { return 2; }
+    else { return 0; }
 }
+return nextState(false, true);
 ```
 
 condition 必须写在圆括号中，then/else body 必须是 block；不存在“单条语句不加花括号”的
@@ -90,9 +89,13 @@ while-statement = "while", "(", expression, ")", block ;
 ```
 
 ```zr
-while (cursor.moveNext()) {
-    consume(cursor.current());
+var remaining = 3;
+var total = 0;
+while (remaining > 0) {
+    total += remaining;
+    remaining -= 1;
 }
+return total;
 ```
 
 body 必须为 block。condition 的 bool-like 合法性、循环是否可达、在循环回边上哪些变量仍被
@@ -107,9 +110,11 @@ for-init      = variable-declaration-for-header | expression ;
 ```
 
 ```zr
-for (var index: int = 0; index < count; index += 1) {
-    visit(index);
+var total = 0;
+for (var index: int = 0; index < 4; index += 1) {
+    total += index;
 }
+return total;
 ```
 
 init、condition 和 step 各自可省略，但两个分号不能省略。header 内的变量声明由专用 parser
@@ -125,17 +130,12 @@ pattern           = identifier | array-destructuring | object-destructuring ;
 ```
 
 ```zr
-for (let item in items) {
-    render(item);
+let values = [1, 2, 3];
+var sum = 0;
+for (let item in values) {
+    sum += item;
 }
-
-for (var [name, score] in standings) {
-    update(name, score);
-}
-
-for (let {id: recordId, title} in records) {
-    index(recordId, title);
-}
+return sum;
 ```
 
 `let`/`var` 直接决定 foreach binding 的 AST `isConst` 标志；可选 TypeRef 是对 element/pattern
@@ -153,17 +153,15 @@ switch-statement = "switch", "(", expression, ")", "{",
 ```
 
 ```zr
-switch (status) {
-    (Status.ready) {
-        start();
-    }
-    (Status.failed) {
-        recover();
-    }
-    () {
-        reportUnknown(status);
-    }
+union State { Ready; Busy(value: int); Idle; }
+var state: State = State.Busy(7);
+var observed = 0;
+switch (state) {
+    (Ready) { observed = 1; }
+    (Busy(value)) { observed = value; }
+    () { observed = -1; }
 }
+return observed;
 ```
 
 这不是 C/Java 风格的 `case value:` 语法。parser 为每个普通分支创建 `ZR_AST_SWITCH_CASE`，
@@ -176,17 +174,14 @@ switch parser 会尝试识别 union/variant payload pattern。tuple 和 object �
 binding identifier 前加 `move`：
 
 ```zr
+union Result { Ok(value: int); Error { code: int; } }
+var result: Result = Result.Ok(12);
+var observed = 0;
 switch (result) {
-    (Result.ok(move value)) {
-        consume(value);
-    }
-    (Result.error { message: move text }) {
-        show(text);
-    }
-    () {
-        show("unexpected result");
-    }
+    (Ok(move value)) { observed = value; }
+    (Error { code: move errorCode }) { observed = errorCode; }
 }
+return observed;
 ```
 
 这里的 `move` 是 pattern binder 的语义标记，不是任意 expression prefix。parser 仅在 case
@@ -205,16 +200,16 @@ yield-statement    = "yield", expression, ";" ;
 ```
 
 ```zr
-fn first(values: Array<int>): int {
-    if (values.length() == 0) { return 0; }
-    return values[0];
+fn sumOdds(limit: int): int {
+    var total = 0;
+    for (var i: int = 0; i < limit; i += 1) {
+        if (i == 8) { break; }
+        if (i % 2 == 0) { continue; }
+        total += i;
+    }
+    return total;
 }
-
-while (true) {
-    if (cancelled()) { break; }
-    if (skipped()) { continue; }
-    process();
-}
+return sumOdds(10);
 ```
 
 要点：
@@ -239,13 +234,15 @@ catch-parameters = parameter, { ",", parameter } ;
 ```
 
 ```zr
+var score = 0;
 try {
-    writeFile(path, content);
-} catch (error: IOError) {
-    report(error);
+    throw "retry";
+} catch (reason) {
+    score = 1;
 } finally {
-    audit(path);
+    score += 10;
 }
+return score;
 ```
 
 production parser 允许零个或多个 catch，然后可选 finally；它保存每个 catch 的 parameter
@@ -262,23 +259,27 @@ callback 抛出的错误也应归一到同一异常路径，详见[核心 GC 与
 最常用的资源 scope：
 
 ```zr
-using (let file = open(path)) {
-    file.write(content);
-} // normal return, exception, break/continue all leave through cleanup
+var result = 0.0;
+using (var math = import("zr.math")) {
+    result = math.abs(-7);
+}
+return result;
 ```
 
 `using` 同时支持资源表达式、绑定、数组/对象解构 guard 和有限的 `else` 形状。实践中使用以下
 规则可避免歧义：
 
 ```zr
-using (let connection = connect(endpoint)) {
-    send(connection);
+union Option<T> { None; @Some(value: T); }
+var score = 0;
+var empty: Option<int> = Option<int>.None;
+using (var [item]: Option.Some = empty) {
+    score = item;
 } else {
-    reportUnavailable(endpoint);
+    score = -1;
 }
-
-using [value] = option;
-use(value);
+using [extra] = Option<int>.Some(10);
+return score + extra;
 ```
 
 | 形状 | parser 保存的意图 | `else` |

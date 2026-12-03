@@ -54,16 +54,21 @@ attribute 必须紧邻它标注的 declaration 或 member。未知 attribute 可
 
 ## compile-time block 和阶段
 
-```zr
-comptime if (import("zr.compile").build.feature("simd")) {
-    fn dot(v: Vector4): float { return dotSimd(v); }
-} else {
-    fn dot(v: Vector4): float { return dotScalar(v); }
-}
+下面的 `.zrp` 配置声明 `simd` 特性；将这个 `build` 字段加到示例项目中：
 
-comptime {
-    import("zr.compile").assert(sizeOf<int>() == 4, "requires 32-bit int");
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"],"profiles":{"debug":{"enableFeatures":["simd"]}}}}
+```
+
+```zr
+let compile = import("zr.compile");
+comptime if (compile.build.feature("simd")) {
+    fn batchWidth(): int { return 4; }
+} else {
+    fn batchWidth(): int { return 1; }
 }
+return batchWidth();
 ```
 
 所有 `comptime if` 分支先解析成 AST；只有选中的分支进入 name binding、类型推断和 lowering。

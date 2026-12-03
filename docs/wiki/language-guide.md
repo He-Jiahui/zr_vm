@@ -440,28 +440,21 @@ GC 与 ownership world 通过显式 bridge 交互。资源对象不能偷偷持�
 
 编译期代码复用普通 `fn`、`if`、`struct`、attribute 和 `init`，不引入独立 macro 语言。使用 `comptime fn` 计算类型化常量，使用 `comptime if` 裁剪声明或语句，使用 `comptime { ... }` 执行检查和诊断。
 
+下面的 `.zrp` 配置声明 `simd` 特性；将这个 `build` 字段加到示例项目中：
+
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"],"profiles":{"debug":{"enableFeatures":["simd"]}}}}
+```
+
 ```zr
 let compile = import("zr.compile");
-
-pub comptime fn tableSize(count: usize): usize {
-    return count.nextPowerOfTwo();
-}
-
-const vertexStride: usize = sizeOf<Vertex>();
-
 comptime if (compile.build.feature("simd")) {
-    fn transform(values: Span<float>): void {
-        simdTransform(values);
-    }
+    fn batchWidth(): int { return 4; }
 } else {
-    fn transform(values: Span<float>): void {
-        scalarTransform(values);
-    }
+    fn batchWidth(): int { return 1; }
 }
-
-comptime {
-    compile.assert(vertexStride == 32, "Vertex layout changed");
-}
+return batchWidth();
 ```
 
 `comptime if` 的所有分支都会先被解析，只有活动分支参与名字解析、类型检查、借用检查和 lowering。predicate 只能读取已声明的 build feature 与规范 target facts，不能读取环境变量、时钟、随机数、网络或文件系统。模块常量仍使用 `const`；compiler-only 临时值使用 `comptime` 函数或 block 内的普通 `let`，不使用 `comptime let`。
