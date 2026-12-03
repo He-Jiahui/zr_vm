@@ -139,6 +139,10 @@ native descriptor 的既有 `dispatchFlags`（仍为 `TZrUInt32`，descriptor la
 - `BLOCKING_DETACHED`：callback期间不计入 pause blocker；
 - `NO_SAFEPOINT_CRITICAL`：callback期间禁止当前 state启动 collection，并可被超时精确定位。
 
+已进入 `NO_SAFEPOINT_CRITICAL` 的 callback 本身就是暂停阻塞者，因此在暂停请求期间仍可完成
+同模式的嵌套 native 调用及域内写屏障。写屏障继续与同域 mutator 串行；退出最外层临界作用域后
+才响应暂停。其他线程的超时诊断报告 mutator id 和 mode，不读取其正在变化的 native frame。
+
 generic dispatch、cached dispatch、inline/pinned lanes、known-native direct callback 与 readonly
 index-contract fast callback全部在实际 callback 前后走统一 `NativeEnter/NativeLeave`。cached
 路径保留完整 resolved entry/descriptor identity，不能把 mode降级成裸 callback pointer。
