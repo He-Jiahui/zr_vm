@@ -876,7 +876,7 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
     zr_cli_runtime_reset_prepared_project(outPrepared);
 
     zr_cli_runtime_trace("create project global '%s'", command->projectPath);
-    outPrepared->global = ZrCli_Project_CreateProjectGlobal(command->projectPath);
+    outPrepared->global = ZrCli_Project_CreateProjectGlobalWithAllocator(command->projectPath, command->allocator, command->allocatorContext);
     zr_cli_runtime_trace("global=%p", (void *)outPrepared->global);
     if (outPrepared->global == ZR_NULL) {
         ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", command->projectPath);

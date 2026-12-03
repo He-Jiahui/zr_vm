@@ -678,8 +678,14 @@ void ZrCore_GarbageCollector_Free(SZrGlobalState *global, SZrGarbageCollector *c
     collector->regionCount = 0;
     collector->regionCapacity = 0;
 
-    free(collector->permanentRoots);
-    free(collector->minorRewriteObjects);
+    if (collector->permanentRoots != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(global, collector->permanentRoots,
+                collector->permanentRootCapacity * sizeof(*collector->permanentRoots), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
+    if (collector->minorRewriteObjects != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(global, collector->minorRewriteObjects,
+                collector->minorRewriteCapacity * sizeof(*collector->minorRewriteObjects), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
     ZrCore_Memory_RawFreeWithType(global, collector, sizeof(SZrGarbageCollector), ZR_MEMORY_NATIVE_TYPE_MANAGER);
 }
 
