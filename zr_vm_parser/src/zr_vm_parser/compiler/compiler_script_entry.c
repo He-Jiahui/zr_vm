@@ -128,7 +128,9 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
     if (!source)
         return ZR_FALSE;
     char *dst = source;
-    const char *prefix = "{ let process = import(\"zr.system.process\"); if (process._isScriptEntry(\"";
+    /* A leading '{' in a module is parsed as an object literal. Give the
+     * private provider binding a statement block without entering user scope. */
+    const char *prefix = "if (true) { let process = import(\"zr.system.process\"); if (process._isScriptEntry(\"";
     memcpy(dst, prefix, strlen(prefix));
     dst += strlen(prefix);
     for (size_t i = 0; i < len; i++) {

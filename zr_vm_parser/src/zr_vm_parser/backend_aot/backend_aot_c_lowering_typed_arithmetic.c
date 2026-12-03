@@ -63,17 +63,35 @@ static void backend_aot_write_c_direct_integer_zero_guard(FILE *file,
     if (zeroGuard == ZR_AOT_TYPED_ARITHMETIC_ZERO_GUARD_DIVIDE) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(%s == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO);\n"
                 "        }\n",
                 rightValueText);
     } else if (zeroGuard == ZR_AOT_TYPED_ARITHMETIC_ZERO_GUARD_MODULO) {
         fprintf(file,
                 "        if (ZR_UNLIKELY(%s == 0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
+                "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
                 "        }\n",
                 rightValueText);
+    }
+}
+
+void backend_aot_write_c_signed_fault_check(FILE *file,
+                                            const char *expressionText,
+                                            const char *leftText,
+                                            const char *rightText) {
+    static const struct {
+        const char *prefix;
+        char operation;
+    } checks[] = {{"ZrCore_Integer_Add(", '+'},      {"ZrCore_Integer_Subtract(", '-'},
+                  {"ZrCore_Integer_Multiply(", '*'}, {"ZrCore_Integer_Divide(", '/'},
+                  {"ZrCore_Integer_Negate(", 'n'}};
+    TZrSize index;
+
+    for (index = 0u; index < sizeof(checks) / sizeof(checks[0]); index++) {
+        if (strncmp(expressionText, checks[index].prefix, strlen(checks[index].prefix)) == 0) {
+            fprintf(file, "        ZR_AOT_ARITH_CHECK('%c', %s, %s);\n", checks[index].operation, leftText, rightText);
+            return;
+        }
     }
 }
 
@@ -142,6 +160,7 @@ static void backend_aot_write_c_direct_signed_binary(FILE *file,
                     (unsigned)rightSlot);
         }
         backend_aot_write_c_direct_integer_zero_guard(file, "zr_aot_right_scalar", zeroGuard);
+        backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_scalar");
         fprintf(file,
                 "        zr_aot_result = %s;\n",
                 expressionText);
@@ -182,6 +201,7 @@ static void backend_aot_write_c_direct_signed_binary(FILE *file,
             (unsigned)leftSlot,
             (unsigned)rightSlot);
     backend_aot_write_c_direct_integer_zero_guard(file, "zr_aot_right_scalar", zeroGuard);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_scalar");
     fprintf(file,
             "        zr_aot_result = %s;\n",
             expressionText);
@@ -265,6 +285,7 @@ static void backend_aot_write_c_direct_signed_const_binary(FILE *file,
                 rightLiteral);
     }
     backend_aot_write_c_direct_integer_zero_guard(file, "zr_aot_right_literal", zeroGuard);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_literal");
     fprintf(file,
             "        zr_aot_result = %s;\n",
             expressionText);
@@ -398,13 +419,8 @@ static void backend_aot_write_c_direct_float_binary(FILE *file,
             (unsigned)destinationSlot,
             (unsigned)leftSlot,
             (unsigned)rightSlot);
-    if (checkDivideByZero) {
-        fprintf(file,
-                "        if (ZR_UNLIKELY(zr_aot_right_scalar == 0.0)) {\n"
-                "            ZrCore_Debug_RunError(state, \"divide by zero\");\n"
-                "            ZR_AOT_C_FAIL();\n"
-                "        }\n");
-    }
+    /* Floating division follows IEEE infinity/NaN semantics. */
+    ZR_UNUSED_PARAMETER(checkDivideByZero);
     fprintf(file,
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeDouble,\n"
@@ -437,13 +453,15 @@ static void backend_aot_write_c_direct_signed_unary(FILE *file,
             "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_source->type)) {\n"
             "            ZR_AOT_C_FAIL();\n"
             "        }\n"
-            "        zr_aot_source_scalar = zr_aot_source->value.nativeObject.nativeInt64;\n"
+            "        zr_aot_source_scalar = zr_aot_source->value.nativeObject.nativeInt64;\n",
+            (unsigned)destinationSlot,
+            (unsigned)sourceSlot);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_source_scalar", "0");
+    fprintf(file,
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeInt64,\n"
             "                          %s,\n"
             "                          zr_aot_source->type);\n",
-            (unsigned)destinationSlot,
-            (unsigned)sourceSlot,
             expressionText);
     if (useScalarDestination) {
         fprintf(file,
@@ -793,7 +811,7 @@ void backend_aot_write_c_direct_div_signed(FILE *file,
                                            TZrUInt32 execInstructionIndex) {
     backend_aot_write_c_direct_signed_binary(file,
                                              functionIr,
-                                             "zr_aot_left_scalar / zr_aot_right_scalar",
+                                             "ZrCore_Integer_Divide(state, zr_aot_left_scalar, zr_aot_right_scalar)",
                                              destinationSlot,
                                              leftSlot,
                                              rightSlot,
@@ -823,7 +841,7 @@ void backend_aot_write_c_direct_div_signed_const(FILE *file,
     backend_aot_write_c_direct_signed_const_binary(file,
                                                    functionIr,
                                                    function,
-                                                   "zr_aot_left_scalar / zr_aot_right_literal",
+                                                   "ZrCore_Integer_Divide(state, zr_aot_left_scalar, zr_aot_right_literal)",
                                                    destinationSlot,
                                                    leftSlot,
                                                    constantIndex,
@@ -938,11 +956,11 @@ void backend_aot_write_c_direct_add_signed_mod_const(FILE *file,
             "            ZR_AOT_C_FAIL();\n"
             "        }\n"
             "        if (ZR_UNLIKELY(zr_aot_mod_literal == 0)) {\n"
-            "            ZrCore_Debug_RunError(state, \"modulo by zero\");\n"
-            "            ZR_AOT_C_FAIL();\n"
+            "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
             "        zr_aot_left_scalar = zr_aot_left->value.nativeObject.nativeInt64;\n"
             "        zr_aot_right_scalar = zr_aot_right->value.nativeObject.nativeInt64;\n"
+            "        ZR_AOT_ARITH_CHECK('+', zr_aot_left_scalar, zr_aot_right_scalar);\n"
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeInt64,\n"
             "                          %s,\n"
@@ -1035,9 +1053,11 @@ void backend_aot_write_c_direct_neg_signed(FILE *file,
         fprintf(file,
                 "    {\n"
                 "        /* zr_aot_scalar_exec_i64_unary dstSlot=%u sourceSlot=%u */\n"
+                "        ZR_AOT_ARITH_CHECK('n', zr_aot_s%u, 0);\n"
                 "        zr_aot_s%u = ZrCore_Integer_Negate(state, zr_aot_s%u);\n"
                 "    }\n",
                 (unsigned)destinationSlot,
+                (unsigned)sourceSlot,
                 (unsigned)sourceSlot,
                 (unsigned)destinationSlot,
                 (unsigned)sourceSlot);
