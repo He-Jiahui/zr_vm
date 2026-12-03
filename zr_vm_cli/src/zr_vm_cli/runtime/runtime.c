@@ -879,7 +879,11 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
     outPrepared->global = ZrCli_Project_CreateProjectGlobalWithAllocator(command->projectPath, command->allocator, command->allocatorContext);
     zr_cli_runtime_trace("global=%p", (void *)outPrepared->global);
     if (outPrepared->global == ZR_NULL) {
-        ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", command->projectPath);
+        char detail[ZR_CLI_ERROR_BUFFER_LENGTH];
+        if (strlen(command->projectPath) >= 3 && strcmp(command->projectPath + strlen(command->projectPath) - 3, ".zr") == 0)
+            snprintf(detail, sizeof(detail), "cannot initialize source project for %s", command->projectPath);
+        else ZrLibrary_CommonState_DescribeLoadFailure(command->projectPath, detail, sizeof(detail));
+        ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", detail);
         return ZR_FALSE;
     }
 
