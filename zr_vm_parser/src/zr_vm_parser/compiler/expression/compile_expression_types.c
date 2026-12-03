@@ -4441,6 +4441,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         semanticCallSupported = ZR_FALSE;
                     }
                     if (!semanticCallSupported) {
+                        compiler_semantic_ir_forget_unrecorded_result(
+                                cs, callResultSlot, semanticResultType);
                         if (cs->preSemanticIrCfgActive &&
                             !compiler_semantic_cfg_abandon(cs)) {
                             ZrParser_Compiler_Error(
