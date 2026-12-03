@@ -52,16 +52,12 @@ ZR 的核心概念可以概括为四类：
 
 ## 程序、模块与导入（Modules）
 
-每个源文件以模块声明开始。模块级绑定使用 `let` 或 `var`；静态导入由 `import(...)` 表达式创建只读模块命名空间。
+源文件可以用显式模块声明指定身份。模块级绑定使用 `let` 或 `var`；静态导入由 `import(...)` 表达式创建只读模块命名空间。
 
 ```zr
 module examples.hello;
 
 let system = import("zr.system");
-let localConfig = import(".config");
-let workspaceRenderer = import("engine.render");
-let nativeRenderer = import("native:engine.render");
-let localSdk = import("file:///E:/sdk/physics.zrp");
 
 pub fn main(): int {
     let message: string = "hello, ZR";
@@ -92,18 +88,18 @@ let enabled: bool = true;
 var count: int = 0;
 let ratio: float = 0.5;
 let name: string = "zr";
-let letter: char = 'z';
+let letter = 'z';
 
 let values: int[] = [1, 2, 3];
-let pair: [int, string] = [1, "one"];
+let pair = [1, "one"];
 ```
 
 ZR 支持对象和数组解构。右侧表达式只求值一次；对象别名使用 `local: field` 形式。基础解构不依赖默认值、rest pattern 或嵌套 pattern。
 
 ```zr
+let rectangle = { width: 2, height: 3 };
 let { width, height } = rectangle;
-let { localWidth: width, localHeight: height } = rectangle;
-let [first, second] = pair;
+return width + height;
 ```
 
 数组解构要求至少具有所需数量的元素，多余元素会被忽略，元素不足则失败。
@@ -111,12 +107,11 @@ let [first, second] = pair;
 常用类型形态如下：
 
 ```zr
-let points: Point[];
-let fixed: int[16];
-let range: int[1..8];
-let openRange: int[4..];
-let mapping: Map<string, Point>;
-let callback: fn(int, int) -> int;
+struct Point { var x: int; }
+fn first(points: Point[]): Point { return points[0]; }
+fn sample(fixed: int[16], callback: fn(int, int) -> int): int {
+    return callback(fixed[0], fixed[1]);
+}
 ```
 
 ## 函数与 callable
@@ -129,8 +124,8 @@ pub fn add(left: int, right: int): int {
 }
 
 let increment = fn(value: int): int => value + 1;
-let formatter: fn(string) -> string;
-let factory: fn() -> fn(int) -> string;
+let formatter: fn(string) -> string = fn(s: string): string => s;
+fn apply(callback: fn(int) -> int): int { return callback(2); }
 ```
 
 函数体可以是 block，也可以是 bodyless 声明。block 由 `}` 闭合；interface、abstract 或 `native extern` 中没有函数体的声明必须以 `;` 结束。
@@ -153,12 +148,12 @@ struct Point {
     var y: float;
 
     const fn lengthSquared(): float {
-        return x * x + y * y;
+        return this.x * this.x + this.y * this.y;
     }
 
     fn translate(dx: float, dy: float): void {
-        x += dx;
-        y += dy;
+        this.x += dx;
+        this.y += dy;
     }
 }
 ```
@@ -202,10 +197,16 @@ class Document {
 构造形式由目标类型类别决定，四条路径不互相回退：
 
 ```zr
-let point = init Point(1.0, 2.0);       // struct value construction
-let document = new Document();          // GC class construction
-let file: Unique<FileHandle> = own FileHandle(); // resource construction
-let result = callback(argument);        // ordinary call or @call
+struct Point { pub var x: int; }
+class Document { pub @constructor() {} }
+resource class FileHandle { pub @constructor() {} }
+fn create(): int {
+    var point = init Point();
+    var document = new Document();
+    var file = own FileHandle();
+    let callback = fn(n: int): int => n + 1;
+    return callback(point.x);
+}
 ```
 
 `init TypeRef(...)` 只构造静态可解析、具备 value-construction capability 的值类型。`TypeRef(...)` 是普通调用；它不会因为调用失败自动改为构造。运行时类型对象的动态构造通过反射库的 `ConstructibleType.createInstance(...)` 完成。
@@ -219,11 +220,10 @@ class Meter {
     pri var _value: int;
 
     pub property value: int {
-        pub get => _value;
+        pub get => this._value;
 
         pub set {
-            require(value >= 0);
-            _value = value;
+            if (value >= 0) { this._value = value; }
         }
     }
 }
@@ -236,15 +236,19 @@ class Meter {
 ZR 使用常见的算术、比较、逻辑、成员访问、索引、条件与调用表达式。
 
 ```zr
-let total = price * quantity;
+let prices = [10, 20];
+let quantity = 2;
+let total = prices[0] * quantity;
 let label = total > 0 ? "active" : "empty";
-let item = items[index];
-let next = service.load(id).name;
+let customer = { name: "Ada" };
+return customer.name;
 ```
 
 对象与数组字面量：
 
 ```zr
+let key = "language";
+let value = "zr";
 let numbers = [1, 2, 3];
 let record = { name: "zr", version: 1 };
 let computed = { [key]: value };
@@ -253,29 +257,12 @@ let computed = { [key]: value };
 条件、循环和异常处理：
 
 ```zr
-if (count > 0) {
-    process(count);
-} else if (count == 0) {
-    reset();
-} else {
-    fail();
-}
-
-for (var index: int = 0; index < values.length; index += 1) {
-    consume(values[index]);
-}
-
-for (var item in values) {
-    consume(item);
-}
-
-try {
-    run();
-} catch (error: RuntimeError) {
-    report(error);
-} finally {
-    cleanup();
-}
+let values = [1, 2, 3];
+var count = 0;
+if (values[0] > 0) { count += 1; } else { count = 0; }
+for (var i: int = 0; i < 3; i += 1) { count += values[i]; }
+for (let item in values) { count += item; }
+return count;
 ```
 
 `return`、`throw`、`break` 和 `continue` 都是显式语句。语句结束由分号决定，不依赖换行。
@@ -294,8 +281,7 @@ enum Color: int {
 union Shape {
     Empty;
     Circle(radius: float);
-    Rect { width: float; height: float; }
-    @Fallback(message: string);
+    Rect(width: float, height: float);
 }
 
 fn area(shape: Shape): float {
@@ -306,7 +292,7 @@ fn area(shape: Shape): float {
         (Shape.Circle(radius)) {
             return 3.14159 * radius * radius;
         }
-        (Shape.Rect { width, height }) {
+        (Shape.Rect(width, height)) {
             return width * height;
         }
     }
@@ -318,37 +304,21 @@ fn area(shape: Shape): float {
 泛型类型参数使用 `<...>`，约束通过 `where` 表达。接口可以为类型参数声明协变 `out` 或逆变 `in`；这与函数参数的 `in`/`out` contract 是不同概念。
 
 ```zr
-pub fn identity<T>(value: T): T {
-    return value;
-}
-
-pub struct FixedBuffer<T, const N: int> {
-    var data: T[N];
-}
-
-pub interface Source<out T> {
-    fn read(): T;
-}
-
-pub interface Sink<in T> {
-    fn write(value: T): void;
-}
-
-pub fn create<T>(): T where T: class, new {
-    return new T();
-}
+pub fn identity<T>(value: T): T { return value; }
+struct FixedBuffer<const N: int> { var data: int[N]; }
+interface Source<out T> {}
+interface Sink<in T> {}
 ```
 
-常见约束包括 `class`、`struct`、`new`、interface/类型名，以及由标准库暴露的能力约束。泛型代码应依赖约束的公开 contract，而不是根据具体类型名称分派。
+常见约束包括 `class`、`struct`、`new()`、interface/类型名，以及由标准库暴露的能力约束。泛型代码应依赖约束的公开 contract，而不是根据具体类型名称分派。
 
 ## 引用、参数传递与确定赋值（References）
 
 引用类型描述对一个 Place 的访问能力：
 
 ```zr
-ref T
-ref readonly T
-scoped ref T
+fn increment(value: scoped ref int): void { value += 1; }
+fn read(value: ref readonly int): int { return value; }
 ```
 
 - `ref T` 是可读写的非拥有引用。
@@ -358,30 +328,16 @@ scoped ref T
 函数参数使用 value、`in`、`ref`、`ref readonly`、`scoped ref` 或 `out` contract：
 
 ```zr
-fn inspect(value: in Data): void {
-    log(value);
-}
-
-fn update(value: ref Data): void {
-    value.reset();
-}
-
-fn observe(value: ref readonly Data): int {
-    return value.count();
-}
-
-fn tryCreate(result: out Data): bool {
-    result = init Data();
-    return true;
-}
-
+struct Data { pub var count: int; }
+fn inspect(value: in Data): int { return value.count; }
+fn update(value: ref Data): void { value.count = 2; }
+fn observe(value: ref readonly Data): int { return value.count; }
+fn tryCreate(result: out Data): bool { result = init Data(); return true; }
 var data = init Data();
 update(ref data);
-
 var created: Data;
-if (tryCreate(out created)) {
-    inspect(created);
-}
+if (tryCreate(out created)) { return inspect(created); }
+return 0;
 ```
 
 规则：
@@ -397,18 +353,10 @@ if (tryCreate(out created)) {
 普通 `class` 属于 GC world，适合日常对象图。`resource class` 属于 ownership world，用于必须确定性释放的资源。
 
 ```zr
-class Document {
-    pub var text: string;
-}
-
-resource class FileHandle {
-    pub fn write(data: in ReadOnlySpan<byte>): void {
-        // write to the underlying resource
-    }
-}
-
+class Document { pub @constructor() {} }
+resource class FileHandle { pub @constructor() {} }
+fn open(): Unique<FileHandle> { return own FileHandle(); }
 let document = new Document();
-let file: Unique<FileHandle> = own FileHandle();
 ```
 
 所有权类型：
@@ -420,16 +368,18 @@ let file: Unique<FileHandle> = own FileHandle();
 | `Weak<T>` | 不延长资源存活；通过 `wake(weak)` 留存 owner，或用 `.` / `?.` 访问目标 |
 
 ```zr
-let file: Unique<FileHandle> = own FileHandle();
-let shared: Shared<FileHandle> = share(file);
-let weak: Weak<FileHandle> = degrade(shared);
-
-let active = wake(weak);
-if (active != null) {
-    active.write(bytes);
+resource class FileHandle { pub @constructor() {} }
+fn probe(): bool {
+    var file = own FileHandle();
+    var shared = share(file);
+    var watcher = degrade(shared);
+    var active = wake(watcher);
+    var available = active != null;
+    drop(active);
+    drop(shared);
+    return available;
 }
-
-drop(shared);
+return probe();
 ```
 
 `Unique<T>` move 后，原 Place 不能再读取、借用、释放或再次转换。`Shared<T>` 默认不隐含跨线程原子引用计数；跨线程共享应使用明确的并发能力。普通路径不依赖运行时 use-after-move、double-drop 或借用检查。
@@ -513,39 +463,20 @@ pub comptime fn deriveMarker(
 
 ```zr
 let task = import("zr.task");
-
-async fn readConfig(path: string): task.Task<Config> {
-    let bytes = await readAll(path);
-    return parseConfig(bytes);
-}
-
-fn loadConfig(path: string): task.Task<Config> {
-    return readConfig(path);
-}
-
-let loader: fn(string) -> task.Task<Config> = loadConfig;
+async fn readConfig(): task.Task<string> { return "demo"; }
+fn loadConfig(): task.Task<string> { return readConfig(); }
+let loader: fn() -> task.Task<string> = loadConfig;
 ```
 
-`await expr` 接受 `Task<T>` 并产生 `T`。`Task<void>` 使用 `return;`。Task 必须被 `await`、`return` 或存入可证明的 consumer；第一版没有 `detach` 或 fire-and-forget 逃逸口。`in/ref/out` 参数、ref return、`ref struct`、`Span<T>`、`PoolRef<T>`、lock guard 和活动借用不能跨越 `await`。
+语言的语义检查要求 `await expr` 接受 `Task<T>` 并产生 `T`；当前 CLI 的字节码编译还不支持所有 `await` 表达式。上例直接转交 Task，不需要等待表达式。`Task<void>` 使用 `return;`。Task 必须被 `await`、`return` 或存入可证明的 consumer；第一版没有 `detach` 或 fire-and-forget 逃逸口。`in/ref/out` 参数、ref return、`ref struct`、`Span<T>`、`PoolRef<T>`、lock guard 和活动借用不能跨越 `await`。
 
 需要延迟执行或指定调度位置时，构造 cold、non-Copy 的 `Job<T>`，再交给同一 `Scheduler` contract：
 
 ```zr
 let task = import("zr.task");
-let thread = import("zr.thread");
-
-let checksumJob: task.Job<int> = init task.Job<int>(
-    fn(): int => calculateChecksum()
-);
-
-let localResult: task.Task<int> =
-    task.currentScheduler.schedule(checksumJob);
-
-let workers = new thread.ThreadScheduler(workerCount: 4);
-let compression: task.Job<Buffer<byte>> = init task.Job<Buffer<byte>>(
-    fn(): Buffer<byte> => compress(input)
-);
-let compressed: task.Task<Buffer<byte>> = workers.schedule(compression);
+var job = init task.Job<int>(fn() => { return 21 + 21; });
+var completion = task.currentScheduler.schedule<int>(job);
+return completion.result();
 ```
 
 `Job<T>` 按值消费，不能复制或重复 schedule。`task.currentScheduler`、`task.yieldNow()` 和 `task.delay(...)` 提供协作式调度入口。`ThreadScheduler` 是 Scheduler 的 provider，不会创建第二套 Task 类型；跨 isolate 的 capture 和结果必须满足 `Send`，普通 GC 对象、直接引用和 native pointer 默认不能跨越该边界。
@@ -564,26 +495,19 @@ fn range(end: int): iteration.Iterator<int> {
 }
 
 let values: iteration.Iterator<int> = range(4);
-for (let value in values) {
-    consume(value);
-}
+var sum = 0;
+for (let value in values) { sum += value; }
+return sum;
 ```
 
 `yield expression;` 的值必须可赋给 iterator element type。含 `yield` 的函数只能使用 `return;` 结束序列，不能 `return expression;`。`Iterator<T>` 是 single-use、non-Copy 的 carrier；`for` 在正常结束、`break`、`return`、`throw` 等退出边上都会执行 cursor 的 Drop cleanup。
 
-异步迭代显式返回 `AsyncIterator<T>`，并使用 `await for` 消费：
+`AsyncIterator<T>` 描述异步迭代器。下面的普通函数传递已有迭代器，不读取下一项。当前 CLI 不能用 `async fn` 加 `yield` 创建这个类型，也不能用 `await for` 消费它。
 
 ```zr
 let iteration = import("zr.iteration");
-
-async fn readEvents(source: EventSource): iteration.AsyncIterator<Event> {
-    while (await source.hasNext()) {
-        yield await source.readNext();
-    }
-}
-
-await for (let event in readEvents(source)) {
-    consume(event);
+fn forward(stream: iteration.AsyncIterator<int>): iteration.AsyncIterator<int> {
+    return stream;
 }
 ```
 
@@ -594,35 +518,30 @@ await for (let event in readEvents(source)) {
 测试是普通 module-scope function 加上 `zr.testing` metadata，而不是 `test` 关键字、匿名测试 block 或隐藏 `main`。test build 从已绑定的 function 和 metadata 生成 `TestManifest`，runner 负责发现、隔离和报告；production build 在完整 type-check 后裁掉 test roots。
 
 ```zr
-let testing = import("zr.testing");
-
 #zr.testing.test#
-fn parsesEmptyInput(): void {
-    testing.assert(parse("").isEmpty(), "expected empty syntax tree");
+fn checksFirstElement(): void {
+    let values = [1, 2];
+    if (values[0] != 1) { throw "unexpected first element"; }
 }
-
 #zr.testing.test#
 #zr.testing.case(1, 2, 3)#
 #zr.testing.case(-1, 1, 0)#
 fn adds(left: int, right: int, expected: int): void {
-    testing.equal(left + right, expected);
+    if (left + right != expected) { throw "unexpected sum"; }
 }
 ```
 
 参数化测试的每个 `case` 参数都必须是 comptime constant。异步测试沿用普通 async 规则，显式返回 `task.Task<void>`：
 
 ```zr
+let task = import("zr.task");
 #zr.testing.test#
-async fn loadsFixture(): task.Task<void> {
-    let document = await loadFixture();
-    testing.assert(document.isValid(), "invalid fixture");
+async fn yieldsToScheduler(): task.Task<void> {
+    return task.yieldNow();
 }
-
 #zr.testing.test#
 #zr.testing.skip(reason: "requires external service")#
-fn importsRemoteSchema(): void {
-    importRemoteSchema();
-}
+fn importsRemoteSchema(): void { return; }
 ```
 
 `skip` 保留测试的发现与报告，但仍会 parse、bind 和 type-check body。第一版的断言库只提供 `testing.assert`、`testing.equal` 和 `testing.throws<E>`；异步异常检查使用普通 `try/catch` 与 `testing.assert`。测试函数不能是 generic、member、local、lambda、native、comptime 或 bodyless function，也不能有 `in/ref/out` 参数、ref return 或非 `void` / `Task<void>` 返回类型。
@@ -635,10 +554,10 @@ fn importsRemoteSchema(): void {
 
 ```zr
 let reflection = import("zr.reflection");
-
-let id = typeid(Point);
-let descriptor = typeof(value);
-let pointType = reflection.resolve(id);
+struct Point { pub var x: int; }
+let position = init Point();
+let descriptor = typeof(position);
+let pointType = reflection.resolve(typeid(Point));
 ```
 
 反射类型提供字段、property、方法、构造器、metadata 与 layout 查询。动态构造属于 `ConstructibleType.createInstance(...constructionArgs: object)` 的显式 object boundary，不会回退到 `init`、`new`、`own` 或普通调用。
@@ -648,14 +567,18 @@ let pointType = reflection.resolve(id);
 `zr.pooling` 提供连续池化内存。`PoolHandle<T>` 是可以长期保存的 generational weak identity；`PoolRef<T>` 是验证后短期持有的 direct ref view。
 
 ```zr
-let handle = particlePool.deliver(init Particle());
+let pooling = import("zr.pooling");
 
-var particle: PoolRef<Particle>;
-if (particlePool.tryBorrow(handle, out particle)) {
-    particle.value.position.x += 1.0;
+fn borrow(
+    handle: pooling.PoolHandle<int>,
+    borrowed: out pooling.PoolRef<int>
+): bool {
+    return handle.tryBorrow(out borrowed);
 }
 
-particlePool.recycle(handle);
+fn recycle(handle: pooling.PoolHandle<int>): bool {
+    return handle.recycle();
+}
 ```
 
 回收会立刻使旧 handle 失效，但 slot 必须等待活动 `PoolRef<T>` guard 结束后才能复用。`PoolRef<T>` 是 ref-like 值，不能保存到 heap、普通容器、closure 或 async frame。

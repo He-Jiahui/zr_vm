@@ -60,13 +60,16 @@ flowchart TD
 ## 条件与循环
 
 ```zr
-if (ready) { start(); } else { reset(); }
-
-while (hasNext()) {
-    let item = next();
-    if (item.isInvalid()) { continue; }
-    if (item.isEnd()) { break; }
+var remaining = 5;
+var sum = 0;
+if (remaining > 0) { sum = 1; } else { sum = 0; }
+while (remaining > 0) {
+    remaining -= 1;
+    if (remaining == 3) { continue; }
+    if (remaining == 1) { break; }
+    sum += remaining;
 }
+return sum;
 ```
 
 `break`/`continue` 只能跳到所属 loop 的目标 block；跳转前先运行当前 scope 的 Drop/Close cleanup。循环条件中的类型转换和短路逻辑也进入 dataflow，不能依赖运行时 truthiness 猜测未初始化值。
@@ -94,13 +97,16 @@ fn unwrap(result: Result): int {
 `SZrState` 保存 `currentException`、`currentExceptionStatus`、`exceptionHandlerStack` 和 `pendingControl`。每个 handler 有 TRY/CATCH/FINALLY phase、protected range、catch targets、finally target 和 after-finally target。
 
 ```zr
+let exception = import("zr.system.exception");
+var status = 0;
 try {
-    operation();
-} catch (error: IOError) {
-    recover(error);
+    throw new exception.RuntimeError("unavailable");
+} catch (error: exception.RuntimeError) {
+    status = 1;
 } finally {
-    release();
+    status += 1;
 }
+return status;
 ```
 
 执行过程：
@@ -131,10 +137,10 @@ scope enter -> body -> mark-to-be-closed/drop list
 在声明初始化器内部读取自身，状态仍是 `UNINIT`；分支汇合后可能是 `MAYBE_INIT`。`out` 只在 callee 正常返回边上变为 `INIT`。借用冲突按 Place/region 判断，不能用变量名字符串替代。
 
 ```zr
-var value: Data;
-if (tryCreate(out value)) {
-    use(value);       // INIT on this edge
-}
+fn tryCreate(result: out int): bool { result = 42; return true; }
+var value: int;
+if (tryCreate(out value)) { return value; }
+return 0;
 ```
 
 错误包括未初始化读取、move 后使用、同时可写借用、ref-like escape、不可达 break/continue、非穷尽 switch、catch 类型不匹配和 finally 控制流冲突。

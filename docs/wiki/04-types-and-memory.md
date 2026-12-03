@@ -77,6 +77,7 @@ array/tuple/union/nullable/ref/owner/readonly -> function signature
 Place 是可寻址存储位置的语义身份，可能是 local、参数、字段、数组元素、property ref 或 closure place。常见 contract：
 
 ```zr
+struct Data { var count: int; }
 fn byValue(value: Data): void { }
 fn readOnly(value: in Data): void { }
 fn mutate(value: ref Data): void { }
@@ -110,16 +111,18 @@ GC domain 提供 mutator enter/leave/poll、native enter/leave、stop-the-world 
 ## Ownership world
 
 ```zr
-resource class FileHandle { pub fn write(data: in Bytes): void; }
-
-let unique: Unique<FileHandle> = own FileHandle();
-let shared: Shared<FileHandle> = share(unique);
-let weak: Weak<FileHandle> = degrade(shared);
-let live = wake(weak);       // inferred type: Shared<FileHandle> or null
-if (live != null) {
-    use(live);
+resource class FileHandle { pub @constructor() {} }
+fn probe(): bool {
+    var file = own FileHandle();
+    var shared = share(file);
+    var watcher = degrade(shared);
+    var active = wake(watcher);
+    var available = active != null;
+    drop(active);
+    drop(shared);
+    return available;
 }
-drop(shared);
+return probe();
 ```
 
 | 操作 | 规则 |

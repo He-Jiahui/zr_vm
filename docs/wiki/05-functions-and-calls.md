@@ -66,6 +66,7 @@ connect(host: "localhost", secure: true);
 `in`、`ref`、`ref readonly`、`scoped ref`、`out` 是类型/参数 contract 的一部分：
 
 ```zr
+struct Data { var count: int; }
 fn inspect(value: in Data): void { }
 fn mutate(value: ref Data): void { }
 fn create(value: out Data): void { value = init Data(); }
