@@ -14,6 +14,8 @@
 #define ZR_VM_MAJOR_VERSION 0
 #define ZR_VM_MINOR_VERSION 0
 #define ZR_VM_PATCH_VERSION 25
+/* Source-language compatibility revision, independent of binary formats and SemVer. */
+#define ZR_LANGUAGE_VERSION "1"
 // SETUP COMPILER INFO
 #ifndef ZR_VM_COMPILER_VERSION
 #define ZR_VM_COMPILER_VERSION "unknown"
