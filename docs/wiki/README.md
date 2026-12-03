@@ -43,7 +43,9 @@ Wiki 不替代代码中的公共头文件。签名、枚举值、结构体布局
 
 ## 阅读路径
 
-### 初次使用
+### Learn / 初次使用
+
+先从[第一个程序](02-getting-started.md)开始。仓库里的 `examples/tour/README.zh-CN.md` 提供八站中文练习，`examples/tour/README.md` 是对应的英文版。
 
 1. [系统概览](01-overview.md)
 2. [构建与第一个项目](02-getting-started.md)
@@ -67,7 +69,7 @@ Wiki 不替代代码中的公共头文件。签名、枚举值、结构体布局
 4. [类型、布局与内存](04-types-and-memory.md)
 5. [函数、闭包与调用](05-functions-and-calls.md)
 
-### 深入实现
+### Reference and internals / 深入实现
 
 - [控制流、异常与清理](06-control-flow-and-errors.md)
 - [模块、项目与产物](07-modules-projects-artifacts.md)
