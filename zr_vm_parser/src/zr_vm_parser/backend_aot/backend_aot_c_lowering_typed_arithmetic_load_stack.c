@@ -42,16 +42,18 @@ static void backend_aot_write_c_direct_signed_load_stack_binary(FILE *file,
             "            ZR_AOT_C_FAIL();\n"
             "        }\n"
             "        zr_aot_left_scalar = zr_aot_left->value.nativeObject.nativeInt64;\n"
-            "        zr_aot_right_scalar = zr_aot_right->value.nativeObject.nativeInt64;\n"
+            "        zr_aot_right_scalar = zr_aot_right->value.nativeObject.nativeInt64;\n",
+            (unsigned)destinationSlot,
+            (unsigned)leftSlot,
+            (unsigned)rightSlot);
+    backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_scalar");
+    fprintf(file,
             "        zr_aot_load_stack_result_type = %s;\n"
             "        ZR_VALUE_FAST_SET(zr_aot_destination,\n"
             "                          nativeInt64,\n"
             "                          %s,\n"
             "                          zr_aot_load_stack_result_type);\n"
             "    }\n",
-            (unsigned)destinationSlot,
-            (unsigned)leftSlot,
-            (unsigned)rightSlot,
             resultTypeText,
             expressionText);
 }
