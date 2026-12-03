@@ -14,7 +14,8 @@
 
 /* No GC allocation while recording the stopped-world rewrite set. Failure
  * keeps the old checked heap walk for this collection. */
-void garbage_collector_minor_record_rewrite(SZrGarbageCollector *collector, SZrRawObject *object) {
+void garbage_collector_minor_record_rewrite(SZrGlobalState *global, SZrRawObject *object) {
+    SZrGarbageCollector *collector = global->garbageCollector;
     if (!garbage_collector_minor_collection_is_active_fast(collector) || collector->minorRewriteOverflow) return;
     if (collector->minorRewriteCount == collector->minorRewriteCapacity) {
         if (collector->minorRewriteCapacity > ZR_MAX_SIZE / (2u * sizeof(SZrRawObject *))) {
@@ -22,7 +23,8 @@ void garbage_collector_minor_record_rewrite(SZrGarbageCollector *collector, SZrR
             return;
         }
         TZrSize capacity = collector->minorRewriteCapacity ? collector->minorRewriteCapacity * 2u : 256u;
-        SZrRawObject **items = (SZrRawObject **)realloc(collector->minorRewriteObjects, capacity * sizeof(*items));
+        SZrRawObject **items = ZrCore_Memory_Allocate(global, collector->minorRewriteObjects,
+                collector->minorRewriteCapacity * sizeof(*items), capacity * sizeof(*items), ZR_MEMORY_NATIVE_TYPE_ARRAY);
         if (items == ZR_NULL) { collector->minorRewriteOverflow = ZR_TRUE; return; }
         collector->minorRewriteObjects = items;
         collector->minorRewriteCapacity = capacity;
