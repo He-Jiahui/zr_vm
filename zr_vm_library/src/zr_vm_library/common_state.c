@@ -79,7 +79,8 @@ TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZrPtr pointer, T
     return (TZrPtr) realloc(pointer, newSize);
 }
 
-static SZrGlobalState *common_state_new_with_manifest(TZrNativeString configFilePath, TZrNativeString configContent) {
+static SZrGlobalState *common_state_new_with_manifest(TZrNativeString configFilePath, TZrNativeString configContent,
+                                                      FZrAllocator allocator, TZrPtr context) {
     SZrCallbackGlobal callback = {
             .afterStateInitialized = ZR_NULL,
             .afterThreadInitialized = ZR_NULL,
@@ -96,7 +97,7 @@ static SZrGlobalState *common_state_new_with_manifest(TZrNativeString configFile
     }
 
     SZrGlobalState *global =
-            ZrCore_GlobalState_New(ZrLibrary_CommonState_BuiltinAllocator, ZR_NULL, 0x1234567890ABCDEF, &callback);
+            ZrCore_GlobalState_New(allocator ? allocator : ZrLibrary_CommonState_BuiltinAllocator, context, 0x1234567890ABCDEF, &callback);
     zr_library_common_state_trace("global=%p mainThread=%p", (void *)global,
                                   global != ZR_NULL ? (void *)global->mainThreadState : ZR_NULL);
 
@@ -123,14 +124,24 @@ static SZrGlobalState *common_state_new_with_manifest(TZrNativeString configFile
 }
 
 SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath) {
+    return ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(configFilePath, ZR_NULL, ZR_NULL);
+}
+
+SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator(
+        TZrNativeString configFilePath, FZrAllocator allocator, TZrPtr context) {
     TZrNativeString content = library_project_manifest_read_file(configFilePath);
     if (content == ZR_NULL) return ZR_NULL;
-    SZrGlobalState *global = common_state_new_with_manifest(configFilePath, content);
+    SZrGlobalState *global = common_state_new_with_manifest(configFilePath, content, allocator, context);
     free(content);
     return global;
 }
 
 SZrGlobalState *ZrLibrary_CommonState_NewForSource(TZrNativeString sourcePath) {
+    return ZrLibrary_CommonState_NewForSourceWithAllocator(sourcePath, ZR_NULL, ZR_NULL);
+}
+
+SZrGlobalState *ZrLibrary_CommonState_NewForSourceWithAllocator(
+        TZrNativeString sourcePath, FZrAllocator allocator, TZrPtr context) {
     SZrLibrary_File_Info info;
     if (!ZrLibrary_File_QueryInfo(sourcePath, &info) || info.existence != ZR_LIBRARY_FILE_IS_FILE) return ZR_NULL;
     size_t length = strlen(info.name);
@@ -145,7 +156,7 @@ SZrGlobalState *ZrLibrary_CommonState_NewForSource(TZrNativeString sourcePath) {
         cJSON_AddStringToObject(manifest, "source", ".") && cJSON_AddStringToObject(manifest, "binary", "bin") &&
         cJSON_AddStringToObject(manifest, "entry", entry)) {
         char *text = cJSON_PrintUnformatted(manifest);
-        if (text) global = common_state_new_with_manifest(info.path, text);
+        if (text) global = common_state_new_with_manifest(info.path, text, allocator, context);
         cJSON_free(text);
     }
     cJSON_Delete(manifest);

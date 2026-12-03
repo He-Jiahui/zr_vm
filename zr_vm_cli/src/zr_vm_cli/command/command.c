@@ -47,7 +47,7 @@ static void zr_cli_command_init(SZrCliCommand *command) {
         return;
     }
 
-    command->helpVerb = ZR_NULL;
+    *command = (SZrCliCommand){0};
     command->mode = ZR_CLI_MODE_REPL;
     command->executionMode = ZR_CLI_EXECUTION_MODE_INTERP;
     command->projectPath = ZR_NULL;
