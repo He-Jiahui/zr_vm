@@ -195,7 +195,7 @@ static void compile_identifier_report_hidden_name(SZrCompilerState *cs,
 
 /* A single insertion, deletion, substitution or adjacent transposition. Avoid
  * ambiguous guesses and quadratic allocation in error recovery. */
-static TZrBool identifier_near(const char *a, const char *b) {
+TZrBool compiler_names_one_edit_apart(const char *a, const char *b) {
     size_t an=strlen(a), bn=strlen(b);
     if (an<2 || bn<2 || an>128 || bn>128 || an>bn+1 || bn>an+1) return ZR_FALSE;
     while (*a && *a==*b) {++a; ++b;}
@@ -225,7 +225,7 @@ static void compile_identifier_report_unresolved_name(SZrCompilerState *cs,
         const SZrFunctionLocalVariable *var=ZrCore_Array_Get(&cs->localVars,i-1);
         if (!var || !var->name) continue;
         const char *other=compile_identifier_name_text(var->name);
-        if (!other || !identifier_near(nameText,other)) continue;
+        if (!other || !compiler_names_one_edit_apart(nameText,other)) continue;
         if (candidate && strcmp(candidate,other)) { candidate=NULL; break; }
         candidate=other;
     }

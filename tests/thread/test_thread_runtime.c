@@ -684,6 +684,8 @@ static void test_thread_scheduler_constructs_with_worker_count_and_consumes_job(
     TZrInt64 result = 0;
 
     TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrVmThread_Runtime_SetSchedulerExecutionPolicy(state->global,
+            ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN));
     function = compile_thread_source(state, source, "thread_scheduler_job_contract_test.zr");
     TEST_ASSERT_NOT_NULL(function);
     TEST_ASSERT_TRUE(ZrTests_Function_ExecuteExpectInt64(state, function, &result));
@@ -720,6 +722,8 @@ static void test_attached_workers_allocate_in_shared_gc_regions(void) {
     SZrGcDomainMutatorSnapshot snapshot;
 
     TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrVmThread_Runtime_SetSchedulerExecutionPolicy(state->global,
+            ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN));
     function = compile_thread_source(state, source, "attached_allocation_stress.zr");
     TEST_ASSERT_NOT_NULL(function);
     TEST_ASSERT_TRUE(ZrTests_Function_ExecuteExpectInt64(state, function, &result));
@@ -745,9 +749,7 @@ static void test_thread_scheduler_isolated_domain_completes_caller_task(void) {
 
     TEST_ASSERT_NOT_NULL(state);
     callerDomain = ZrCore_GcDomain_GetIdentity(state);
-    TEST_ASSERT_TRUE(ZrVmThread_Runtime_SetSchedulerExecutionPolicy(
-            state->global,
-            ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN));
+    /* No host override: this covers the safe default. */
     function = compile_thread_source(state, source, "thread_scheduler_isolated_domain_test.zr");
     TEST_ASSERT_NOT_NULL(function);
     TEST_ASSERT_TRUE(ZrTests_Function_ExecuteExpectInt64(state, function, &result));
