@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 #include "backend_aot/backend_aot_c_emitter.h"
 #include "backend_aot/backend_aot_c_call_bindings.h"
 #include "backend_aot/backend_aot_c_function_body.h"
@@ -564,9 +565,21 @@ static void backend_aot_write_c_guard_macro(FILE *file) {
             "        zr_aot_return_value = (expr);      \\\n"
             "        goto zr_aot_function_exit;         \\\n"
             "    } while (0)\n"
+            "#define ZR_AOT_ARITH_RESUME() ((void)0)\n"
+            "#define ZR_AOT_ARITH_CHECK(operation, left, right)                              \\\n"
+            "    do {                                                                       \\\n"
+            "        EZrAotArithmeticFault zr_aot_arith_kind =                              \\\n"
+            "                ZrLibrary_AotRuntime_SignedFault((operation), (left), (right)); \\\n"
+            "        if (ZR_UNLIKELY(zr_aot_arith_kind != 0)) {                             \\\n"
+            "            ZR_AOT_ARITH_FAULT(zr_aot_arith_kind);                             \\\n"
+            "        }                                                                      \\\n"
+            "    } while (0)\n"
             "#define ZR_AOT_C_FAIL()                                                        \\\n"
-            "    ZR_AOT_C_RETURN(ZrLibrary_AotRuntime_FailGeneratedFunctionAt(              \\\n"
-            "            state, zr_aot_failure_frame, zr_aot_function_index))\n"
+            "    do {                                                                       \\\n"
+            "        ZR_AOT_ARITH_RESUME();                                                 \\\n"
+            "        ZR_AOT_C_RETURN(ZrLibrary_AotRuntime_FailGeneratedFunctionAt(          \\\n"
+            "                state, zr_aot_failure_frame, zr_aot_function_index));          \\\n"
+            "    } while (0)\n"
             "#define ZR_AOT_C_GUARD(expr)            \\\n"
             "    do {                                 \\\n"
             "        if (!(expr)) {                   \\\n"
@@ -818,7 +831,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
         return ZR_FALSE;
     }
 
-    file = fopen(filename, "wb");
+    ZrAtomicFile output;
+    file = ZrAtomicFile_Open(&output, filename);
     if (file == ZR_NULL) {
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
@@ -841,32 +855,28 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     functionCountBeforeStripping = functionTable.count;
     if (!backend_aot_c_frame_layout_count_slots(
                 &module, &functionTable, &frameLayoutSlotCountBeforeStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
     }
     if (!backend_aot_c_debug_sidecar_count_locations(
                 &module, &functionTable, &debugLocationCountBeforeStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
     }
     if (!backend_aot_c_generic_sharing_count_dictionaries(
                 &functionTable, &genericDictionaryCountBeforeStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
     }
     if (!backend_aot_c_native_import_count(
                 &functionTable, &nativeImportContractCountBeforeStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
@@ -889,8 +899,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                                                         annotationTypeLayoutRoots,
                                                                         annotationTypeLayoutRootCapacity,
                                                                         &annotationTypeLayoutRootCount)) {
-            fclose(file);
-            remove(filename);
+            ZrAtomicFile_Finish(&output, 0);
             backend_aot_release_annotation_roots(state,
                                                  annotationTypeLayoutRoots,
                                                  annotationTypeLayoutRootCapacity);
@@ -928,8 +937,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                                              annotationRoots,
                                                              annotationRootCapacity,
                                                              &annotationRootCount)) {
-            fclose(file);
-            remove(filename);
+            ZrAtomicFile_Finish(&output, 0);
             backend_aot_release_annotation_roots(state,
                                                  annotationTypeLayoutRoots,
                                                  annotationTypeLayoutRootCapacity);
@@ -947,8 +955,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                           options,
                                           annotationRoots,
                                           annotationRootCount)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -964,8 +971,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                     : 0u;
     if (!backend_aot_c_frame_layout_count_slots(
                 &module, &functionTable, &frameLayoutSlotCountAfterStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -981,8 +987,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     if (enableCodeStripping &&
         !backend_aot_c_frame_layout_write_reachability_manifest(
                 file, &module, &functionTable)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -993,8 +998,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     }
     if (!backend_aot_c_debug_sidecar_count_locations(
                 &module, &functionTable, &debugLocationCountAfterStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1010,8 +1014,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     if (enableCodeStripping &&
         !backend_aot_c_debug_sidecar_write_reachability_manifest(
                 file, &module, &functionTable)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1022,8 +1025,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     }
     if (!backend_aot_c_generic_sharing_count_dictionaries(
                 &functionTable, &genericDictionaryCountAfterStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1038,8 +1040,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                     : 0u;
     if (enableCodeStripping &&
         !backend_aot_c_generic_sharing_write_reachability_manifest(file, &functionTable)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1050,8 +1051,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     }
     if (!backend_aot_c_native_import_count(
                 &functionTable, &nativeImportContractCount)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1067,8 +1067,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     if (enableCodeStripping &&
         !backend_aot_c_native_import_write_reachability_manifest(
                 file, &functionTable)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1097,8 +1096,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                                                 annotationTypeLayoutRoots,
                                                                 annotationTypeLayoutRootCount,
                                                                 typeLayoutCountAfterStripping)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1116,8 +1114,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                                      enableCodeStripping,
                                                      &functionTable,
                                                      &embeddedZrpMetadata)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1130,8 +1127,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                 &embeddedZrpMetadata,
                 options != ZR_NULL ? options->manifestExportDeclarations : ZR_NULL,
                 options != ZR_NULL ? options->manifestExportDeclarationCount : 0u)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1163,8 +1159,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     functionIndexSpace = backend_aot_function_table_index_space(&functionTable);
     if (functionIndexSpace == 0u ||
         !backend_aot_c_validate_call_bindings(state, &functionTable, &callBindingRowCount)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1184,8 +1179,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                                                                 annotationTypeLayoutRootCount);
 
     if (requireFullAot && !backend_aot_c_validate_full_aot_runtime_closure(state, &functionTable, &module)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);
@@ -1234,8 +1228,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
             const SZrAotFunctionEntry *entry = &functionTable.entries[functionIndex];
             if (entry->function != ZR_NULL && !backend_aot_function_is_executable_subset(entry->function)) {
                 backend_aot_report_first_unsupported_instruction("aot_c", moduleName, &functionTable);
-                fclose(file);
-                remove(filename);
+                ZrAtomicFile_Finish(&output, 0);
                 backend_aot_release_annotation_roots(state,
                                                      annotationTypeLayoutRoots,
                                                      annotationTypeLayoutRootCapacity);
@@ -1481,8 +1474,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     backend_aot_write_c_function_table(file, &functionTable, functionIndexSpace);
     fprintf(file, "\n");
     if (!backend_aot_c_write_call_bindings(file, state, &functionTable, callBindingRowCount)) {
-        fclose(file);
-        remove(filename);
+        ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_annotation_roots(state, annotationTypeLayoutRoots, annotationTypeLayoutRootCapacity);
         backend_aot_release_annotation_roots(state, annotationRoots, annotationRootCapacity);
         backend_aot_c_release_embedded_zrp_metadata(&embeddedZrpMetadata);
@@ -1632,9 +1624,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     fprintf(file, "    return &zr_aot_module;\n");
     fprintf(file, "}\n");
 
-    if (fclose(file) != 0 ||
-        !backend_aot_c_publish_compacted_zrp_metadata(options, &embeddedZrpMetadata)) {
-        remove(filename);
+    if (!ZrAtomicFile_Finish(&output, !ferror(file) &&
+            backend_aot_c_publish_compacted_zrp_metadata(options, &embeddedZrpMetadata))) {
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,
                                              annotationTypeLayoutRootCapacity);

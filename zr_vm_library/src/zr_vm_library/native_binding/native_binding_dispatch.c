@@ -26,6 +26,19 @@
 #define native_binding_can_use_inline_pinned_lane native_binding_can_use_inline_pinned_lane_inline
 #define native_binding_context_adopt_inline_frame_anchor native_binding_context_adopt_inline_frame_anchor_inline
 
+TZrBool ZrLib_CallContext_SetErrorMessage(ZrLibCallContext *context, const char *message) {
+    if (context && context->callbackErrorMessage && message) {
+        snprintf(context->callbackErrorMessage, ZR_RUNTIME_ERROR_BUFFER_LENGTH, "%s", *message ? message : "native callback failed");
+    }
+    return ZR_FALSE;
+}
+
+static TZrBool native_binding_require_arity(const ZrLibCallContext *context, TZrSize min, TZrSize max) {
+    if (!ZrLib_CallContext_CheckArity(context, min, max))
+        ZrLib_CallContext_RaiseArityError(context, min, max);
+    return ZR_TRUE;
+}
+
 /* 由通用分派入口消费描述符的参数范围；回调只接收通过声明约束的调用。 */
 TZrBool native_binding_auto_check_arity(const ZrLibCallContext *context) {
     if (context == ZR_NULL) {
@@ -33,19 +46,19 @@ TZrBool native_binding_auto_check_arity(const ZrLibCallContext *context) {
     }
 
     if (context->functionDescriptor != ZR_NULL) {
-        return ZrLib_CallContext_CheckArity(context,
+        return native_binding_require_arity(context,
                                             context->functionDescriptor->minArgumentCount,
                                             context->functionDescriptor->maxArgumentCount);
     }
 
     if (context->methodDescriptor != ZR_NULL) {
-        return ZrLib_CallContext_CheckArity(context,
+        return native_binding_require_arity(context,
                                             context->methodDescriptor->minArgumentCount,
                                             context->methodDescriptor->maxArgumentCount);
     }
 
     if (context->metaMethodDescriptor != ZR_NULL) {
-        return ZrLib_CallContext_CheckArity(context,
+        return native_binding_require_arity(context,
                                             context->metaMethodDescriptor->minArgumentCount,
                                             context->metaMethodDescriptor->maxArgumentCount);
     }
@@ -846,16 +859,8 @@ SZrObjectPrototype *ZrLib_CallContext_GetConstructTargetPrototype(const ZrLibCal
 TZrBool ZrLib_CallContext_CheckArity(const ZrLibCallContext *context,
                                      TZrSize minArgumentCount,
                                      TZrSize maxArgumentCount) {
-    if (context == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    if (context->argumentCount < minArgumentCount ||
-        (maxArgumentCount != UINT16_MAX && context->argumentCount > maxArgumentCount)) {
-        ZrLib_CallContext_RaiseArityError(context, minArgumentCount, maxArgumentCount);
-    }
-
-    return ZR_TRUE;
+    return context != ZR_NULL && context->argumentCount >= minArgumentCount &&
+           (maxArgumentCount == UINT16_MAX || context->argumentCount <= maxArgumentCount);
 }
 
 /* 原生回调统一通过 VM 异常入口上报类型不匹配，要求 context->state 有效。 */

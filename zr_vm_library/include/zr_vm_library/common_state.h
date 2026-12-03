@@ -26,6 +26,13 @@ ZR_LIBRARY_API TZrPtr ZrLibrary_CommonState_BuiltinAllocator(TZrPtr userData, TZ
  */
 ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_CommonGlobalState_New(TZrNativeString configFilePath);
 
+/** Build an in-memory managed project rooted at the source file’s parent. */
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_NewForSource(TZrNativeString sourcePath);
+
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_CommonState_NewForSourceWithAllocator(
+        TZrNativeString sourcePath, FZrAllocator allocator, TZrPtr context);
+
+ZR_LIBRARY_API void ZrLibrary_CommonState_DescribeLoadFailure(const char *path, char *out, size_t size);
 /** As above, using the supplied realloc-style allocator for the managed VM.
  * A null callback selects the built-in allocator. Otherwise the callback and
  * its context must remain valid until the last dependent global is freed.
