@@ -305,9 +305,7 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_i64_u64_guarded_binary_
             "        if (%s%u == (TZrInt64)0) {\n"
             "            ZR_AOT_ARITH_FAULT(%s);\n"
             "        }\n"
-            "        ZR_AOT_ARITH_CHECK('%c', %s%u, %s%u);\n"
-            "        zr_aot_s%u = %s%u %s %s%u;\n"
-            "    }\n",
+            "        ZR_AOT_ARITH_CHECK('%c', %s%u, %s%u);\n",
             marker,
             rightPrefix,
             (unsigned)rightSlot,
@@ -316,7 +314,12 @@ static TZrBool backend_aot_c_write_generic_numeric_mixed_i64_u64_guarded_binary_
             leftPrefix,
             (unsigned)leftSlot,
             rightPrefix,
-            (unsigned)rightSlot,
+            (unsigned)rightSlot);
+    if (operatorToken[0] == '%') {
+        fprintf(file, "        if (%s%u == -1) zr_aot_s%u = 0; else\n",
+                rightPrefix, (unsigned)rightSlot, (unsigned)destinationSlot);
+    }
+    fprintf(file, "        zr_aot_s%u = %s%u %s %s%u;\n    }\n",
             (unsigned)destinationSlot,
             leftPrefix,
             (unsigned)leftSlot,
@@ -750,9 +753,11 @@ static TZrBool backend_aot_c_write_generic_numeric_i64_mod_scalar_local(
             "        if (zr_aot_s%u == (TZrInt64)0) {\n"
             "            ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO);\n"
             "        }\n"
+            "        if (zr_aot_s%u == -1) zr_aot_s%u = 0; else\n"
             "        zr_aot_s%u = zr_aot_s%u %% zr_aot_s%u;\n"
             "    }\n",
             (unsigned)rightSlot,
+            (unsigned)rightSlot, (unsigned)destinationSlot,
             (unsigned)destinationSlot,
             (unsigned)leftSlot,
             (unsigned)rightSlot);

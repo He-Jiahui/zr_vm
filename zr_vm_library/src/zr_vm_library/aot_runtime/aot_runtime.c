@@ -7467,10 +7467,7 @@ TZrBool ZrLibrary_AotRuntime_Mod(SZrState *state,
             if (rightInt == 0) {
                 return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
             }
-            if (rightInt < 0) {
-                rightInt = -rightInt;
-            }
-            ZrCore_Value_InitAsInt(state, destinationValue, leftInt % rightInt);
+            ZrCore_Value_InitAsInt(state, destinationValue, rightInt == -1 ? 0 : leftInt % rightInt);
             return ZR_TRUE;
         }
 
@@ -7529,10 +7526,7 @@ TZrBool ZrLibrary_AotRuntime_ModSignedConst(SZrState *state,
         if (rightInt == 0) {
             return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
         }
-        if (rightInt < 0) {
-            rightInt = -rightInt;
-        }
-        ZrCore_Value_InitAsInt(state, destinationValue, leftInt % rightInt);
+        ZrCore_Value_InitAsInt(state, destinationValue, rightInt == -1 ? 0 : leftInt % rightInt);
         return ZR_TRUE;
     }
 

@@ -157,13 +157,10 @@ AOT ABI 19 adds `RaiseArithmeticFault`. It selects a stable message, installs th
 - **Runtime helpers.** The integer, power-domain and negation faults in the `AotRuntime_*` arithmetic helpers use the same entry. They return false and leave the handler index in `ZrAotGeneratedFrame.arithmeticResume`. The generated failure edge consumes it with `TakeArithmeticResume`. LLVM uses this path: signed arithmetic already goes through the helpers, and the function's fail block now dispatches to the handler.
 - **Generated C.** `ZR_AOT_ARITH_CHECK` classifies a signed operation before it is evaluated, so a fault leaves the destination unwritten.
 - **Scalar locals.** ExecIR has no edges from a faulting instruction to catch or finally. A function with a handler therefore has no C scalar locals and keeps every value in its frame slot.
-- **Typed C thunks.** A thunk has no frame. When any function in the module has a handler, calls to one-, two- and three-argument i64, u64 and f64 thunks use the ordinary prepared call.
-- **Floating point.** Division follows IEEE in generated C and in the generic numeric helper. Generated C modulo by zero still raises, now resumably.
+- **Typed C thunks.** A thunk has no frame. Static calls with arguments select the ordinary prepared native entry when a handler is active on the VM state. This decision includes handlers in calling modules.
+- **Floating point.** Typed float division follows IEEE and typed modulo uses `fmod`. At the generic DIV opcode a floating zero divisor returns a boxed null. The C emitter keeps the result boxed when it cannot prove a nonzero divisor.
 
 Limits:
 
-- A typed thunk fault still long-jumps when the only handler is in another module.
-- `MOD_FLOAT` raises in generated C, but the interpreter and the LLVM helper return the `fmod` result.
-- `INT64_MIN % -1` in the C scalar-local modulo writers is still an unchecked host operation.
 - Interpreter catchability of add and subtract overflow (P0) is a separate change.
-- The zero-delta sweep and the code-size and time measurements have not been run. None of this has been built or executed yet, so it is not evidence of backend exception parity.
+- Performance and code-size measurements remain outstanding; the focused tests do not prove exception parity for all programs.
