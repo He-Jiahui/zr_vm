@@ -88,7 +88,9 @@ return handle;
 canonical type 约束）。ownership intrinsic 用函数形状表达，不是普通成员调用：
 
 ```zr
-resource class Handle {}
+resource class Handle {
+    pub const fn read(): int { return 7; }
+}
 fn useHandle(): void {
     var owner: Unique<Handle> = own Handle();
     var sharedHandle = share(owner);
@@ -96,9 +98,10 @@ fn useHandle(): void {
     var live = wake(weakHandle);
     drop(sharedHandle);
 }
-fn boxHandle(): GcBox<Handle> {
+fn readBoxed(): int {
     var owner: Unique<Handle> = own Handle();
-    return intoGc(owner);
+    var boxed: GcBox<Handle> = intoGc(owner);
+    return boxed.read();
 }
 ```
 
@@ -229,8 +232,7 @@ async fn nextValue(value: int): task.Task<int> {
 }
 ```
 
-`async fn` 必须显式返回 `zr.task.Task<T>`。compiler 在每个 `await` 建立 suspend/resume
-edge，并检查：
+`async fn` 显式声明任务返回类型。上例是源码 `await` 的正向编译用例；解析器能表示挂起点，并不表示当前字节码后端已经能编译它。只有生成字节码后才能验证此路径。挂起和恢复必须满足以下条件：
 
 - 活动 `ref`、`in` borrow、`scoped` guard 已结束或可安全 frame 化；
 - resource owner 被放入挂起 frame，恢复时仍属于同一 state/domain；

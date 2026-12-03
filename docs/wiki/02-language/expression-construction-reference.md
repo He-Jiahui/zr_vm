@@ -148,6 +148,7 @@ struct Point {
     pub var y: int;
     pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
 }
+var {Span} = import("zr.container");
 var point: Point = init Point(1, 2);
 var span: Span<int> = init Span<int>();
 ```
@@ -258,7 +259,9 @@ var runtimeType = typeof(value);
 决策的 no-fix reason。下面是合法的表面形状：
 
 ```zr
-resource class Handle {}
+resource class Handle {
+    pub const fn read(): int { return 7; }
+}
 fn useHandle(): void {
     var owner: Unique<Handle> = own Handle();
     var sharedHandle = share(owner);
@@ -266,9 +269,10 @@ fn useHandle(): void {
     var live = wake(weakHandle);
     drop(sharedHandle);
 }
-fn boxHandle(): GcBox<Handle> {
+fn readBoxed(): int {
     var owner: Unique<Handle> = own Handle();
-    return intoGc(owner);
+    var boxed: GcBox<Handle> = intoGc(owner);
+    return boxed.read();
 }
 ```
 

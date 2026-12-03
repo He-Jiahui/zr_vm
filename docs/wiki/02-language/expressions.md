@@ -117,7 +117,9 @@ let descriptor = typeof(document);
 ## Ownership intrinsic
 
 ```zr
-resource class Handle {}
+resource class Handle {
+    pub const fn read(): int { return 7; }
+}
 fn useHandle(): void {
     var owner: Unique<Handle> = own Handle();
     var sharedHandle = share(owner);
@@ -125,9 +127,10 @@ fn useHandle(): void {
     var live = wake(weakHandle);
     drop(sharedHandle);
 }
-fn boxHandle(): GcBox<Handle> {
+fn readBoxed(): int {
     var owner: Unique<Handle> = own Handle();
-    return intoGc(owner);
+    var boxed: GcBox<Handle> = intoGc(owner);
+    return boxed.read();
 }
 ```
 
