@@ -289,10 +289,13 @@ sampling profile。evaluate 默认拒绝写入、阻塞、文件/网络和线程
 
 Testing provider 只在 Test phase 可 materialize：
 
+<!-- zr-example-test passed=1 skipped=0 -->
 ```zr
+let testing = import("zr.testing");
+
 #zr.testing.test#
 fn add_case(): void {
-    zr.testing.equal(20 + 22, 42);
+    testing.assert(20 + 22 == 42);
 }
 ```
 

@@ -37,6 +37,7 @@ ZR 测试不是“扫描名字以 `test` 开头的函数”。编译器从 `zr.t
 
 测试函数先导入 provider，再使用 `#zr.testing.*#` decorator：
 
+<!-- zr-example-test passed=4 skipped=1 -->
 ```zr
 let testing = import("zr.testing");
 let task = import("zr.task");

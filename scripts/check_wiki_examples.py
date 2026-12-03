@@ -17,10 +17,16 @@ def blocks(path):
     marker = None
     project = None
     want_project = False
+    test_counts = None
     for line, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         if marker is None:
+            directive = re.fullmatch(r'<!-- zr-example-test passed=([1-9]\d*) skipped=(0|[1-9]\d*) -->', raw)
+            if directive:
+                if test_counts is not None: raise ValueError(f'{path}:{line}: duplicate test context')
+                test_counts = tuple(map(int, directive.groups()))
+                continue
             if raw == '<!-- zr-example-project -->':
-                if want_project or project is not None:
+                if want_project or project is not None or test_counts is not None:
                     raise ValueError(f'{path}:{line}: duplicate project context')
                 want_project = True
                 continue
@@ -28,11 +34,13 @@ def blocks(path):
             if m:
                 marker, lang = m[1], m[2].strip()
                 start, body = line + 1, []
+                if test_counts is not None and lang != 'zr': raise ValueError(f'{path}:{line}: expected test source')
                 if want_project and lang != 'json' or project is not None and lang != 'zr':
                     raise ValueError(f'{path}:{line}: expected a project JSON fence followed by a zr fence')
         elif re.fullmatch(r' {0,3}' + re.escape(marker[0]) + '{' + str(len(marker)) + r',}\s*', raw):
             if lang == 'zr':
-                yield start, '\n'.join(body) + '\n', project
+                yield start, '\n'.join(body) + '\n', project, test_counts
+                test_counts = None
                 project = None
             elif want_project:
                 project = json.loads('\n'.join(body))
@@ -44,7 +52,7 @@ def blocks(path):
             body.append(raw)
     if marker and lang == 'zr':
         raise ValueError(f'{path}:{start}: unterminated zr fence')
-    if want_project or project is not None:
+    if want_project or project is not None or test_counts is not None:
         raise ValueError(f'{path}: project context without an example')
 
 
@@ -65,7 +73,7 @@ def main():
     seen, errors, total = set(), [], 0
     with tempfile.TemporaryDirectory(prefix='zr-wiki-') as temp:
         for path in pages:
-            for line, source, context in blocks(path):
+            for line, source, context, test_counts in blocks(path):
                 total += 1
                 relative = path.relative_to(ROOT).as_posix(); loc = f'{relative}:{line}'
                 key = relative + '#' + hashlib.sha256(source.encode()).hexdigest()
@@ -73,8 +81,9 @@ def main():
                 if spec:
                     if key in seen or not spec.get('reason') or not spec.get('diagnostic'): errors.append(loc + ': invalid expected-error record')
                     seen.add(key)
+                if spec and test_counts: raise ValueError(f'{loc}: example cannot be both a test and an expected compile failure')
                 if args.list:
-                    print(loc, 'expected-error' if spec else 'compile'); continue
+                    print(loc, 'expected-error' if spec else 'test' if test_counts else 'compile'); continue
                 project = Path(temp) / str(total)
                 # A declared module must live at its matching path in the project.
                 module = re.match(r'\s*module\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;', source, re.ASCII)
@@ -87,11 +96,15 @@ def main():
                 if context: cfg.update(manifestVersion=2, version='1.0.0', kind='application', **context)
                 manifest.write_text(json.dumps(cfg), encoding='utf-8')
                 try:
-                    run = subprocess.run([str(cli), '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
+                    run = subprocess.run([str(cli), 'test' if test_counts else '--compile', str(manifest)], cwd=project, env={**os.environ,'ZR_VM_NO_CACHE':'1'}, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=20)
                 except subprocess.TimeoutExpired:
                     errors.append(loc + ': compiler timed out'); continue
                 image = project / 'bin' / (entry + '.zro')
-                if spec:
+                if test_counts:
+                    passed, skipped = test_counts
+                    expectation = f'test-result: passed={passed} failed=0 skipped={skipped} timedout=0 crashed=0'
+                    ok = run.returncode == 0 and any(line.startswith(expectation + ' ') for line in run.stdout.splitlines())
+                elif spec:
                     # A crash, wrong diagnostic or published entry is not an expected rejection.
                     ok = (run.returncode == 1 and spec['diagnostic'].casefold() in run.stdout.casefold()
                           and not image.exists())
