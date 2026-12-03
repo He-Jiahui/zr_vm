@@ -10,6 +10,7 @@
 #include "harness/runtime_support.h"
 #include "zr_vm_common/zr_hash_conf.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/exception.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
 #include "zr_vm_library/aot_runtime.h"
@@ -484,10 +485,16 @@ static void execute_source_backend(const char *source,
                                                           ZR_TRUE));
 
     ZrCore_Value_ResetAsNull(&result);
-    TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_AotRuntime_ExecuteEntry(state,
-                                                               backendKind,
-                                                               &result),
-                             ZrLibrary_AotRuntime_GetLastError(state->global));
+    TZrBool executed = ZrLibrary_AotRuntime_ExecuteEntry(state, backendKind, &result);
+    if (!executed) {
+        char diagnostic[1024];
+        const char *error = ZrLibrary_AotRuntime_GetLastError(state->global);
+        if (state->hasCurrentException) ZrCore_Exception_PrintUnhandled(state, &state->currentException, stderr);
+        snprintf(diagnostic, sizeof(diagnostic), "%s (thread status %d; pending exception %d): %s", artifactName,
+                 (int)state->threadStatus, (int)state->hasCurrentException,
+                 error && *error ? error : "AOT entry failed without a diagnostic");
+        TEST_FAIL_MESSAGE(diagnostic);
+    }
     TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_INT(result.type));
     TEST_ASSERT_EQUAL_INT64(expectedResult, result.value.nativeObject.nativeInt64);
     TEST_ASSERT_EQUAL_INT(expectedExecutedVia,
@@ -798,6 +805,155 @@ static void test_scalar_liveness_pins_match_interpreter(void) {
 #endif
 }
 
+static void check_boxed_receiver_after_scalar(TZrBool llvm) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
+#else
+    const char *source = read_text_file_or_fail(ZR_VM_TESTS_REPO_ROOT
+            "/tests/fixtures/parser/gd_h2_e5/r5_13_receiver_once_nested_args.zr");
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *function = compile_source(state, source);
+    TZrInt64 expected;
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &expected));
+    TEST_ASSERT_EQUAL_INT64(0, expected);
+    ZrCore_Function_Free(state, function);
+    ZrTests_Runtime_State_Destroy(state);
+    if (!llvm) execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+            ZR_LIBRARY_EXECUTED_VIA_AOT_C, "r5_13_c", "aot_c");
+    else execute_source_backend(source, expected, ZR_AOT_BACKEND_KIND_LLVM, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM,
+            ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM, "r5_13_llvm", "aot_llvm");
+    free((void *)source);
+#endif
+}
+
+static void test_generated_signed_zero_modulo_runs_catch_and_finally(void) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
+#else
+    const char *source = "fn probe(x: int, y: int): int { var n: int = 0; "
+        "try { n = x % y; } catch (e) { n = 700; } finally { n += 77; } return n; } return probe(5, 0);";
+    execute_source_backend(source, 777, ZR_AOT_BACKEND_KIND_C, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                           ZR_LIBRARY_EXECUTED_VIA_AOT_C, "aot_c_catch_modulo", "aot_c");
+#endif
+}
+
+/* A fault leaves its destination unwritten, and catch reads the latest frame
+ * values. The expected results are literals: interpreter add and subtract
+ * catchability is tracked separately from this ABI. */
+static void check_arithmetic_fault_resumes(TZrBool llvm) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
+#else
+    static const struct {
+        const char *name;
+        const char *source;
+        TZrInt64 expected;
+    } cases[] = {
+            {"add", "fn probe(x: int): int { var n: int = 1; try { n = 5; n = x + 1; } "
+                    "catch (e) { n = n + 100; } return n; } return probe(9223372036854775807);", 105},
+            {"sub", "fn probe(x: int): int { var n: int = 1; try { n = 6; n = x - 2; } "
+                    "catch (e) { n = n + 100; } finally { n = n + 1000; } return n; } "
+                    "return probe(-9223372036854775807);", 1106},
+            {"mul_caller", "fn mul(x: int, y: int): int { return x * y; } "
+                           "fn probe(): int { var n: int = 0; try { n = mul(4611686018427387904, 4); } "
+                           "catch (e) { n = 7; } finally { n = n + 70; } return n; } return probe();", 77},
+            {"grandcaller", "fn mul(x: int, y: int): int { return x * y; } "
+                            "fn bridge(x: int, y: int): int { return mul(x, y); } "
+                            "fn probe(): int { try { return bridge(4611686018427387904, 4); } "
+                            "catch (e) { return 77; } } return probe();", 77},
+            {"div_caller", "fn div(x: int, y: int): int { return x / y; } "
+                           "fn probe(): int { var n: int = 3; try { n = 4; n = div(5, 0); } "
+                           "catch (e) { n = n + 10; } return n; } return probe();", 14},
+    };
+    TZrUInt32 index;
+
+    for (index = 0u; index < (TZrUInt32)(sizeof(cases) / sizeof(cases[0])); index++) {
+        char artifact[64];
+
+        snprintf(artifact, sizeof(artifact), "arith_fault_%s_%s", cases[index].name, llvm ? "llvm" : "c");
+        execute_source_backend(cases[index].source, cases[index].expected,
+                               llvm ? ZR_AOT_BACKEND_KIND_LLVM : ZR_AOT_BACKEND_KIND_C,
+                               llvm ? ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM
+                                    : ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                               llvm ? ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM : ZR_LIBRARY_EXECUTED_VIA_AOT_C,
+                               artifact, llvm ? "aot_llvm" : "aot_c");
+    }
+#endif
+}
+
+static void check_float_division_contract(TZrBool llvm) {
+#if defined(ZR_PLATFORM_UNIX)
+    const char *source = "fn dynamicDiv(x, y) { return x / y; } "
+                         "fn typedDiv(x: float, y: float): float { return x / y; } "
+                         "if (dynamicDiv(1.0, 0.0) != null) { return 1; } "
+                         "if (typedDiv(1.0, 0.0) <= 1000.0) { return 2; } return 42;";
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *fn = compile_source(state, source);
+    TZrInt64 oracle = 0;
+    TEST_ASSERT_NOT_NULL(fn);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, fn, &oracle));
+    TEST_ASSERT_EQUAL_INT64(42, oracle);
+    ZrCore_Function_Free(state, fn);
+    ZrTests_Runtime_State_Destroy(state);
+    execute_source_backend(source, oracle, llvm ? ZR_AOT_BACKEND_KIND_LLVM : ZR_AOT_BACKEND_KIND_C,
+                           llvm ? ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM : ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C,
+                           llvm ? ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM : ZR_LIBRARY_EXECUTED_VIA_AOT_C,
+                           llvm ? "llvm_div_contract" : "c_div_contract", llvm ? "aot_llvm" : "aot_c");
+#else
+    TEST_IGNORE_MESSAGE("Generated library test requires Unix");
+#endif
+}
+static void test_float_division_c(void) { check_float_division_contract(ZR_FALSE); }
+static void test_float_division_llvm(void) { check_float_division_contract(ZR_TRUE); }
+
+static void test_aot_c_arithmetic_faults_resume_handlers(void) { check_arithmetic_fault_resumes(ZR_FALSE); }
+static void test_aot_llvm_arithmetic_faults_resume_handlers(void) { check_arithmetic_fault_resumes(ZR_TRUE); }
+
+static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
+static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
+
+#if defined(ZR_PLATFORM_UNIX)
+/* bump() changes seen through the caller's live slot. The caller must not keep
+ * reading an earlier scalar copy of it. */
+static const char *captured_scalar_source(void) {
+    return "var seen: int = 0;\n"
+           "fn bump(value: int): int { seen += 1; return value; }\n"
+           "var first: int = bump(3);\n"
+           "var second: int = bump(4);\n"
+           "return seen + first + second;\n";
+}
+#endif
+
+static void check_captured_scalar(TZrBool llvm) {
+#if !defined(ZR_PLATFORM_UNIX)
+    TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
+#else
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    TZrInt64 expected;
+
+    TEST_ASSERT_NOT_NULL(state);
+    function = compile_source(state, captured_scalar_source());
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &expected));
+    TEST_ASSERT_EQUAL_INT64(9, expected);
+    ZrCore_Function_Free(state, function);
+    ZrTests_Runtime_State_Destroy(state);
+    if (!llvm) execute_source_backend(captured_scalar_source(), expected, ZR_AOT_BACKEND_KIND_C,
+            ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C, ZR_LIBRARY_EXECUTED_VIA_AOT_C,
+            "captured_scalar_c", "aot_c");
+    else execute_source_backend(captured_scalar_source(), expected, ZR_AOT_BACKEND_KIND_LLVM,
+            ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM, ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM,
+            "captured_scalar_llvm", "aot_llvm");
+#endif
+}
+
+static void test_aot_c_captured_scalar_matches_interpreter(void) { check_captured_scalar(ZR_FALSE); }
+static void test_aot_llvm_captured_scalar_matches_interpreter(void) { check_captured_scalar(ZR_TRUE); }
+
 /* T1 and r03 use typed v + const, whose LLVM lowering is outside U1. */
 static void test_aot_c_cached_call_preserves_receiver_independent_argument_liveness(void) {
 #if !defined(ZR_PLATFORM_UNIX)
@@ -916,6 +1072,15 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_live_aot_ref_field_writeback);
     RUN_TEST(test_scalar_liveness_pins_match_interpreter);
+    RUN_TEST(test_generated_signed_zero_modulo_runs_catch_and_finally);
+    RUN_TEST(test_float_division_c);
+    RUN_TEST(test_float_division_llvm);
+    RUN_TEST(test_aot_c_arithmetic_faults_resume_handlers);
+    RUN_TEST(test_aot_llvm_arithmetic_faults_resume_handlers);
+    RUN_TEST(test_c_boxed_receiver_after_scalar_matches_interpreter);
+    RUN_TEST(test_llvm_boxed_receiver_after_scalar_matches_interpreter);
+    RUN_TEST(test_aot_c_captured_scalar_matches_interpreter);
+    RUN_TEST(test_aot_llvm_captured_scalar_matches_interpreter);
     RUN_TEST(test_aot_c_cached_call_preserves_receiver_independent_argument_liveness);
     RUN_TEST(test_aot_c_container_element_method_stops_at_receiver_redefinition);
     RUN_TEST(test_aot_llvm_container_element_method);

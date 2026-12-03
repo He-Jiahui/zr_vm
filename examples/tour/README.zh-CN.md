@@ -11,7 +11,7 @@
 | `zr examples/tour/05-modules.zr` | 打开 `support/units.zr`，看看导入的函数怎样把小时换算成分钟。 | `120` |
 | `zr examples/tour/06-errors.zr` | 将 `board(0)` 改成 `board(1)`，比较正常返回和异常处理的结果。 | `No seats left` |
 | `zr examples/tour/07-tasks.zr` | 改任务里的算式，通过 `completion.result()` 读取结果。 | `42` |
-| `zr examples/tour/package` | 从 `tour.zrp` 的本地依赖路径找到 `math/src/index.zr`，看看 `main.zr` 调用了哪个导出函数。 | `42` |
+| `zr examples/tour/package` | 沿 `tour.zrp` 的 `$tourmath` 路径打开 `math/math.zrp`；`import("&tourmath")` 加载这个依赖的入口。 | `42` |
 
 准备写自己的程序时，运行 `zr new voyage`，打开 `voyage/src/main.zr`，再用 `zr run voyage` 运行。只检查代码可用 `zr check voyage`。
 

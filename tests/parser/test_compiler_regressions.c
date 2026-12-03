@@ -4,6 +4,8 @@
 #include <time.h>
 #if !defined(_WIN32)
 #include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/select.h>
 #include <unistd.h>
 #endif
 /* 两个 Unity 目标复用本回归源；诊断 helper 只借用编译函数图。 */
@@ -3187,7 +3189,7 @@ void test_native_network_high_descriptor_wait_is_bounded(void) {
             "if (idle != null) { return \"HIGHFD_FAIL idle\"; }\n"
             "if (sent != 2 || packet == null || packet.payload != \"hi\") { return \"HIGHFD_FAIL roundtrip\"; }\n"
             "return \"HIGHFD_PASS\";\n";
-    enum { FILLER_LIMIT = 1200 };
+    enum { FILLER_LIMIT = FD_SETSIZE + 1 };
     int fillers[FILLER_LIMIT];
     int fillerCount = 0;
     SZrState *state;
@@ -3214,21 +3216,29 @@ void test_native_network_high_descriptor_wait_is_bounded(void) {
     function = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
     TEST_ASSERT_NOT_NULL(function);
 
-    /* Occupy descriptors until the next one is >= 1100 (> FD_SETSIZE == 1024). */
+    struct rlimit savedLimit, limit;
+    int changedLimit = 0;
+    TZrBool ran = ZR_FALSE;
+    if (getrlimit(RLIMIT_NOFILE, &savedLimit) == 0 && savedLimit.rlim_cur < FILLER_LIMIT + 16u) {
+        limit = savedLimit;
+        limit.rlim_cur = FILLER_LIMIT + 16u;
+        changedLimit = limit.rlim_cur <= limit.rlim_max && setrlimit(RLIMIT_NOFILE, &limit) == 0;
+    }
     probe = open("/dev/null", O_RDONLY);
-    while (probe >= 0 && probe < 1100 && fillerCount < FILLER_LIMIT) {
+    while (probe >= 0 && probe < FD_SETSIZE && fillerCount < FILLER_LIMIT) {
         fillers[fillerCount++] = probe;
         probe = open("/dev/null", O_RDONLY);
     }
-    if (probe >= 0) {
-        close(probe);
+    if (probe >= 0) close(probe);
+    if (probe >= FD_SETSIZE) ran = ZrTests_Runtime_Function_Execute(state, function, &result);
+    while (fillerCount > 0) close(fillers[--fillerCount]);
+    if (changedLimit) TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_NOFILE, &savedLimit));
+    if (probe < FD_SETSIZE) {
+        ZrCore_Function_Free(state, function);
+        ZrTests_Runtime_State_Destroy(state);
+        TEST_IGNORE_MESSAGE("host descriptor limit cannot reach FD_SETSIZE");
     }
-    TEST_ASSERT_TRUE_MESSAGE(probe >= 1100, "could not raise the next descriptor above FD_SETSIZE");
-
-    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &result));
-    while (fillerCount > 0) {
-        close(fillers[--fillerCount]);
-    }
+    TEST_ASSERT_TRUE(ran);
     TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_STRING, result.type);
     resultString = ZR_CAST_STRING(state, result.value.object);
     TEST_ASSERT_NOT_NULL(resultString);

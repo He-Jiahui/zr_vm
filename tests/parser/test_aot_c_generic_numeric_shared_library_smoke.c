@@ -1151,8 +1151,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_flo
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_f64_div_scalar_local"));
     /* TODO: 当前只分别检查零除保护和除法表达式存在，未断言保护先于除法；
      * 需检查生成 C 的控制流或补充顺序断言。 */
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"divide by zero\")"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f2 = zr_aot_f0 / zr_aot_f1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)"));
@@ -1228,7 +1227,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_flo
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_f64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_f64_mod_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"modulo by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f2 = fmod(zr_aot_f0, zr_aot_f1);"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)"));
@@ -1378,7 +1377,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_flo
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_stack_copy_f64 dstSlot=3 srcSlot=0"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f3 = zr_aot_f0;"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_f64_div_scalar_local"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f2 = zr_aot_f3 / zr_aot_f1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 3, 1)"));
@@ -1536,7 +1535,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_result_
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_stack_copy_f64 dstSlot=4 srcSlot=2"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f4 = zr_aot_f2;"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_f64_div_scalar_local"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f3 == (TZrFloat64)0.0)"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "if (zr_aot_f3 == (TZrFloat64)0.0)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f5 = zr_aot_f4 / zr_aot_f3;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CopyStack(state, &frame, 4, 2)"));
@@ -1618,7 +1617,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_result_
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_stack_copy_f64 dstSlot=4 srcSlot=2"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f4 = zr_aot_f2;"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_f64_div_scalar_local"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f4 == (TZrFloat64)0.0)"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "if (zr_aot_f4 == (TZrFloat64)0.0)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f5 = zr_aot_f3 / zr_aot_f4;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_CopyStack(state, &frame, 4, 2)"));
@@ -3055,7 +3054,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_u64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_mixed_i64_u64_div_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if ((TZrInt64)zr_aot_u1 == (TZrInt64)0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"divide by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_s2 = zr_aot_s0 / (TZrInt64)zr_aot_u1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)"));
@@ -3132,7 +3131,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_u64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_mixed_i64_u64_mod_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if ((TZrInt64)zr_aot_u1 == (TZrInt64)0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"modulo by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_s2 = zr_aot_s0 % (TZrInt64)zr_aot_u1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)"));
@@ -3311,8 +3310,8 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_uns
             "div",
             "zr_aot_f2 = (TZrFloat64)zr_aot_u0 / zr_aot_f1;",
             "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)",
-            "if (zr_aot_f1 == (TZrFloat64)0.0)",
-            "ZrCore_Debug_RunError(state, \"divide by zero\")");
+            ZR_NULL,
+            ZR_NULL);
 #endif
 }
 
@@ -3326,7 +3325,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_uns
             "zr_aot_f2 = fmod((TZrFloat64)zr_aot_u0, zr_aot_f1);",
             "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)",
             "if (zr_aot_f1 == (TZrFloat64)0.0)",
-            "ZrCore_Debug_RunError(state, \"modulo by zero\")");
+            "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)");
 #endif
 }
 
@@ -3594,8 +3593,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_i64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_f64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_mixed_f64_div_scalar_local"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"divide by zero\")"));
+    TEST_ASSERT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f2 = (TZrFloat64)zr_aot_s0 / zr_aot_f1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)"));
@@ -3671,7 +3669,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_f64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_mixed_f64_mod_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_f1 == (TZrFloat64)0.0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"modulo by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_f2 = fmod((TZrFloat64)zr_aot_s0, zr_aot_f1);"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)"));
@@ -3894,7 +3892,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_uns
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_u64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_u64_div_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_u1 == (TZrUInt64)0u)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"divide by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_u2 = zr_aot_u0 / zr_aot_u1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)"));
@@ -3970,7 +3968,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_uns
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_u64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_u64_mod_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_u1 == (TZrUInt64)0u)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"modulo by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_u2 = zr_aot_u0 % zr_aot_u1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)"));
@@ -4192,7 +4190,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_div_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_i64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_i64_div_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_s1 == (TZrInt64)0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"divide by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_DIVIDE_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_s2 = zr_aot_s0 / zr_aot_s1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericDiv(state, &frame, 2, 0, 1)"));
@@ -4267,7 +4265,7 @@ static void test_aot_c_generated_shared_library_compiles_generic_numeric_mod_sig
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_constant_i64_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_generic_numeric_i64_mod_scalar_local"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "if (zr_aot_s1 == (TZrInt64)0)"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZrCore_Debug_RunError(state, \"modulo by zero\")"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "ZR_AOT_ARITH_FAULT(ZR_AOT_ARITHMETIC_MODULO_ZERO)"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_s2 = zr_aot_s0 % zr_aot_s1;"));
     TEST_ASSERT_NULL(strstr(generatedCText, "zr_aot_arith_exec_generic_numeric_binary_boundary"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_GenericNumericMod(state, &frame, 2, 0, 1)"));

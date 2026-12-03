@@ -7521,7 +7521,10 @@ static const ZrLibFieldDescriptor kArrayFields[] = {
         ZR_LIB_FIELD_DESCRIPTOR_INIT("capacity", "int", ZR_NULL),
 };
 /* Array 的普通方法与 span/迭代角色绑定表；callback 由 registry 创建闭包后派发。 */
+#include "sequence_algorithms.inc"
+static const ZrLibParameterDescriptor sortParams[] = {{"comparer","zr.builtin.IComparer<T>","Optional comparison object",0}};
 static const ZrLibMethodDescriptor kArrayMethods[] = {
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("sort",0,1,array_sort,"null","Stable in-place sort.",ZR_FALSE,sortParams,1),
         /* 绑定 Array.span 到 ContiguousView_FromArray，返回引用当前数组区间的 Span<T>。 实例无参；VIEW_CREATE 角色供连续视图 lowering 使用；不复制/拥有元素，区间与来源由视图实现检查。 */
         ZR_LIB_METHOD_DESCRIPTOR_ROLE_INIT("span", 0, 0, ZrVmLibContainer_ContiguousView_FromArray,
                                            "Span<T>", ZR_NULL, ZR_FALSE, ZR_NULL, 0,
@@ -7678,6 +7681,22 @@ static const ZrLibFieldDescriptor kLinkedListFields[] = {
         ZR_LIB_FIELD_DESCRIPTOR_INIT("last", "LinkedNode<T>", ZR_NULL),
 };
 /* 链表头尾新增/移除、线性删除和遍历绑定表。 */
+static const ZrLibParameterDescriptor priorityArgs[]={{"value","T",NULL,0},{"priority","int",NULL,0}};
+static const ZrLibMethodDescriptor kQueueMethods[] = {
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("enqueue",1,1,seq_enqueue,"null","Insert a value.",ZR_FALSE,kLinkedNodeValueParameter,1),
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("dequeue",0,0,zr_container_linked_list_remove_first,"T","Remove a value; empty returns null.",ZR_FALSE,NULL,0),
+};
+static const ZrLibMetaMethodDescriptor kQueueCtor[] = {{ZR_META_CONSTRUCTOR,0,0,zr_container_linked_list_constructor,"Queue<T>",NULL,NULL,0}};
+static const ZrLibMethodDescriptor kStackMethods[] = {
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("push",1,1,seq_enqueue,"null","Insert a value.",ZR_FALSE,kLinkedNodeValueParameter,1),
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("pop",0,0,zr_container_linked_list_remove_last,"T","Remove a value; empty returns null.",ZR_FALSE,NULL,0),
+};
+static const ZrLibMetaMethodDescriptor kStackCtor[] = {{ZR_META_CONSTRUCTOR,0,0,zr_container_linked_list_constructor,"Stack<T>",NULL,NULL,0}};
+static const ZrLibMethodDescriptor kPriorityQueueMethods[] = {
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("enqueue",2,2,priority_enqueue,"null","Insert a value.",ZR_FALSE,priorityArgs,2),
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("dequeue",0,0,priority_dequeue,"T","Remove a value; empty returns null.",ZR_FALSE,NULL,0),
+};
+static const ZrLibMetaMethodDescriptor kPriorityQueueCtor[] = {{ZR_META_CONSTRUCTOR,0,0,zr_container_linked_list_constructor,"PriorityQueue<T>",NULL,NULL,0}};
 static const ZrLibMethodDescriptor kLinkedListMethods[] = {
         /* 绑定 LinkedList.addFirst，新建含T的节点并连接为首节点。 实例恰1参 value:T，返回GC LinkedNode<T>；node.value保留元素，失败可能已有部分链接修改。 */
         ZR_LIB_METHOD_DESCRIPTOR_INIT("addFirst", 1, 1, zr_container_linked_list_add_first, "LinkedNode<T>", ZR_NULL,
@@ -7731,6 +7750,7 @@ static const ZrLibFieldDescriptor kSpanFields[] = {
 
 /* 可写视图的 slice 与 asReadOnly 角色；源区间由 contiguous_view 实现检查。 */
 static const ZrLibMethodDescriptor kSpanMethods[] = {
+    ZR_LIB_METHOD_DESCRIPTOR_INIT("sort",0,1,span_sort,"null","Stable in-place sort.",ZR_FALSE,sortParams,1),
         /* 绑定 Span.slice 到ContiguousView_Slice，创建同源相对区间。 实例恰2参 start:int/length:int，VIEW_SLICE角色；返回Span<T>，来源及合法边界由视图回调验证，不复制元素。 */
         ZR_LIB_METHOD_DESCRIPTOR_ROLE_INIT("slice", 2, 2, ZrVmLibContainer_ContiguousView_Slice,
                                            "Span<T>", ZR_NULL, ZR_FALSE,
@@ -7830,6 +7850,9 @@ static const ZrLibTypeDescriptor g_container_types[] = {
          .genericParameterCount = ZR_ARRAY_COUNT(kSingleGenericT),
          .protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_REF_LIKE) |
                          ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_CONTIGUOUS_VIEW_READONLY)},
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("Queue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kQueueMethods,2,kQueueCtor,1,"Queue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Queue<T>()",kSingleGenericT,1),
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("Stack",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kStackMethods,2,kStackCtor,1,"Stack with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"Stack<T>()",kSingleGenericT,1),
+        ZR_LIB_TYPE_DESCRIPTOR_INIT("PriorityQueue",ZR_OBJECT_PROTOTYPE_TYPE_CLASS,kLinkedListFields,ZR_ARRAY_COUNT(kLinkedListFields),kPriorityQueueMethods,2,kPriorityQueueCtor,1,"PriorityQueue with count and deterministic removal order.",NULL,NULL,0,NULL,0,NULL,ZR_TRUE,ZR_TRUE,"PriorityQueue<T>()",kSingleGenericT,1),
 };
 
 /* 描述符是 parser、原生绑定与运行时共享的类型/协议契约来源。 */

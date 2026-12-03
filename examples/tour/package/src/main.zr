@@ -1,2 +1,2 @@
-let scale = import("@tourmath");
+let scale = import("&tourmath");
 return scale.doubleValue(21);

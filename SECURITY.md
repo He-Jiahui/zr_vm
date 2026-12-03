@@ -1,0 +1,7 @@
+# Security and trust model
+
+Run only trusted applications with the standard CLI. Source, bytecode and packages can exercise the capabilities of their host. A valid format, matching content hash or successful bytecode check does not establish publisher identity or constrain what a program can do. Treat native plugins and AOT libraries as native code with the privileges of the process. Treat a writable artifact cache as executable content: never share it across trust boundaries.
+
+Embedders should register only the providers required by the application. Filesystem, subprocess, network and FFI access may each cross a trust boundary. Use `ZrVmLibDebug_RegisterSandboxed` when exposing restricted debugger functionality. This limits the debug surface, not the whole VM. Keep debug endpoints on loopback and protect endpoint logs: `--debug-print-endpoint` includes the authentication token. For hostile programs use a separate OS process with restricted credentials, resource limits, filesystem access and network policy.
+
+Report a suspected vulnerability privately to the maintainer. Use GitHub’s private vulnerability reporting control if available; otherwise request a private reporting channel without posting sensitive details. Include the affected commit or release, host configuration, enabled providers and observed impact. Do not put secrets, private inputs or working attacks in a public issue. Preview versions do not promise a support lifetime or response deadline.

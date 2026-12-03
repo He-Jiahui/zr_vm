@@ -1,3 +1,7 @@
+/* Calls inside assert are part of this executable, even in Release. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "zr_vm_core/host_baseline_jit.h"
 
 #include <assert.h>

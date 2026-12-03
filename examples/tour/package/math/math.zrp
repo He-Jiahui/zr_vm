@@ -1,1 +1,7 @@
-{"manifestVersion":2,"name":"@tourmath","version":"1.0.0","kind":"library","source":"src","binary":"bin","entry":"index","exports":{".":"index"}}
+{
+  "name": "tourmath",
+  "version": "1.0.0",
+  "source": "src",
+  "binary": "bin",
+  "entry": "index"
+}

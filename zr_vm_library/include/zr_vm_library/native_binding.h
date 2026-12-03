@@ -157,6 +157,8 @@ typedef struct ZrLibCallContext {
     const SZrFunction *inlineFrameFunction;
     TZrStackValuePointer inlineFrameBase;
     TZrUInt32 inlineArgumentStartSlot;
+    /* Private sink, valid only for the synchronous callback. */
+    TZrChar *callbackErrorMessage;
 } ZrLibCallContext;
 
 /** @brief 在 Native 回调内跨分配点保护临时值的栈根；Begin/End 必须成对使用。 */
@@ -550,7 +552,9 @@ ZR_LIBRARY_API TZrBool ZrLib_CallContext_InlineArgumentView(
 ZR_LIBRARY_API struct SZrObjectPrototype *ZrLib_CallContext_OwnerPrototype(const ZrLibCallContext *context);
 /** @brief 取得构造调用的实际目标原型，支持派生类型继承原生构造器。 */
 ZR_LIBRARY_API struct SZrObjectPrototype *ZrLib_CallContext_GetConstructTargetPrototype(const ZrLibCallContext *context);
-/** @brief 按描述符允许的参数范围检查调用，范围不符时抛出原生调用异常。 */
+/** Copy a message without allocation or throwing. Return false to propagate it after callback cleanup. */
+ZR_LIBRARY_API TZrBool ZrLib_CallContext_SetErrorMessage(ZrLibCallContext *context, const char *message);
+/** Non-raising predicate. UINT16_MAX means no maximum. Safe across foreign frames. */
 ZR_LIBRARY_API TZrBool ZrLib_CallContext_CheckArity(const ZrLibCallContext *context,
                                                     TZrSize minArgumentCount,
                                                     TZrSize maxArgumentCount);
