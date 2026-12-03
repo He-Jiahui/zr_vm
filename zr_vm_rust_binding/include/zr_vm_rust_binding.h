@@ -61,6 +61,13 @@ typedef struct ZrRustBindingRuntimeOptions {
     TZrUInt32 workerCount;
 } ZrRustBindingRuntimeOptions;
 
+typedef struct ZrRustBindingRuntimeOptionsEx {
+    TZrSize structSize;
+    ZrRustBindingRuntimeOptions runtime;
+    FZrAllocator allocator;
+    TZrPtr allocatorContext;
+} ZrRustBindingRuntimeOptionsEx;
+
 typedef struct ZrRustBindingScaffoldOptions {
     const TZrChar *rootPath;
     const TZrChar *projectName;
@@ -334,6 +341,10 @@ typedef struct ZrRustBindingNativeTypeDescriptor {
  * BUG: api.c 使用进程级 g_zr_rust_binding_last_error，两个线程交错调用会互相覆盖错误快照。 */
 ZR_RUST_BINDING_API void ZrRustBinding_GetLastErrorInfo(ZrRustBindingErrorInfo *outErrorInfo);
 
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewBareEx(const ZrRustBindingRuntimeOptionsEx *options,
+                                                                    ZrRustBindingRuntime **outRuntime);
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewStandardEx(const ZrRustBindingRuntimeOptionsEx *options,
+                                                                    ZrRustBindingRuntime **outRuntime);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewBare(const ZrRustBindingRuntimeOptions *options,
                                                                       ZrRustBindingRuntime **outRuntime);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewStandard(const ZrRustBindingRuntimeOptions *options,

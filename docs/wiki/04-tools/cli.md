@@ -45,6 +45,8 @@ doc_type: module-detail
 | `zr_vm_cli test app.zrp` | 编译 Test phase 并运行 TestManifest |
 | `--help` / `--version` | 独占帮助/版本输出 |
 
+In binary mode, an unreadable, obsolete or stale `.zro` falls back to the matching source. This applies to both the entry and imports. A binary-only deployment still needs valid bytecode. Generate project artifacts with `--compile`; do not commit generated `.zro` or `.zri` files.
+
 运行修饰符包括 `--execution-mode interp|binary`、`--emit-executed-via`、
 `--intermediate`、`--incremental`、`--debug`、`--debug-address <host:port>`、`--debug-wait`、
 `--profile <file>`、`--coverage <file>`、`--dump-bytecode <file>` 和

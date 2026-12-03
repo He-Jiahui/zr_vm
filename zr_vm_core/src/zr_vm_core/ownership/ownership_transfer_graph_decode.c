@@ -159,6 +159,10 @@ TZrBool ZrCore_DomainTransferGraph_Commit(
         graph_decode_diagnostic(diagnostic, ZR_DOMAIN_TRANSFER_STATUS_INVALID_ARGUMENT, ZR_NULL);
         return ZR_FALSE;
     }
+    if (targetState->threadStatus != ZR_THREAD_STATUS_FINE || targetState->hasCurrentException) {
+        graph_decode_diagnostic(diagnostic, ZR_DOMAIN_TRANSFER_STATUS_DECODE_FAILED, graph);
+        return ZR_FALSE;
+    }
     context.graph = graph;
     ZrCore_Value_ResetAsNull(&context.stagedTarget);
     if (graph->nodeCount > 0u) {

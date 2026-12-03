@@ -411,6 +411,11 @@ SZrGlobalState *ZrCore_GlobalState_New(FZrAllocator allocator, TZrPtr userAlloca
     }
     global->gcDomain = ZrCore_GcDomain_New(global, global->garbageCollector);
     ZrCore_GcDomain_AttachState(global->gcDomain, newState);
+    if (!newState->gcDomain) {
+        /* No GC objects or profile have been published at this point. */
+        ZrCore_GlobalState_Free(global);
+        return ZR_NULL;
+    }
     ZrCore_Profile_GlobalInit(global);
     ZrCore_Profile_SetCurrentState(newState);
     global_trace("global new gc/profile ready gc=%p profile=%p", (void *)global->garbageCollector, (void *)global->profileRuntime);

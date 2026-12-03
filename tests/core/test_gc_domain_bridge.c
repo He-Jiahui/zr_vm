@@ -61,9 +61,8 @@ static TZrBool collector_contains_object(
 }
 
 static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) {
-    /* BUG: other 创建失败时，后续对象/identity 初始化已在非空断言之前
-     * 解引用 other；低内存路径会崩溃，而不是得到可诊断的 Unity 失败。 */
     SZrState *other = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(other);
     SZrObject *localObject = create_object(g_state, "LocalDocument", ZR_FALSE);
     SZrObject *localTarget = create_object(g_state, "LocalTarget", ZR_FALSE);
     SZrObject *otherObject = create_object(other, "OtherDocument", ZR_FALSE);
@@ -84,7 +83,6 @@ static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) 
             other, "foreignDomainKey");
     struct SZrGcDomain *attachedDomain;
 
-    TEST_ASSERT_NOT_NULL(other);
     TEST_ASSERT_NOT_EQUAL_UINT64(0u, localIdentity.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0u, localIdentity.generation);
     TEST_ASSERT_FALSE(ZrCore_GcDomain_IdentityEquals(
@@ -105,6 +103,9 @@ static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) 
             g_state,
             ZR_CAST_RAW_OBJECT_AS_SUPER(localObject),
             ZR_CAST_RAW_OBJECT_AS_SUPER(otherObject)));
+    /* Test a black-to-white edge during marking. An idle collector must not
+     * enqueue gray work that the next cycle will discard. */
+    g_state->global->garbageCollector->gcRunningStatus = ZR_GARBAGE_COLLECT_RUNNING_STATUS_FLAG_PROPAGATION;
     ZR_GC_SET_REFERENCED(ZR_CAST_RAW_OBJECT_AS_SUPER(localObject));
     ZrCore_Value_InitAsRawObject(
             g_state, &localValue, ZR_CAST_RAW_OBJECT_AS_SUPER(localTarget));
@@ -127,17 +128,26 @@ static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) 
             other, &crossDomainKey, ZR_CAST_RAW_OBJECT_AS_SUPER(otherKeyName));
     ZrCore_Value_InitAsInt(g_state, &primitiveKey, 17);
     ZrCore_Value_InitAsInt(g_state, &primitiveValue, 19);
-    ZrCore_Object_SetValue(g_state, localObject, &storageKey, &crossDomainValue);
+    TEST_ASSERT_FALSE(ZrCore_Object_TrySetValue(g_state, localObject, &storageKey, &crossDomainValue));
+    TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_RUNTIME_ERROR, g_state->threadStatus);
+    g_state->threadStatus = ZR_THREAD_STATUS_FINE;
     TEST_ASSERT_NULL(ZrCore_Object_GetValue(g_state, localObject, &storageKey));
-    ZrCore_Object_SetValue(g_state, localObject, &crossDomainKey, &localValue);
+    TEST_ASSERT_FALSE(ZrCore_Object_TrySetValue(g_state, localObject, &crossDomainKey, &localValue));
+    TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_RUNTIME_ERROR, g_state->threadStatus);
+    g_state->threadStatus = ZR_THREAD_STATUS_FINE;
     TEST_ASSERT_NULL(ZrCore_Object_GetValue(g_state, localObject, &crossDomainKey));
-    ZrCore_Object_SetValue(g_state, otherObject, &crossDomainKey, &crossDomainValue);
+    TEST_ASSERT_FALSE(ZrCore_Object_TrySetValue(g_state, otherObject, &crossDomainKey, &crossDomainValue));
+    TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_RUNTIME_ERROR, g_state->threadStatus);
+    g_state->threadStatus = ZR_THREAD_STATUS_FINE;
     TEST_ASSERT_NULL(ZrCore_Object_GetValue(other, otherObject, &crossDomainKey));
-    ZrCore_Object_SetValue(g_state, otherObject, &primitiveKey, &primitiveValue);
+    TEST_ASSERT_FALSE(ZrCore_Object_TrySetValue(g_state, otherObject, &primitiveKey, &primitiveValue));
+    TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_RUNTIME_ERROR, g_state->threadStatus);
+    g_state->threadStatus = ZR_THREAD_STATUS_FINE;
     TEST_ASSERT_NULL(ZrCore_Object_GetValue(other, otherObject, &primitiveKey));
     TEST_ASSERT_FALSE(ZrCore_Object_SetMember(
             g_state, &localReceiver, memberName, &crossDomainValue));
-    ZrCore_Object_SetValue(g_state, localObject, &storageKey, &localValue);
+    g_state->threadStatus = ZR_THREAD_STATUS_FINE;
+    TEST_ASSERT_TRUE(ZrCore_Object_TrySetValue(g_state, localObject, &storageKey, &localValue));
     TEST_ASSERT_NOT_NULL(ZrCore_Object_GetValue(
             g_state, localObject, &storageKey));
 
@@ -146,13 +156,12 @@ static void test_domain_identity_is_stable_and_rejects_cross_domain_edges(void) 
     TEST_ASSERT_FALSE(ZrCore_GcDomain_IdentityIsCurrent(
             g_state, staleIdentity));
 
-    /* BUG: 入口若误分配，Unity 断言失败会跳过 domain 恢复和 other 释放；
-     * tearDown 随后以空 domain 销毁 g_state。临时摘除仅用于验证拒绝分配。 */
     attachedDomain = g_state->gcDomain;
     g_state->gcDomain = ZR_NULL;
-    TEST_ASSERT_NULL(ZrCore_Object_NewCustomized(
-            g_state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_OBJECT));
+    SZrObject *detachedAllocation = ZrCore_Object_NewCustomized(
+            g_state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_OBJECT);
     g_state->gcDomain = attachedDomain;
+    TEST_ASSERT_NULL(detachedAllocation);
 
     ZrTests_Runtime_State_Destroy(other);
 }
@@ -305,8 +314,6 @@ static void test_major_collection_scans_permanent_parent_children(void) {
             g_state->global->garbageCollector, storedValue->value.object));
 }
 
-/* TODO: CMake 当前只构建此目标，仓库内未见 CTest/suite 引用；
- * 核查 CI 是否单独执行，若无则接入常规测试入口。 */
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_domain_identity_is_stable_and_rejects_cross_domain_edges);
