@@ -353,6 +353,9 @@ SZrGlobalState *ZrCli_Project_CreateProjectGlobal(const TZrChar *projectPath) {
 }
 
 SZrGlobalState *ZrCli_Project_CreateProjectGlobalWithAllocator(const TZrChar *projectPath, FZrAllocator allocator, TZrPtr context) {
+    size_t n = projectPath ? strlen(projectPath) : 0;
+    if (n >= 3 && strcmp(projectPath + n - 3, ".zr") == 0)
+        return ZrLibrary_CommonState_NewForSourceWithAllocator((TZrNativeString)projectPath, allocator, context);
     return ZrLibrary_CommonState_CommonGlobalState_NewWithAllocator((TZrNativeString)projectPath, allocator, context);
 }
 
@@ -444,6 +447,8 @@ TZrBool ZrCli_Project_ResolveSourcePath(const SZrCliProjectContext *context,
         return ZR_FALSE;
     }
 
+    if (context->libraryProject && context->libraryProject->implicitSource)
+        return ZrLibrary_Project_ResolveSourcePath(context->libraryProject, moduleName, buffer, bufferSize);
     if (moduleName != ZR_NULL && moduleName[0] == '$' && context->libraryProject != ZR_NULL &&
         ZrLibrary_Project_ResolveSourcePath(context->libraryProject, moduleName, buffer, bufferSize)) {
         return ZR_TRUE;
