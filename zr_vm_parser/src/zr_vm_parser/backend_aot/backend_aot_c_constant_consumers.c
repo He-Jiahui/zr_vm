@@ -20,6 +20,13 @@ static TZrBool backend_aot_c_function_exports_stack_slot(const SZrFunction *func
     return ZR_FALSE;
 }
 
+/* An exported slot is visible to other modules and a captured slot to a child
+ * closure. A known local consumer does not license skipping either write. */
+static TZrBool backend_aot_c_function_shares_stack_slot(const SZrFunction *function, TZrUInt32 stackSlot) {
+    return (TZrBool)(backend_aot_c_function_exports_stack_slot(function, stackSlot) ||
+                     backend_aot_c_scalar_locals_slot_is_captured(function, stackSlot));
+}
+
 static TZrBool backend_aot_c_string_constant_truthy(const SZrTypeValue *constantValue, TZrBool *outTruthy) {
     const SZrString *stringValue;
 
@@ -83,7 +90,7 @@ TZrBool backend_aot_c_null_constant_consumed_by_local_logical_not(
     function = functionIr->function;
     logicalNotInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         logicalNotInstructionIndex >= function->instructionsLength) {
@@ -133,7 +140,7 @@ TZrBool backend_aot_c_null_constant_consumed_by_local_jump_if(
     function = functionIr->function;
     jumpInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         jumpInstructionIndex >= function->instructionsLength) {
@@ -184,7 +191,7 @@ TZrBool backend_aot_c_bool_constant_consumed_by_local_logical_not(
     function = functionIr->function;
     logicalNotInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         logicalNotInstructionIndex >= function->instructionsLength) {
@@ -242,7 +249,7 @@ TZrBool backend_aot_c_bool_constant_consumed_by_local_jump_if(
     function = functionIr->function;
     jumpInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         jumpInstructionIndex >= function->instructionsLength) {
@@ -299,7 +306,7 @@ TZrBool backend_aot_c_string_constant_consumed_by_local_logical_not(
     function = functionIr->function;
     logicalNotInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         logicalNotInstructionIndex >= function->instructionsLength) {
@@ -350,7 +357,7 @@ TZrBool backend_aot_c_string_constant_consumed_by_local_jump_if(
     function = functionIr->function;
     jumpInstructionIndex = getConstantInstructionIndex + 1u;
     if (function->exceptionHandlerCount > 0 ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
         function->instructionsList == ZR_NULL ||
         getConstantInstructionIndex >= function->instructionsLength ||
         jumpInstructionIndex >= function->instructionsLength) {
@@ -408,8 +415,8 @@ static TZrBool backend_aot_c_null_constant_stack_copy_candidate(
         getConstantInstructionIndex >= function->instructionsLength ||
         stackCopyInstructionIndex >= function->instructionsLength ||
         getConstantInstructionIndex + 1u != stackCopyInstructionIndex ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
-        backend_aot_c_function_exports_stack_slot(function, copiedSlot)) {
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, copiedSlot)) {
         return ZR_FALSE;
     }
 
@@ -626,8 +633,8 @@ static TZrBool backend_aot_c_string_constant_stack_copy_candidate(
         getConstantInstructionIndex >= function->instructionsLength ||
         stackCopyInstructionIndex >= function->instructionsLength ||
         getConstantInstructionIndex + 1u != stackCopyInstructionIndex ||
-        backend_aot_c_function_exports_stack_slot(function, sourceSlot) ||
-        backend_aot_c_function_exports_stack_slot(function, copiedSlot)) {
+        backend_aot_c_function_shares_stack_slot(function, sourceSlot) ||
+        backend_aot_c_function_shares_stack_slot(function, copiedSlot)) {
         return ZR_FALSE;
     }
 

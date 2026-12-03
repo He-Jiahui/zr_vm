@@ -7,6 +7,9 @@
 
 /** @brief 根据类型绑定、SemIR 和执行指令为候选槽声明 C 标量局部变量。 */
 void backend_aot_write_c_scalar_locals(FILE *file, const SZrAotExecIrFunction *functionIr);
+/* A direct child closure shares this slot, so its value slot must stay current. */
+TZrBool backend_aot_c_scalar_locals_slot_is_captured(const SZrFunction *function, TZrUInt32 slot);
+
 /** @brief 检查槽是否可作为布尔标量局部变量。 */
 TZrBool backend_aot_c_scalar_locals_has_bool_slot(const SZrAotExecIrFunction *functionIr, TZrUInt32 slot);
 /** @brief 检查槽是否可作为浮点标量局部变量。 */
