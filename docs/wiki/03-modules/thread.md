@@ -32,7 +32,7 @@ doc_type: module-detail
 
 | 类型/成员 | 签名 | 语义 |
 | --- | --- | --- |
-| `ThreadScheduler` | `init ThreadScheduler(workerCount: int)` | 创建线程调度器；默认采用 AttachedDomain，宿主可在构造前选择 IsolatedDomain |
+| `ThreadScheduler` | `init ThreadScheduler(workerCount: int)` | 创建线程调度器；默认采用 IsolatedDomain；AttachedDomain 是仅供宿主显式选择的实验性、不安全模式 |
 | `ThreadScheduler.schedule` | `schedule<T>(job: zr.task.Job<T>): zr.task.Task<T>` | 消费 Job；`T: Send` |
 | `Channel<T>` | `init Channel<T>()`；`send(value: T): null`；`recv(): T?`；`close(): null`；`isClosed(): bool`；`length(): int` | FIFO 包装器；空队列 `recv` 返回 `null`；关闭后不能再发送；`T: Send`，容器声明 Send/Sync |
 | `Shared<T>` | `init Shared<T>(value: T)`；`load(): T?`；`store(value: T): null`；`clone(): Shared<T>`；`downgrade(): WeakShared<T>`；`release(): null`；`isAlive(): bool` | 强引用共享 cell；释放后 `load` 返回 `null`；`T: Send + Sync` |
@@ -121,3 +121,5 @@ BUG: `SetSchedulerExecutionPolicy` 与 `SetIsolatedTransferQuota` 通过无成�
 BUG: 两个 `Shared` strong handle 并发执行最后两次 `release()` 时，先减到 1 的线程可能
 在另一个线程销毁 cell/mutex 后二次加锁，产生 use-after-free。普通 GC 丢弃 `Shared`
 包装对象也不会自动减少 native strong count；当前生命周期依赖显式 `release()`。
+
+By default a worker owns an isolated GC domain. Captures and results must satisfy the transport and quota checks. Hosts can explicitly opt into `AttachedDomain` before constructing a scheduler; it shares a heap with other mutators and is unsafe/experimental pending complete race validation.

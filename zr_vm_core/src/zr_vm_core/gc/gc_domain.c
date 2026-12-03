@@ -162,7 +162,7 @@ static void gc_domain_release_slot(SZrGcDomain *domain, SZrGcDomainRootSlot *slo
     }
 }
 
-/* BUG: global.c 忽略域分配失败；后续注册表路径将无域分配的空对象交给 Object_Init，存在空指针访问。 */
+/* Startup checks the attachment before creating managed registry objects. */
 SZrGcDomain *ZrCore_GcDomain_New(
         SZrGlobalState *global,
         SZrGarbageCollector *collector) {
@@ -231,7 +231,7 @@ void ZrCore_GcDomain_AttachState(SZrGcDomain *domain, SZrState *state) {
         return;
     }
     if (!ZrCore_GcDomain_RegisterMutator(domain, state)) {
-        /* BUG: mutator 表扩容失败使 state 无域；global.c 不检查，后续注册表路径把空对象交给 Object_Init。 */
+        /* Leave the state detached so the caller can unwind startup. */
         return;
     }
     state->gcDomain = domain;

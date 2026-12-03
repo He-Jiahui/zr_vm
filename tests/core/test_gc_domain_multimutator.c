@@ -12,6 +12,7 @@
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/object.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(ZR_PLATFORM_WIN)
@@ -29,16 +30,25 @@ typedef _Atomic int ZrTestAtomic;
 typedef struct ZrMutatorWorkerContext {
     /* state 借用 ownerState->global；线程退出并 detach 前 ownerState 不可销毁。 */
     SZrState state;
+    ZrTestThread thread;
+    TZrBool started;
     ZrTestAtomic ready;
     ZrTestAtomic failed;
     ZrTestAtomic stop;
     ZrTestAtomic progress;
     EZrGcNativeSafepointMode nativeMode;
     TZrBool nestedEnterOnPause;
+    SZrRawObject *barrierOwner;
+    SZrRawObject *barrierTarget;
     TZrUInt64 mutatorId;
 } ZrMutatorWorkerContext;
 
+/* Unity may unwind a test through any assertion. Keep every registered state
+ * and thread handle alive until tearDown has released the pause and joined it. */
 static SZrState *g_state;
+static SZrState *g_otherState;
+static ZrMutatorWorkerContext g_worker;
+static ZrMutatorWorkerContext g_otherWorker;
 
 typedef struct ZrMutatorUnwindContext {
     TZrBool enteredExecution;
@@ -96,8 +106,6 @@ static void test_sleep_ms(TZrUInt32 milliseconds) {
 }
 
 static void test_wait_ready(ZrMutatorWorkerContext *context) {
-    /* BUG: ready 超时直接 Unity longjmp，调用者已启动的线程仍引用栈上
-     * context；随后 tearDown 销毁 global 会使该线程访问悬空状态。 */
     TZrUInt32 attempts = 0u;
     while (!test_atomic_load(&context->ready) && attempts < 2000u) {
         test_sleep_ms(1u);
@@ -125,6 +133,15 @@ static void mutator_worker_run(ZrMutatorWorkerContext *context) {
     }
     test_atomic_store(&context->ready, 1);
     while (!test_atomic_load(&context->stop)) {
+        if (context->barrierOwner != ZR_NULL && ZrCore_GcDomain_HasPauseRequest(&context->state)) {
+            if (!ZrCore_GcDomain_NativeEnter(&context->state, context->nativeMode)) {
+                test_atomic_store(&context->failed, 1);
+                break;
+            }
+            ZrCore_GarbageCollector_Barrier(&context->state, context->barrierOwner, context->barrierTarget);
+            ZrCore_GcDomain_NativeLeave(&context->state);
+            break;
+        }
         if (context->nestedEnterOnPause) {
             SZrGcDomainMutatorSnapshot snapshot;
             ZrCore_GcDomain_GetMutatorSnapshot(&context->state, &snapshot);
@@ -153,13 +170,14 @@ static DWORD WINAPI mutator_worker_entry(LPVOID argument) {
     return 0;
 }
 
-static ZrTestThread test_thread_start(ZrMutatorWorkerContext *context) {
-    return CreateThread(ZR_NULL, 0u, mutator_worker_entry, context, 0u, ZR_NULL);
+static void test_thread_start(ZrMutatorWorkerContext *context) {
+    context->thread = CreateThread(ZR_NULL, 0u, mutator_worker_entry, context, 0u, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(context->thread);
+    context->started = ZR_TRUE;
 }
 
 static void test_thread_join(ZrTestThread thread) {
-    TEST_ASSERT_NOT_NULL(thread);
-    TEST_ASSERT_EQUAL_UINT32(WAIT_OBJECT_0, WaitForSingleObject(thread, 5000u));
+    if (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0) abort();
     CloseHandle(thread);
 }
 #else
@@ -168,14 +186,13 @@ static void *mutator_worker_entry(void *argument) {
     return ZR_NULL;
 }
 
-static ZrTestThread test_thread_start(ZrMutatorWorkerContext *context) {
-    ZrTestThread thread;
-    TEST_ASSERT_EQUAL_INT(0, pthread_create(&thread, ZR_NULL, mutator_worker_entry, context));
-    return thread;
+static void test_thread_start(ZrMutatorWorkerContext *context) {
+    TEST_ASSERT_EQUAL_INT(0, pthread_create(&context->thread, ZR_NULL, mutator_worker_entry, context));
+    context->started = ZR_TRUE;
 }
 
 static void test_thread_join(ZrTestThread thread) {
-    TEST_ASSERT_EQUAL_INT(0, pthread_join(thread, ZR_NULL));
+    if (pthread_join(thread, ZR_NULL) != 0) abort();
 }
 #endif
 
@@ -192,16 +209,27 @@ static void worker_context_init(
             ownerState, &context->state));
 }
 
-static void worker_context_stop(
-        ZrMutatorWorkerContext *context,
-        ZrTestThread thread) {
-    test_atomic_store(&context->stop, 1);
-    ZrCore_GcDomain_WakeMutators(&context->state);
-    test_thread_join(thread);
-    /* BUG: failed 断言中断时跳过下方 MutatorDetach，注册表仍指向本函数
-     * 调用者的栈上 state；Unity tearDown 随后会销毁对应 global。 */
-    TEST_ASSERT_FALSE(test_atomic_load(&context->failed));
+static void worker_context_cleanup(ZrMutatorWorkerContext *context) {
+    if (context->started) {
+        test_atomic_store(&context->stop, 1);
+        ZrCore_GcDomain_WakeMutators(&context->state);
+        test_thread_join(context->thread);
+        context->started = ZR_FALSE;
+    }
     ZrCore_GcDomain_MutatorDetach(&context->state);
+}
+
+static void worker_context_stop(ZrMutatorWorkerContext *context) {
+    worker_context_cleanup(context);
+    TEST_ASSERT_FALSE(test_atomic_load(&context->failed));
+}
+
+static TZrBool wait_for_progress(ZrMutatorWorkerContext *context, int previous) {
+    for (unsigned attempt = 0; attempt < 2000u; ++attempt) {
+        if (test_atomic_load(&context->progress) > previous) return ZR_TRUE;
+        test_sleep_ms(1u);
+    }
+    return ZR_FALSE;
 }
 
 static TZrBool collector_contains_object(
@@ -232,6 +260,13 @@ void setUp(void) {
 }
 
 void tearDown(void) {
+    ZrCore_GcDomain_StopTheWorldEnd(g_state);
+    worker_context_cleanup(&g_worker);
+    worker_context_cleanup(&g_otherWorker);
+    if (g_otherState != ZR_NULL) {
+        ZrTests_Runtime_State_Destroy(g_otherState);
+        g_otherState = ZR_NULL;
+    }
     if (g_state != ZR_NULL) {
         ZrTests_Runtime_State_Destroy(g_state);
         g_state = ZR_NULL;
@@ -241,112 +276,112 @@ void tearDown(void) {
 static void test_domain_local_pause_parks_only_current_domain_mutators(void) {
     /* 两个独立 global 分别拥有一个 worker；暂停只应改变本 domain 的
      * safepoint 状态，另一 domain 的进度继续前进。 */
-    SZrState *otherState = ZrTests_Runtime_State_Create(ZR_NULL);
-    ZrMutatorWorkerContext localWorker;
-    ZrMutatorWorkerContext otherWorker;
-    ZrTestThread localThread;
-    ZrTestThread otherThread;
+    g_otherState = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrGcDomainPauseDiagnostic diagnostic;
     SZrGcDomainMutatorSnapshot snapshot;
     int localProgress;
     int otherProgress;
 
-    TEST_ASSERT_NOT_NULL(otherState);
-    worker_context_init(&localWorker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
-    worker_context_init(&otherWorker, otherState, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
-    localThread = test_thread_start(&localWorker);
-    otherThread = test_thread_start(&otherWorker);
-    test_wait_ready(&localWorker);
-    test_wait_ready(&otherWorker);
+    TEST_ASSERT_NOT_NULL(g_otherState);
+    worker_context_init(&g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+    worker_context_init(&g_otherWorker, g_otherState, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+    test_thread_start(&g_worker);
+    test_thread_start(&g_otherWorker);
+    test_wait_ready(&g_worker);
+    test_wait_ready(&g_otherWorker);
 
     memset(&diagnostic, 0, sizeof(diagnostic));
     TEST_ASSERT_TRUE(ZrCore_GcDomain_StopTheWorldBegin(g_state, 1000u, &diagnostic));
-    /* BUG: 暂停成功后到 StopTheWorldEnd 之前的断言若 longjmp，两个
-     * worker 仍借用栈上 context，当前 domain 也保持 pauseRequested。 */
     TEST_ASSERT_FALSE(diagnostic.timedOut);
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &snapshot);
     TEST_ASSERT_TRUE(snapshot.pauseRequested);
     TEST_ASSERT_EQUAL_UINT32(1u, snapshot.parkedMutatorCount);
-    localProgress = test_atomic_load(&localWorker.progress);
-    otherProgress = test_atomic_load(&otherWorker.progress);
-    test_sleep_ms(20u);
-    TEST_ASSERT_EQUAL_INT(localProgress, test_atomic_load(&localWorker.progress));
-    TEST_ASSERT_TRUE(test_atomic_load(&otherWorker.progress) > otherProgress);
+    localProgress = test_atomic_load(&g_worker.progress);
+    otherProgress = test_atomic_load(&g_otherWorker.progress);
+    TEST_ASSERT_TRUE(wait_for_progress(&g_otherWorker, otherProgress));
+    TEST_ASSERT_EQUAL_INT(localProgress, test_atomic_load(&g_worker.progress));
     ZrCore_GcDomain_StopTheWorldEnd(g_state);
-    test_sleep_ms(10u);
-    TEST_ASSERT_TRUE(test_atomic_load(&localWorker.progress) > localProgress);
+    TEST_ASSERT_TRUE(wait_for_progress(&g_worker, localProgress));
 
-    worker_context_stop(&localWorker, localThread);
-    worker_context_stop(&otherWorker, otherThread);
-    ZrTests_Runtime_State_Destroy(otherState);
+    worker_context_stop(&g_worker);
+    worker_context_stop(&g_otherWorker);
 }
 
 static void test_no_safepoint_native_reports_exact_blocking_mutator(void) {
-    ZrMutatorWorkerContext worker;
-    ZrTestThread thread;
     SZrGcDomainPauseDiagnostic diagnostic;
 
     worker_context_init(
-            &worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL);
-    thread = test_thread_start(&worker);
-    test_wait_ready(&worker);
+            &g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL);
+    test_thread_start(&g_worker);
+    test_wait_ready(&g_worker);
 
     memset(&diagnostic, 0, sizeof(diagnostic));
     TEST_ASSERT_FALSE(ZrCore_GcDomain_StopTheWorldBegin(g_state, 20u, &diagnostic));
     TEST_ASSERT_TRUE(diagnostic.timedOut);
-    TEST_ASSERT_EQUAL_UINT64(worker.mutatorId, diagnostic.blockingMutatorId);
+    TEST_ASSERT_EQUAL_UINT64(g_worker.mutatorId, diagnostic.blockingMutatorId);
+    TEST_ASSERT_NULL(diagnostic.blockingNativeFrame);
     TEST_ASSERT_EQUAL_INT(
             ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL,
             diagnostic.blockingNativeMode);
 
-    worker_context_stop(&worker, thread);
+    worker_context_stop(&g_worker);
+}
+
+/* The collector must wait for a critical callback. The callback must still
+ * be able to record an old-to-young write before it leaves that scope. */
+static void test_critical_worker_finishes_barrier_before_parking(void) {
+    SZrRawObject *owner = &create_plain_object()->super;
+    ZrCore_RawObject_MarkAsPermanent(g_state, owner);
+    SZrRawObject *target = &create_plain_object()->super;
+    TEST_ASSERT_FALSE(ZrCore_GarbageCollector_HasRememberedObject(g_state->global, owner));
+    worker_context_init(&g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL);
+    g_worker.barrierOwner = owner;
+    g_worker.barrierTarget = target;
+    test_thread_start(&g_worker);
+    test_wait_ready(&g_worker);
+    TEST_ASSERT_TRUE(ZrCore_GcDomain_StopTheWorldBegin(g_state, 2000u, ZR_NULL));
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(g_state->global, owner));
+    ZrCore_GcDomain_StopTheWorldEnd(g_state);
+    worker_context_stop(&g_worker);
 }
 
 static void test_blocking_detached_native_does_not_block_domain_pause(void) {
-    ZrMutatorWorkerContext worker;
-    ZrTestThread thread;
     SZrGcDomainPauseDiagnostic diagnostic;
     SZrGcDomainMutatorSnapshot snapshot;
 
     worker_context_init(
-            &worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_BLOCKING_DETACHED);
-    thread = test_thread_start(&worker);
-    test_wait_ready(&worker);
+            &g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_BLOCKING_DETACHED);
+    test_thread_start(&g_worker);
+    test_wait_ready(&g_worker);
 
     memset(&diagnostic, 0, sizeof(diagnostic));
     TEST_ASSERT_TRUE(ZrCore_GcDomain_StopTheWorldBegin(g_state, 100u, &diagnostic));
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &snapshot);
-    /* BUG: 此处失败会跳过 StopTheWorldEnd 和 worker_context_stop，
-     * 测试线程可能在 global 销毁后继续使用借来的 state。 */
     TEST_ASSERT_EQUAL_UINT32(1u, snapshot.blockingDetachedMutatorCount);
     TEST_ASSERT_EQUAL_UINT32(0u, snapshot.parkedMutatorCount);
     ZrCore_GcDomain_StopTheWorldEnd(g_state);
 
-    worker_context_stop(&worker, thread);
+    worker_context_stop(&g_worker);
 }
 
 static void test_mutator_registry_tracks_attach_detach_and_pause_epoch(void) {
-    ZrMutatorWorkerContext worker;
-    ZrTestThread thread;
     SZrGcDomainMutatorSnapshot before;
     SZrGcDomainMutatorSnapshot paused;
     SZrGcDomainMutatorSnapshot after;
 
-    worker_context_init(&worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+    worker_context_init(&g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &before);
     TEST_ASSERT_EQUAL_UINT32(2u, before.registeredMutatorCount);
-    thread = test_thread_start(&worker);
-    test_wait_ready(&worker);
+    test_thread_start(&g_worker);
+    test_wait_ready(&g_worker);
 
     TEST_ASSERT_TRUE(ZrCore_GcDomain_StopTheWorldBegin(g_state, 1000u, ZR_NULL));
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &paused);
-    /* BUG: 断言位于 StopTheWorldEnd 与 worker join 前，失败时该
-     * domain 暂停及线程登记都不会被撤销。 */
     TEST_ASSERT_TRUE(paused.safepointEpoch > before.safepointEpoch);
     TEST_ASSERT_EQUAL_UINT32(1u, paused.parkedMutatorCount);
     ZrCore_GcDomain_StopTheWorldEnd(g_state);
 
-    worker_context_stop(&worker, thread);
+    worker_context_stop(&g_worker);
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &after);
     TEST_ASSERT_EQUAL_UINT32(1u, after.registeredMutatorCount);
     TEST_ASSERT_FALSE(after.pauseRequested);
@@ -355,107 +390,105 @@ static void test_mutator_registry_tracks_attach_detach_and_pause_epoch(void) {
 static void test_registered_mutator_publishes_vm_and_aot_roots(void) {
     /* 手工构造的次 mutator 同时持有异常槽和 AOT frame 槽，覆盖
      * domain collector 扫描登记线程时的两类 root 发布入口。 */
-    ZrMutatorWorkerContext mutator;
     SZrGarbageCollector *collector = g_state->global->garbageCollector;
     SZrObject *vmObject = create_plain_object();
     SZrObject *aotObject = create_plain_object();
     SZrRawObject *oldVmObject = ZR_CAST_RAW_OBJECT_AS_SUPER(vmObject);
     SZrRawObject *oldAotObject = ZR_CAST_RAW_OBJECT_AS_SUPER(aotObject);
+    TZrUInt64 vmHash = oldVmObject->hash;
+    TZrUInt64 aotHash = oldAotObject->hash;
     SZrTypeValueOnStack aotSlot;
     SZrAotGcRootSlot rootSlot;
     SZrAotGcRootMap rootMap;
     SZrAotGcRootFrame rootFrame;
 
     worker_context_init(
-            &mutator, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+            &g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
     ZrCore_Value_InitAsRawObject(
-            g_state, &mutator.state.currentException, oldVmObject);
-    mutator.state.hasCurrentException = ZR_TRUE;
+            g_state, &g_worker.state.currentException, oldVmObject);
+    g_worker.state.hasCurrentException = ZR_TRUE;
     ZrCore_Value_InitAsRawObject(g_state, &aotSlot.value, oldAotObject);
     aotSlot.toBeClosedValueOffset = 0u;
-    mutator.state.stackBase.valuePointer = &aotSlot;
-    mutator.state.stackTop.valuePointer = &aotSlot;
-    mutator.state.stackTail.valuePointer = &aotSlot + 1;
+    g_worker.state.stackBase.valuePointer = &aotSlot;
+    g_worker.state.stackTop.valuePointer = &aotSlot;
+    g_worker.state.stackTail.valuePointer = &aotSlot + 1;
     memset(&rootSlot, 0, sizeof(rootSlot));
     rootSlot.locationKind =
             (TZrUInt8)ZR_AOT_GC_ROOT_LOCATION_FRAME_BYTE_OFFSET;
     rootMap.rootCount = 1u;
     rootMap.roots = &rootSlot;
     TEST_ASSERT_TRUE(ZrCore_Gc_AotRootFramePush(
-            &mutator.state, &rootFrame, &aotSlot, &rootMap));
+            &g_worker.state, &rootFrame, &aotSlot, &rootMap));
 
     collector->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
     collector->gcDebtSize = 4096;
     ZrCore_GarbageCollector_GcStep(g_state);
 
-    TEST_ASSERT_TRUE(mutator.state.currentException.isGarbageCollectable);
+    TEST_ASSERT_TRUE(g_worker.state.currentException.isGarbageCollectable);
     TEST_ASSERT_TRUE(aotSlot.value.isGarbageCollectable);
     TEST_ASSERT_TRUE(collector_contains_object(
-            collector, mutator.state.currentException.value.object));
+            collector, g_worker.state.currentException.value.object));
     TEST_ASSERT_TRUE(collector_contains_object(
             collector, aotSlot.value.value.object));
-    TEST_ASSERT_TRUE(
-            mutator.state.currentException.value.object == oldVmObject ||
-            oldVmObject->garbageCollectMark.forwardingAddress ==
-                    mutator.state.currentException.value.object);
-    TEST_ASSERT_TRUE(
-            aotSlot.value.value.object == oldAotObject ||
-            oldAotObject->garbageCollectMark.forwardingAddress ==
-                    aotSlot.value.value.object);
+    /* The source storage may have been freed by evacuation. Ordinary objects
+     * retain their identity hash in the copied header. */
+    TEST_ASSERT_EQUAL_UINT64(vmHash, g_worker.state.currentException.value.object->hash);
+    TEST_ASSERT_EQUAL_UINT64(aotHash, aotSlot.value.value.object->hash);
 
     TEST_ASSERT_TRUE(ZrCore_Gc_AotRootFramePop(
-            &mutator.state, &rootFrame));
-    ZrCore_Value_ResetAsNull(&mutator.state.currentException);
-    mutator.state.hasCurrentException = ZR_FALSE;
-    mutator.state.stackBase.valuePointer = ZR_NULL;
-    mutator.state.stackTop.valuePointer = ZR_NULL;
-    mutator.state.stackTail.valuePointer = ZR_NULL;
-    ZrCore_GcDomain_MutatorDetach(&mutator.state);
+            &g_worker.state, &rootFrame));
+    ZrCore_Value_ResetAsNull(&g_worker.state.currentException);
+    g_worker.state.hasCurrentException = ZR_FALSE;
+    g_worker.state.stackBase.valuePointer = ZR_NULL;
+    g_worker.state.stackTop.valuePointer = ZR_NULL;
+    g_worker.state.stackTail.valuePointer = ZR_NULL;
+    ZrCore_GcDomain_MutatorDetach(&g_worker.state);
 }
 
 static void test_same_domain_mutator_uses_shared_write_barrier_domain(void) {
-    SZrState *otherState = ZrTests_Runtime_State_Create(ZR_NULL);
-    ZrMutatorWorkerContext mutator;
+    g_otherState = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrObject *owner = create_plain_object();
     SZrObject *localTarget = create_plain_object();
     SZrObject *foreignTarget;
     SZrTypeValue localValue;
     SZrTypeValue foreignValue;
 
-    TEST_ASSERT_NOT_NULL(otherState);
-    foreignTarget = ZrCore_Object_New(otherState, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(g_otherState);
+    foreignTarget = ZrCore_Object_New(g_otherState, ZR_NULL);
     TEST_ASSERT_NOT_NULL(foreignTarget);
-    ZrCore_Object_Init(otherState, foreignTarget);
+    ZrCore_Object_Init(g_otherState, foreignTarget);
     worker_context_init(
-            &mutator, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+            &g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
 
+    /* Test a black-to-white edge during marking. An idle collector must not
+     * enqueue gray work that the next cycle will discard. */
+    g_state->global->garbageCollector->gcRunningStatus = ZR_GARBAGE_COLLECT_RUNNING_STATUS_FLAG_PROPAGATION;
     ZR_GC_SET_REFERENCED(ZR_CAST_RAW_OBJECT_AS_SUPER(owner));
     ZrCore_Value_InitAsRawObject(
             g_state, &localValue, ZR_CAST_RAW_OBJECT_AS_SUPER(localTarget));
     TEST_ASSERT_TRUE(ZrCore_GcDomain_ValidateValueWrite(
-            &mutator.state,
+            &g_worker.state,
             ZR_CAST_RAW_OBJECT_AS_SUPER(owner),
             &localValue));
     ZrCore_Value_Barrier(
-            &mutator.state, ZR_CAST_RAW_OBJECT_AS_SUPER(owner), &localValue);
+            &g_worker.state, ZR_CAST_RAW_OBJECT_AS_SUPER(owner), &localValue);
     TEST_ASSERT_TRUE(ZrCore_RawObject_IsMarkWaitToScan(
             ZR_CAST_RAW_OBJECT_AS_SUPER(localTarget)));
 
     ZrCore_Value_InitAsRawObject(
-            otherState,
+            g_otherState,
             &foreignValue,
             ZR_CAST_RAW_OBJECT_AS_SUPER(foreignTarget));
     TEST_ASSERT_FALSE(ZrCore_GcDomain_ValidateValueWrite(
-            &mutator.state,
+            &g_worker.state,
             ZR_CAST_RAW_OBJECT_AS_SUPER(owner),
             &foreignValue));
     ZrCore_Value_Barrier(
-            &mutator.state, ZR_CAST_RAW_OBJECT_AS_SUPER(owner), &foreignValue);
+            &g_worker.state, ZR_CAST_RAW_OBJECT_AS_SUPER(owner), &foreignValue);
     TEST_ASSERT_TRUE(ZrCore_RawObject_IsMarkInited(
             ZR_CAST_RAW_OBJECT_AS_SUPER(foreignTarget)));
 
-    ZrCore_GcDomain_MutatorDetach(&mutator.state);
-    ZrTests_Runtime_State_Destroy(otherState);
+    ZrCore_GcDomain_MutatorDetach(&g_worker.state);
 }
 
 static void test_native_scope_temporarily_enters_inactive_main_mutator(void) {
@@ -492,31 +525,26 @@ static void test_nested_vm_mutator_scope_leaves_only_at_outer_boundary(void) {
 }
 
 static void test_nested_vm_enter_parks_at_active_pause_boundary(void) {
-    ZrMutatorWorkerContext worker;
-    ZrTestThread thread;
     SZrGcDomainMutatorSnapshot paused;
     TZrBool pauseSucceeded;
 
     worker_context_init(
-            &worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
-    worker.nestedEnterOnPause = ZR_TRUE;
+            &g_worker, g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE);
+    g_worker.nestedEnterOnPause = ZR_TRUE;
     memset(&paused, 0, sizeof(paused));
-    thread = test_thread_start(&worker);
-    test_wait_ready(&worker);
+    test_thread_start(&g_worker);
+    test_wait_ready(&g_worker);
 
     pauseSucceeded = ZrCore_GcDomain_StopTheWorldBegin(g_state, 200u, ZR_NULL);
     if (pauseSucceeded) {
         ZrCore_GcDomain_GetMutatorSnapshot(g_state, &paused);
         ZrCore_GcDomain_StopTheWorldEnd(g_state);
     }
-    /* BUG: 若 StopTheWorldBegin 失败或 nested enter 没有报告 progress，
-     * 此循环无上限且位于 stop/join 之前，CTest 会一直卡住。 */
-    while (test_atomic_load(&worker.progress) == 0) {
-        test_sleep_ms(1u);
-    }
+    TZrBool resumed = pauseSucceeded && wait_for_progress(&g_worker, 0);
 
-    worker_context_stop(&worker, thread);
+    worker_context_stop(&g_worker);
     TEST_ASSERT_TRUE(pauseSucceeded);
+    TEST_ASSERT_TRUE(resumed);
     TEST_ASSERT_EQUAL_UINT32(1u, paused.parkedMutatorCount);
 }
 
@@ -526,17 +554,16 @@ static void test_native_critical_scope_cannot_collect_its_own_domain(void) {
     TEST_ASSERT_TRUE(ZrCore_GcDomain_NativeEnter(
             g_state, ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL));
     memset(&diagnostic, 0, sizeof(diagnostic));
-    /* BUG: 以下断言若失败会跳过 NativeLeave，tearDown 会在主线程
-     * 仍登记为 no-safepoint 临界状态时销毁本次用例的 global。 */
-    TEST_ASSERT_FALSE(ZrCore_GcDomain_StopTheWorldBegin(
-            g_state, 20u, &diagnostic));
+    TZrBool paused = ZrCore_GcDomain_StopTheWorldBegin(g_state, 20u, &diagnostic);
+    if (paused) ZrCore_GcDomain_StopTheWorldEnd(g_state);
+    ZrCore_GcDomain_NativeLeave(g_state);
+    TEST_ASSERT_FALSE(paused);
     TEST_ASSERT_TRUE(diagnostic.timedOut);
     TEST_ASSERT_EQUAL_UINT64(
             ZrCore_GcDomain_GetMutatorId(g_state), diagnostic.blockingMutatorId);
     TEST_ASSERT_EQUAL_INT(
             ZR_GC_NATIVE_SAFEPOINT_MODE_NO_SAFEPOINT_CRITICAL,
             diagnostic.blockingNativeMode);
-    ZrCore_GcDomain_NativeLeave(g_state);
 }
 
 static void test_native_unwind_resets_abandoned_vm_and_native_scopes(void) {
@@ -560,12 +587,27 @@ static void test_native_unwind_resets_abandoned_vm_and_native_scopes(void) {
     ZrCore_GcDomain_MutatorLeave(g_state);
 }
 
-/* TODO: CMake 当前只构建此目标，仓库内未见 CTest/suite 引用；
- * 核查 CI 是否单独执行，若无则接入常规测试入口。 */
+static void test_local_worker_error_preserves_outer_execution_scope(void) {
+    ZrMutatorUnwindContext context = {0};
+    SZrGcDomainMutatorSnapshot caught, left;
+    TEST_ASSERT_TRUE(ZrCore_GcDomain_MutatorEnter(g_state));
+    EZrThreadStatus status = ZrCore_Exception_TryRun(g_state, mutator_unwind_try_body, &context);
+    ZrCore_GcDomain_GetMutatorSnapshot(g_state, &caught);
+    ZrCore_GcDomain_MutatorLeave(g_state);
+    ZrCore_GcDomain_GetMutatorSnapshot(g_state, &left);
+    TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_RUNTIME_ERROR, status);
+    TEST_ASSERT_TRUE(context.enteredExecution);
+    TEST_ASSERT_TRUE(context.enteredNative);
+    TEST_ASSERT_EQUAL_UINT32(1u, caught.runningMutatorCount);
+    TEST_ASSERT_EQUAL_UINT32(0u, caught.noSafepointCriticalMutatorCount);
+    TEST_ASSERT_EQUAL_UINT32(0u, left.runningMutatorCount);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_domain_local_pause_parks_only_current_domain_mutators);
     RUN_TEST(test_no_safepoint_native_reports_exact_blocking_mutator);
+    RUN_TEST(test_critical_worker_finishes_barrier_before_parking);
     RUN_TEST(test_blocking_detached_native_does_not_block_domain_pause);
     RUN_TEST(test_mutator_registry_tracks_attach_detach_and_pause_epoch);
     RUN_TEST(test_registered_mutator_publishes_vm_and_aot_roots);
@@ -575,5 +617,6 @@ int main(void) {
     RUN_TEST(test_nested_vm_enter_parks_at_active_pause_boundary);
     RUN_TEST(test_native_critical_scope_cannot_collect_its_own_domain);
     RUN_TEST(test_native_unwind_resets_abandoned_vm_and_native_scopes);
+    RUN_TEST(test_local_worker_error_preserves_outer_execution_scope);
     return UNITY_END();
 }

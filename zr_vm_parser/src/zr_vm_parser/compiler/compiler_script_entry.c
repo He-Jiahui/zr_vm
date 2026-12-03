@@ -109,11 +109,13 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
         }
     }
     size_t at = list->count && list->nodes[0]->type == ZR_AST_MODULE_DECLARATION ? 1 : 0;
+    /* Direct import(...).method(...) projections are evaluated at compile time.
+     * Keep each runtime provider in a local binding, as in user-written code. */
     if (uses.print &&
-        !insert(state, list, at, "fn print(value: object) { import(\"zr.system.console\").print(value); }", sourceName))
+        !insert(state, list, at, "fn print(value: object) { let console = import(\"zr.system.console\"); console.print(value); }", sourceName))
         return ZR_FALSE;
     if (uses.println &&
-        !insert(state, list, at, "fn println(value: object) { import(\"zr.system.console\").printLine(value); }",
+        !insert(state, list, at, "fn println(value: object) { let console = import(\"zr.system.console\"); console.printLine(value); }",
                 sourceName))
         return ZR_FALSE;
     if ((!main && !uses.print && !uses.println) || any_return(list) || !moduleKey)
@@ -126,7 +128,7 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
     if (!source)
         return ZR_FALSE;
     char *dst = source;
-    const char *prefix = "if (import(\"zr.system.process\")._isScriptEntry(\"";
+    const char *prefix = "{ let process = import(\"zr.system.process\"); if (process._isScriptEntry(\"";
     memcpy(dst, prefix, strlen(prefix));
     dst += strlen(prefix);
     for (size_t i = 0; i < len; i++) {
@@ -137,8 +139,8 @@ TZrBool compiler_script_entry_prepare(SZrState *state, SZrAstNode *script, SZrSt
         *dst++ = '\\'; *dst++ = 'x';
         *dst++ = hex[byte >> 4]; *dst++ = hex[byte & 15];
     }
-    strcpy(dst, main ? "\")) { import(\"zr.system.process\")._mainResult(main()); }"
-                     : "\")) { import(\"zr.system.process\")._mainResult(0); }");
+    strcpy(dst, main ? "\")) { process._mainResult(main()); } }"
+                     : "\")) { process._mainResult(0); } }");
     int ok = insert(state, list, list->count, source, sourceName);
     free(source);
     return ok;
