@@ -271,8 +271,7 @@ let symbol = library.getSymbol(
     "add",
     {returnType: "i32"; parameters: [{type: "i32";}, {type: "i32";}];}
 );
-let sum = symbol(20, 22);
-symbol.close();
+let sum = symbol.call([20, 22]);
 library.close();
 ```
 

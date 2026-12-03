@@ -100,8 +100,7 @@ let versionSignature = {returnType: "i32"; parameters: [];};
 let library = ffi.loadLibrary("native/codec");
 try {
     let symbol = library.getSymbol("codec_version", versionSignature);
-    let version = symbol();
-    symbol.close();
+    let version = symbol.call([]);
 } finally {
     library.close();
 }
