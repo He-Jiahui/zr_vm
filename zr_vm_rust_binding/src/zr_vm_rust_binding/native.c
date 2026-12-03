@@ -244,7 +244,7 @@ static ZrRustBindingStatus zr_rust_binding_native_call_context_get_value(
 }
 
 /* 回调把结果句柄所有权交给此桥接层；物化后立即释放 host 句柄，VM 的返回槽承接值。 */
-static TZrBool zr_rust_binding_native_invoke_callback(const ZrLibCallContext *context,
+static TZrBool zr_rust_binding_native_invoke_callback(ZrLibCallContext *context,
                                                       const ZrRustBindingNativeCallbackStorage *callbackStorage,
                                                       const TZrChar *callableName,
                                                       SZrTypeValue *result) {
@@ -259,9 +259,11 @@ static TZrBool zr_rust_binding_native_invoke_callback(const ZrLibCallContext *co
     nativeContext.context = (ZrLibCallContext *)context;
     status = callbackStorage->callback(&nativeContext, callbackStorage->userData, &callbackResult);
     if (status != ZR_RUST_BINDING_STATUS_OK) {
-        ZrCore_Log_Error(context->state,
-                         "native callback failed for %s\n",
-                         callableName != ZR_NULL ? callableName : "<native>");
+        if (!context->callbackErrorMessage || !context->callbackErrorMessage[0]) {
+            char message[256];
+            snprintf(message, sizeof(message), "native callback failed for %s", callableName ? callableName : "<native>");
+            ZrLib_CallContext_SetErrorMessage(context, message);
+        }
         if (callbackResult != ZR_NULL) {
             ZrRustBinding_Value_Free(callbackResult);
         }
@@ -330,7 +332,7 @@ static const ZrRustBindingNativeTypeStorage *zr_rust_binding_get_type_storage(co
     return &module->typeStorage[typeIndex];
 }
 
-static TZrBool zr_rust_binding_native_dispatch_method_common(const ZrLibCallContext *context,
+static TZrBool zr_rust_binding_native_dispatch_method_common(ZrLibCallContext *context,
                                                              SZrTypeValue *result,
                                                              TZrBool isMetaMethod) {
     const ZrRustBindingNativeTypeStorage *typeStorage;
@@ -801,6 +803,10 @@ ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetArgumentCount(
     *outArgumentCount = ZrLib_CallContext_ArgumentCount(context->context);
     zr_rust_binding_clear_error();
     return ZR_RUST_BINDING_STATUS_OK;
+}
+
+void ZrRustBinding_NativeCallContext_SetErrorMessage(ZrRustBindingNativeCallContext *context, const char *message) {
+    if (context) ZrLib_CallContext_SetErrorMessage(context->context, message);
 }
 
 ZrRustBindingStatus ZrRustBinding_NativeCallContext_CheckArity(

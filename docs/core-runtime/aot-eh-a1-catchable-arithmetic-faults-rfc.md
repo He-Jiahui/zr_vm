@@ -149,3 +149,18 @@ uses (`ZrLibrary_AotRuntime_RequireNonNull`, `aot_runtime.c:9421`):
   language.
 - **`setjmp` inside every generated frame.** The per-call cost is too high, and
   it duplicates the existing resume-index machinery.
+
+## Implementation on this branch
+
+AOT ABI 19 adds `RaiseArithmeticFault`. It selects a stable message, installs the VM exception and unwinds. If the handler is in the faulting frame it returns that handler's instruction index. If a caller owns the handler, the faulting function leaves through the generated failure epilogue and the caller resumes after its prepared call. With no handler the exception propagates to the host.
+
+- **Runtime helpers.** The integer, power-domain and negation faults in the `AotRuntime_*` arithmetic helpers use the same entry. They return false and leave the handler index in `ZrAotGeneratedFrame.arithmeticResume`. The generated failure edge consumes it with `TakeArithmeticResume`. LLVM uses this path: signed arithmetic already goes through the helpers, and the function's fail block now dispatches to the handler.
+- **Generated C.** `ZR_AOT_ARITH_CHECK` classifies a signed operation before it is evaluated, so a fault leaves the destination unwritten.
+- **Scalar locals.** ExecIR has no edges from a faulting instruction to catch or finally. A function with a handler therefore has no C scalar locals and keeps every value in its frame slot.
+- **Typed C thunks.** A thunk has no frame. Static calls with arguments select the ordinary prepared native entry when a handler is active on the VM state. This decision includes handlers in calling modules.
+- **Floating point.** Typed float division follows IEEE and typed modulo uses `fmod`. At the generic DIV opcode a floating zero divisor returns a boxed null. The C emitter keeps the result boxed when it cannot prove a nonzero divisor.
+
+Limits:
+
+- Interpreter catchability of add and subtract overflow (P0) is a separate change.
+- Performance and code-size measurements remain outstanding; the focused tests do not prove exception parity for all programs.

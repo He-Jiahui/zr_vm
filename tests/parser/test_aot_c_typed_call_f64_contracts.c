@@ -48,9 +48,6 @@ void test_aot_c_source_lowers_static_f64_calls_to_typed_thunks(void) {
             "return (TZrFloat64)(zr_aot_arg0 + zr_aot_arg1);",
             "return (TZrFloat64)(zr_aot_arg0 - zr_aot_arg1);",
             "return (TZrFloat64)(zr_aot_arg0 * zr_aot_arg1);",
-            "generated AOT float divide by zero",
-            "generated AOT float modulo by zero",
-            "return (TZrFloat64)0.0;",
             "return (TZrFloat64)(zr_aot_arg0 / zr_aot_arg1);",
             "return (TZrFloat64)fmod(zr_aot_arg0, zr_aot_arg1);",
             "static TZrFloat64 zr_aot_typed_f64_fn_%u(TZrFloat64 zr_aot_arg0, TZrFloat64 zr_aot_arg1, TZrFloat64 zr_aot_arg2);",
@@ -60,10 +57,7 @@ void test_aot_c_source_lowers_static_f64_calls_to_typed_thunks(void) {
             "return (TZrFloat64)(zr_aot_arg0 + zr_aot_arg1 + zr_aot_arg2);",
             "return (TZrFloat64)(zr_aot_arg0 - zr_aot_arg1 - zr_aot_arg2);",
             "return (TZrFloat64)(zr_aot_arg0 * zr_aot_arg1 * zr_aot_arg2);",
-            "generated AOT float three-arg divide by zero",
-            "zr_aot_arg1 == 0.0 || zr_aot_arg2 == 0.0",
             "return (TZrFloat64)(zr_aot_arg0 / zr_aot_arg1 / zr_aot_arg2);",
-            "generated AOT float three-arg modulo by zero",
             "return (TZrFloat64)fmod(fmod(zr_aot_arg0, zr_aot_arg1), zr_aot_arg2);",
     };
     static const char *const f64ThunkShapeNeedles[] = {

@@ -118,3 +118,11 @@ covered by the hand-built rows only.
   both AOT backends, while the interpreter keeps the left operand's tag.
 - **F4.** `ModSignedConst` and the interpreter both negate a negative divisor,
   which is undefined when the divisor is `INT64_MIN`.
+
+### Scalar copies, calls and division
+
+The C emitter may read a parameter as an unboxed primitive only when a reaching scalar local or that parameter's own declaration proves the kind. A reused destination slot does not prove a dynamic call result is an integer. Member-call receiver operands are not callable slots. Otherwise the boxed result remains authoritative. Generated signed division uses the same checked helper as the runtime, including the `INT64_MIN / -1` boundary; typed floating-point division retains IEEE results. Generic `DIV` on floating operands returns null for a zero divisor.
+
+The receiver shared-library suite includes the nested receiver/argument `r5_13` fixture on the interpreter and both AOT backends. These checks do not by themselves establish parity for the full fixture set or approve native caching.
+
+The dynamic-call controls `control`, `q2` and `q4` run in the interpreter and again with only the binary available. `q2` and `q4` first occupy a recycled slot with an integer; the callback result must still support string concatenation or floating-point addition as appropriate. The native `r5_13` assertion also prints any VM exception before reporting a failed entry.
