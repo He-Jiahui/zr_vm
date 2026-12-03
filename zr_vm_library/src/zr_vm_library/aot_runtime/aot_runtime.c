@@ -9498,12 +9498,7 @@ TZrBool ZrLibrary_AotRuntime_RaiseArithmeticFault(struct SZrState *state, ZrAotG
         ZrCore_Debug_RunError(state, "%s", messages[kind]);
         return ZR_FALSE;
     }
-    execution_clear_pending_control(state);
-    if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", messages[kind], callInfo) &&
-        !ZrCore_Exception_NormalizeStatus(state, ZR_THREAD_STATUS_RUNTIME_ERROR))
-        return ZR_FALSE;
-    if (!execution_unwind_exception_to_handler(state, &callInfo)) {
-        ZrCore_Exception_Throw(state, state->currentExceptionStatus);
+    if (!execution_raise_vm_runtime_error(state, &callInfo, "%s", messages[kind])) {
         return ZR_FALSE;
     }
     if (!frame || callInfo != frame->callInfo || !aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo))

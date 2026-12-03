@@ -336,7 +336,7 @@ static void test_aot_c_source_emits_direct_generated_frame_setup(void) {
             "zr_aot_argument_count =",
             "TZrSize zr_aot_frame_byte_slot_count =",
             "zr_aot_frame_byte_size = (TZrSize)%uu;",
-            "(zr_aot_frame_byte_size + sizeof(SZrTypeValue) - 1u) / sizeof(SZrTypeValue)",
+            "(zr_aot_frame_byte_size + sizeof(SZrTypeValueOnStack) - 1u) / sizeof(SZrTypeValueOnStack)",
             "if (zr_aot_frame_slot_count < zr_aot_frame_byte_slot_count)",
             "ZrCore_Value_ResetAsNull(&zr_aot_slot_base[zr_aot_slot].value);",
             "zr_aot_call_info->functionTop.valuePointer = zr_aot_frame_top;",
