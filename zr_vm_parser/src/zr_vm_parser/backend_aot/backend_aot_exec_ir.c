@@ -682,46 +682,68 @@ static TZrUInt32 backend_aot_exec_ir_find_parent_function_index(SZrState *state,
     return ZR_AOT_INVALID_FUNCTION_INDEX;
 }
 
-/* Generic DIV can produce null. Keep values boxed unless a straight-line
- * constant expression proves every denominator nonzero. Only definite signs
- * of floats are combined: integer overflow and mixed coercions are not proofs. */
+/* A generic floating DIV can produce null. A scalar result is valid only if
+ * the divisor cannot be zero. Unknown instructions or control flow keep the
+ * whole function boxed, including later copies and consumers of the result. */
+typedef enum {
+    DIVISOR_UNKNOWN, DIVISOR_POS_FLOAT, DIVISOR_NEG_FLOAT,
+    DIVISOR_NONZERO_INT, DIVISOR_SMALL_POS_INT
+} EZrDivisorFact;
+
+static EZrDivisorFact constant_divisor_fact(const SZrTypeValue *value) {
+    if (ZR_VALUE_IS_TYPE_FLOAT(value->type)) {
+        if (value->value.nativeObject.nativeDouble > 0.0) return DIVISOR_POS_FLOAT;
+        if (value->value.nativeObject.nativeDouble < 0.0) return DIVISOR_NEG_FLOAT;
+    } else if (ZR_VALUE_IS_TYPE_SIGNED_INT(value->type)) {
+        const TZrInt64 n = value->value.nativeObject.nativeInt64;
+        if (n > 0 && n <= INT32_MAX) return DIVISOR_SMALL_POS_INT;
+        if (n != 0) return DIVISOR_NONZERO_INT;
+    } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(value->type) && value->value.nativeObject.nativeUInt64 != 0) {
+        return DIVISOR_NONZERO_INT;
+    }
+    return DIVISOR_UNKNOWN;
+}
+
 static TZrBool generic_division_may_return_null(const SZrAotExecIrFunction *ir) {
     const SZrFunction *fn = ir->function;
     TZrUInt32 last = 0;
     for (TZrUInt32 i = 0; i < fn->instructionsLength; ++i) {
         if (fn->instructionsList[i].instruction.operationCode == ZR_INSTRUCTION_ENUM(DIV)) last = i + 1u;
     }
-    if (!last) return ZR_FALSE;
+    if (last == 0) return ZR_FALSE;
     if (ir->basicBlockCount != 1u) return ZR_TRUE;
-    /* 0 unknown, 1/2 positive/negative float, 3 nonzero integer, 4 small positive signed integer. */
-    unsigned char known[256] = {0};
+    /* Bound compiler scratch space; larger slot indices use boxed evaluation. */
+    TZrUInt8 known[256] = {DIVISOR_UNKNOWN};
     for (TZrUInt32 i = 0; i < last; ++i) {
         const TZrInstruction *ins = &fn->instructionsList[i];
-        TZrUInt32 d = ins->instruction.operandExtra, a = ins->instruction.operand.operand1[0],
-                  b = ins->instruction.operand.operand1[1];
-        if (d >= sizeof(known)) return ZR_TRUE;
+        const TZrUInt32 dest = ins->instruction.operandExtra;
+        const TZrUInt32 left = ins->instruction.operand.operand1[0];
+        const TZrUInt32 right = ins->instruction.operand.operand1[1];
+        const TZrUInt32 source = ins->instruction.operand.operand2[0];
+        if (dest >= sizeof(known)) return ZR_TRUE;
         switch (ins->instruction.operationCode) {
-        case ZR_INSTRUCTION_ENUM(GET_CONSTANT): {
-            TZrUInt32 k = ins->instruction.operand.operand2[0];
-            if (!fn->constantValueList || k >= fn->constantValueLength) return ZR_TRUE;
-            const SZrTypeValue *v = &fn->constantValueList[k];
-            known[d] = ZR_VALUE_IS_TYPE_FLOAT(v->type) ? (v->value.nativeObject.nativeDouble > 0 ? 1 : v->value.nativeObject.nativeDouble < 0 ? 2 : 0) :
-                       ZR_VALUE_IS_TYPE_SIGNED_INT(v->type) ? (v->value.nativeObject.nativeInt64 > 0 && v->value.nativeObject.nativeInt64 <= INT32_MAX ? 4 : v->value.nativeObject.nativeInt64 != 0 ? 3 : 0) :
-                       ZR_VALUE_IS_TYPE_UNSIGNED_INT(v->type) && v->value.nativeObject.nativeUInt64 != 0 ? 3 : 0;
-            break;
-        }
-        case ZR_INSTRUCTION_ENUM(GET_STACK): case ZR_INSTRUCTION_ENUM(SET_STACK):
-            a = ins->instruction.operand.operand2[0];
-            known[d] = a < sizeof(known) ? known[a] : 0;
-            break;
-        case ZR_INSTRUCTION_ENUM(ADD):
-            known[d] = a < sizeof(known) && b < sizeof(known) && known[a] == known[b] ? (known[a] < 3 ? known[a] : known[a] == 4 ? 3 : 0) : 0;
-            break;
-        case ZR_INSTRUCTION_ENUM(DIV):
-            if (b >= sizeof(known) || !known[b]) return ZR_TRUE;
-            known[d] = 0;
-            break;
-        default: return ZR_TRUE;
+            case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
+                if (!fn->constantValueList || source >= fn->constantValueLength) return ZR_TRUE;
+                known[dest] = (TZrUInt8)constant_divisor_fact(&fn->constantValueList[source]);
+                break;
+            case ZR_INSTRUCTION_ENUM(GET_STACK):
+            case ZR_INSTRUCTION_ENUM(SET_STACK):
+                known[dest] = source < sizeof(known) ? known[source] : DIVISOR_UNKNOWN;
+                break;
+            case ZR_INSTRUCTION_ENUM(ADD): {
+                TZrUInt8 result = DIVISOR_UNKNOWN;
+                if (left < sizeof(known) && right < sizeof(known) && known[left] == known[right]) {
+                    if (known[left] == DIVISOR_SMALL_POS_INT) result = DIVISOR_NONZERO_INT;
+                    if (known[left] == DIVISOR_POS_FLOAT || known[left] == DIVISOR_NEG_FLOAT) result = known[left];
+                }
+                known[dest] = result;
+                break;
+            }
+            case ZR_INSTRUCTION_ENUM(DIV):
+                if (right >= sizeof(known) || known[right] == DIVISOR_UNKNOWN) return ZR_TRUE;
+                known[dest] = DIVISOR_UNKNOWN;
+                break;
+            default: return ZR_TRUE;
         }
     }
     return ZR_FALSE;
