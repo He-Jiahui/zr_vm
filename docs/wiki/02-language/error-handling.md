@@ -145,10 +145,13 @@ generation 保存诊断时调用复制 API，把 range 和 message 复制到宿�
 
 ## unhandled handler
 
+当前 provider 的动态调用可注册具名类型的回调；静态调用仍需统一 `function` 与类型化 callable 的描述。
+
 ```zr
 let console = import("zr.system.console");
 let exception = import("zr.system.exception");
-exception.registerUnhandledException(fn(error: exception.Error) => {
+let hooks: object = exception;
+hooks.registerUnhandledException(fn(error: exception.Error) => {
     console.printErrorLine(error.message);
     return false; // 返回值的解释由实际调用 handler 的宿主决定
 });

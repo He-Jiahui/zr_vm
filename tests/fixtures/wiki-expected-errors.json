@@ -78,5 +78,9 @@
   "docs/wiki/02-language/generic-parameter-instantiation-reference.md#f3d81c422c3b04024e3712c9f58102802189da2f6ca8140cc81e27108dd650ef": {
     "diagnostic": "does not satisfy new() constraint",
     "reason": "Explicit negative example: an interface is not constructible."
+  },
+  "docs/wiki/02-language/expressions.md#cf3b82fb765208c87797b9926dfcd035df1b7abf226c103f2b25885b5c609bc3": {
+    "diagnostic": "Ownership intrinsic must be called with exactly one positional argument",
+    "reason": "This deliberately invalid example tries to use share as a first-class callable."
   }
 }

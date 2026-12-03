@@ -169,7 +169,7 @@ ambiguous diagnostic，而不是选择一个运行时随机分派。
 ```zr
 let builtin = import("zr.builtin");
 fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
-    return left.equals(right);
+    return left == right;
 }
 let explicitlyEqual = same<int>(1, 1);
 ```

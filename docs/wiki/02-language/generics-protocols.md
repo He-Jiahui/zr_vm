@@ -50,7 +50,7 @@ struct Box<T> where T: builtin.IEquatable<T> {
 }
 
 fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
-    return left.equals(right);
+    return left == right;
 }
 ```
 
@@ -63,7 +63,7 @@ identity 和 C 实例表见[泛型参数、约束与实例化参考](generic-par
 
 ```zr
 interface Producer { fn current(): int; }
-struct Numbers: Producer {
+class Numbers: Producer {
     pub fn current(): int { return 3; }
 }
 ```
@@ -102,7 +102,7 @@ share zr.container.Array<int>
 ```zr
 let builtin = import("zr.builtin");
 fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
-    return left.equals(right);
+    return left == right;
 }
 let a = same<int>(1, 1);
 let b = same(2, 2); // 从两个 in 参数推断 T=int

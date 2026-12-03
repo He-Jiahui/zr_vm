@@ -251,6 +251,8 @@ callee expression + source arguments
 
 ## async 与 `await`
 
+当前字节码编译器能检查 `await` 的类型和借用边界，但尚未为这个合法表达式生成指令。下面的示例保留为正向编译测试；它不代表已能运行。
+
 ```zr
 let task = import("zr.task");
 

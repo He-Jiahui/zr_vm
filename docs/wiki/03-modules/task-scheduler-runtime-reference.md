@@ -55,6 +55,8 @@ bridge 保证 task/callable 在异步交接期间被 GC root 持有；Core/Threa
 
 ## 脚本契约
 
+当前字节码编译器能检查 `await` 的类型和借用边界，但尚未为这个合法表达式生成指令。下面的示例保留为正向编译测试；它不代表已能运行。
+
 ```zr
 let task = import("zr.task");
 

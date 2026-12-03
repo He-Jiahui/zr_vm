@@ -75,7 +75,7 @@ variant，最多只能出现一次。因此不要把 `@` 当作通用 decorator 
 
 ```zr
 class Entry {}
-pub class CacheEntry<K, V> where K: class, V: new() { var value: V; }
+pub class CacheEntry<K, V> where V: new() { var value: V; }
 class NamedEntry: Entry { pub fn label(): string { return "cache"; } }
 ```
 

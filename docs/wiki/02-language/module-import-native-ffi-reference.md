@@ -57,13 +57,13 @@ ZR 的 `import("...")`、`native extern("...")` 和 C native provider 都会接�
 import-expression = "import", "(", string-literal, ")" ;
 ```
 
+下面的源文件只依赖官方 provider。项目模块、别名和包需要额外的 `.zrp` 配置，见下表。
+
 ```zr
 let system = import("zr.system");
-let workspace = import("engine.render");
-let nativeProvider = import("native:engine.render");
-let alias = import("#nativeRender");
-let dependency = import("@fixturedep/tool");
-let archive = import("artifacts/fixturedep.zrm");
+let fs = import("zr.system.fs");
+let math = import("zr.math");
+return math.abs(-7);
 ```
 
 `import` 在 lexer/parser 中按 contextual name 处理，但语法形状是严格的：括号内必须为一个
@@ -92,7 +92,7 @@ canonical module key 和 provider location。常见可见形态如下：
 | `engine.render` | workspace module | 由 `.zrp` source/binary 路径定位。 |
 | `./child`、`../shared` | 相对 workspace 模块 | 用 importing module 的 identity 规范化。 |
 | `#nativeRender` | manifest alias | alias 展开后重新分类。 |
-| `@fixturedep/tool` | package import | dependency/export 表解析。 |
+| `@fixturedep.tool` | package import | dependency/export 表解析。 |
 | `artifacts/fixturedep.zrm` / `file:...` | artifact/file 定位 | 进入 archive/file policy 和 provider location。 |
 
 相同显示文本不保证相同 identity。尤其 `native:engine.render` 和 workspace `engine.render`
@@ -181,6 +181,8 @@ native extern("fixture") {
     delegate Unary(value: f64): f64;
     #zr.ffi.entry("zr_ffi_apply_callback")#
     #zr.ffi.callbackLifetime("call")#
+    #zr.ffi.callbackThread("caller")#
+    #zr.ffi.callbackException("returnDefault")#
     fn apply(value: f64, callback: Unary): f64;
 }
 ```
