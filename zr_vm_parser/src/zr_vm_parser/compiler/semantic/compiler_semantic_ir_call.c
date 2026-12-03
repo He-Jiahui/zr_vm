@@ -4,7 +4,11 @@
  * 对已选择但缺少可用 CFG 输入的调用放弃本轮语义图，让调用方继续使用既有字节码路径。
  * CFG 未启动时无需回滚；回滚失败则必须向上返回失败，不能把残缺图当作成功。
  */
-static TZrBool compiler_semantic_ir_call_fallback(SZrCompilerState *cs) {
+static TZrBool compiler_semantic_ir_call_fallback(
+        SZrCompilerState *cs,
+        TZrUInt32 resultSlot,
+        const SZrInferredType *resultType) {
+    compiler_semantic_ir_forget_unrecorded_result(cs, resultSlot, resultType);
     return cs != ZR_NULL && cs->preSemanticIrCfgActive
                    ? compiler_semantic_cfg_abandon(cs)
                    : ZR_TRUE;
@@ -53,10 +57,12 @@ TZrBool compiler_semantic_ir_lower_call(
     if (!cs->preSemanticIrCfgActive &&
         (cs->preSemanticIrCfgStartupSuppressed ||
          cs->preSemanticIrCfgStartupBlocked)) {
+        compiler_semantic_ir_forget_unrecorded_result(
+                cs, resultSlot, resultType);
         return ZR_TRUE;
     }
     if (resultType == ZR_NULL || symbolId == ZR_SEMANTIC_ID_INVALID) {
-        return compiler_semantic_ir_call_fallback(cs);
+        return compiler_semantic_ir_call_fallback(cs, resultSlot, resultType);
     }
     if (receiverLoanId != ZR_SEMANTIC_LOAN_ID_INVALID) {
         loan = ZrParser_SemanticIr_Loan(
@@ -66,7 +72,7 @@ TZrBool compiler_semantic_ir_lower_call(
             ? loan->createdByValueId
             : compiler_semantic_ir_slot_value(cs, callableSlot);
     if (callableValueId == ZR_VALUE_ID_INVALID) {
-        return compiler_semantic_ir_call_fallback(cs);
+        return compiler_semantic_ir_call_fallback(cs, resultSlot, resultType);
     }
 
     ZrCore_Array_Init(
@@ -82,7 +88,7 @@ TZrBool compiler_semantic_ir_lower_call(
                 cs, firstArgumentSlot + index);
         if (argumentValueId == ZR_VALUE_ID_INVALID) {
             ZrCore_Array_Free(cs->state, &operands);
-            return compiler_semantic_ir_call_fallback(cs);
+            return compiler_semantic_ir_call_fallback(cs, resultSlot, resultType);
         }
         ZrCore_Array_Push(cs->state, &operands, &argumentValueId);
     }
@@ -95,7 +101,7 @@ TZrBool compiler_semantic_ir_lower_call(
             ZR_NULL);
     if (resultTypeId == ZR_SEMANTIC_ID_INVALID) {
         ZrCore_Array_Free(cs->state, &operands);
-        return compiler_semantic_ir_call_fallback(cs);
+        return compiler_semantic_ir_call_fallback(cs, resultSlot, resultType);
     }
     /* 调用指令必须独占 invoke block，随后才能把正常返回与异常传播接到不同 CFG 后继。 */
     if (!compiler_semantic_cfg_begin_invoke(cs, callNode, sourceRange)) {
