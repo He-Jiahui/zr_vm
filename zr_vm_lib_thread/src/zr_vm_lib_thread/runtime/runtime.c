@@ -1273,9 +1273,9 @@ static TZrBool zr_vm_thread_scheduler_construct(ZrLibCallContext *context, SZrTy
     configuredPolicy = zr_vm_task_get_uint_field(context->state,
                                                   zr_vm_task_root_object(context->state),
                                                   kThreadSchedulerConfiguredPolicyField,
-                                                  ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN);
-    if (configuredPolicy != ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN) {
-        configuredPolicy = ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN;
+                                                  ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN);
+    if (configuredPolicy != ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN) {
+        configuredPolicy = ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN;
     }
     zr_vm_task_set_uint_field(context->state,
                               scheduler,
@@ -1317,7 +1317,7 @@ static TZrBool zr_vm_thread_scheduler_schedule(ZrLibCallContext *context, SZrTyp
     policy = zr_vm_task_get_uint_field(context->state,
                                         scheduler,
                                         kThreadSchedulerExecutionPolicyField,
-                                        ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ATTACHED_DOMAIN);
+                                        ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN);
     if (policy == ZR_VM_THREAD_SCHEDULER_EXECUTION_POLICY_ISOLATED_DOMAIN) {
         return zr_vm_thread_isolated_scheduler_schedule(context->state, scheduler, job, result);
     }

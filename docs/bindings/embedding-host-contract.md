@@ -80,7 +80,8 @@ A project session (`ProjectSession_Start`, `api.c:1084-1150`) runs the entry mod
   - Checks are cooperative and run before bytecode fetch and around native callbacks.
   - Termination does not roll back globals or heap.
   - The heap limit is checked after allocation, so one allocation or a running native callback can overshoot without bound.
-  - Heap usage counts only the VM allocator.
+  - `peakHeapBytes` starts with the global’s already-accounted bytes, then tracks the highest balance recorded in that window. The VM records requested sizes after successful allocator callbacks; a failed nonzero resize does not change the balance. This excludes allocator overhead and allocations outside the VM wrapper.
+  - The bookkeeping lock orders updates, not the host callbacks themselves. For example, an allocation may succeed on one worker, then another worker can release and account a block before the first worker records its growth. Both operations enter the balance, but it can miss the interval when both blocks were live. An exact upstream peak requires evidence from the allocator itself; the VM budget does not guarantee it or bound process RSS.
   - A session is single-threaded.
 - **Checkpoint / rollback.** `ProjectSession_Checkpoint` is refused while an export call is active or while any live `Value` handle exists beyond the session and existing checkpoints (`project_session_checkpoint.c:8-41`). `Rollback` has the same condition and also requires a checkpoint from the same session owner (`project_session_checkpoint.c:43-62`). A checkpoint keeps an owner reference, so it can outlive the session handle, but rollback still needs the session.
 
