@@ -63,9 +63,12 @@ ZR 没有自动分号插入。每条语句仍需显式分号，换行不会改�
 source range，因此既可改变组合，也可改善 diagnostic 和 LSP 的定位。
 
 ~~~zr
-let a = first + second * third;
-let b = ready && count > 0 || fallback;
-let c = ok ? "yes" : "no";
+let first = 2; let second = 3; let third = 4;
+let ready = true; let count = 1; let fallback = false;
+let ok = true; let step = 3; var total = 0;
+let value = first + second * third;
+let flag = ready && count > 0 || fallback;
+let label = ok ? "yes" : "no";
 total += step * 2;
 ~~~
 
@@ -112,13 +115,10 @@ ok ? "yes" : "no" 和 total = total + (step * 2) 的语义形状；复合赋值�
 
 ~~~zr
 class Vector {
-    pub @add(other: Vector): Vector { return Vector(x + other.x, y + other.y); }
-    pub @toString(): string { return "Vector(" + x + "," + y + ")"; }
-}
-
-interface Indexable<T> {
-    @getItem(index: int): T;
-    @setItem(index: int, value: T): void;
+    pub var x: int = 0;
+    pub @constructor(x: int) { this.x = x; }
+    pub @add(other: Vector): Vector { return new Vector(this.x + other.x); }
+    pub @toString(): string { return "Vector"; }
 }
 ~~~
 
@@ -187,7 +187,7 @@ provider 自定义错误应由类型系统或 callback 明确处理；表格中�
 let i: int = <int>3.9;
 let u: uint = <uint>i;
 let f: float = <float>u;
-let text: string = value.toString();
+return f;
 ~~~
 
 显式 cast 的 TypeRef 必须能被 parser 完整解析，且 > 后必须能开始一个表达式。$Type(...)

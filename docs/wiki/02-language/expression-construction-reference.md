@@ -85,12 +85,18 @@ array/object literal 的 key、spread、字段顺序与目标类型协商属于 
 primary 或 unary expression 可继续形成 member/index/call 链：
 
 ```zr
-var code = project.modules[0].compile(options: flags).status;
-var maybeName = user?.profile?.name;
+var project = {modules: [{status: "ready"}]};
+var status = project.modules[0].status;
+resource class Service { pub const fn read(): int { return 7; } }
+var owner = own Service();
+var sharedHandle = share(owner);
+var weakHandle = degrade(sharedHandle);
+var receiver = wake(weakHandle);
+var result = receiver?.read();
 ```
 
 每一段 postfix 都保存自己的 source range 和 AST edge，因此 semantic phase 可以分别给
-`project.modules`、`[0]`、`compile(...)`、`.status` 建 Place 或 Value fact。普通 `.` 与
+`project.modules`、`[0]`、`.status` 建 Place 或 Value fact。普通 `.` 与
 可选访问的 null/absence 行为不能仅从 parser 决定；type checker 必须确认 receiver 的
 contract，再由 runtime 处理实际 `null` 值。
 
@@ -106,8 +112,10 @@ call-marker   ::= "ref" | "out" | "..." ;
 例如：
 
 ```zr
-copy(target: out destination, source: ref sourceView);
-emit(prefix: "count", values: ...items);
+fn assign(target: out int, source: int): void { target = source; }
+var destination: int = 0;
+assign(target: out destination, source: 7);
+return destination;
 ```
 
 parser 的重要边界如下：
@@ -136,10 +144,10 @@ struct-init ::= "init", TypeRef, "(", argument-list, ")" ;
 
 ```zr
 struct Point {
-    var x: int;
-    var y: int;
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
 }
-
 var point: Point = init Point(1, 2);
 var span: Span<int> = init Span<int>();
 ```
@@ -153,6 +161,10 @@ boxing，取决于 type layout 与 constructor contract。
 ### 4.2 `new TypeRef(...)`
 
 ```zr
+class BossHero {
+    pub var level: int;
+    pub @constructor(level: int) { this.level = level; }
+}
 var boss = new BossHero(30);
 ```
 
@@ -181,6 +193,9 @@ var handle: Unique<FileHandle> = own FileHandle(/* ... */);
 ### 5.1 常规 unary
 
 ```zr
+var count = 4;
+var bits = 7;
+var enabled = true;
 var sign = -count;
 var masked = ~bits;
 var missing = !enabled;
@@ -199,7 +214,8 @@ borrow region、Place 信息与 escape 上界。`out` 是 call boundary marker�
 ### 5.3 角括号 cast
 
 ```zr
-var narrow = <i32>wide;
+var wide: float = 12.5;
+var narrow = <int>wide;
 ```
 
 parser 对 `<Type> expression` 使用可回退的前瞻：先在抑制诊断的临时 cursor 中尝试解析
@@ -210,6 +226,12 @@ TypeRef，只有紧随其后的 token 能开启 expression 时才提交为 type-
 ### 5.4 `typeid` 与 `typeof`
 
 ```zr
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+var value = init Point(1, 2);
 var pointIdentity = typeid(Point);
 var runtimeType = typeof(value);
 ```
@@ -236,11 +258,18 @@ var runtimeType = typeof(value);
 决策的 no-fix reason。下面是合法的表面形状：
 
 ```zr
-var sharedHandle = share(owner);
-var weakHandle = degrade(sharedHandle);
-var ownerAgain = wake(weakHandle);
-var managed = intoGc(ownerAgain);
-drop(managed);
+resource class Handle {}
+fn useHandle(): void {
+    var owner: Unique<Handle> = own Handle();
+    var sharedHandle = share(owner);
+    var weakHandle = degrade(sharedHandle);
+    var live = wake(weakHandle);
+    drop(sharedHandle);
+}
+fn boxHandle(): GcBox<Handle> {
+    var owner: Unique<Handle> = own Handle();
+    return intoGc(owner);
+}
 ```
 
 这段代码并不保证每一步都能通过；例如 `wake` 的动态成功性、`drop` 后的 use、跨 domain
@@ -249,11 +278,13 @@ drop(managed);
 ## 7. 赋值与副作用边界
 
 assignment parser 将左、右 expression 以及 operator 存入 AST。它不会在语法阶段断言左边是
-可写 Place，因此下面的形状可能先解析、后在 semantic phase 被拒绝：
+可写 Place。`(a + b) = 1` 的左侧没有可写位置；可以将计算结果赋回变量：
 
 ```zr
-(a + b) = 1;
-readonlyView.field = 1;
+var a = 2;
+let b = 3;
+a = a + b;
+return a;
 ```
 
 compound assignment、member write、index write、property setter 和 `ref/out` write-back 都
@@ -265,6 +296,10 @@ an independent value. Assigning a struct to an element copies its complete value
 including reference fields. Explicit read/modify/write is supported:
 
 ```zr
+let container = import("zr.container");
+struct Point { pub var x: float = 0.0; }
+var points = new container.Array<Point>();
+points.add(init Point());
 var copy = points[0];
 copy.x = 7.0;       // points[0] is unchanged
 points[0] = copy;   // copies the modified value back

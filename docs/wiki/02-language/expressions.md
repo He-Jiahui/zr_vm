@@ -50,7 +50,7 @@ let n = 42;
 let pair = [n, n + 1];
 let record = { name: "zr", value: n };
 let callback = fn(x: int): int => x * 2;
-let canonical = typeid(Point);
+let canonical = typeid(int);
 let runtimeType = typeof(record);
 ```
 
@@ -71,11 +71,12 @@ postfix = primary, {
 ```
 
 ```zr
-let direct = service.client.load(id).name;
-let optional = maybeService?.client?.load(id)?.name;
-let indexed = matrix[row][column];
-let called = factory<int>(value);
-let optionalCall = callback?.(value);
+let service = { client: { name: "local" } };
+let matrix = [[1, 2], [3, 4]];
+let direct = service.client.name;
+let indexed = matrix[1][0];
+let twice = fn(value: int): int => value * 2;
+let called = twice(indexed);
 ```
 
 `.` 是直接成员访问，`?.` 是 optional member/call，`[...]` 是 computed access。`?.[` 被明确拒绝；如果需要可选索引，应先把容器保存到变量并显式判断。可选链在 runtime 中短路整个剩余 suffix：缺失 receiver 时，不执行后续成员读取、调用或参数表达式。
@@ -83,8 +84,11 @@ let optionalCall = callback?.(value);
 调用参数支持位置参数、命名参数和 source passing marker：
 
 ```zr
-configure("fast", retries: 3, timeout: 10);
-handle.tryBorrow(out borrowed);
+fn configure(retries: int, timeout: int): int { return retries * timeout; }
+fn fill(value: out int): void { value = 3; }
+var borrowed: int = 0;
+fill(out borrowed);
+return configure(timeout: 10, retries: borrowed);
 ```
 
 调用 AST 同时记录 `args`、`argNames`、`argumentMarkers` 和 optional/direct access mode。named argument 只在普通 callable descriptor 中解析；ownership intrinsic 要求恰好一个位置参数，不能写 `share(owner: value)`。
@@ -92,11 +96,18 @@ handle.tryBorrow(out borrowed);
 ## 构造和类型查询
 
 ```zr
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+resource class FileHandle {}
+class Document {}
 var point: Point = init Point(1, 2);
 var owned: Unique<FileHandle> = own FileHandle();
-var object = new Document();
+var document = new Document();
 let id = typeid(Point);
-let descriptor = typeof(object);
+let descriptor = typeof(document);
 ```
 
 `init`、`own`、`new` 都先解析目标 TypeRef/identifier 与参数，再由 canonicalization 生成不同的 construction kind：值构造不转移 owner，`own` 创建资源 owner，`new` 走对象分配/初始化路径。`typeid(TypeRef)` 查询 canonical type identity；`typeof(expr)` 查询运行时 descriptor，二者的操作数类别不能互换。
@@ -106,11 +117,18 @@ let descriptor = typeof(object);
 ## Ownership intrinsic
 
 ```zr
-let sharedValue = share(owner);
-let weakValue = degrade(sharedValue);
-let upgraded = wake(weakValue);
-let gcValue = intoGc(owner);
-drop(gcValue);
+resource class Handle {}
+fn useHandle(): void {
+    var owner: Unique<Handle> = own Handle();
+    var sharedHandle = share(owner);
+    var weakHandle = degrade(sharedHandle);
+    var live = wake(weakHandle);
+    drop(sharedHandle);
+}
+fn boxHandle(): GcBox<Handle> {
+    var owner: Unique<Handle> = own Handle();
+    return intoGc(owner);
+}
 ```
 
 这些名称是 lexer 保留 token，不是可引用的一等函数。每个 intrinsic 必须带一个位置参数，parser 会拒绝零参数、多个参数和命名参数。真正的 owner/borrow 合法性、生命周期和 GC bridge 由 semantic flow 与 runtime contract 检查；即使语法通过，也可能因为 active loan、跨 await 或错误 owner qualifier 而失败。
@@ -140,6 +158,9 @@ drop(gcValue);
 例如：
 
 ```zr
+let a = 2; let b = 3; let c = 4;
+let ready = true; let count = 1; let fallback = false;
+let ok = true; let step = 3; var total = 0;
 let value = a + b * c;
 let flag = ready && count > 0 || fallback;
 let label = ok ? "yes" : "no";
@@ -153,7 +174,13 @@ total += step * 2;
 `&&` 和 `||` 的右操作数只有在需要时求值；`?:` 只求值选中的分支。普通二元运算、函数参数和 object/array literal 元素按 source 顺序生成 evaluation nodes，但具体副作用/exception contract 由 backend 遵循 SemIR。optional chain 还会跳过其后所有 postfix 参数：
 
 ```zr
-let result = maybe?.compute(expensive());
+resource class Service { pub const fn consume(value: bool): void {} }
+fn expensive(): bool { return true; }
+var seed = own Service();
+var sharedHandle = share(seed);
+var weakHandle = degrade(sharedHandle);
+var maybe = wake(weakHandle);
+maybe?.consume(expensive());
 ```
 
 当 `maybe` 缺失时，`compute` 与 `expensive()` 都不应执行。不要依赖 parser AST 的节点排列来观察 runtime 副作用；请使用 VM/AOT equivalence 测试验证 backend 行为。
@@ -163,9 +190,14 @@ let result = maybe?.compute(expensive());
 赋值左侧可以是变量、直接/可选成员或 computed member，但必须在 semantic phase 解析成可写 Place：
 
 ```zr
+fn fill(target: ref int): void { target = 1; }
+var counter = { value: 0 };
+var items = [0, 1];
+var index = 0;
 counter.value = 1;
 items[index] += 1;
-ref target = ref source;
+var source: int = 0;
+fill(ref source);
 ```
 
 `ref` expression 产生借用/引用 view，不会复制对象。`let` 绑定、readonly receiver、`in` 参数和 property getter 可能使 Place 只读；parser 不提前判断这些语义，错误会在 canonical type/loan analysis 中报告。
