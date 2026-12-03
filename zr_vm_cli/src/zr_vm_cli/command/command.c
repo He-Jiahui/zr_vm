@@ -391,9 +391,43 @@ TZrBool ZrCli_Command_Parse(int argc,
         errorBuffer[0] = '\0';
     }
 
+    if (argc > 1) {
+        const char *verb = argv[1];
+        if (!strcmp(verb, "help")) {
+            if (argc > 3) { zr_cli_write_error(errorBuffer, errorBufferSize, "help takes at most one verb"); return ZR_FALSE; }
+            outCommand->helpVerb = argc == 3 ? argv[2] : NULL;
+            outCommand->mode = ZR_CLI_MODE_HELP; return ZR_TRUE;
+        }
+        if (!strcmp(verb, "new") || !strcmp(verb, "fmt") || !strcmp(verb, "check")) {
+            if (argc > 3 || (argc < 3 && strcmp(verb, "check")) || (argc == 3 && argv[2][0] == '-')) {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "%s expects one path or project name", verb); return ZR_FALSE;
+            }
+            outCommand->mode = !strcmp(verb, "new") ? ZR_CLI_MODE_NEW : !strcmp(verb, "fmt") ? ZR_CLI_MODE_FMT : ZR_CLI_MODE_CHECK;
+            outCommand->projectPath = argc == 3 ? argv[2] : "."; return ZR_TRUE;
+        }
+        if (!strcmp(verb, "repl")) {
+            if (argc != 2) { zr_cli_write_error(errorBuffer, errorBufferSize, "repl takes no arguments"); return ZR_FALSE; }
+            outCommand->mode = ZR_CLI_MODE_REPL; return ZR_TRUE;
+        }
+    }
     for (index = 1; index < argc; index++) {
         const TZrChar *argument = argv[index];
 
+        if (index == 1 && !strcmp(argument, "run")) {
+            if (argc == 2 || argv[2][0] == '-') {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "run expects a file or project path"); return ZR_FALSE;
+            }
+            primaryMode = ZR_CLI_PRIMARY_MODE_POSITIONAL_PROJECT;
+            positionalSeen = ZR_TRUE;
+            positionalPath = argv[++index];
+            continue;
+        }
+        if (index == 1 && !strcmp(argument, "build")) {
+            primaryMode = ZR_CLI_PRIMARY_MODE_COMPILE;
+            compileSeen = ZR_TRUE; outCommand->incremental = ZR_TRUE;
+            compilePath = (index + 1 < argc && argv[index + 1][0] != '-') ? argv[++index] : ".";
+            continue;
+        }
         /* 分隔符后的借用 argv 原样交给运行时参数注入，不再解释为 CLI 选项。 */
         if (strcmp(argument, "--") == 0) {
             outCommand->programArgs = (const TZrChar *const *)(argv + index + 1);
@@ -433,10 +467,8 @@ TZrBool ZrCli_Command_Parse(int argc,
                 return ZR_FALSE;
             }
             if (index + 1 >= argc || argv[index + 1][0] == '-') {
-                zr_cli_write_error(errorBuffer, errorBufferSize, "Missing <project-or-module> after test");
-                return ZR_FALSE;
-            }
-            outCommand->testPath = argv[++index];
+                outCommand->testPath = ".";
+            } else outCommand->testPath = argv[++index];
             continue;
         }
 

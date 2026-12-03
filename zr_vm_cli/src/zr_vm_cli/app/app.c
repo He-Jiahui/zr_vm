@@ -2,6 +2,7 @@
 
 #include "command/command.h"
 #include "commands/test_command.h"
+#include "commands/source_tools.h"
 #include "commands/explain_optimize_command.h"
 #include "compiler/compiler.h"
 #include "metadata/zrp_metadata_dump.h"
@@ -58,18 +59,34 @@ static int resolve_project_input(const char *path, char *resolved, size_t capaci
     return ZrLibrary_File_NormalizePath((TZrNativeString)path, resolved, capacity) ? 0 : 1;
 }
 
+static const char *const verbs[][2] = {
+    {"run", "zr run <file.zr|directory|project.zrp> [-- args...]"},
+    {"build", "zr build [project] [--emit-aot-c|--emit-zrm]"},
+    {"test", "zr test [project-or-module] [--list|--filter pattern]"},
+    {"new", "zr new <name>"}, {"fmt", "zr fmt <file.zr>"},
+    {"check", "zr check [file.zr|directory|project.zrp]"}, {"repl", "zr repl"}, {"help", "zr help [verb]"}
+};
+static const char *verb_usage(const char *verb) {
+    for (size_t i = 0; i < sizeof(verbs)/sizeof(verbs[0]); ++i) if (!strcmp(verbs[i][0], verb)) return verbs[i][1];
+    return NULL;
+}
+
 int ZrCli_App_Run(int argc, char **argv) {
     SZrCliCommand command;
     char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
     TZrChar error[ZR_CLI_ERROR_BUFFER_LENGTH];
 
     if (!ZrCli_Command_Parse(argc, argv, &command, error, sizeof(error))) {
-        ZrCore_Log_Error(ZR_NULL, "%s\n", error);
-        ZrCli_Command_LogHelp(ZR_NULL, ZR_TRUE, argc > 0 ? argv[0] : "zr_vm_cli");
-        return 1;
+        fprintf(stderr, "%s\nsee `zr help %s`\n", error, argc > 1 && verb_usage(argv[1]) ? argv[1] : "run");
+        return 2;
     }
 
-    if (command.mode == ZR_CLI_MODE_COMPILE_PROJECT || command.mode == ZR_CLI_MODE_RUN_PROJECT ||
+    if (command.mode == ZR_CLI_MODE_TEST && ZrLibrary_File_Exist((TZrNativeString)command.testPath) == ZR_LIBRARY_FILE_IS_DIRECTORY) {
+        int rc = resolve_project_input(command.testPath, resolved, sizeof(resolved));
+        if (rc) return rc;
+        command.testPath = resolved;
+    }
+    if (command.mode == ZR_CLI_MODE_CHECK || command.mode == ZR_CLI_MODE_COMPILE_PROJECT || command.mode == ZR_CLI_MODE_RUN_PROJECT ||
         command.mode == ZR_CLI_MODE_RUN_PROJECT_MODULE) {
         int inputStatus = resolve_project_input(command.projectPath, resolved, sizeof(resolved));
         if (inputStatus) return inputStatus;
@@ -86,12 +103,26 @@ int ZrCli_App_Run(int argc, char **argv) {
             return 1;
         }
         if (policy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC) {
+            if (command.mode == ZR_CLI_MODE_CHECK) return ZrCli_Compiler_LintStrictProject(command.projectPath);
             return ZrCli_Compiler_DispatchStrict(&command);
         }
     }
 
     switch (command.mode) {
+        case ZR_CLI_MODE_NEW: return ZrCli_NewProject(command.projectPath);
+        case ZR_CLI_MODE_FMT: return ZrCli_FormatFile(command.projectPath);
+        case ZR_CLI_MODE_CHECK: return ZrCli_Compiler_CheckProject(command.projectPath);
         case ZR_CLI_MODE_HELP:
+            if (command.helpVerb) {
+                const char *usage = verb_usage(command.helpVerb);
+                if (!usage) { fprintf(stderr, "unknown help topic: %s\nsee `zr help`\n", command.helpVerb); return 2; }
+                puts(usage); return 0;
+            }
+            if (argc > 1 && !strcmp(argv[1], "help")) {
+                puts("ZR project and script tools. A bare path runs the program.");
+                for (size_t i = 0; i < sizeof(verbs)/sizeof(verbs[0]); ++i) puts(verbs[i][1]);
+                return 0;
+            }
             ZrCli_Command_LogHelp(ZR_NULL, ZR_FALSE, argc > 0 ? argv[0] : "zr_vm_cli");
             return 0;
 

@@ -1,0 +1,61 @@
+#include "commands/source_tools.h"
+#include "project/project.h"
+#include "zr_vm_common/zr_atomic_file.h"
+#include "zr_vm_library/file.h"
+#include "zr_vm_parser/formatter.h"
+#ifdef _WIN32
+#include <direct.h>
+#define make_directory(p) _mkdir(p)
+#else
+#define make_directory(p) mkdir(p, 0777)
+#endif
+
+static int write_new(const char *path, const char *text) {
+    FILE *file = fopen(path, "wbx");
+    if (!file) return 0;
+    int ok = fputs(text, file) >= 0;
+    if (fclose(file) != 0) ok = 0;
+    if (!ok) remove(path);
+    return ok;
+}
+
+int ZrCli_NewProject(const char *name) {
+    char manifestPath[256], text[512], src[256], mainFile[256], ignore[256];
+    if (!*name || strlen(name) > 100 || strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(name)) {
+        fprintf(stderr, "use a project name of 1–100 letters, digits, hyphens or underscores\nsee `zr help new`\n"); return 2;
+    }
+    snprintf(src, sizeof(src), "%s/src", name);
+    snprintf(manifestPath, sizeof(manifestPath), "%s/%s.zrp", name, name);
+    snprintf(mainFile, sizeof(mainFile), "%s/src/main.zr", name);
+    snprintf(ignore, sizeof(ignore), "%s/.gitignore", name);
+    snprintf(text, sizeof(text), "{\n  \"name\": \"%s\",\n  \"source\": \"src\",\n  \"binary\": \"bin\",\n  \"entry\": \"main\"\n}\n", name);
+    if (make_directory(name) != 0) { perror(name); return 1; }
+    if (make_directory(src) || !write_new(manifestPath, text) || !write_new(mainFile, "return \"Hello, ZR!\";\n") ||
+        !write_new(ignore, ".zrcache/\n.zr/deps/\nbin/\n")) { fprintf(stderr, "could not finish project %s\n", name); return 1; }
+    printf("Created %s. Run: zr run %s\n", name, name);
+    return 0;
+}
+
+int ZrCli_FormatFile(const char *path) {
+    char *source = NULL;
+    size_t n = strlen(path);
+    TZrSize length = 0, outputLength = 0;
+    if (n < 3 || strcmp(path + n - 3, ".zr")) { fprintf(stderr, "expected a .zr file\nsee `zr help fmt`\n"); return 2; }
+    if (!ZrCli_Project_ReadTextFile(path, &source, &length)) { fprintf(stderr, "cannot read %s\n", path); return 1; }
+    char *formatted = ZrParser_FormatSegment(source, length, 0, length, (SZrFormatOptions){4, ZR_TRUE}, &outputLength);
+    int ok = formatted != NULL;
+    if (ok && (outputLength != length || memcmp(source, formatted, length) != 0)) {
+        ZrAtomicFile out;
+#ifndef _WIN32
+        struct stat original;
+        ok = lstat(path, &original) == 0 && S_ISREG(original.st_mode) && access(path, W_OK) == 0;
+#endif
+        FILE *file = ok ? ZrAtomicFile_Open(&out, path) : NULL;
+#ifndef _WIN32
+        if (file) ok = fchmod(fileno(file), original.st_mode & 0777) == 0;
+#endif
+        ok = file && ZrAtomicFile_Finish(&out, ok && fwrite(formatted, 1, outputLength, file) == outputLength);
+    }
+    if (!ok) fprintf(stderr, "could not format %s\n", path);
+    free(source); free(formatted); return ok ? 0 : 1;
+}
