@@ -55,6 +55,8 @@ typedef struct ZrRustBindingOwnedObject {
 
 struct ZrRustBindingRuntime {
     ZrRustBindingRuntimeOptions options;
+    FZrAllocator allocator;
+    TZrPtr allocatorContext;
     ZrRustBindingRuntimeNativeRegistry *nativeRegistry;
     TZrBool standardProfile;
 };

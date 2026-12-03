@@ -32,7 +32,7 @@ doc_type: module-detail
 
 | 类型/成员 | 签名 | 语义 |
 | --- | --- | --- |
-| `ThreadScheduler` | `init ThreadScheduler(workerCount: int)` | 创建线程调度器；默认采用 AttachedDomain，宿主可在构造前选择 IsolatedDomain |
+| `ThreadScheduler` | `init ThreadScheduler(workerCount: int)` | 创建线程调度器；默认采用 IsolatedDomain；AttachedDomain 是仅供宿主显式选择的实验性、不安全模式 |
 | `ThreadScheduler.schedule` | `schedule<T>(job: zr.task.Job<T>): zr.task.Task<T>` | 消费 Job；`T: Send` |
 | `Channel<T>` | `init Channel<T>()`；`send(value: T): null`；`recv(): T?`；`close(): null`；`isClosed(): bool`；`length(): int` | FIFO 包装器；空队列 `recv` 返回 `null`；关闭后不能再发送；`T: Send`，容器声明 Send/Sync |
 | `Shared<T>` | `init Shared<T>(value: T)`；`load(): T?`；`store(value: T): null`；`clone(): Shared<T>`；`downgrade(): WeakShared<T>`；`release(): null`；`isAlive(): bool` | 强引用共享 cell；释放后 `load` 返回 `null`；`T: Send + Sync` |
@@ -126,4 +126,6 @@ BUG: 两个 `Shared` strong handle 并发执行最后两次 `release()` 时，�
 
 Treat `Shared<T>` as single-threaded unless access is wrapped in a synchronization primitive supported by the provider. Shared ownership alone provides neither an atomic read-modify-write nor a happens-before edge. For data protected by the same mutex, writes before unlock are visible after the next successful lock. Do not keep protected references after releasing the guard.
 
-Use a completed task’s result to observe its published completion value. Merely submitting a job or inspecting an unrelated task does not synchronize arbitrary mutable objects. `transfer` moves the resource: stop using the source owner after a successful transfer. Across isolated domains, only supported values may be cloned or transferred. A task handle does not grant cross-domain access to its producer’s heap. Attached workers share a heap; until the multi-mutator GC is verified, treat that mode as experimental and unsafe for production.
+Use a completed task’s result to observe its published completion value. Merely submitting a job or inspecting an unrelated task does not synchronize arbitrary mutable objects. `transfer` moves the resource: stop using the source owner after a successful transfer. Across isolated domains, only supported values may be cloned or transferred. A task handle does not grant cross-domain access to its producer’s heap.
+
+By default a worker owns an isolated GC domain. Captures and results must satisfy the transport and quota checks. Hosts can explicitly opt into `AttachedDomain` before constructing a scheduler; it shares a heap with other mutators and is unsafe/experimental pending complete race validation.

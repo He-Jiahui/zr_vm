@@ -1107,7 +1107,7 @@ done:
 
 /* 每个脏模块使用独立项目全局态编译，避免模块间的编译期状态相互污染；
  * .zro、可选 .zri/AOT C 和 cache 快照必须作为同一模块结果核对。 */
-static TZrBool zr_cli_compile_one_module(const SZrCliProjectContext *project,
+static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZrCliProjectContext *project,
                                          SZrCliModuleRecord *record,
                                          TZrBool emitIntermediate,
                                          TZrBool emitAotC,
@@ -1133,7 +1133,7 @@ static TZrBool zr_cli_compile_one_module(const SZrCliProjectContext *project,
         return ZR_FALSE;
     }
 
-    global = ZrCli_Project_CreateProjectGlobal(project->projectPath);
+    global = ZrCli_Project_CreateProjectGlobalWithAllocator(project->projectPath, command->allocator, command->allocatorContext);
     if (global == ZR_NULL) {
         ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", project->projectPath);
         return ZR_FALSE;
@@ -1441,7 +1441,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
         return ZR_FALSE;
     }
 
-    scanGlobal = ZrCli_Project_CreateProjectGlobal(command->projectPath);
+    scanGlobal = ZrCli_Project_CreateProjectGlobalWithAllocator(command->projectPath, command->allocator, command->allocatorContext);
     if (scanGlobal == ZR_NULL) {
         ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", command->projectPath);
         return ZR_FALSE;
@@ -1536,7 +1536,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
             continue;
         }
 
-        if (!zr_cli_compile_one_module(&project,
+        if (!zr_cli_compile_one_module(command, &project,
                                        record,
                                        command->emitIntermediate,
                                        command->emitAotC,
