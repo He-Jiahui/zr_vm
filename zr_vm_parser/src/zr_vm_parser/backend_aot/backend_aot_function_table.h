@@ -34,7 +34,6 @@ TZrBool backend_aot_filter_function_table_by_reachability(SZrAotFunctionTable *t
 TZrUInt32 backend_aot_function_table_index_space(const SZrAotFunctionTable *table);
 /** @brief True when any function in the table has an exception handler.
  *  @note A typed thunk has no frame, so its arithmetic fault cannot resume a caller's handler. */
-TZrBool backend_aot_function_table_has_exception_handler(const SZrAotFunctionTable *table);
 /** @brief 将常量中的函数值解析为扁平函数索引。
  *  @note outFunctionIndex 非空时先置为无效索引。 */
 TZrBool backend_aot_resolve_callable_constant_function_index(const SZrAotFunctionTable *table,

@@ -859,6 +859,10 @@ static void check_arithmetic_fault_resumes(TZrBool llvm) {
             {"mul_caller", "fn mul(x: int, y: int): int { return x * y; } "
                            "fn probe(): int { var n: int = 0; try { n = mul(4611686018427387904, 4); } "
                            "catch (e) { n = 7; } finally { n = n + 70; } return n; } return probe();", 77},
+            {"grandcaller", "fn mul(x: int, y: int): int { return x * y; } "
+                            "fn bridge(x: int, y: int): int { return mul(x, y); } "
+                            "fn probe(): int { try { return bridge(4611686018427387904, 4); } "
+                            "catch (e) { return 77; } } return probe();", 77},
             {"div_caller", "fn div(x: int, y: int): int { return x / y; } "
                            "fn probe(): int { var n: int = 3; try { n = 4; n = div(5, 0); } "
                            "catch (e) { n = n + 10; } return n; } return probe();", 14},

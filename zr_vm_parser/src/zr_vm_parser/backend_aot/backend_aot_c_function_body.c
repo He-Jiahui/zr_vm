@@ -2678,11 +2678,16 @@ void backend_aot_write_c_function_body(FILE *file,
                 }
                 EZrAotTypedCallResult typedResult = ZR_AOT_TYPED_CALL_NONE;
                 if (calleeFunctionIndex != ZR_AOT_INVALID_FUNCTION_INDEX) {
+                    /* A handler in another generated module is visible only at runtime.
+                     * With a live handler, use the boxed, resumable native entry. */
+                    if (operandB1 != 0u) fprintf(file, "    if (state->exceptionHandlerStackLength == 0u) {\n");
                     typedResult = backend_aot_try_write_c_static_direct_typed_function_call(file,
                             functionTable, functionIr, destinationSlot,
                             operandA1, operandB1, instructionIndex,
                             calleeFunctionIndex, requireFullAot);
-                    if (typedResult == ZR_AOT_TYPED_CALL_NONE) {
+                    if (operandB1 != 0u) fprintf(file, "    }\n");
+                    if (typedResult != ZR_AOT_TYPED_CALL_NONE && operandB1 != 0u) fprintf(file, "    else {\n");
+                    if (typedResult == ZR_AOT_TYPED_CALL_NONE || operandB1 != 0u) {
                         backend_aot_write_c_static_direct_function_call(file,
                                                                         functionIr,
                                                                         destinationSlot,
@@ -2691,6 +2696,7 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                         instructionIndex,
                                                                         calleeFunctionIndex);
                     }
+                    if (typedResult != ZR_AOT_TYPED_CALL_NONE && operandB1 != 0u) fprintf(file, "    }\n");
                 } else if (semirDynamicCall ||
                            instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(DYN_CALL) ||
                            instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(DYN_TAIL_CALL)) {
