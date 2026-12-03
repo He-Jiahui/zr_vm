@@ -126,6 +126,10 @@ ZR_CORE_API void execution_set_pending_control(SZrState *state,
 
 ZR_CORE_API TZrBool execution_resume_pending_via_outer_finally(SZrState *state, SZrCallInfo **ioCallInfo);
 
+/* Normalize a VM runtime error before resuming a handler or throwing to the host. */
+ZR_CORE_API TZrBool execution_raise_vm_runtime_error(SZrState *state, SZrCallInfo **ioCallInfo,
+                                                     const TZrChar *format, ...);
+
 ZR_CORE_API TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioCallInfo);
 
 #endif // ZR_VM_CORE_EXECUTION_CONTROL_H

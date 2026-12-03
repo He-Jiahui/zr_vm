@@ -1,0 +1,7 @@
+# Sorting, queues, and iterator adaptors
+
+`Array<T>.sort()` and writable `Span<T>.sort()` reorder the selected range in place using a stable merge sort. Equal values retain their input order. The default uses the container comparison contract. To change it, pass a `zr.builtin.IComparer<T>` with `compare(left, right): int`. Comparison runs against a snapshot before sorted values are written back. Comparers must not mutate the receiver or its backing store. A range that changes length before writeback is rejected. Read-only spans have no sort operation.
+
+`Queue<T>.enqueue(value)` / `dequeue()` are FIFO. `Stack<T>.push(value)` / `pop()` are LIFO. `PriorityQueue<T>.enqueue(value, priority)` uses signed integer priorities; `dequeue()` removes the lowest first and preserves insertion order on ties. The current priority queue has constant-time insertion and a linear scan on removal. All expose `count` and return null when empty.
+
+`zr.iteration.map(source, fn)`, `filter(source, predicate)` and `take(source, count)` return single-pass cursors. They accept iterables or live cursors and retain their upstream source. An item is transformed or tested only when the cursor advances. `take` stops without reading the next item; negative limits fail. `collect(source)` exhausts the cursor into a fresh array. A callback error propagates to the consumer. For example, `collect(take(map([1, 2, 3], twice), 2))` produces `[2, 4]` for a doubling callback.

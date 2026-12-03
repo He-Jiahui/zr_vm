@@ -4105,15 +4105,26 @@ async function main() {
         ...textOnlyDocument, languageId: 'zr', version: 1, text: 'let broken = ;\n',
     } });
     const textOnly = await client.request('textDocument/semanticTokens/full', { textDocument: textOnlyDocument });
-    assert(textOnly.data.length > 0 && textOnly.resultId === undefined);
+    assert(textOnly.data.length > 0, 'expected text tokens for the incomplete declaration');
     client.notify('textDocument/didChange', { textDocument: { ...textOnlyDocument, version: 2 },
         contentChanges: [{ text: '  let broken = ;\n' }],
     });
     const textOnlyDelta = await client.request('textDocument/semanticTokens/full/delta', {
-        textDocument: textOnlyDocument, previousResultId: `zr-snapshot:0000000000000000:${textOnly.data.length}`,
+        textDocument: textOnlyDocument, previousResultId: textOnly.resultId ?? `zr-snapshot:0:${textOnly.data.length}`,
     });
-    assert(textOnlyDelta.resultId === undefined && textOnlyDelta.data.length === textOnly.data.length);
-    assert(textOnlyDelta.data[1] === textOnly.data[1] + 2);
+    // Recovery can supply a real snapshot. Both legal response shapes must
+    // reconstruct the edited stream, even though its length is unchanged.
+    let shifted = textOnlyDelta.data;
+    if (!shifted) {
+        assert(typeof textOnly.resultId === 'string' && Array.isArray(textOnlyDelta.edits),
+            'a text-only result without an ID must be replaced in full');
+        shifted = textOnly.data.slice();
+        for (const edit of [...textOnlyDelta.edits].reverse()) {
+            shifted.splice(edit.start, edit.deleteCount, ...(edit.data ?? []));
+        }
+    }
+    assert(shifted.length === textOnly.data.length && shifted[1] === textOnly.data[1] + 2,
+        'a same-length change must move the first token by two columns');
     client.notify('textDocument/didClose', { textDocument: textOnlyDocument });
     // delta 同时检查陈旧 resultId 的全量替换、未变快照的空编辑和局部改名的最小编辑。
     const staleSemanticResultId = `zr-snapshot:0000000000000000:${semanticTokens.data.length}`;

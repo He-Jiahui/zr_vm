@@ -7,6 +7,7 @@
 
 #include "native_binding/native_binding_internal.h"
 #include "zr_vm_core/gc_domain.h"
+#include "zr_vm_core/exception.h"
 #include "zr_vm_core/ownership.h"
 
 /* 已由所有权控制块固定的对象无需再注册一次 GC 忽略。 */
@@ -274,8 +275,17 @@ static ZR_FORCE_INLINE TZrBool native_binding_invoke_callback_inline(
         !ZrCore_GcDomain_NativeEnter(state, mode)) {
         return ZR_FALSE;
     }
+    char error[ZR_RUNTIME_ERROR_BUFFER_LENGTH];
+    error[0] = '\0';
+    context->callbackErrorMessage = error;
     success = callback(context, result);
+    context->callbackErrorMessage = ZR_NULL;
     ZrCore_GcDomain_NativeLeave(state);
+    if (!success && error[0] && !state->hasCurrentException) {
+        if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", error, state->callInfoList)) {
+            state->threadStatus = ZR_THREAD_STATUS_EXCEPTION_ERROR;
+        }
+    }
     return success;
 }
 

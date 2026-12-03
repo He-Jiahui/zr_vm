@@ -1,3 +1,4 @@
+#include "zr_vm_common/zr_atomic_file.h"
 //
 // Created by Auto on 2025/01/XX.
 //
@@ -1398,7 +1399,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
         return ZR_FALSE;
     }
     
-    FILE *file = fopen(filename, "w");
+    ZrAtomicFile output;
+    FILE *file = ZrAtomicFile_Open(&output, filename);
     if (file == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -2596,15 +2598,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
         fprintf(file, "\n");
     }
 
-    /* fprintf 的结果未逐次检查；缓冲区写满时的刷新失败只置流错误标志，此后若无待写数据 fclose 仍返回 0。 */
-    if (ferror(file) != 0) {
-        fclose(file);
-        return ZR_FALSE;
-    }
-    if (fclose(file) != 0) {
-        return ZR_FALSE;
-    }
-    return ZR_TRUE;
+    return ZrAtomicFile_Finish(&output, 1);
 }
 
 // 获取 AST 节点类型名称

@@ -181,9 +181,8 @@ zrvm_shadow_zr_pluginprobe_<process-id>_<counter>.so
 #include "zr_vm_library/native_binding.h"
 
 static TZrBool plugin_answer(ZrLibCallContext *context, SZrTypeValue *result) {
-    if (context == ZR_NULL || result == ZR_NULL ||
-        !ZrLib_CallContext_CheckArity(context, 0u, 0u)) {
-        return ZR_FALSE;
+    if (!ZrLib_CallContext_CheckArity(context, 0u, 0u)) {
+        return ZrLib_CallContext_SetErrorMessage(context, "answer takes no arguments");
     }
     ZrLib_Value_SetInt(context->state, result, 42);
     return ZR_TRUE;
