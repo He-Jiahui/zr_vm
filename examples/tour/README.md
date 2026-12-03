@@ -13,6 +13,6 @@ Start with `zr examples/tour/01-values.zr`. The CLI displays the value returned 
 | `zr examples/tour/05-modules.zr` | Follow `support.units` to `support/units.zr`. | `120` minutes |
 | `zr examples/tour/06-errors.zr` | Pass one seat to take the successful path instead. | `No seats left` |
 | `zr examples/tour/07-tasks.zr` | The scheduler returns a completion; `result()` observes its value. | `42` |
-| `zr examples/tour/package` | Follow the manifest's pinned local dependency to its exported function. | `42` |
+| `zr examples/tour/package` | Follow `$tourmath` in `tour.zrp` to `math/math.zrp`. `import("&tourmath")` loads that dependency's entry module. | `42` |
 
 Use `zr check <file>` to compile without running. Use `zr new voyage` to create your own project. The English tour is the source for newcomer examples. For more detail, read the [Chinese language guide](../../docs/wiki/language-guide.md) or the [language reference](../../docs/zr_language_specification.md).
