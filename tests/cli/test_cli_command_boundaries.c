@@ -7,6 +7,17 @@
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
 
+static void ordinary_cache_default(void) {
+    char *off[] = {"zr", "demo.zrp", "--no-cache"};
+    char *ordinary[] = {"zr", "run", "demo.zrp"};
+    SZrCliCommand command;
+    char error[256];
+    CHECK(ZrCli_Command_Parse(3, off, &command, error, sizeof(error)));
+    CHECK(command.noCache == ZR_TRUE);
+    CHECK(ZrCli_Command_Parse(3, ordinary, &command, error, sizeof(error)));
+    CHECK(command.noCache == ZR_FALSE);
+}
+
 static int parse_option(const char *option, const char *text, SZrCliCommand *command, char *error) {
     char *argv[] = {"zr_vm_cli", "test", "demo.zrp", (char *)option, (char *)text};
     return ZrCli_Command_Parse(5, argv, command, error, 256);
@@ -78,6 +89,7 @@ int main(int argc, char **argv) {
         reject_number("--jobs", "999999999999999999999999999999999999999999");
     }
     else if (strcmp(argv[1], "jobs_control") == 0) jobs_control();
+    else if (strcmp(argv[1], "cache_default") == 0) ordinary_cache_default();
     else if (strcmp(argv[1], "compile_interp") == 0) compile_mode(1);
     else if (strcmp(argv[1], "compile_defaults") == 0) compile_mode(0);
     else if (strcmp(argv[1], "stale_errno") == 0) stale_errno_control();
