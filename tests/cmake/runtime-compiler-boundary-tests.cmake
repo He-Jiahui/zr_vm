@@ -66,13 +66,6 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
-    if(ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
-        add_test(NAME cli_package_lock_restore COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_package_workflow.py")
-    endif()
-    add_test(NAME cli_package_workflow COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
-            "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_package_workflow.cmake")
-    set_tests_properties(cli_package_workflow PROPERTIES FIXTURES_SETUP cli_packages)
     add_test(NAME arithmetic_exception_handlers
             COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_arithmetic_handlers.cmake")
@@ -87,6 +80,13 @@ if(TARGET zr_vm_cli_executable)
     add_test(NAME runnable_tour COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_tour.cmake")
     set_tests_properties(runnable_tour PROPERTIES FIXTURES_SETUP zr_script_onboarding TIMEOUT 250)
+    if(ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
+        add_test(NAME cli_package_lock_restore COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_package_workflow.py")
+    endif()
+    add_test(NAME cli_package_workflow COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+            "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_package_workflow.cmake")
+    set_tests_properties(cli_package_workflow PROPERTIES FIXTURES_SETUP cli_packages)
     add_test(NAME cli_script_entry COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_script_entry.cmake")
     set_tests_properties(cli_script_entry PROPERTIES FIXTURES_SETUP zr_script_onboarding)
