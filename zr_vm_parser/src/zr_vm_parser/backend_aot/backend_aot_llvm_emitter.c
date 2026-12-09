@@ -21,7 +21,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     const TZrChar *inputHash;
     TZrUInt32 inputKind;
     TZrUInt32 callBindingRowCount;
-    TZrBool requireExecutableLowering;
+    SZrAotUnsupportedReport report = {0};
     TZrBool stripGeneratedSymbols;
 
     if (state == ZR_NULL || function == ZR_NULL || filename == ZR_NULL) {
@@ -55,21 +55,26 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     zroHash = backend_aot_option_text(options, options != ZR_NULL ? options->zroHash : ZR_NULL, "unknown");
     inputKind = backend_aot_option_input_kind(options);
     inputHash = backend_aot_option_input_hash(options, sourceHash, zroHash);
-    requireExecutableLowering = options != ZR_NULL && options->requireExecutableLowering;
+    report.backend = "aot_llvm";
+    report.policy = options ? options->unsupportedPolicy : ZR_AOT_UNSUPPORTED_LEGACY;
+    if (options && options->requireFullAot) report.policy = ZR_AOT_UNSUPPORTED_ERROR;
+    if (options && options->bytecodeFallbackRequested) *options->bytecodeFallbackRequested = ZR_FALSE;
     stripGeneratedSymbols = backend_aot_option_strip_generated_symbols(options);
 
     /* 可执行产物不能把未覆盖指令留到运行时才发现；拒绝时移除已打开的输出文件。 */
-    if (requireExecutableLowering || backend_aot_report_first_unsupported_instruction("aot_llvm", moduleName, &functionTable)) {
-        for (TZrUInt32 functionIndex = 0; functionIndex < functionTable.count; functionIndex++) {
-            const SZrAotFunctionEntry *entry = &functionTable.entries[functionIndex];
-            if (entry->function != ZR_NULL && !backend_aot_function_is_executable_subset(entry->function)) {
-                backend_aot_report_first_unsupported_instruction("aot_llvm", moduleName, &functionTable);
-                ZrAtomicFile_Finish(&output, 0);
-                backend_aot_release_function_table(state, &functionTable);
-                backend_aot_exec_ir_release_module(state, &module);
-                return ZR_FALSE;
+    report.module = moduleName;
+    /* Legacy callers keep their unknown-opcode rejection contract. Explicit policies
+     * are driven by the emitter that actually produces the module, below. */
+    if (report.policy == ZR_AOT_UNSUPPORTED_LEGACY) {
+        for (TZrUInt32 index = 0; index < functionTable.count; ++index) {
+            const SZrAotFunctionEntry *entry = &functionTable.entries[index];
+            if (!entry->function || backend_aot_function_is_executable_subset(entry->function)) continue;
+            for (TZrUInt32 pc = 0; pc < entry->function->instructionsLength; ++pc) {
+                if (!backend_aot_instruction_in_legacy_subset(&entry->function->instructionsList[pc]))
+                    backend_aot_note_unsupported(&report, entry, pc, entry->function->instructionsList[pc].instruction.operationCode);
             }
         }
+        if (report.count) report.policy = ZR_AOT_UNSUPPORTED_ERROR;
     }
 
     fprintf(file, "; ZR AOT LLVM Backend\n");
@@ -82,7 +87,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
                                              state,
                                              &functionTable,
                                              &functionTable.entries[functionIndex],
-                                             stripGeneratedSymbols);
+                                             stripGeneratedSymbols, &report);
     }
 
     backend_aot_llvm_write_function_thunk_table(file, &functionTable, stripGeneratedSymbols);
@@ -103,7 +108,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
 
     /* 缓冲写入的失败（如磁盘写满）可能拖到 flush 或 close 才暴露；任一步失败都尝试删除
      * 已截断的产物并返回失败，调用方不能把空白或截断的 LLVM 文件当成功产物。 */
-    if (fflush(file) != 0 || ferror(file) != 0) {
+    if (fflush(file) != 0 || ferror(file) != 0 || backend_aot_reject_unsupported(&report, options)) {
         ZrAtomicFile_Finish(&output, 0);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);

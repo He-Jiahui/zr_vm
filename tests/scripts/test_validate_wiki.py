@@ -70,6 +70,10 @@ class WikiValidationTests(unittest.TestCase):
         manifest = json.loads((REPO_ROOT / 'docs/wiki/manifest.json').read_text(encoding='utf-8'))
         self.assertIn('03-modules/data-providers.md', {page['path'] for page in manifest['pages']})
 
+    def test_diagnostic_suggestions_is_published(self) -> None:
+        manifest = json.loads((REPO_ROOT / 'docs/wiki/manifest.json').read_text(encoding='utf-8'))
+        self.assertIn('06-reference/diagnostic-suggestions.md', {page['path'] for page in manifest['pages']})
+
     def test_missing_manifest_page_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

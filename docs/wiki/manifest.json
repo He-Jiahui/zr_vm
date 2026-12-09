@@ -142,6 +142,7 @@
     {"id": "reference-abi-compatibility", "path": "06-reference/abi-compatibility-reference.md", "kind": "reference", "parent": "reference"},
     {"id": "reference-status", "path": "06-reference/status-matrix.md", "kind": "reference", "parent": "reference"},
     {"id": "reference-errors", "path": "06-reference/error-catalog.md", "kind": "reference", "parent": "reference"},
+    {"id": "reference-diagnostic-suggestions", "path": "06-reference/diagnostic-suggestions.md", "kind": "reference", "parent": "reference"},
     {"id": "reference-diagnostic-lifecycle", "path": "06-reference/diagnostic-lifecycle-reference.md", "kind": "reference", "parent": "reference"},
     {"id": "reference-glossary", "path": "06-reference/glossary.md", "kind": "reference", "parent": "reference"}
   ]

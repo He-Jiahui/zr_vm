@@ -7,6 +7,7 @@ static TZrBool backend_aot_llvm_lower_jump_instruction(const SZrAotLlvmLoweringC
     TZrChar targetLabel[96];
 
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
+        backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,
                                                          context->tempCounter,
                                                          context->entry->flatIndex,
@@ -32,6 +33,7 @@ static TZrBool backend_aot_llvm_lower_jump_if_instruction(const SZrAotLlvmLoweri
     TZrChar argsBuffer[256];
 
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
+        backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,
                                                          context->tempCounter,
                                                          context->entry->flatIndex,
@@ -87,6 +89,7 @@ static TZrBool backend_aot_llvm_lower_jump_if_null_instruction(const SZrAotLlvmL
     TZrChar argsBuffer[256];
 
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
+        backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,
                                                          context->tempCounter,
                                                          context->entry->flatIndex,
@@ -166,6 +169,7 @@ static TZrBool backend_aot_llvm_lower_signed_compare_branch_instruction(
     }
 
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
+        backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,
                                                          context->tempCounter,
                                                          context->entry->flatIndex,
