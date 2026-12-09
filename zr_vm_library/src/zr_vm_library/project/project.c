@@ -1438,6 +1438,16 @@ static TZrBool library_project_parse_dependency_entry(SZrState *state,
         if (!normalized || !cJSON_ReplaceItemInObjectCaseSensitive(manifestJson,"name",normalized)) {
             cJSON_Delete(normalized); goto cleanup_json;
         }
+        /* Uninstalled source packages use the same layout defaults as the lockfile
+         * install projection. Explicit values still go through normal validation. */
+        if ((!cJSON_GetObjectItemCaseSensitive(manifestJson, "source") &&
+             !cJSON_AddStringToObject(manifestJson, "source", "src")) ||
+            (!cJSON_GetObjectItemCaseSensitive(manifestJson, "binary") &&
+             !cJSON_AddStringToObject(manifestJson, "binary", "bin")) ||
+            (!cJSON_GetObjectItemCaseSensitive(manifestJson, "entry") &&
+             !cJSON_AddStringToObject(manifestJson, "entry", "index"))) {
+            goto cleanup_json;
+        }
     }
     if (!library_project_get_manifest_assembly_identity(manifestJson,
                                                         &manifestName,
