@@ -1,0 +1,9 @@
+# `zr.text`
+
+`let text = import("zr.text");` loads an official, descriptor-backed module in the standard runtime. `slice("aé🦊z", 1, 3)` returns `é🦊`: offsets count Unicode scalar values, the start is inclusive, and the end exclusive. Out-of-bounds ranges raise an error. `indexOf` returns a scalar offset or `-1`; an empty needle matches at zero. `startsWith`, `endsWith` and `split` compare literal UTF-8, without normalization. Split keeps empty fields, including trailing ones, and rejects an empty separator. `join(separator, parts)` accepts an array of strings. Embedded zero bytes are data.
+
+`trim` removes Unicode whitespace at both ends. `toLower` and `toUpper` use locale-independent simple Unicode mappings, one scalar at a time. They do not perform full linguistic case folding. `new text.StringBuilder()` stores fragments; `append(string)` adds one and `toString()` joins them without consuming the builder.
+
+`format(pattern, strings)` accepts numbered fields, e.g. `format("{1}, {0}", ["world", "Hello"])`. Double braces output literal braces. Bad fields or out-of-range indices are errors. Formatting does not evaluate source expressions. Convert non-string arguments explicitly.
+
+Primitive parsers have `parse` and `tryParse` forms, e.g. `parseInt("-42")` and `tryParseInt("-42", out n)`. Suffixes: `Bool`, `I8`, `I16`, `I32`, `Int` (i64), `U8`, `U16`, `U32`, `UInt` (u64), `F32`, `Float` (f64), `String` and `Null`. Boolean and null spellings are lowercase. Decimal input accepts no outer whitespace; integers reject fractions, floats allow a decimal point and exponent, and the numeric locale is fixed to C. Overflows, loss of a nonzero value to zero, partial parses, and nonfinite values fail. `tryParse` returns false on invalid text; successful parsing writes the typed out argument. `parse` raises on invalid text. `String` preserves its input unchanged.

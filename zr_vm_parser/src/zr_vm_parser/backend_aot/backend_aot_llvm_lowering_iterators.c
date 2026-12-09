@@ -38,6 +38,7 @@ static TZrBool backend_aot_llvm_lower_fused_iter_move_next_jump(const SZrAotLlvm
                                                  instruction->destinationSlot,
                                                  ZR_AOT_INVALID_FUNCTION_INDEX);
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
+        backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,
                                                          context->tempCounter,
                                                          context->entry->flatIndex,

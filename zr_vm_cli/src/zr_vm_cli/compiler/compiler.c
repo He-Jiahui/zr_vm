@@ -267,6 +267,7 @@ TZrBool ZrCli_Compiler_ApplyProjectAotWriterOptions(const SZrCliProjectContext *
 
     options->requireFullAot = (TZrBool)(project->libraryProject->aotMode ==
                                         ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT);
+    options->unsupportedPolicy = project->libraryProject->aotUnsupported;
     options->stripGeneratedSymbols = options->requireFullAot;
     return ZR_TRUE;
 }
@@ -1231,7 +1232,7 @@ static TZrBool zr_cli_module_depends_on_dirty(const SZrCliModuleCollection *coll
     return ZR_FALSE;
 }
 
-static TZrBool zr_cli_module_has_required_outputs(const SZrCliModuleRecord *record,
+static TZrBool zr_cli_module_has_required_outputs(const SZrCliProjectContext *project, const SZrCliModuleRecord *record,
                                                   TZrBool emitIntermediate,
                                                   TZrBool emitAotC) {
     if (record == ZR_NULL || ZrLibrary_File_Exist((TZrNativeString)record->zroPath) != ZR_LIBRARY_FILE_IS_FILE) {
@@ -1250,6 +1251,19 @@ static TZrBool zr_cli_module_has_required_outputs(const SZrCliModuleRecord *reco
         return ZR_FALSE;
     }
 
+    if (emitAotC) {
+        /* Older files and artifacts emitted under a different strictness cannot be reused. */
+        FILE *file = fopen(record->aotCPath, "rb");
+        char signature[64], policy[64], expected[64];
+        int wanted = project->libraryProject->aotMode == ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT
+                   ? ZR_AOT_UNSUPPORTED_ERROR : project->libraryProject->aotUnsupported;
+        snprintf(expected, sizeof(expected), "/* zr.aot.unsupported=%d */", wanted);
+        TZrBool matched = file && fgets(signature, sizeof(signature), file) && fgets(policy, sizeof(policy), file);
+        if (file) fclose(file);
+        if (!matched) return ZR_FALSE;
+        policy[strcspn(policy, "\r\n")] = '\0';
+        if (strcmp(expected, policy)) return ZR_FALSE;
+    }
     return ZR_TRUE;
 }
 
@@ -1452,7 +1466,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
 
             record->dirty = !sameTyping || manifestEntry == ZR_NULL ||
                             !zr_cli_manifest_entry_matches_record(manifestEntry, record) ||
-                            !zr_cli_module_has_required_outputs(record, command->emitIntermediate, command->emitAotC);
+                            !zr_cli_module_has_required_outputs(&project, record, command->emitIntermediate, command->emitAotC);
         }
     }
 

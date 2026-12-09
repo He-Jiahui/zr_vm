@@ -6,6 +6,7 @@
 #define ZR_VM_LIBRARY_PROJECT_H
 
 #include "zr_vm_common/zr_aot_abi.h"
+#include "zr_vm_common/zr_aot_unsupported.h"
 #include "zr_vm_library/conf.h"
 #include "zr_vm_library/zrm.h"
 
@@ -185,6 +186,13 @@ typedef struct SZrLibrary_ProjectFeatureSwitch {
 } SZrLibrary_ProjectFeatureSwitch;
 
 /** @brief CLI 编译的 AOT 策略；缺省 hybrid，full-aot 要求完整静态覆盖。 */
+/* Preference only: never grants permission to load native code or implies full-aot. */
+typedef enum EZrLibrary_ProjectNativeCacheRequest {
+    ZR_PROJECT_NATIVE_CACHE_OFF = 0,
+    ZR_PROJECT_NATIVE_CACHE_BACKGROUND,
+    ZR_PROJECT_NATIVE_CACHE_EAGER
+} EZrLibrary_ProjectNativeCacheRequest;
+
 typedef enum EZrLibrary_ProjectAotMode {
     ZR_LIBRARY_PROJECT_AOT_MODE_HYBRID = 0,
     ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT = 1
@@ -263,7 +271,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     SZrString *local;
     TZrPtr aotRuntime;
     EZrLibrary_ProjectAotMode aotMode;
-    TZrBool strictTyping;
+    EZrAotUnsupportedPolicy aotUnsupported;
     SZrLibrary_ProjectPathAlias *pathAliases;
     TZrSize pathAliasCount;
     SZrLibrary_ProjectManifestAlias *manifestAliases;
@@ -304,6 +312,8 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     EZrLibrary_ProjectMemoryPolicy memoryPolicy;
     TZrUInt64 compileManifestHash; /* exact configuration parsed at project creation */
     TZrBool implicitSource; /* file names the entry source, not a manifest */
+    EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
+    TZrBool strictTyping;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;

@@ -3,6 +3,7 @@
 //
 
 #include "zr_vm_lib_system/module.h"
+#include "zr_vm_lib_system/text_provider.h"
 
 #include "zr_vm_lib_system/assembly_registry.h"
 #include "zr_vm_lib_system/console_registry.h"
@@ -79,6 +80,7 @@ static TZrBool system_materialize_exception_module(SZrGlobalState *global) {
 
 TZrBool ZrVmLibSystem_Register(SZrGlobalState *global) {
     const ZrLibModuleDescriptor *leafModules[] = {
+            ZrSystem_Text_GetModule(),
             ZrSystem_ConsoleRegistry_GetModule(),
             ZrSystem_FsRegistry_GetModule(),
             ZrSystem_AssemblyRegistry_GetModule(),
