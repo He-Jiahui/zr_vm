@@ -16,3 +16,12 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
 
 
 zr_install_module(${zr_curr_module_name})
+
+if(BUILD_SHARED_LIB)
+    include(CMakePackageConfigHelpers)
+    configure_package_config_file("${CMAKE_SOURCE_DIR}/cmake/sdk/ZRConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/ZRConfig.cmake" INSTALL_DESTINATION lib/cmake/ZR)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ZRConfig.cmake" DESTINATION lib/cmake/ZR)
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/zr_vm_common/include/" "${CMAKE_SOURCE_DIR}/zr_vm_core/include/"
+            DESTINATION include)
+endif()

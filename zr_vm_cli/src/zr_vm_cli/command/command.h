@@ -85,6 +85,7 @@ typedef struct SZrCliCommand {
     TZrBool migrationWrite;
     TZrBool migrationIncludeGenerated;
     TZrBool testList;
+    TZrBool nativePlugin;
     EZrCliMigrationFormat migrationFormat;
     /* 查询条件按值传到分派层；优化记录存储由编译器或运行时持有。 */
     SZrCliExplainOptimizeOptions explainOptimize;

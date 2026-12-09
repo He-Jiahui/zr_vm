@@ -1,3 +1,4 @@
+#include "compiler/compiler_script_entry.h"
 //
 // Created by Auto on 2025/01/XX.
 //
@@ -1368,6 +1369,12 @@ static struct SZrFunction *zr_parser_source_compile_mode(
         return ZR_NULL;
     }
 
+    if (state->global->scriptPreludeEnabled && !submissionContext && !emitTestManifest &&
+        !compiler_script_entry_prepare(state,ast,sourceName,currentModuleKey)) {
+        zr_parser_source_report_failure(diagnostic,ZR_SOURCE_STAGE_COMPILE,ZR_SOURCE_RESULT_COMPILE_FAILED);
+        zr_parser_source_compile_discard_cache(state,comptimeCache);
+        ZrParser_Ast_Free(state,ast);return ZR_NULL;
+    }
     if (!ZrParser_ModuleInitAnalysis_PrepareCurrentSourceModule(state, currentModuleKey, ast)) {
         zr_parser_source_report_failure(diagnostic, ZR_SOURCE_STAGE_COMPILE,
                                          ZR_SOURCE_RESULT_COMPILE_FAILED);
