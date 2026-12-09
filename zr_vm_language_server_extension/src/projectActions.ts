@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import { resolveNativeCliPath } from './nativeAssets';
 import {
     activeWorkspaceFolder,
@@ -56,6 +57,8 @@ class DesktopProjectActionsController implements vscode.Disposable {
 
         /* TODO: .zrp 增删后状态栏依赖结构视图间接发出选择事件；核查外部磁盘变更及结构刷新失败时的可见性。 */
         this.disposables.push(
+            vscode.commands.registerCommand('zr.runCurrentFile', () => this.currentFile(false)),
+            vscode.commands.registerCommand('zr.debugCurrentFile', () => this.currentFile(true)),
             this.runStatusBar,
             this.debugStatusBar,
             /* 当前和已选运行命令复用解析器；活动文件的优先级由 workspaceProjects 决定。 */
@@ -116,6 +119,27 @@ class DesktopProjectActionsController implements vscode.Disposable {
     }
 
     /** 经统一选择状态解析项目与 CLI，并以 VS Code Task 启动桌面运行。 */
+    private async currentFile(debug: boolean): Promise<void> {
+        const document = vscode.window.activeTextEditor?.document;
+        if (!document || document.uri.scheme !== 'file' || path.extname(document.uri.fsPath).toLowerCase() !== '.zr') {
+            await vscode.window.showErrorMessage('Open a local .zr file first.');
+            return;
+        }
+        if (document.isDirty && !await document.save()) return;
+        const cli = resolveNativeCliPath(this.context);
+        if (!cli) { await vscode.window.showErrorMessage('Install zr on PATH or set zr.executablePath.'); return; }
+        const file = document.uri.fsPath;
+        const cwd = path.dirname(file);
+        const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+        if (debug) {
+            await vscode.debug.startDebugging(folder, { type: 'zr', request: 'launch', name: `Debug ${path.basename(file)}`, sourceFile: file, cliPath: cli, cwd });
+        } else {
+            await vscode.tasks.executeTask(new vscode.Task({ type: 'zr', task: 'runFile', file },
+                folder ?? vscode.TaskScope.Workspace, `Run ${path.basename(file)}`, 'ZR',
+                new vscode.ProcessExecution(cli, [file], { cwd })));
+        }
+    }
+
     private async runSelectedProject(): Promise<void> {
         // BUG: 用户手动选 B 而活动文件仍属 A 时，computeState 的解析器会优先选 A；
         // CLI 可用时，即使运行“已选项目”命令，Task 仍以 A 为目标。根因见 workspaceProjects。
@@ -131,7 +155,7 @@ class DesktopProjectActionsController implements vscode.Disposable {
         }
         if (!nextState.cliPath) {
             await vscode.window.showErrorMessage(
-                'Unable to locate zr_vm_cli. Set zr.executablePath (relative or absolute) or build/sync the native assets.',
+                'Install zr on PATH or set zr.executablePath.',
             );
             return;
         }

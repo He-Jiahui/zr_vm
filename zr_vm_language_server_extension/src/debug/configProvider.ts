@@ -85,7 +85,8 @@ class ZrDebugConfigurationProvider implements vscode.DebugConfigurationProvider 
             };
         }
 
-        const projectUri = typeof config.project === 'string' && config.project.trim().length > 0
+        const source = typeof config.sourceFile === 'string' ? resolveRelativePath(folder, config.sourceFile) : undefined;
+        const projectUri = source && path.extname(source).toLowerCase() === '.zr' ? vscode.Uri.file(source) : typeof config.project === 'string' && config.project.trim().length > 0
             ? await resolveWorkspaceProjectUri(folder, config.project)
             : await resolveSelectedProjectUri(this.context, folder, true);
         if (!projectUri) {
@@ -93,12 +94,11 @@ class ZrDebugConfigurationProvider implements vscode.DebugConfigurationProvider 
             return undefined;
         }
 
-        // BUG: 此处先要求默认 CLI 可发现，早于下面采用 config.cliPath 的分支；
-        // 因而仅在 launch.json 配置有效 cliPath、未安装默认资产时也会拒绝启动。
-        const cliPath = resolveNativeCliPath(this.context);
+        const cliPath = typeof config.cliPath === 'string' && config.cliPath.trim()
+            ? resolveRelativePath(folder, config.cliPath) : resolveNativeCliPath(this.context);
         if (!cliPath) {
             void vscode.window.showErrorMessage(
-                'Unable to locate zr_vm_cli. Set zr.executablePath (relative or absolute) or build/sync the native assets.',
+                'Install zr on PATH or set zr.executablePath.',
             );
             return undefined;
         }
@@ -112,9 +112,7 @@ class ZrDebugConfigurationProvider implements vscode.DebugConfigurationProvider 
                 ? resolveRelativePath(folder, config.cwd)
                 : folder?.uri.fsPath ?? path.dirname(projectUri.fsPath),
             executionMode: config.executionMode === 'binary' ? 'binary' : 'interp',
-            cliPath: typeof config.cliPath === 'string' && config.cliPath.length > 0
-                ? resolveRelativePath(folder, config.cliPath)
-                : cliPath,
+            cliPath,
             debugAddress: typeof config.debugAddress === 'string' && config.debugAddress.length > 0
                 ? config.debugAddress
                 : '127.0.0.1:0',
