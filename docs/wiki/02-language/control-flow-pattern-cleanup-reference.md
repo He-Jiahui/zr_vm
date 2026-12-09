@@ -234,9 +234,10 @@ catch-parameters = parameter, { ",", parameter } ;
 ```
 
 ```zr
+let exception = import("zr.system.exception");
 var score = 0;
 try {
-    throw "retry";
+    throw new exception.RuntimeError("retry");
 } catch (reason) {
     score = 1;
 } finally {

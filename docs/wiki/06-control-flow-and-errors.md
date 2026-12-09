@@ -77,6 +77,7 @@ return sum;
 ## switch、enum 与 union
 
 ```zr
+let exception = import("zr.system.exception");
 union Result {
     Ok(value: int);
     Error(message: string);
@@ -85,7 +86,7 @@ union Result {
 fn unwrap(result: Result): int {
     switch (result) {
         (Result.Ok(value)) { return value; }
-        (Result.Error(message)) { throw message; }
+        (Result.Error(message)) { throw new exception.RuntimeError(message); }
     }
 }
 ```

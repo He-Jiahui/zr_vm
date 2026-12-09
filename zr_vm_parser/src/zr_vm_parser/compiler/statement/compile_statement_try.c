@@ -78,6 +78,36 @@ static TZrUInt32 catch_clause_binding_slot(
             parameter->data.parameter.name->syntaxContext);
 }
 
+/* Keep the catch annotation visible to expression inference only while its
+ * handler is in scope, including when the handler rethrows the same error. */
+static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
+    SZrAstNodeArray *pattern = catch_clause_pattern(clause);
+    SZrAstNode *param = pattern && pattern->count == 1 ? pattern->nodes[0] : ZR_NULL;
+    SZrAstNode *body = catch_clause_block(clause);
+    if (!body) return;
+    if (!param || param->type != ZR_AST_PARAMETER || !param->data.parameter.typeInfo ||
+        !param->data.parameter.name) {
+        ZrParser_Statement_Compile(cs, body);
+        return;
+    }
+    SZrCompilerCallableTypeScope scope = {0};
+    if (!compiler_callable_type_scope_begin(cs, &scope)) {
+        ZrParser_Compiler_Error(cs, "Cannot enter catch parameter scope", param->location);
+        return;
+    }
+    SZrInferredType type;
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    SZrIdentifier *name = param->data.parameter.name;
+    TZrBool bound = ZrParser_AstTypeToInferredType_Convert(cs, param->data.parameter.typeInfo, &type) &&
+        ZrParser_TypeEnvironment_RegisterVariableExWithContext(cs->state, cs->typeEnv, name->name,
+                                                              &type, param, param->location, name->syntaxContext);
+    ZrParser_InferredType_Free(cs->state, &type);
+    if (bound) ZrParser_Statement_Compile(cs, body);
+    else ZrParser_Compiler_Error(cs, "Cannot bind catch parameter type", param->location);
+    if (!compiler_callable_type_scope_end(cs, &scope))
+        ZrParser_Compiler_Error(cs, "Cannot restore catch parameter scope", param->location);
+}
+
 void compile_try_catch_finally_statement(
         SZrCompilerState *cs,
         SZrAstNode *node) {
@@ -271,8 +301,7 @@ void compile_try_catch_finally_statement(
             }
             if (!cs->hasError &&
                 catch_clause_block(catchClauseNode) != ZR_NULL) {
-                ZrParser_Statement_Compile(
-                        cs, catch_clause_block(catchClauseNode));
+                compile_typed_catch_body(cs, catchClauseNode);
             }
             if (restoreSemanticCfgAbruptMode) {
                 cs->preSemanticIrCfgAbruptIsLocal =

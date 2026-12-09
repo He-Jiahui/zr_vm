@@ -518,16 +518,17 @@ fn forward(stream: iteration.AsyncIterator<int>): iteration.AsyncIterator<int> {
 测试是普通 module-scope function 加上 `zr.testing` metadata，而不是 `test` 关键字、匿名测试 block 或隐藏 `main`。test build 从已绑定的 function 和 metadata 生成 `TestManifest`，runner 负责发现、隔离和报告；production build 在完整 type-check 后裁掉 test roots。
 
 ```zr
+let testing = import("zr.testing");
 #zr.testing.test#
 fn checksFirstElement(): void {
     let values = [1, 2];
-    if (values[0] != 1) { throw "unexpected first element"; }
+    testing.assert(values[0] == 1, "unexpected first element");
 }
 #zr.testing.test#
 #zr.testing.case(1, 2, 3)#
 #zr.testing.case(-1, 1, 0)#
 fn adds(left: int, right: int, expected: int): void {
-    if (left + right != expected) { throw "unexpected sum"; }
+    testing.assert(left + right == expected, "unexpected sum");
 }
 ```
 
