@@ -77,6 +77,9 @@ if(TARGET zr_vm_cli_executable)
             COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_native_lambda_loops.cmake")
     set_tests_properties(native_lambda_loops PROPERTIES TIMEOUT 60)
+    add_test(NAME runnable_tour COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_tour.cmake")
+    set_tests_properties(runnable_tour PROPERTIES FIXTURES_SETUP zr_script_onboarding TIMEOUT 250)
     add_test(NAME cli_script_entry COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_script_entry.cmake")
     set_tests_properties(cli_script_entry PROPERTIES FIXTURES_SETUP zr_script_onboarding)
