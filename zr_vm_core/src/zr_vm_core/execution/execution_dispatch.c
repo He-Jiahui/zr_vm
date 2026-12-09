@@ -2515,6 +2515,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     if (!ZrCore_GcDomain_MutatorEnter(state)) {
         return;
     }
+    if (state->sourceTaskPending && state->sourceTaskFrame == callInfo) {
+        ZrCore_Value_AssignMaterializedStackValue(state, &ret, &(state->stackBase.valuePointer + 1)->value);
+    }
     execution_admission_suspend(state->executionAdmission);
     admission.previous = state->executionAdmission;
     admission.budget = state->executionBudget;
@@ -6447,6 +6450,7 @@ LZrFastInstruction_SET_CLOSURE:
                     ZrCore_Debug_RunError(state, "Invalid async suspension point");
                 }
                 if (pending) {
+                    ZrCore_Value_AssignMaterializedStackValue(state, &(state->stackBase.valuePointer + 1)->value, &ret);
                     state->sourceTaskPending = ZR_TRUE;
                     goto LZrExecutionDone;
                 }

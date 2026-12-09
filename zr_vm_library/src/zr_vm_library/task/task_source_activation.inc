@@ -48,7 +48,8 @@ static void source_task_remove(SZrState *state, ZrSourceTask *task) {
 static void source_task_execute(SZrState *vm, TZrPtr data) {
     ZrSourceTask *task = data;
     if (!task->started) {
-        TZrStackValuePointer entry = vm->stackBase.valuePointer + 1;
+        /* Slot one is the traced expression register when the poll is suspended. */
+        TZrStackValuePointer entry = vm->stackBase.valuePointer + 2;
         const SZrTypeValue *closure = task_runtime_get_field_value(vm, task->task, kTaskCallableField);
         if (!closure) ZrCore_Debug_RunError(vm, "Missing async body");
         ZrCore_Stack_CopyValue(vm, entry, closure);
@@ -120,7 +121,7 @@ static TZrBool source_task_drive(SZrState *caller, SZrObject *scheduler, ZrSourc
         task_runtime_set_value_field(caller, task->task, kTaskErrorField, &vm->currentException);
         task_runtime_set_int_field(caller, task->task, kTaskStatusField, ZR_VM_TASK_STATUS_FAULTED);
     } else {
-        task_runtime_set_value_field(caller, task->task, kTaskResultField, &(vm->stackBase.valuePointer + 1)->value);
+        task_runtime_set_value_field(caller, task->task, kTaskResultField, &(vm->stackBase.valuePointer + 2)->value);
         task_runtime_set_int_field(caller, task->task, kTaskStatusField, ZR_VM_TASK_STATUS_COMPLETED);
     }
     task_runtime_set_null_field(caller, task->task, kTaskCallableField);
@@ -139,8 +140,7 @@ static TZrBool source_task_resume_queued(SZrState *state, SZrObject *scheduler, 
     return !found || source_task_drive(state, scheduler, found);
 }
 
-static TZrBool source_task_start(SZrState *state, const SZrTypeValue *body, SZrTypeValue *result) {
-    if (body->type != ZR_VALUE_TYPE_CLOSURE && body->type != ZR_VALUE_TYPE_FUNCTION) return ZR_FALSE;
+static TZrBool source_task_start_pinned(SZrState *state, const SZrTypeValue *body, SZrTypeValue *result) {
     SZrObject *scheduler = task_runtime_ensure_current_scheduler(state);
     if (!scheduler || !task_runtime_create_task_handle(state, scheduler, body, result)) return ZR_FALSE;
     ZrSourceTask *task = calloc(1, sizeof(*task));
@@ -155,4 +155,27 @@ static TZrBool source_task_start(SZrState *state, const SZrTypeValue *body, SZrT
     state->global->sourceTasks = task;
     ZrCore_GcDomain_MutationEnd(state, ZR_TRUE);
     return source_task_drive(state, scheduler, task);
+}
+
+typedef struct ZrSourceTaskStartRequest {
+    SZrTypeValue body;
+    SZrTypeValue *result;
+    TZrBool success;
+} ZrSourceTaskStartRequest;
+
+static void source_task_start_body(SZrState *state, TZrPtr data) {
+    ZrSourceTaskStartRequest *r = data;
+    r->success = source_task_start_pinned(state, &r->body, r->result);
+}
+
+static TZrBool source_task_start(SZrState *state, const SZrTypeValue *body, SZrTypeValue *result) {
+    if (body->isNative || !body->value.object ||
+        (body->type != ZR_VALUE_TYPE_CLOSURE && body->type != ZR_VALUE_TYPE_FUNCTION)) return ZR_FALSE;
+    ZrSourceTaskStartRequest r = {*body, result, ZR_FALSE};
+    SZrGcNativeCallPin pin;
+    if (!ZrCore_Gc_NativeCallPinValue(state, &r.body, &pin)) return ZR_FALSE;
+    EZrThreadStatus status = ZrCore_Exception_TryRun(state, source_task_start_body, &r);
+    ZrCore_Gc_NativeCallUnpin(state->global, &pin);
+    if (status != ZR_THREAD_STATUS_FINE) ZrCore_Exception_Throw(state, status);
+    return r.success;
 }
