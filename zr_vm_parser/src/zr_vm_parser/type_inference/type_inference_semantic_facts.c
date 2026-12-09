@@ -6,6 +6,7 @@
 
 #include "type_inference_constant_eval.h"
 #include "type_inference_numeric_range.h"
+#include "zr_vm_core/string.h"
 #include "zr_vm_parser/semantic_facts.h"
 #include "zr_vm_parser/type_inference.h"
 
@@ -287,6 +288,31 @@ static void type_inference_record_expression_payload(SZrCompilerState *cs,
     }
 }
 
+/* Do not infer uncertainty from the generic object carrier alone. Computed
+ * indexing has its own binding, and a named key declared on the receiver
+ * literal is a known member even if its value has no nominal type. */
+static TZrBool type_inference_is_dynamic_result(const SZrAstNode *node) {
+    if (node->type == ZR_AST_FUNCTION_CALL) return ZR_TRUE;
+    if (node->type != ZR_AST_PRIMARY_EXPRESSION) return ZR_FALSE;
+    const SZrPrimaryExpression *primary = &node->data.primaryExpression;
+    if (!primary->members || !primary->members->count) return ZR_FALSE;
+    SZrAstNode *last = primary->members->nodes[primary->members->count - 1];
+    if (!last) return ZR_FALSE;
+    if (last->type == ZR_AST_FUNCTION_CALL) return ZR_TRUE;
+    if (last->type != ZR_AST_MEMBER_EXPRESSION || last->data.memberExpression.computed) return ZR_FALSE;
+    if (primary->members->count == 1 && primary->property && primary->property->type == ZR_AST_OBJECT_LITERAL) {
+        SZrAstNodeArray *keys = primary->property->data.objectLiteral.properties;
+        SZrString *name = type_inference_identifier_name(last->data.memberExpression.property);
+        for (TZrSize index = 0; name && keys && index < keys->count; ++index) {
+            SZrAstNode *entry = keys->nodes[index];
+            if (!entry || entry->type != ZR_AST_KEY_VALUE_PAIR || entry->data.keyValuePair.keyIsComputed) continue;
+            SZrString *key = type_inference_identifier_name(entry->data.keyValuePair.key);
+            if (key && ZrCore_String_Equal(name, key)) return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 void type_inference_record_expression_fact(SZrCompilerState *cs,
                                            SZrAstNode *node,
                                            const SZrInferredType *type) {
@@ -300,7 +326,10 @@ void type_inference_record_expression_fact(SZrCompilerState *cs,
     fact.node = node;
     fact.range = node->location;
     fact.kind = type_inference_expression_fact_kind(node);
-    fact.exactness = ZR_SEMANTIC_FACT_EXACT;
+    /* A dynamic call/member with only the generic object fallback has no resolved nominal result. */
+    fact.exactness = type_inference_is_dynamic_result(node) &&
+                     type->baseType == ZR_VALUE_TYPE_OBJECT && !type->typeName && !type->nominalDefinitionToken
+                     ? ZR_SEMANTIC_FACT_APPROXIMATE : ZR_SEMANTIC_FACT_EXACT;
     fact.valueKind = type_inference_semantic_value_kind(type->baseType);
     ZrParser_InferredType_Copy(cs->state, &fact.inferredType, type);
     type_inference_record_expression_constant(node, type, &fact);

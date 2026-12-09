@@ -836,50 +836,7 @@ TZrBool ZrNetwork_TokenMatches(const TZrChar *expected, const TZrChar *actual) {
     return diff == 0 ? ZR_TRUE : ZR_FALSE;
 }
 
-/* Fill a fixed-size cryptographic token from the operating system RNG; never fall back to PRNG state. */
-static TZrBool network_fill_secure_random(TZrByte *buffer, TZrSize length) {
-    if (buffer == ZR_NULL || length == 0) {
-        return ZR_FALSE;
-    }
-#if defined(_WIN32)
-    {
-        typedef LONG(WINAPI *TZrBCryptGenRandom)(void *, unsigned char *, unsigned long, unsigned long);
-        HMODULE bcrypt = LoadLibraryW(L"bcrypt.dll");
-        TZrBCryptGenRandom generate = bcrypt != ZR_NULL
-                                          ? (TZrBCryptGenRandom)(void *)GetProcAddress(bcrypt, "BCryptGenRandom")
-                                          : ZR_NULL;
-        TZrBool success = generate != ZR_NULL &&
-                          generate(ZR_NULL, buffer, (unsigned long)length, 0x00000002L) >= 0
-                              ? ZR_TRUE
-                              : ZR_FALSE;
-        if (bcrypt != ZR_NULL) {
-            FreeLibrary(bcrypt);
-        }
-        return success;
-    }
-#else
-    {
-        int descriptor = open("/dev/urandom", O_RDONLY);
-        TZrSize offset = 0;
-        if (descriptor < 0) {
-            return ZR_FALSE;
-        }
-        while (offset < length) {
-            ssize_t count = read(descriptor, buffer + offset, length - offset);
-            if (count > 0) {
-                offset += (TZrSize)count;
-            } else if (count < 0 && errno == EINTR) {
-                continue;
-            } else {
-                close(descriptor);
-                return ZR_FALSE;
-            }
-        }
-        close(descriptor);
-        return ZR_TRUE;
-    }
-#endif
-}
+#include "zr_vm_common/zr_os_random.h"
 
 TZrBool ZrNetwork_GenerateDebugToken(TZrChar *buffer, TZrSize bufferSize) {
     static const TZrChar hex[] = "0123456789abcdef";
@@ -890,7 +847,7 @@ TZrBool ZrNetwork_GenerateDebugToken(TZrChar *buffer, TZrSize bufferSize) {
         return ZR_FALSE;
     }
     buffer[0] = '\0';
-    if (!network_fill_secure_random(bytes, sizeof(bytes))) {
+    if (!zr_os_random(bytes, sizeof(bytes))) {
         memset(bytes, 0, sizeof(bytes));
         return ZR_FALSE;
     }

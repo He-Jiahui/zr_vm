@@ -11,7 +11,7 @@ static TZrBool compiler_test_string_equals(
     if (value == ZR_NULL || literal == ZR_NULL) {
         return ZR_FALSE;
     }
-    native = ZrCore_String_GetNativeStringShort((SZrString *)value);
+    native = ZrCore_String_GetNativeString(value);
     return native != ZR_NULL && strcmp(native, literal) == 0
            ? ZR_TRUE
            : ZR_FALSE;
@@ -236,7 +236,7 @@ static TZrBool compiler_test_value_to_constant(
         constant->kind = ZR_PARSER_TEST_CONSTANT_STRING;
         constant->value.stringValue = compiler_test_duplicate_text(
                 cs,
-                ZrCore_String_GetNativeStringShort(
+                ZrCore_String_GetNativeString(
                         ZR_CAST_STRING(cs->state, value->value.object)));
         if (constant->value.stringValue == ZR_NULL) {
             ZrParser_Compiler_Error(
@@ -402,7 +402,7 @@ static TZrBool compiler_test_bind_skip_reason(
         return ZR_FALSE;
     }
     stringValue = ZR_CAST_STRING(cs->state, value.value.object);
-    native = ZrCore_String_GetNativeStringShort(stringValue);
+    native = ZrCore_String_GetNativeString(stringValue);
     if (native == ZR_NULL || native[0] == '\0') {
         ZrParser_Compiler_Error(
                 cs,
@@ -662,9 +662,9 @@ TZrBool compiler_test_bind_function(
     entry.moduleId = compiler_test_duplicate_text(
             cs,
             cs->currentModuleKey != ZR_NULL
-                    ? ZrCore_String_GetNativeStringShort(cs->currentModuleKey)
+                    ? ZrCore_String_GetNativeString(cs->currentModuleKey)
                     : "main");
-    functionName = ZrCore_String_GetNativeStringShort(declaration->name->name);
+    functionName = ZrCore_String_GetNativeString(declaration->name->name);
     entry.qualifiedName = compiler_test_build_qualified_name(
             cs, entry.moduleId, functionName);
     if (entry.moduleId == ZR_NULL || entry.qualifiedName == ZR_NULL) {

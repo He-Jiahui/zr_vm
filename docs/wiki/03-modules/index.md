@@ -39,6 +39,7 @@ descriptor/hint 的接口记法，不等同于用户函数声明的语法。ZR �
 | `zr.system` | [system](system.md) | Runtime | 控制台、文件、环境、进程、VM、GC、异常 |
 | `zr.container` | [container](container.md) | Runtime | Array/Map/Set/LinkedList、Span、Pool |
 | `zr.math` | [math](math.md) | Runtime | 标量、向量、矩阵、复数、四元数、Tensor |
+| `zr.clock` / `zr.random` / `zr.encoding` / `zr.json` | [数据模块](data-providers.md) | Runtime | 时钟、随机字节、字符编码和 JSON 文本 |
 | `zr.network` | [network](network.md) | Runtime | TCP/UDP 根模块和句柄对象 |
 | `zr.task` / `zr.thread` | [task-thread](task-thread.md) | Runtime | Job、Task、Scheduler、worker/isolate |
 | `zr.iteration` | [iteration](iteration.md) | Runtime | Iterable/Enumerator/Iterator 协议 |

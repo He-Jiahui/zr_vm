@@ -84,7 +84,15 @@ typedef struct SZrCompilerAttributeSchemaBinding {
 
 struct SZrCompilerSemanticFinallyPlan;
 
+typedef struct SZrPrototypeLookupKey {
+    TZrSize length;
+    TZrChar shortName[48];
+    TZrChar *longName;
+} SZrPrototypeLookupKey;
+
 typedef struct SZrCompilerState {
+    TZrSize prototypeLookupDepth;
+    SZrPrototypeLookupKey prototypeLookupPath[ZR_PARSER_RECURSIVE_MEMBER_LOOKUP_MAX_DEPTH];
     SZrState *state;                    // VM 状态
     SZrFunction *currentFunction;       // 当前编译的函数
     SZrAstNode *currentAst;             // 当前编译的 AST 节点

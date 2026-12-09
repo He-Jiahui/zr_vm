@@ -2238,6 +2238,12 @@ static ZR_FORCE_INLINE TZrBool execution_member_try_dispatch_same_prototype_inst
     return ZR_TRUE;
 }
 
+static inline TZrInt64 execution_integral_operand(const SZrTypeValue *v) {
+    if (ZR_VALUE_IS_TYPE_BOOL(v->type)) return v->value.nativeObject.nativeBool ? 1 : 0;
+    if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(v->type)) return ZrCore_Integer_FromBits(v->value.nativeObject.nativeUInt64);
+    return v->value.nativeObject.nativeInt64;
+}
+
 TZrBool execution_raise_vm_runtime_error(SZrState *state,
                                                 SZrCallInfo **ioCallInfo,
                                                 const TZrChar *format,
@@ -5043,13 +5049,20 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                 materializedSource__);                                  \
         }                                                                                                              \
     } while (0)
+/* Run the check at the instruction boundary, before overwriting an aliased destination. */
+#define CHECK_ADD(L, R, OUT) do { if (ZR_UNLIKELY(!ZrCore_Integer_TryAdd((L), (R), (OUT)))) { \
+    SAVE_STATE(state, callInfo); ZrCore_Debug_RunError(state, "signed integer addition overflow"); } } while (0)
+#define CHECK_SUB(L, R, OUT) do { if (ZR_UNLIKELY(!ZrCore_Integer_TrySubtract((L), (R), (OUT)))) { \
+    SAVE_STATE(state, callInfo); ZrCore_Debug_RunError(state, "signed integer subtraction overflow"); } } while (0)
 #define EXECUTE_ADD_INT_BODY()                                                                                         \
     do {                                                                                                               \
         opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
         opB = FRAME_VALUE_SLOT(B1(instruction));                                                                       \
         if (ZR_VALUE_IS_TYPE_INT(opA->type) && ZR_VALUE_IS_TYPE_INT(opB->type)) {                                     \
             if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type)) {                                                              \
-                EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64), opA->type);                                                                \
+                TZrInt64 checkedResult__; \
+                CHECK_ADD(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &checkedResult__); \
+                EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                                                                \
             } else {                                                                                                   \
                 ALGORITHM_2(nativeUInt64, +, opA->type);                                                               \
             }                                                                                                          \
@@ -5065,9 +5078,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *rightValue__ = FRAME_VALUE_SLOT(B1(instruction));                                          \
         if (ZR_VALUE_IS_TYPE_INT(leftValue__->type) && ZR_VALUE_IS_TYPE_INT(rightValue__->type)) {                    \
             if (ZR_VALUE_IS_TYPE_SIGNED_INT(leftValue__->type)) {                                                      \
+                TZrInt64 checkedResult__; \
+                CHECK_ADD(leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64, &checkedResult__); \
                 EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                    \
                                                 nativeInt64,                                                           \
-                                                ZrCore_Integer_Add(state, leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64),                 \
+                                                checkedResult__,                 \
                                                 leftValue__->type);                                                   \
             } else {                                                                                                   \
                 EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                    \
@@ -5089,7 +5104,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_INT(constOpB->type));                                             \
         if (ZR_VALUE_IS_TYPE_INT(opA->type)) {                                                                         \
             if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type)) {                                                              \
-                EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);               \
+                TZrInt64 checkedResult__; \
+                CHECK_ADD(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+                EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);               \
             } else {                                                                                                   \
                 ALGORITHM_CONST_2(nativeUInt64, +, opA->type, constOpB->value.nativeObject.nativeUInt64);             \
             }                                                                                                          \
@@ -5106,9 +5123,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_INT(constOpB->type));                                             \
         if (ZR_VALUE_IS_TYPE_INT(leftValue__->type)) {                                                                 \
             if (ZR_VALUE_IS_TYPE_SIGNED_INT(leftValue__->type)) {                                                      \
+                TZrInt64 checkedResult__; \
+                CHECK_ADD(leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
                 EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                    \
                                                 nativeInt64,                                                           \
-                                                ZrCore_Integer_Add(state, leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64),                     \
+                                                checkedResult__,                     \
                                                 leftValue__->type);                                                   \
             } else {                                                                                                   \
                 EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                    \
@@ -5128,7 +5147,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
         opB = FRAME_VALUE_SLOT(B1(instruction));                                                                           \
         if (ZR_VALUE_IS_TYPE_INT(opA->type) && ZR_VALUE_IS_TYPE_INT(opB->type)) {                                     \
-            EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Subtract(state, opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64), opA->type);                                                                    \
+            TZrInt64 checkedResult__; \
+            CHECK_SUB(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &checkedResult__); \
+            EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                                                                    \
         } else {                                                                                                       \
             execution_try_binary_numeric_float_fallback_or_raise(                                                      \
                     state, ZR_EXEC_NUMERIC_FALLBACK_SUB, destination, opA, opB, "SUB_INT");                           \
@@ -5140,9 +5161,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *leftValue__ = FRAME_VALUE_SLOT(A1(instruction));                                               \
         const SZrTypeValue *rightValue__ = FRAME_VALUE_SLOT(B1(instruction));                                              \
         if (ZR_VALUE_IS_TYPE_INT(leftValue__->type) && ZR_VALUE_IS_TYPE_INT(rightValue__->type)) {                    \
+            TZrInt64 checkedResult__; \
+            CHECK_SUB(leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64, &checkedResult__); \
             EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                        \
                                             nativeInt64,                                                               \
-                                            ZrCore_Integer_Subtract(state, leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64),                     \
+                                            checkedResult__,                     \
                                             leftValue__->type);                                                       \
         } else {                                                                                                       \
             destination = plainDestination__;                                                                          \
@@ -5156,7 +5179,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_INT(constOpB->type));                                             \
         if (ZR_VALUE_IS_TYPE_INT(opA->type)) {                                                                         \
-            EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Subtract(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                   \
+            TZrInt64 checkedResult__; \
+            CHECK_SUB(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+            EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                   \
         } else {                                                                                                       \
             execution_try_binary_numeric_float_fallback_or_raise(                                                      \
                     state, ZR_EXEC_NUMERIC_FALLBACK_SUB, destination, opA, constOpB, "SUB_INT_CONST");                \
@@ -5169,9 +5194,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *leftValue__ = FRAME_VALUE_SLOT(A1(instruction));                                               \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_INT(constOpB->type));                                             \
         if (ZR_VALUE_IS_TYPE_INT(leftValue__->type)) {                                                                 \
+            TZrInt64 checkedResult__; \
+            CHECK_SUB(leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
             EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                        \
                                             nativeInt64,                                                               \
-                                            ZrCore_Integer_Subtract(state, leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64),                         \
+                                            checkedResult__,                         \
                                             leftValue__->type);                                                       \
         } else {                                                                                                       \
             destination = plainDestination__;                                                                          \
@@ -5184,7 +5211,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         opA = SIGNED_FRAME_VALUE_SLOT(A1(instruction));                                                                \
         opB = SIGNED_FRAME_VALUE_SLOT(B1(instruction));                                                                \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, OP(state, opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64), opA->type);                                                                       \
+        TZrInt64 checkedResult__; \
+        OP(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                                                                       \
     } while (0)
 #define EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(OP)                                                                \
     do {                                                                                                               \
@@ -5192,9 +5221,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *leftValue__ = SIGNED_FRAME_VALUE_SLOT(A1(instruction));                                    \
         const SZrTypeValue *rightValue__ = SIGNED_FRAME_VALUE_SLOT(B1(instruction));                                   \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(leftValue__->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(rightValue__->type)); \
+        TZrInt64 checkedResult__; \
+        OP(leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64, &checkedResult__); \
         EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                            \
                                         nativeInt64,                                                                   \
-                                        OP(state, leftValue__->value.nativeObject.nativeInt64, rightValue__->value.nativeObject.nativeInt64),                          \
+                                        checkedResult__,                          \
                                         leftValue__->type);                                                            \
     } while (0)
 #define EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(OP)                                                                     \
@@ -5202,7 +5233,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *constOpB = CONST(B1(instruction));                                                         \
         opA = SIGNED_FRAME_VALUE_SLOT(A1(instruction));                                                                \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, OP(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                      \
+        TZrInt64 checkedResult__; \
+        OP(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                      \
     } while (0)
 #define EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(OP)                                                          \
     do {                                                                                                               \
@@ -5210,9 +5243,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         const SZrTypeValue *constOpB = CONST(B1(instruction));                                                         \
         const SZrTypeValue *leftValue__ = SIGNED_FRAME_VALUE_SLOT(A1(instruction));                                    \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(leftValue__->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
+        TZrInt64 checkedResult__; \
+        OP(leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
         EXECUTION_STORE_PLAIN_DIRECT_TO(plainDestination__,                                                            \
                                         nativeInt64,                                                                   \
-                                        OP(state, leftValue__->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64),                              \
+                                        checkedResult__,                              \
                                         leftValue__->type);                                                            \
     } while (0)
 #define EXECUTE_TYPED_NEG_SIGNED_BODY()                                                                                \
@@ -5299,7 +5334,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         EXECUTE_MATERIALIZE_CONSTANT_SLOT(constantIndex__, instruction.instruction.operand.operand0[1]);               \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[0]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                       \
+        TZrInt64 checkedResult__; \
+        CHECK_ADD(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                       \
     } while (0)
 #define EXECUTE_ADD_SIGNED_LOAD_STACK_CONST_BODY()                                                                     \
     do {                                                                                                               \
@@ -5309,14 +5346,18 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                        instruction.instruction.operand.operand0[1]);                                   \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[1]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                       \
+        TZrInt64 checkedResult__; \
+        CHECK_ADD(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                       \
     } while (0)
 #define EXECUTE_ADD_SIGNED_LOAD_STACK_BODY()                                                                           \
     do {                                                                                                               \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[0]);                                     \
         opB = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[1]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64), opA->type);                                                                        \
+        TZrInt64 checkedResult__; \
+        CHECK_ADD(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                                                                        \
     } while (0)
 #define EXECUTE_ADD_SIGNED_MOD_CONST_BODY()                                                                            \
     do {                                                                                                               \
@@ -5331,9 +5372,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             SAVE_STATE(state, callInfo);                                                                               \
             ZrCore_Debug_RunError(state, "modulo by zero");                                                           \
         }                                                                                                              \
+        TZrInt64 checkedResult__; \
+        CHECK_ADD(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &checkedResult__); \
         EXECUTION_STORE_PLAIN_REUSE(                                                                                   \
                 nativeInt64,                                                                                           \
-                ZrCore_Integer_Modulo(state, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64), divisor__),               \
+                ZrCore_Integer_Modulo(state, checkedResult__, divisor__),               \
                 ZR_VALUE_TYPE_INT64);                                                                                  \
     } while (0)
 #define EXECUTE_ADD_SIGNED_LOAD_STACK_LOAD_CONST_BODY()                                                                \
@@ -5345,7 +5388,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         EXECUTE_MATERIALIZE_CONSTANT_SLOT(constantIndex__, instruction.instruction.operand.operand0[2]);               \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[1]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Add(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                       \
+        TZrInt64 checkedResult__; \
+        CHECK_ADD(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                       \
     } while (0)
 #define EXECUTE_SUB_SIGNED_LOAD_CONST_BODY()                                                                           \
     do {                                                                                                               \
@@ -5354,7 +5399,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         EXECUTE_MATERIALIZE_CONSTANT_SLOT(constantIndex__, instruction.instruction.operand.operand0[1]);               \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[0]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Subtract(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                       \
+        TZrInt64 checkedResult__; \
+        CHECK_SUB(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                       \
     } while (0)
 #define EXECUTE_SUB_SIGNED_LOAD_STACK_CONST_BODY()                                                                     \
     do {                                                                                                               \
@@ -5364,7 +5411,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                        instruction.instruction.operand.operand0[1]);                                   \
         opA = SIGNED_FRAME_VALUE_SLOT(instruction.instruction.operand.operand0[1]);                                     \
         EXECUTION_REQUIRE_OPERANDS(ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(constOpB->type)); \
-        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, ZrCore_Integer_Subtract(state, opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64), opA->type);                       \
+        TZrInt64 checkedResult__; \
+        CHECK_SUB(opA->value.nativeObject.nativeInt64, constOpB->value.nativeObject.nativeInt64, &checkedResult__); \
+        EXECUTION_STORE_PLAIN_REUSE(nativeInt64, checkedResult__, opA->type);                       \
     } while (0)
 #define EXECUTE_TYPED_UNSIGNED_BINARY_BODY(OP)                                                                         \
     do {                                                                                                               \
@@ -6108,6 +6157,19 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         }                                                                                                              \
     } while (0)
 
+/* Keep a script exception raised by the overload. Only a failed dispatch with
+ * no pending exception becomes TypeError. */
+#define OPERATOR_FAILED(OP) do { \
+    SAVE_STATE(state, callInfo); \
+    execution_clear_pending_control(state); \
+    if (!state->hasCurrentException && \
+        !ZrCore_Exception_RaiseNamedRuntimeError(state, "TypeError", "unsupported operator " OP, callInfo)) { \
+        ZrCore_Debug_RunError(state, "unsupported operator " OP); \
+    } \
+    if (execution_unwind_exception_to_handler(state, &callInfo)) goto LZrReturning; \
+    ZrCore_Exception_Throw(state, state->currentExceptionStatus); \
+} while (0)
+
 #define REQUIRE_DYNAMIC_CALLABLE(VALUE)                                                                               \
     do {                                                                                                              \
         SZrTypeValue *dynCallErrorValue__ = (VALUE);                                                                    \
@@ -6792,7 +6854,13 @@ LZrFastInstruction_ADD: {
 
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                if (execution_try_builtin_add_exact_numeric_fast(state, destination, opA, opB)) {
+                if ((ZR_VALUE_IS_TYPE_INT(opA->type) || ZR_VALUE_IS_TYPE_BOOL(opA->type)) &&
+                    (ZR_VALUE_IS_TYPE_INT(opB->type) || ZR_VALUE_IS_TYPE_BOOL(opB->type)) &&
+                    !(ZR_VALUE_IS_TYPE_UNSIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_UNSIGNED_INT(opB->type))) {
+                    TZrInt64 sum;
+                    CHECK_ADD(execution_integral_operand(opA), execution_integral_operand(opB), &sum);
+                    ZrCore_Value_InitAsInt(state, destination, sum);
+                } else if (execution_try_builtin_add_exact_numeric_fast(state, destination, opA, opB)) {
                     // 精确数值对直接命中内联 fast path。
                 } else {
                     builtinNeedsTemporaryResult = execution_builtin_add_requires_temporary_result(opA, opB);
@@ -6806,7 +6874,7 @@ LZrFastInstruction_ADD: {
                                         A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
                                         ZR_META_ADD, E(instruction), &ret);
                                 RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                                if (!succeeded) ZrCore_Value_ResetAsNull(destination);
+                                if (!succeeded) OPERATOR_FAILED("+");
                             });
                         }
                     } else {
@@ -6823,7 +6891,7 @@ LZrFastInstruction_ADD: {
                                         A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
                                         ZR_META_ADD, E(instruction), &ret);
                                 RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                                if (!succeeded) ZrCore_Value_ResetAsNull(destination);
+                                if (!succeeded) OPERATOR_FAILED("+");
                             });
                         }
                     }
@@ -6875,43 +6943,43 @@ LZrFastInstruction_ADD_INT_CONST_PLAIN_DEST: {
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_ADD_SIGNED: {
                 FAST_PREPARE_SIGNED_DESTINATION();
-                EXECUTE_TYPED_SIGNED_BINARY_BODY(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY(CHECK_ADD);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(ADD_SIGNED) {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY(CHECK_ADD);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_ADD_SIGNED_PLAIN_DEST: {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(CHECK_ADD);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(ADD_SIGNED_PLAIN_DEST) {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(CHECK_ADD);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_ADD_SIGNED_CONST: {
                 FAST_PREPARE_SIGNED_DESTINATION();
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(CHECK_ADD);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(ADD_SIGNED_CONST) {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(CHECK_ADD);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_ADD_SIGNED_CONST_PLAIN_DEST: {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(CHECK_ADD);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(ADD_SIGNED_CONST_PLAIN_DEST) {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Add);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(CHECK_ADD);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
@@ -7066,7 +7134,11 @@ LZrFastInstruction_ADD_STRING:
             ZR_INSTRUCTION_LABEL(SUB) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                if (!execution_try_builtin_sub(state, destination, opA, opB)) {
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 difference;
+                    CHECK_SUB(opA->value.nativeObject.nativeInt64, opB->value.nativeObject.nativeInt64, &difference);
+                    ZrCore_Value_InitAsInt(state, destination, difference);
+                } else if (!execution_try_builtin_sub(state, destination, opA, opB)) {
                     PROTECT_E(state, callInfo, {
                         TZrBool succeeded = execution_invoke_frame_operator(
                                 state, callInfo, currentFunction, base,
@@ -7074,7 +7146,7 @@ LZrFastInstruction_ADD_STRING:
                                 ZR_META_SUB, E(instruction), &ret);
                         RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
                         if (!succeeded) {
-                            ZrCore_Value_ResetAsNull(destination);
+                            OPERATOR_FAILED("-");
                         }
                     });
                 }
@@ -7125,43 +7197,43 @@ LZrFastInstruction_SUB_INT_CONST_PLAIN_DEST: {
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_SUB_SIGNED: {
                 FAST_PREPARE_SIGNED_DESTINATION();
-                EXECUTE_TYPED_SIGNED_BINARY_BODY(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY(CHECK_SUB);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(SUB_SIGNED) {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY(CHECK_SUB);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_SUB_SIGNED_PLAIN_DEST: {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(CHECK_SUB);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(SUB_SIGNED_PLAIN_DEST) {
-                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_BINARY_BODY_PLAIN_DEST(CHECK_SUB);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_SUB_SIGNED_CONST: {
                 FAST_PREPARE_SIGNED_DESTINATION();
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(CHECK_SUB);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(SUB_SIGNED_CONST) {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY(CHECK_SUB);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_SUB_SIGNED_CONST_PLAIN_DEST: {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(CHECK_SUB);
             }
             DONE_FAST(1);
 #endif
             ZR_INSTRUCTION_LABEL(SUB_SIGNED_CONST_PLAIN_DEST) {
-                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(ZrCore_Integer_Subtract);
+                EXECUTE_TYPED_SIGNED_CONST_BINARY_BODY_PLAIN_DEST(CHECK_SUB);
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
@@ -7267,7 +7339,7 @@ LZrFastInstruction_MUL: {
                                 ZR_META_MUL, E(instruction), &ret);
                         RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
                         if (!succeeded) {
-                            ZrCore_Value_ResetAsNull(destination);
+                            OPERATOR_FAILED("*");
                         }
                     });
                 }
@@ -7488,7 +7560,7 @@ LZrFastInstruction_NEG_FLOAT: {
                                 ZR_META_NEG, E(instruction), &ret);
                         RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
                         if (!succeeded) {
-                            ZrCore_Value_ResetAsNull(destination);
+                            OPERATOR_FAILED("-");
                         }
                     });
                 }
@@ -7497,39 +7569,19 @@ LZrFastInstruction_NEG_FLOAT: {
             ZR_INSTRUCTION_LABEL(DIV) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                if (!execution_try_builtin_div(state, destination, opA, opB)) {
-                    SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_DIV);
-                    if (meta != ZR_NULL && meta->function != ZR_NULL) {
-                    // 调用元方法
-                        TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
-                        SZrCallInfo *savedCallInfo = state->callInfoList;
-                    PROTECT_E(state, callInfo, {
-                        TZrStackValuePointer metaBase = ZR_NULL;
-                        TZrStackValuePointer restoredStackTop = savedStackTop;
-                        TZrBool metaCallSucceeded = execution_invoke_meta_call(state,
-                                                                              savedCallInfo,
-                                                                              savedStackTop,
-                                                                              savedStackTop,
-                                                                              meta,
-                                                                              opA,
-                                                                              opB,
-                                                                              ZR_META_CALL_MAX_ARGUMENTS,
-                                                                              &metaBase,
-                                                                              &restoredStackTop);
-                        RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                        if (metaCallSucceeded) {
-                            SZrTypeValue *returnValue = ZrCore_Stack_GetValue(metaBase);
-                            ZrCore_Value_Copy(state, destination, returnValue);
-                        } else {
-                            ZrCore_Value_ResetAsNull(destination);
-                        }
-                        state->stackTop.valuePointer = restoredStackTop;
-                        state->callInfoList = savedCallInfo;
-                        });
-                    } else {
-                    // 无元方法，返回 null
-                        ZrCore_Value_ResetAsNull(destination);
+                const char *fault;
+                if (execution_try_builtin_div(state, destination, opA, opB, &fault)) {
+                    if (fault != NULL) {
+                        SAVE_STATE(state, callInfo);
+                        ZrCore_Debug_RunError(state, "%s", fault);
                     }
+                } else {
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_DIV, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("/");
+                    });
                 }
             }
             DONE(1);
@@ -7684,38 +7736,12 @@ LZrFastInstruction_MOD: {
                                 state, ZR_EXEC_NUMERIC_FALLBACK_MOD, destination, opA, opB, "MOD");
                     }
                 } else {
-                    SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_MOD);
-                    if (meta != ZR_NULL && meta->function != ZR_NULL) {
-                    // 调用元方法
-                        TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
-                        SZrCallInfo *savedCallInfo = state->callInfoList;
-                        PROTECT_E(state, callInfo, {
-                            TZrStackValuePointer metaBase = ZR_NULL;
-                            TZrStackValuePointer restoredStackTop = savedStackTop;
-                            TZrBool metaCallSucceeded = execution_invoke_meta_call(state,
-                                                                                  savedCallInfo,
-                                                                                  savedStackTop,
-                                                                                  savedStackTop,
-                                                                                  meta,
-                                                                                  opA,
-                                                                                  opB,
-                                                                                  ZR_META_CALL_MAX_ARGUMENTS,
-                                                                                  &metaBase,
-                                                                                  &restoredStackTop);
-                            RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                            if (metaCallSucceeded) {
-                                SZrTypeValue *returnValue = ZrCore_Stack_GetValue(metaBase);
-                                ZrCore_Value_Copy(state, destination, returnValue);
-                            } else {
-                                ZrCore_Value_ResetAsNull(destination);
-                            }
-                            state->stackTop.valuePointer = restoredStackTop;
-                            state->callInfoList = savedCallInfo;
-                        });
-                    } else {
-                        // 无元方法，返回 null
-                        ZrCore_Value_ResetAsNull(destination);
-                    }
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_MOD, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("%");
+                    });
                 }
             }
             DONE(1);
@@ -7835,37 +7861,17 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(POW) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_POW);
-                if (meta != ZR_NULL && meta->function != ZR_NULL) {
-                    // 调用元方法
-                    TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
-                    SZrCallInfo *savedCallInfo = state->callInfoList;
-                    PROTECT_E(state, callInfo, {
-                        TZrStackValuePointer metaBase = ZR_NULL;
-                        TZrStackValuePointer restoredStackTop = savedStackTop;
-                        TZrBool metaCallSucceeded = execution_invoke_meta_call(state,
-                                                                              savedCallInfo,
-                                                                              savedStackTop,
-                                                                              savedStackTop,
-                                                                              meta,
-                                                                              opA,
-                                                                              opB,
-                                                                              ZR_META_CALL_MAX_ARGUMENTS,
-                                                                              &metaBase,
-                                                                              &restoredStackTop);
-                        RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                        if (metaCallSucceeded) {
-                            SZrTypeValue *returnValue = ZrCore_Stack_GetValue(metaBase);
-                            ZrCore_Value_Copy(state, destination, returnValue);
-                        } else {
-                            ZrCore_Value_ResetAsNull(destination);
-                        }
-                        state->stackTop.valuePointer = restoredStackTop;
-                        state->callInfoList = savedCallInfo;
-                    });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    if (lhs == 0 && rhs <= 0) ZrCore_Debug_RunError(state, "power domain error");
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Math_IntPower(lhs, rhs));
                 } else {
-                    // 无元方法，返回 null
-                    ZrCore_Value_ResetAsNull(destination);
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_POW, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("**");
+                    });
                 }
             }
             DONE(1);
@@ -7916,37 +7922,16 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(SHIFT_LEFT) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_SHIFT_LEFT);
-                if (meta != ZR_NULL && meta->function != ZR_NULL) {
-                    // 调用元方法
-                    TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
-                    SZrCallInfo *savedCallInfo = state->callInfoList;
-                    PROTECT_E(state, callInfo, {
-                        TZrStackValuePointer metaBase = ZR_NULL;
-                        TZrStackValuePointer restoredStackTop = savedStackTop;
-                        TZrBool metaCallSucceeded = execution_invoke_meta_call(state,
-                                                                              savedCallInfo,
-                                                                              savedStackTop,
-                                                                              savedStackTop,
-                                                                              meta,
-                                                                              opA,
-                                                                              opB,
-                                                                              ZR_META_CALL_MAX_ARGUMENTS,
-                                                                              &metaBase,
-                                                                              &restoredStackTop);
-                        RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                        if (metaCallSucceeded) {
-                            SZrTypeValue *returnValue = ZrCore_Stack_GetValue(metaBase);
-                            ZrCore_Value_Copy(state, destination, returnValue);
-                        } else {
-                            ZrCore_Value_ResetAsNull(destination);
-                        }
-                        state->stackTop.valuePointer = restoredStackTop;
-                        state->callInfoList = savedCallInfo;
-                    });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Integer_ShiftLeft(lhs, (TZrUInt64)rhs));
                 } else {
-                    // 无元方法，返回 null
-                    ZrCore_Value_ResetAsNull(destination);
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_SHIFT_LEFT, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED("<<");
+                    });
                 }
             }
             DONE(1);
@@ -7960,37 +7945,16 @@ LZrFastInstruction_MOD_UNSIGNED_CONST_PLAIN_DEST: {
             ZR_INSTRUCTION_LABEL(SHIFT_RIGHT) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_SHIFT_RIGHT);
-                if (meta != ZR_NULL && meta->function != ZR_NULL) {
-                    // 调用元方法
-                    TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
-                    SZrCallInfo *savedCallInfo = state->callInfoList;
-                    PROTECT_E(state, callInfo, {
-                        TZrStackValuePointer metaBase = ZR_NULL;
-                        TZrStackValuePointer restoredStackTop = savedStackTop;
-                        TZrBool metaCallSucceeded = execution_invoke_meta_call(state,
-                                                                              savedCallInfo,
-                                                                              savedStackTop,
-                                                                              savedStackTop,
-                                                                              meta,
-                                                                              opA,
-                                                                              opB,
-                                                                              ZR_META_CALL_MAX_ARGUMENTS,
-                                                                              &metaBase,
-                                                                              &restoredStackTop);
-                        RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);
-                        if (metaCallSucceeded) {
-                            SZrTypeValue *returnValue = ZrCore_Stack_GetValue(metaBase);
-                            ZrCore_Value_Copy(state, destination, returnValue);
-                        } else {
-                            ZrCore_Value_ResetAsNull(destination);
-                        }
-                        state->stackTop.valuePointer = restoredStackTop;
-                        state->callInfoList = savedCallInfo;
-                    });
+                if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {
+                    TZrInt64 lhs = opA->value.nativeObject.nativeInt64, rhs = opB->value.nativeObject.nativeInt64;
+                    ZrCore_Value_InitAsInt(state, destination, ZrCore_Integer_ShiftRight(lhs, (TZrUInt64)rhs));
                 } else {
-                    // 无元方法，返回 null
-                    ZrCore_Value_ResetAsNull(destination);
+                    PROTECT_E(state, callInfo, {
+                        TZrBool succeeded = execution_invoke_frame_operator(state, callInfo, currentFunction, base,
+                                A1(instruction), B1(instruction), ZR_META_CALL_MAX_ARGUMENTS,
+                                ZR_META_SHIFT_RIGHT, E(instruction), &ret);
+                        if (!succeeded) OPERATOR_FAILED(">>");
+                    });
                 }
             }
             DONE(1);
@@ -10341,6 +10305,8 @@ LZrExecutionDone:
 #undef EXECUTION_CHECKED_DIV_RESULT
 #undef EXECUTION_CHECKED_DIV_STORE
 #undef EXECUTION_CHECKED_DIV_STORE_DIRECT
+#undef CHECK_ADD
+#undef CHECK_SUB
 #undef EXECUTE_DIV_SIGNED_BODY
 #undef EXECUTE_DIV_SIGNED_CONST_BODY
 #undef EXECUTE_DIV_SIGNED_CONST_BODY_PLAIN_DEST
@@ -10379,5 +10345,6 @@ LZrExecutionDone:
 #undef ZrCore_Value_Copy
 #undef ZrCore_Debug_RunError
 #undef EXECUTION_REQUIRE_OPERANDS
+#undef OPERATOR_FAILED
 #undef REQUIRE_DYNAMIC_CALLABLE
 }

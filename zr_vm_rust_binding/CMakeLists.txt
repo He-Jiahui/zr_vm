@@ -39,6 +39,7 @@ endif ()
 # Rust ABI 的项目编译/执行复用 CLI 原有管线；native callback 也进入相同模块目标，避免宿主行为分叉。
 set(zr_vm_rust_binding_cli_support_sources
         ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/project/project.c
+        ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/startup_probe.c
         ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/runtime.c
         ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_rust_binding/native.c
         ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_rust_binding/native_argument_view.c
