@@ -1,0 +1,6 @@
+{
+  "name": "tour_units",
+  "source": "src",
+  "binary": "bin",
+  "entry": "main"
+}

@@ -15,6 +15,9 @@ doc_type: language-guide
 ---
 # ZR 语言 Wiki
 
+**Feature status:** `current` means implemented; `experimental` requires explicit verification for the selected backend; `proposed` describes design only. Check the [status matrix](06-reference/status-matrix.md) before relying on a feature.
+
+
 ZR 是一门面向模块化应用、原生互操作与多后端执行的静态语言。它把日常代码保持在自动 GC 的易用模型中，同时提供值类型、引用、连续内存、确定性资源管理和 AOT 友好的类型布局，供性能敏感场景按需使用。
 
 这份 Wiki 介绍 ZR 的语言表层、类型与内存模型、模块系统和标准能力。它面向编写 `.zr` 源码的开发者；更精确的语法、诊断和实现状态请参阅文末链接的语言规范、设计文档与测试。

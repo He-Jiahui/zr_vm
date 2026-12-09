@@ -7460,7 +7460,8 @@ static void test_pow_generic(void) {
 
     TZrStackValuePointer base = state->callInfoList->functionBase.valuePointer;
     SZrTypeValue *result = ZrCore_Stack_GetValue(base + 3);
-    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_NULL(result->type));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result->type));
+    TEST_ASSERT_EQUAL_INT64(8, result->value.nativeObject.nativeInt64);
 
     ZrCore_Function_Free(state, function);
     destroy_test_state(state);
@@ -7525,7 +7526,8 @@ static void test_shift_left_generic(void) {
 
     TZrStackValuePointer base = state->callInfoList->functionBase.valuePointer;
     SZrTypeValue *result = ZrCore_Stack_GetValue(base + 3);
-    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_NULL(result->type));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result->type));
+    TEST_ASSERT_EQUAL_INT64(20, result->value.nativeObject.nativeInt64);
 
     ZrCore_Function_Free(state, function);
     destroy_test_state(state);
@@ -7558,7 +7560,8 @@ static void test_shift_right_generic(void) {
 
     TZrStackValuePointer base = state->callInfoList->functionBase.valuePointer;
     SZrTypeValue *result = ZrCore_Stack_GetValue(base + 3);
-    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_NULL(result->type));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result->type));
+    TEST_ASSERT_EQUAL_INT64(5, result->value.nativeObject.nativeInt64);
 
     ZrCore_Function_Free(state, function);
     destroy_test_state(state);

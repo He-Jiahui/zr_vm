@@ -167,6 +167,7 @@ ZR_LANGUAGE_SERVER_API SZrFilePosition ZrLanguageServer_Lsp_GetDocumentFilePosit
                                                                                       SZrString *uri,
                                                                                       SZrLspPosition position);
 /** 为当前文档内容投影文件位置，避免直接输出字节列。 */
+ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_TryPositionForDocument(SZrLspContext *context, SZrString *uri, SZrFilePosition position, SZrLspPosition *out);
 ZR_LANGUAGE_SERVER_API SZrLspPosition ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
     SZrLspContext *context,
     SZrString *uri,

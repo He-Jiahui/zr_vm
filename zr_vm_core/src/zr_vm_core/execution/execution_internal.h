@@ -936,7 +936,7 @@ TZrBool execution_try_builtin_sub(SZrState *state,
 TZrBool execution_try_builtin_div(SZrState *state,
                                   SZrTypeValue *outResult,
                                   const SZrTypeValue *opA,
-                                  const SZrTypeValue *opB);
+                                  const SZrTypeValue *opB, const char **fault);
 
 void execution_apply_binary_numeric_float_or_raise(SZrState *state,
                                                    EZrExecutionNumericFallbackOp operation,
