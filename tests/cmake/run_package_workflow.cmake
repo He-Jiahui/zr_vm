@@ -1,4 +1,6 @@
 set(root "${TEST_WORK_DIR}/cli-package-workflow")
+# Both runs must resolve the dependency from their actual source or installed tree.
+set(ENV{ZR_VM_NO_CACHE} 1)
 file(REMOVE_RECURSE "${root}")
 file(MAKE_DIRECTORY "${root}/app/src" "${root}/library/src")
 file(WRITE "${root}/app/app.zrp" [=[{"manifestVersion":2,"name":"app","version":"1.0.0","kind":"application","source":"src","binary":"bin","entry":"main","dependencies":{"@localmath":{"version":"1.0.0","path":"../library/math.zrp"}}}]=])
