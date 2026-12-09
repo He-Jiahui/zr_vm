@@ -73,7 +73,17 @@ static TZrBool source_task_poll_operand(SZrState *state, const SZrTypeValue *ope
         }
     }
     state->sourceTaskPending = ZR_FALSE;
-    return task_runtime_wait_for_task(state, task, result);
+    if (!ZrLibrary_TaskRuntime_AwaitProviderTask(state, owner, task, ZR_NULL)) return ZR_FALSE;
+    TZrInt64 status = task_runtime_get_int_field(state, task, kTaskStatusField, ZR_VM_TASK_STATUS_CREATED);
+    if (status == ZR_VM_TASK_STATUS_FAULTED) {
+        const SZrTypeValue *error = task_runtime_get_field_value(state, task, kTaskErrorField);
+        if (!error || !ZrCore_Exception_NormalizeThrownValue(state, error, state->callInfoList,
+                                                              ZR_THREAD_STATUS_EXCEPTION_ERROR))
+            ZrCore_Exception_NormalizeStatus(state, ZR_THREAD_STATUS_EXCEPTION_ERROR);
+        return ZR_FALSE;
+    }
+    if (status != ZR_VM_TASK_STATUS_COMPLETED) { *pending = ZR_TRUE; return ZR_TRUE; }
+    return task_runtime_copy_value_or_null(state, task_runtime_get_field_value(state, task, kTaskResultField), result);
 }
 
 static TZrBool source_task_drive(SZrState *caller, SZrObject *scheduler, ZrSourceTask *task) {
@@ -81,8 +91,9 @@ static TZrBool source_task_drive(SZrState *caller, SZrObject *scheduler, ZrSourc
     TZrBool pumping = task_runtime_get_bool_field(caller, scheduler, kTaskIsPumpingField, ZR_FALSE);
     if (!pumping) task_runtime_set_bool_field(caller, scheduler, kTaskIsPumpingField, ZR_TRUE);
     vm->executionBudget = caller->executionBudget;
-    EZrThreadStatus status = ZrCore_Exception_TryRun(vm, source_task_execute, task);
+    EZrThreadStatus status = ZrCore_GcDomain_RunChild(caller, vm, source_task_execute, task);
     vm->executionBudget = ZR_NULL;
+    scheduler = task_runtime_get_object_field(caller, task->task, kTaskSchedulerOwnerField);
     if (!pumping) task_runtime_set_bool_field(caller, scheduler, kTaskIsPumpingField, ZR_FALSE);
     if (status == ZR_THREAD_STATUS_FINE) status = vm->threadStatus;
     if (status == ZR_THREAD_STATUS_FINE && vm->sourceTaskPending) {
@@ -91,7 +102,9 @@ static TZrBool source_task_drive(SZrState *caller, SZrObject *scheduler, ZrSourc
         SZrObject *queue = task_runtime_scheduler_queue(caller, scheduler);
         if (queue && ZrLib_Array_PushValue(caller, queue, &value)) {
             task_runtime_set_int_field(caller, task->task, kTaskStatusField, ZR_VM_TASK_STATUS_SUSPENDED);
+            if (!ZrCore_GcDomain_SharedMutationBegin(caller)) return ZR_FALSE;
             task->queued = ZR_TRUE;
+            ZrCore_GcDomain_MutationEnd(caller, ZR_TRUE);
             return ZR_TRUE;
         }
         status = ZR_THREAD_STATUS_MEMORY_ERROR;

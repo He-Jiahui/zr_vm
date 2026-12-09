@@ -753,6 +753,34 @@ TZrUInt64 ZrCore_GcDomain_GetMutatorId(const SZrState *state) {
 }
 
 /* 原生绑定进入前同时检查执行预算和暂停边界；嵌套原生层必须使用相同安全点模式。 */
+EZrThreadStatus ZrCore_GcDomain_RunChild(SZrState *parent, SZrState *child,
+                                          FZrTryFunction run, TZrPtr data) {
+    if (!parent || !child || !run || child == parent || !parent->gcDomain ||
+        parent->gcDomain != child->gcDomain) return ZR_THREAD_STATUS_RUNTIME_ERROR;
+    SZrGcDomain *domain = parent->gcDomain;
+    ZrCore_GcDomain_Lock(domain);
+    SZrGcDomainMutatorRecord *record = gc_domain_wait_for_entry_boundary_locked(domain, parent,
+                                           gc_domain_find_mutator_locked(domain, parent));
+    if (!record || record->mutationDepth || record->nativeMode != ZR_GC_NATIVE_SAFEPOINT_MODE_GC_AWARE ||
+        (record->status != ZR_GC_DOMAIN_MUTATOR_STATUS_RUNNING &&
+         record->status != ZR_GC_DOMAIN_MUTATOR_STATUS_ATTACHED_INACTIVE)) {
+        ZrCore_GcDomain_Unlock(domain);
+        return ZR_THREAD_STATUS_RUNTIME_ERROR;
+    }
+    EZrGcDomainMutatorStatus previous = record->status;
+    record->status = ZR_GC_DOMAIN_MUTATOR_STATUS_BLOCKING_DETACHED;
+    ZrCore_GcDomain_Broadcast(domain);
+    ZrCore_GcDomain_Unlock(domain);
+    EZrThreadStatus status = ZrCore_Exception_TryRun(child, run, data);
+    ZrCore_GcDomain_Lock(domain);
+    record = gc_domain_wait_for_entry_boundary_locked(domain, parent,
+                 gc_domain_find_mutator_locked(domain, parent));
+    if (record) record->status = previous;
+    ZrCore_GcDomain_Broadcast(domain);
+    ZrCore_GcDomain_Unlock(domain);
+    return status;
+}
+
 TZrBool ZrCore_GcDomain_NativeEnter(
         SZrState *state,
         EZrGcNativeSafepointMode mode) {

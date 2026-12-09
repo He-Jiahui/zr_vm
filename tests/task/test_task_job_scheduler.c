@@ -477,6 +477,23 @@ static void test_source_await_resumes_vm_frame(void) {
     ZrTests_State_Destroy(state);
 }
 
+static void test_await_fault_unwinds_suspended_handlers(void) {
+    const char *source =
+        "let t = import(\"zr.task\");\n"
+        "async fn bad(): t.Task<int> { await t.yieldNow(); throw \"broken\"; }\n"
+        "async fn recover(): t.Task<int> { var n = 1; try { n = await bad(); }\n"
+        "catch (e) { n = 7; } finally { n = n + 3; } return n; }\n"
+        "return recover().result();";
+    SZrState *state = create_task_job_scheduler_test_state();
+    TZrInt64 result = 0;
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *function = compile_task_job_scheduler_source(state, source, "source_await_fault.zr");
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(10, result);
+    ZrTests_State_Destroy(state);
+}
+
 #include "task_scheduler_queue_reuse_cases.inc"
 
 /**
@@ -492,6 +509,7 @@ static void test_source_await_resumes_vm_frame(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_source_await_resumes_vm_frame);
+    RUN_TEST(test_await_fault_unwinds_suspended_handlers);
     RUN_TEST(test_zr_task_descriptor_publishes_job_scheduler_contract);
     RUN_TEST(test_job_constructor_and_current_scheduler_schedule_complete_callable_once);
     RUN_TEST(test_yield_now_and_delay_complete_through_task_result_abi);

@@ -2,6 +2,7 @@
 #define ZR_VM_CORE_GC_DOMAIN_H
 
 #include "zr_vm_core/conf.h"
+#include "zr_vm_core/exception.h"
 
 struct SZrRawObject;
 struct SZrCallInfo;
@@ -125,6 +126,10 @@ ZR_CORE_API TZrBool ZrCore_GcDomain_ValidateValueWrite(
         const struct SZrTypeValue *value);
 
 /** @brief 进入执行作用域并登记运行中的 mutator；嵌套进入须逐层 Leave。 */
+/* Drive an attached VM on the current host thread. The caller's stack remains
+ * traced, but it cannot poll until the child returns to its protected boundary. */
+ZR_CORE_API EZrThreadStatus ZrCore_GcDomain_RunChild(struct SZrState *parent, struct SZrState *child,
+                                                      FZrTryFunction run, TZrPtr data);
 ZR_CORE_API TZrBool ZrCore_GcDomain_MutatorEnter(struct SZrState *state);
 /** @brief 离开一层执行作用域；执行与原生深度都归零后转为已附着但未运行。 */
 ZR_CORE_API void ZrCore_GcDomain_MutatorLeave(struct SZrState *state);

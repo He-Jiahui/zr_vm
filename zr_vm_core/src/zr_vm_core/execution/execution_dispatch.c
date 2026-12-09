@@ -6377,6 +6377,11 @@ LZrFastInstruction_SET_CLOSURE:
                 callInfo->context.context.programCounter = programCounter;
                 if (state->sourceTaskFrame != callInfo || !state->global->pollSourceTask ||
                     !state->global->pollSourceTask(state, FRAME_VALUE_SLOT(A1(instruction)), &output, &pending)) {
+                    if (state->hasCurrentException) {
+                        execution_clear_pending_control(state);
+                        if (execution_unwind_exception_to_handler(state, &callInfo)) goto LZrReturning;
+                        ZrCore_Exception_Throw(state, state->currentExceptionStatus);
+                    }
                     ZrCore_Debug_RunError(state, "Invalid async suspension point");
                 }
                 if (pending) {
