@@ -15,7 +15,7 @@ fn orderedPair(left: int, right: int): void {
 }
 
 #zr.testing.test#
-#zr.testing.skip(reason: "reference skip")#
+#zr.testing.skip(reason: "reference skip: keep this reason longer than the inline string limit so manifest discovery must retain the complete text regardless of how short the checkout path is.")#
 fn skippedCase(): void {
     testing.assert(false);
 }
