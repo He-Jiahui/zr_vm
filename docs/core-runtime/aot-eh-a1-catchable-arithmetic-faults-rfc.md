@@ -158,7 +158,7 @@ AOT ABI 19 adds `RaiseArithmeticFault`. It selects a stable message, installs th
 - **Generated C.** `ZR_AOT_ARITH_CHECK` classifies a signed operation before it is evaluated, so a fault leaves the destination unwritten.
 - **Scalar locals.** ExecIR has no edges from a faulting instruction to catch or finally. A function with a handler therefore has no C scalar locals and keeps every value in its frame slot.
 - **Typed C thunks.** A thunk has no frame. Static calls with arguments select the ordinary prepared native entry when a handler is active on the VM state. This decision includes handlers in calling modules.
-- **Floating point.** Typed float division follows IEEE and typed modulo uses `fmod`. At the generic DIV opcode a floating zero divisor returns a boxed null. The C emitter keeps the result boxed when it cannot prove a nonzero divisor.
+- **Floating point.** Generic and typed floating-point division follow IEEE, including signed infinities for nonzero values divided by zero. The boxed runtime helper preserves the float result. Typed modulo uses `fmod`.
 
 Limits:
 

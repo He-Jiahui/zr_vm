@@ -24,61 +24,11 @@ doc_type: workflow-detail
 
 **状态：`current`**
 
-本页给出从源码 checkout 到运行 ZR 项目的最短路径。命令按仓库现有 CMake target 编写；完整选项见 [CLI](04-tools/cli.md)。
+本页从已经装好的 `zr` 开始，先运行一个文件，再创建项目。完整选项见 [CLI](04-tools/cli.md)。
 
-## 环境
+## Learn
 
-必需：
-
-- CMake 3.20 或更高版本；独立 SSA 验证夹具要求 3.31。
-- C11 编译器：Linux/macOS 上的 GCC 或 Clang，Windows 上的 Visual Studio 2022 MSVC。
-- Ninja 可选；Visual Studio generator 使用 `--config` 选择配置。
-
-可选：Node.js/npm（VS Code extension，使用 `npm ci` 和 `package-lock.json`）、Rust/Cargo（Rust binding tests）、Emscripten（WASM LSP）、libffi（FFI provider；Windows 可使用 bundled fallback）。
-
-首次获取源码使用 `git clone --recurse-submodules`；已有 checkout 使用
-`git submodule update --init --recursive`。源码压缩包不含子模块。
-受管理 Codex 环境遵循 `.codex/config.toml`，产物使用 E:/cargo-targets；
-下面的 WSL 命令直接编译当前 checkout，不复制源码。
-
-## Linux/WSL GCC
-
-```bash
-cmake -S . -B /mnt/e/cargo-targets/zr_vm/build/local-gcc-debug -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_C_COMPILER=gcc \
-  -DCMAKE_CXX_COMPILER=g++
-cmake --build /mnt/e/cargo-targets/zr_vm/build/local-gcc-debug -j 8
-ctest --test-dir /mnt/e/cargo-targets/zr_vm/build/local-gcc-debug --output-on-failure --parallel 8
-/mnt/e/cargo-targets/zr_vm/build/local-gcc-debug/bin/zr_vm_cli \
-  ./tests/fixtures/projects/hello_world/hello_world.zrp
-```
-
-CLI smoke 的成功标志是项目输出 `hello world`。仓库当前可能有已知 baseline 失败；不要只看一个 smoke 就声称全套测试通过，使用[验证页](04-tools/testing.md)记录实际失败集合。
-
-## Linux/WSL Clang
-
-```bash
-cmake -S . -B /mnt/e/cargo-targets/zr_vm/build/local-clang-debug -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_C_COMPILER=clang \
-  -DCMAKE_CXX_COMPILER=clang++
-cmake --build /mnt/e/cargo-targets/zr_vm/build/local-clang-debug -j 8
-ctest --test-dir /mnt/e/cargo-targets/zr_vm/build/local-clang-debug --output-on-failure --parallel 8
-```
-
-GCC 与 Clang 都是主验证环境。共享 header、CMake、parser/core/library 或跨模块测试变更后应重跑两套 toolchain。
-
-## Windows MSVC smoke
-
-```powershell
-cmake -S . -B E:/cargo-targets/zr_vm/build/local-msvc-cli-debug -G "Visual Studio 17 2022" -A x64 `
-  -DBUILD_TESTS=OFF -DBUILD_LANGUAGE_SERVER_EXTENSION=OFF
-cmake --build E:/cargo-targets/zr_vm/build/local-msvc-cli-debug --config Debug `
-  --target zr_vm_cli_executable --parallel 8
-& E:/cargo-targets/zr_vm/build/local-msvc-cli-debug/bin/Debug/zr_vm_cli.exe `
-  .\tests\fixtures\projects\hello_world\hello_world.zrp
-```
+将 `println("Hello, ZR!");` 写入 `hello.zr`，运行 `zr hello.zr`，终端应输出 `Hello, ZR!`。运行单个脚本不需要项目清单。接着在仓库根目录打开 `examples/tour/README.zh-CN.md`，按顺序完成八站练习；也可以运行 `zr new demo` 建立项目，再用 `zr run demo` 运行它。需要从源码构建编译器时，请参阅[贡献者构建说明](04-tools/build-validation.md)。
 
 ## 项目最小结构
 
@@ -95,18 +45,12 @@ hello_world/
 
 一个当前语法的入口源文件可以是：
 
+<!-- first-program -->
 ```zr
-module hello.main;
-
-let system = import("zr.system");
-
-fn main(): int {
-    system.console.printLine("hello world");
-    return 0;
-}
+println("Hello, ZR!");
 ```
 
-具体 entry 选择由 manifest 的 `entry` 和 CLI command 决定；不要假设所有项目都必须导出名为 `main` 的函数。
+Save this as `hello.zr` and run `zr hello.zr`. The console prelude provides `print(value)` without a newline and `println(value)` with one. Top-level statements run in order. If the entry module declares `main` and contains no return at module scope, ZR calls `main()` after those statements; its integer result becomes the CLI exit code. Imported modules do not automatically call their own `main`. An explicit top-level `return` retains the script-result convention.
 
 ## 执行模式
 

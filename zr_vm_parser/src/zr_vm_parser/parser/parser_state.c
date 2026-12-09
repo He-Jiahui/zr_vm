@@ -1,3 +1,4 @@
+#include "zr_vm_parser/diagnostic_render.h"
 #include "parser_internal.h"
 #include "parser_source_projection.h"
 
@@ -759,7 +760,7 @@ void get_line_snippet(SZrParserState *ps, TZrChar *buffer, TZrSize bufferSize, T
 
 // 报告解析错误（带 token 信息）
 
-void report_error_with_token(SZrParserState *ps, const TZrChar *msg, EZrToken token) {
+static void report_parser_error_detail(SZrParserState *ps, const TZrChar *msg, EZrToken token, const SZrStructuredDiagnostic *detail) {
     SZrFileRange errorRange;
 
     /* Report the resource limit once; unwinding must preserve that diagnostic. */
@@ -775,9 +776,6 @@ void report_error_with_token(SZrParserState *ps, const TZrChar *msg, EZrToken to
     }
 
     if (!ps->suppressErrorOutput && ps->lexer != ZR_NULL) {
-        // 获取 token 字符串
-        const TZrChar *tokenStr = ZrParser_Lexer_TokenToString(ps->lexer, token);
-
         // 获取文件名
         const TZrChar *fileName = "<unknown>";
         if (ps->lexer->sourceName != ZR_NULL) {
@@ -808,33 +806,12 @@ void report_error_with_token(SZrParserState *ps, const TZrChar *msg, EZrToken to
         // 输出详细的错误信息
         // 使用 lastLine 而不是 lineNumber，因为 lastLine 是当前 token 的行号
         TZrInt32 errorLine = ps->lexer->lastLine > 0 ? ps->lexer->lastLine : ps->lexer->lineNumber;
-        if (snippet[0] != '\0') {
-            ZrCore_Log_Diagnosticf(ps->state,
-                                   ZR_LOG_LEVEL_ERROR,
-                                   ZR_OUTPUT_CHANNEL_STDERR,
-                                   "  [%s:%d:%d] %s (遇到 token: '%s')\n"
-                                   "    %s\n"
-                                   "%*s^\n",
-                                   fileName,
-                                   errorLine,
-                                   column,
-                                   msg,
-                                   tokenStr,
-                                   snippet,
-                                   displayColumn > 0 ? displayColumn - 1 : 0,
-                                   "");
-        } else {
-            ZrCore_Log_Diagnosticf(ps->state,
-                                   ZR_LOG_LEVEL_ERROR,
-                                   ZR_OUTPUT_CHANNEL_STDERR,
-                                   "  [%s:%d:%d] %s (遇到 token: '%s')\n",
-                                   fileName,
-                                   errorLine,
-                                   column,
-                                   msg,
-                                   tokenStr);
-        }
+        ZrParser_Diagnostic_Render(ps->state,ZR_LOG_LEVEL_ERROR,fileName,errorLine,column,"parser_error",msg,snippet,displayColumn,detail);
     }
+}
+
+void report_error_with_token(SZrParserState *ps, const TZrChar *msg, EZrToken token) {
+    report_parser_error_detail(ps,msg,token,NULL);
 }
 
 // 报告解析错误
@@ -886,9 +863,6 @@ void report_structured_parser_error(SZrParserState *ps,
                                     const SZrStructuredDiagnostic *diagnostic,
                                     EZrToken token) {
     const TZrChar *message;
-    const TZrChar *cause = ZR_NULL;
-    const TZrChar *suggestion = ZR_NULL;
-    TZrChar formattedMessage[ZR_PARSER_ERROR_BUFFER_LENGTH];
 
     if (ps == ZR_NULL || ps->hasNestingError || diagnostic == ZR_NULL || diagnostic->message == ZR_NULL) {
         return;
@@ -898,60 +872,22 @@ void report_structured_parser_error(SZrParserState *ps,
     if (message == ZR_NULL) {
         return;
     }
-    if (diagnostic->cause != ZR_NULL) {
-        cause = ZrCore_String_GetNativeString(diagnostic->cause);
-    }
-    if (diagnostic->suggestion != ZR_NULL) {
-        suggestion = ZrCore_String_GetNativeString(diagnostic->suggestion);
-    }
-
     /* 回调只借用 diagnostic；构建方在本函数返回后释放其数组存储。 */
     if (ps->structuredErrorCallback != ZR_NULL) {
         ps->structuredErrorCallback(ps->errorUserData, diagnostic, token);
     }
 
     if (diagnostic->severity != ZR_STRUCTURED_DIAGNOSTIC_ERROR) {
-        if (!ps->suppressErrorOutput && ps->lexer != ZR_NULL) {
-            const TZrChar *fileName = "<unknown>";
-            if (ps->lexer->sourceName != ZR_NULL) {
-                TZrNativeString nameStr = ZrCore_String_GetNativeString(ps->lexer->sourceName);
-                if (nameStr != ZR_NULL) {
-                    fileName = nameStr;
-                }
-            }
-
-            ZrCore_Log_Diagnosticf(ps->state,
-                                   diagnostic->severity == ZR_STRUCTURED_DIAGNOSTIC_WARNING
-                                           ? ZR_LOG_LEVEL_WARNING
-                                           : ZR_LOG_LEVEL_INFO,
-                                   ZR_OUTPUT_CHANNEL_STDERR,
-                                   "  [%s:%d:%d] %s\n",
-                                   fileName,
-                                   diagnostic->location.start.line,
-                                   diagnostic->location.start.column,
-                                   message);
+        if (!ps->suppressErrorOutput && ps->lexer) {
+            char excerpt[ZR_PARSER_TYPE_NAME_BUFFER_LENGTH]; TZrInt32 col=1;
+            get_line_snippet(ps,excerpt,sizeof(excerpt),&col);
+            ZrParser_Diagnostic_Render(ps->state,diagnostic->severity==ZR_STRUCTURED_DIAGNOSTIC_WARNING ? ZR_LOG_LEVEL_WARNING : ZR_LOG_LEVEL_INFO,
+                ps->lexer->sourceName ? ZrCore_String_GetNativeString(ps->lexer->sourceName) : NULL,
+                diagnostic->location.start.line,diagnostic->location.start.column,"parser_error",message,excerpt,col,diagnostic);
         }
         return;
     }
-
-    if (cause != ZR_NULL || suggestion != ZR_NULL) {
-        if (cause != ZR_NULL && suggestion != ZR_NULL) {
-            snprintf(formattedMessage,
-                     sizeof(formattedMessage),
-                     "%s\nCause: %s\nSuggestion: %s",
-                     message,
-                     cause,
-                     suggestion);
-        } else if (cause != ZR_NULL) {
-            snprintf(formattedMessage, sizeof(formattedMessage), "%s\nCause: %s", message, cause);
-        } else {
-            snprintf(formattedMessage, sizeof(formattedMessage), "%s\nSuggestion: %s", message, suggestion);
-        }
-        report_error_with_token(ps, formattedMessage, token);
-        ps->errorMessage = message;
-    } else {
-        report_error_with_token(ps, message, token);
-    }
+    report_parser_error_detail(ps,message,token,diagnostic);
 }
 
 void report_missing_expression_after_assignment(SZrParserState *ps) {

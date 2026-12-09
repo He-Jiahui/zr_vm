@@ -29,6 +29,7 @@ doc_type: category-index
 | [ABI 与兼容性参考](abi-compatibility-reference.md) | runtime/plugin/AOT/artifact/FFI/layout/call-binding 的独立版本轴与升级规则 |
 | [状态矩阵](status-matrix.md) | 当前/实验/计划边界和证据位置 |
 | [错误目录](error-catalog.md) | parser、runtime、registry、AOT、FFI、CLI 错误 |
+| [名称拼写建议](diagnostic-suggestions.md) | 局部名称和公开静态成员的候选规则与歧义处理 |
 | [诊断生命周期与修复契约](diagnostic-lifecycle-reference.md) | structured diagnostic、registry、fix、LSP 映射、native/runtime 失败投影 |
 | [术语表](glossary.md) | TypeId、Place、loan、domain、provider 等术语 |
 | [SemIR/CFG 实现参考](../08-compiler-semantic-ir-facts-reference.md) | compiler 的 Place/Value/Loan/cleanup/bounds facts 与流分析 API |

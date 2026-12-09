@@ -1,0 +1,18 @@
+function(check_fault parameters expression arguments)
+    # Normal completion returns the wrong sentinel; a skipped finally returns 10.
+    set(source "fn probe(${parameters}): int { var n: int = 0; try { n = ${expression}; } catch (e) { n = 10; } finally { n = n + 1; } return n; } return probe(${arguments});")
+    execute_process(COMMAND "${CLI_EXE}" -e "${source}" RESULT_VARIABLE status
+                    OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 10)
+    string(STRIP "${output}" output)
+    if(NOT status EQUAL 0 OR NOT output STREQUAL "11")
+        message(FATAL_ERROR "${expression}: expected catch then finally; got ${status}: ${output}\n${error}")
+    endif()
+endfunction()
+check_fault("v: int" "v + 4" "9223372036854775807")
+check_fault("v: int, w: int" "v + w" "9223372036854775807, 1")
+check_fault("v: int" "v - 4" "-9223372036854775807")
+check_fault("v: int, w: int" "v - w" "-9223372036854775807, 2")
+check_fault("v: int" "(v + 1) % 3" "9223372036854775807")
+check_fault("v: int" "v * 4" "4611686018427387904")
+check_fault("v: int, w: int" "v / w" "1, 0")
+check_fault("v: int, w: int" "v % w" "1, 0")

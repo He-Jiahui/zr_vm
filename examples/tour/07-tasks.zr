@@ -1,0 +1,4 @@
+let task = import("zr.task");
+var job = init task.Job<int>(fn() => { return 21 + 21; });
+var completion = task.currentScheduler.schedule<int>(job);
+return completion.result();
