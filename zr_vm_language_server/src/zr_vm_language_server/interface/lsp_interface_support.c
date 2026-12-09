@@ -1055,27 +1055,22 @@ SZrLspRange ZrLanguageServer_Lsp_RangeFromFileRangeForDocument(SZrLspContext *co
 }
 
 /* inlay hint 等单点位置沿用目标文档快照，保证协议列号与编辑器 UTF-16 模型一致。 */
-SZrLspPosition ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(SZrLspContext *context,
-                                                                        SZrString *uri,
-                                                                        SZrFilePosition position) {
-    SZrFileVersion *fileVersion;
+TZrBool ZrLanguageServer_Lsp_TryPositionForDocument(SZrLspContext *context, SZrString *uri,
+                                                     SZrFilePosition position, SZrLspPosition *out) {
+    if (!context || !uri || !out) return ZR_FALSE;
     SZrFileVersionContentSnapshot snapshot;
-    SZrLspPosition lspPosition;
+    SZrFileVersion *version = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
+    if (!ZrLanguageServer_FileVersionContentSnapshot_Acquire(context->state, version, &snapshot)) return ZR_FALSE;
+    *out = ZrLanguageServer_LspPosition_FromFilePositionWithContent(position, snapshot.content, snapshot.contentLength);
+    ZrLanguageServer_FileVersionContentSnapshot_Free(context->state, &snapshot);
+    return ZR_TRUE;
+}
 
-    if (context != ZR_NULL && uri != ZR_NULL) {
-        fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
-        if (ZrLanguageServer_FileVersionContentSnapshot_Acquire(context->state, fileVersion, &snapshot)) {
-            lspPosition = ZrLanguageServer_LspPosition_FromFilePositionWithContent(position,
-                                                                                   snapshot.content,
-                                                                                   snapshot.contentLength);
-            ZrLanguageServer_FileVersionContentSnapshot_Free(context->state, &snapshot);
-            return lspPosition;
-        }
-    }
-
-    lspPosition.line = 0;
-    lspPosition.character = 0;
-    return lspPosition;
+SZrLspPosition ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(SZrLspContext *context,
+                                                                        SZrString *uri, SZrFilePosition position) {
+    SZrLspPosition out = {0};
+    (void)ZrLanguageServer_Lsp_TryPositionForDocument(context, uri, position, &out);
+    return out;
 }
 
 /* 诊断发布共同入口：先投影范围，再关联原因、补充位置和修复建议；结果项由调用方释放。 */

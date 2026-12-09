@@ -1,3 +1,4 @@
+#include "zr_vm_core/exception.h"
 #include "zr_vm_language_server_stdio_internal.h"
 
 #include "stdio_request_progress.h"
@@ -116,6 +117,40 @@ static void stdio_request_release_semantic_snapshot(SZrStdioServer *server,
     ZrLanguageServer_LspSemanticSnapshot_Release(server->state, snapshot);
 }
 
+/* The caller owns all published handles, even when a request throws. */
+typedef struct {
+    SZrStdioServer *server;
+    const char *method;
+    const cJSON *params;
+    SZrLspSemanticSnapshot *snapshot;
+    cJSON *result;
+    EZrLspHandlerStatus status;
+    int handled;
+} ProtectedRequest;
+
+static void dispatch_protected(SZrState *state, TZrPtr data) {
+    ProtectedRequest *r = data;
+    ZR_UNUSED_PARAMETER(state);
+    if (!strcmp(r->method, ZR_LSP_METHOD_INITIALIZE)) {
+        SZrLspHandlerResult init = handle_initialize_request(r->server, r->params);
+        r->result = init.result; r->status = init.status; r->handled = 1;
+        return;
+    }
+    r->snapshot = stdio_request_acquire_semantic_snapshot(r->server, r->params);
+    ZrLanguageServer_LspSemanticSnapshot_SetActive(r->server->context, r->snapshot);
+    r->handled = dispatch_request_method(r->server, r->method, r->params, &r->result, &r->status);
+}
+
+static void run_protected(ProtectedRequest *r) {
+    SZrState *state = r->server->state;
+    EZrThreadStatus previous = state->threadStatus;
+    if (ZrCore_Exception_TryRun(state, dispatch_protected, r) == ZR_THREAD_STATUS_FINE) return;
+    cJSON_Delete(r->result); r->result = NULL;
+    r->handled = 1; r->status = ZR_LSP_HANDLER_INTERNAL_ERROR;
+    ZrCore_Exception_ClearCurrent(state);
+    state->threadStatus = previous;
+}
+
 /* 主线程的请求事务：生命周期门禁、取消、进度与语义快照均包围方法处理器，
  * 最后统一映射到 JSON-RPC 响应；id 和 params 借用主循环持有的入站树。 */
 void handle_request_message(SZrStdioServer *server,
@@ -143,7 +178,10 @@ void handle_request_message(SZrStdioServer *server,
         }
         ZrLanguageServer_LspContext_SetRequestCancellationCheck(
                 server->context, stdio_active_request_cancellation_check, server);
-        initializeResult = handle_initialize_request(server, params);
+        ProtectedRequest request = {.server = server, .method = method, .params = params};
+        run_protected(&request);
+        initializeResult.result = request.result;
+        initializeResult.status = request.status;
         ZrLanguageServer_LspContext_SetRequestCancellationCheck(server->context, ZR_NULL, ZR_NULL);
         if (send_active_request_lifecycle_error(server, id)) {
             cJSON_Delete(initializeResult.result);
@@ -205,11 +243,14 @@ void handle_request_message(SZrStdioServer *server,
     }
 
     /* 处理器和语义层在同一 active 快照下运行；所有提前返回都须解除绑定。 */
-    semanticSnapshot = stdio_request_acquire_semantic_snapshot(server, params);
-    ZrLanguageServer_LspSemanticSnapshot_SetActive(server->context, semanticSnapshot);
+    ProtectedRequest request = {.server = server, .method = method, .params = params};
     ZrLanguageServer_LspContext_SetRequestCancellationCheck(
             server->context, stdio_active_request_cancellation_check, server);
-    if (!dispatch_request_method(server, method, params, &result, &handlerStatus)) {
+    run_protected(&request);
+    semanticSnapshot = request.snapshot;
+    result = request.result;
+    handlerStatus = request.status;
+    if (!request.handled) {
         ZrLanguageServer_LspContext_SetRequestCancellationCheck(server->context, ZR_NULL, ZR_NULL);
         stdio_request_progress_end(server);
         if (send_active_request_lifecycle_error(server, id)) {
