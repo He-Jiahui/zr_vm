@@ -10,6 +10,12 @@
 
 /* 英文为基准文案，中文缺失时 Resolve 回退英文。 */
 static const SZrDiagnosticMessage g_diagnostic_messages[] = {
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("parser_error", "Syntax error", "The parser could not read this construct."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("compiler_error", "Compilation error", "The compiler could not compile this construct."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("compile_time_error", "Compile-time diagnostic", "A compile-time operation reported a diagnostic."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("strict_no_gc_new", "Allocation in StrictNoGC", "Ordinary new is unavailable in StrictNoGC."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("strict_no_gc_into_gc", "GC conversion in StrictNoGC", "Keep the owner or pass a scoped borrow."),
+
     ZR_DIAGNOSTIC_MESSAGE_PAIR(
             "missing_expression_after_assignment",
             "Missing assignment expression",

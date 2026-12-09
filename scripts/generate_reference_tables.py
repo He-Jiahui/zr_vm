@@ -1,5 +1,6 @@
 """Update checked-in ABI and keyword reference values from their owning sources."""
 import argparse
+import ast
 from pathlib import Path
 import re
 
@@ -40,6 +41,32 @@ def generated(root):
     text = grammar.read_text(); start = '<!-- BEGIN generated keywords -->'; stop = '<!-- END generated keywords -->'
     a = text.index(start) + len(start); b = text.index(stop, a)
     yield grammar, text[:a] + '\n\nLexer keywords: '+', '.join(f'`{k}`' for k in keywords)+'.\n\n'+text[b:]
+
+    yield from diagnostic_catalog(root)
+
+
+def diagnostic_catalog(root):
+    directory = root / 'zr_vm_parser/src/zr_vm_parser/diagnostics'
+    definitions = (directory / 'diagnostic_registry.c').read_text()
+    english = (directory / 'diagnostic_messages.c').read_text()
+    rows = re.findall(r'ZR_DIAGNOSTIC_DESCRIPTOR\(\s*(\d+),\s*"([\w.]+)",\s*'
+                      r'ZR_STRUCTURED_DIAGNOSTIC_(\w+),\s*ZR_LINT_CATEGORY_(\w+)\)', definitions)
+    literal = r'("(?:[^"\\]|\\.)*")'
+    pairs = re.findall(r'ZR_DIAGNOSTIC_MESSAGE_PAIR\(\s*"([\w.]+)",\s*' + literal + r',\s*' + literal + r'\s*\)', english)
+    messages = {key: (ast.literal_eval(title), ast.literal_eval(message)) for key, title, message in pairs}
+    keys = {row[1] for row in rows}
+    if (len(keys) != len(rows) or len({row[0] for row in rows}) != len(rows) or keys != messages.keys()
+            or len(rows) != definitions.count('ZR_DIAGNOSTIC_DESCRIPTOR(') - 1):
+        raise ValueError(f'diagnostic registry/catalog mismatch: {sorted(keys ^ messages.keys())}')
+    page = root / 'docs/wiki/06-reference/error-catalog.md'
+    text = page.read_text(); start = '<!-- BEGIN generated diagnostics -->'; end = '<!-- END generated diagnostics -->'
+    a = text.index(start) + len(start); b = text.index(end, a)
+    lines = ['']
+    for number, key, severity, category in rows:
+        title, msg = messages[key]
+        lines += [f'### {key}', '', f'**{title}.** {severity.lower()}, {category.lower()}, ID {number}.', '',
+                  msg.replace('|', r'\|'), '']
+    yield page, text[:a] + '\n' + '\n'.join(lines) + '\n' + text[b:]
 
 
 def main():

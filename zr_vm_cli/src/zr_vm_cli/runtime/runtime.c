@@ -377,7 +377,11 @@ static TZrBool zr_cli_runtime_handle_failure(SZrState *state, EZrThreadStatus st
         return ZR_FALSE;
     }
 
-    ZrCore_Log_Error(state, "project execution failed with status %d\n", (int)status);
+    const char *reason = status == ZR_THREAD_STATUS_MEMORY_ERROR ? "memory allocation failed" :
+            status == ZR_THREAD_STATUS_EXECUTION_TERMINATED ? "execution terminated" :
+            status == ZR_THREAD_STATUS_EXCEPTION_ERROR ? "exception handling failed" :
+            status == ZR_THREAD_STATUS_YIELD ? "entry yielded without a result" : "runtime error";
+    ZrCore_Log_Error(state, "project execution failed: %s\n", reason);
     ZrCore_State_ResetThread(state, status);
     return ZR_FALSE;
 }

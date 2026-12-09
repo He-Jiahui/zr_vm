@@ -62,6 +62,10 @@ set(ZR_VM_PROJECTS_RUNNER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_projects_
 set(ZR_VM_PERFORMANCE_RUNNER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_performance_suite.cmake)
 find_program(ZR_VM_NODE_EXECUTABLE node)
 find_program(ZR_VM_BENCHMARK_PYTHON_EXECUTABLE NAMES python3 python)
+if(UNIX AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
+    add_test(NAME distribution_unix_install COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_distribution_install.py")
+endif()
 
 # LLVM 14 needs an opt-in for ptr IR; newer Clang releases removed that flag.
 # Probe the IR dialect instead of passing a removed backend option everywhere.
