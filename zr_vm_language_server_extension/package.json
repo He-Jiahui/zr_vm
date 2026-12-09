@@ -32,7 +32,9 @@
     "onView:zrImports",
     "onView:zrBuiltinModules",
     "onView:zrRichHover",
-    "onDebugResolve:zr"
+    "onDebugResolve:zr",
+    "onCommand:zr.runCurrentFile",
+    "onCommand:zr.debugCurrentFile"
   ],
   "main": "./out/extension.js",
   "browser": "./out/browser.js",
@@ -148,6 +150,18 @@
         "command": "zr.attachDebugEndpoint",
         "title": "Attach to Debug Endpoint",
         "category": "Zr"
+      },
+      {
+        "command": "zr.runCurrentFile",
+        "title": "Run Current File",
+        "category": "ZR",
+        "enablement": "!isWeb && resourceScheme == file && resourceExtname == .zr"
+      },
+      {
+        "command": "zr.debugCurrentFile",
+        "title": "Debug Current File",
+        "category": "ZR",
+        "enablement": "!isWeb && resourceScheme == file && resourceExtname == .zr"
       }
     ],
     "debuggers": [
@@ -264,7 +278,7 @@
         },
         {
           "id": "zrBuiltinModules",
-          "name": "\u53ef\u7528\u6a21\u5757\u5e93"
+          "name": "可用模块库"
         },
         {
           "id": "zrRichHover",
@@ -329,6 +343,16 @@
         {
           "command": "zr.debugSelectedProject",
           "when": "resourceExtname == .zr || resourceExtname == .zrp",
+          "group": "navigation"
+        },
+        {
+          "command": "zr.runCurrentFile",
+          "when": "!isWeb && resourceScheme == file && resourceExtname == .zr",
+          "group": "navigation"
+        },
+        {
+          "command": "zr.debugCurrentFile",
+          "when": "!isWeb && resourceScheme == file && resourceExtname == .zr",
           "group": "navigation"
         }
       ],

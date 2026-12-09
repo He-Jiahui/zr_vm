@@ -266,3 +266,21 @@ test('createArtifactLayout exposes a single relative bundle layout for native an
         path.resolve(wasmBuildDir),
     ]);
 });
+
+test('PATH prefers zr by name and ignores non-executable candidates', () => {
+    const { findInstalledCli } = require('../out/installedCli.js');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zr-installed-'));
+    try {
+        for (const dir of ['first', 'second']) fs.mkdirSync(path.join(root, dir));
+        const suffix = process.platform === 'win32' ? '.exe' : '';
+        const legacy = path.join(root, 'first', 'zr_vm_cli' + suffix);
+        const current = path.join(root, 'second', 'zr' + suffix);
+        fs.mkdirSync(path.join(root, 'first', 'zr' + suffix));
+        fs.writeFileSync(legacy, ''); fs.chmodSync(legacy, 0o755);
+        fs.writeFileSync(current, ''); fs.chmodSync(current, 0o755);
+        const search = [path.join(root, 'first'), path.join(root, 'second')].join(path.delimiter);
+        assert.equal(findInstalledCli(search), current);
+        fs.unlinkSync(current);
+        assert.equal(findInstalledCli(search), legacy);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
