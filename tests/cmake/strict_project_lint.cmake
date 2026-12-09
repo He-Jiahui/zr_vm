@@ -35,12 +35,12 @@ check_lint(--lint 0 "" --require-strict-no-gc)
 file(APPEND "${leaf}" [=[
 fn unused(): int { if (false) { let bad = new Student(); } return 0; }
 ]=])
-check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error strict_no_gc_new")
+check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error\\[strict_no_gc_new\\]")
 file(WRITE "${leaf}" [=[
 pub fn leaf(): int { return 42; }
 fn unused(): int { let student = own Student(); let managed = intoGc(student); return 0; }
 ]=])
-check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error strict_no_gc_into_gc")
+check_lint(lint 1 "leaf\\.zr:2:[0-9]+: error\\[strict_no_gc_into_gc\\]")
 file(REMOVE "${leaf}")
 file(WRITE "${TEST_WORK_DIR}/bin/leaf.zro" "unverified dependency binary")
 check_lint(lint 1 "StrictNoGC requires verifiable source for import.*leaf")
@@ -63,3 +63,16 @@ check_lint(lint 2 "lint cannot be combined with run or build options" --executio
 check_lint(lint 2 "lint cannot be combined with run or build options" --emit-aot-c)
 file(WRITE "${manifest}" "${envelope},\"StrictNoGC\":false}\n")
 check_lint(lint 1 "requires StrictNoGC: true")
+
+# Only one accessible static near-match is actionable; ties must stay silent.
+function(check_suggestion members expect_hint)
+    execute_process(COMMAND "${CLI_EXE}" -e "class Calc { ${members} } return Calc.sclae(1);"
+        RESULT_VARIABLE status ERROR_VARIABLE err OUTPUT_VARIABLE out)
+    if(status EQUAL 0 OR NOT err MATCHES "Unknown static member" OR
+       (expect_hint AND NOT err MATCHES "did you mean 'scale'") OR
+       (NOT expect_hint AND err MATCHES "did you mean"))
+        message(FATAL_ERROR "unexpected static member diagnostic: ${status} ${err} ${out}")
+    endif()
+endfunction()
+check_suggestion("pub static fn scale(x:int):int { return x; }" TRUE)
+check_suggestion("pub static fn scale(x:int):int { return x; } pub static fn sclade(x:int):int { return x; }" FALSE)

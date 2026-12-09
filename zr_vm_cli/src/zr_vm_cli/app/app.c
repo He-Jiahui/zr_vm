@@ -68,7 +68,7 @@ static const char *const verbs[][2] = {
     {"add", "zr add <path|git-url[@rev]>"}, {"install", "zr install"},
     {"package", "zr package add <source> | restore | pack [project]"},
     {"test", "zr test [project-or-module] [--list|--filter pattern]"},
-    {"cache", "zr cache clean [project]"}, {"new", "zr new <name>"}, {"fmt", "zr fmt <file.zr>"},
+    {"cache", "zr cache clean [project]"}, {"new", "zr new [--native-plugin] <name>"}, {"fmt", "zr fmt <file.zr>"},
     {"check", "zr check [file.zr|directory|project.zrp]"}, {"repl", "zr repl"}, {"help", "zr help [verb]"}
 };
 static const char *verb_usage(const char *verb) {
@@ -130,7 +130,7 @@ int ZrCli_App_Run(int argc, char **argv) {
 
     switch (command.mode) {
         case ZR_CLI_MODE_CACHE_CLEAN: return ZrCli_CacheClean(command.projectPath);
-        case ZR_CLI_MODE_NEW: return ZrCli_NewProject(command.projectPath);
+        case ZR_CLI_MODE_NEW: return command.nativePlugin ? ZrCli_NewPlugin(command.projectPath) : ZrCli_NewProject(command.projectPath);
         case ZR_CLI_MODE_FMT: return ZrCli_FormatFile(command.projectPath);
         case ZR_CLI_MODE_CHECK: return ZrCli_Compiler_CheckProject(command.projectPath);
         case ZR_CLI_MODE_HELP:

@@ -40,7 +40,7 @@ doc_type: reference
 | `zr.compile.declaration` typed GeneratedField/Patch | `current` | declaration-transform contract/transaction tests；其它 generated variants 未发布 |
 | reflection construction/generic instances | `experimental` | metadata preserve 和 AOT level 约束 |
 | stable-slot pooling / pinned pointer views | `experimental` | generation/barrier/loan tests |
-| AOT C | `experimental` | ABI 见 [ABI reference](abi-compatibility-reference.md)；仍需逐 opcode parity |
+| AOT C | `experimental` | ABI 见 [ABI reference](abi-compatibility-reference.md)；`docs/core-runtime/aot-opcode-dispatch.md`；语义等价仍需逐项测试 |
 | Host JIT | `experimental` | Contract facade only; no machine-code generator or JIT execution tier. |
 | AOT LLVM | `experimental` | emitter/stripping tests，运行时覆盖较窄 |
 | CLI run/compile/REPL/test/migration | `current` | CLI and CMake suites |

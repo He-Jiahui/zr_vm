@@ -70,4 +70,6 @@ TZrBool ZrSystem_Process_SleepMilliseconds(ZrLibCallContext *context, SZrTypeVal
  */
 TZrBool ZrSystem_Process_Exit(ZrLibCallContext *context, SZrTypeValue *result);
 
+TZrBool ZrSystem_Process_IsScriptEntry(ZrLibCallContext *context, SZrTypeValue *result);
+TZrBool ZrSystem_Process_MainResult(ZrLibCallContext *context, SZrTypeValue *result);
 #endif // ZR_VM_LIB_SYSTEM_PROCESS_H

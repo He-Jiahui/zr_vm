@@ -2579,6 +2579,15 @@ static void test_aot_c_generated_shared_library_compiles_unsupported_instruction
     options.inputKind = ZR_AOT_INPUT_KIND_SOURCE;
     options.inputHash = "unsupported-instruction-boundary";
     options.requireExecutableLowering = ZR_TRUE;
+    TZrBool requested = ZR_FALSE;
+    options.bytecodeFallbackRequested = &requested;
+    options.unsupportedPolicy = ZR_AOT_UNSUPPORTED_ERROR;
+    TEST_ASSERT_FALSE(ZrParser_Writer_WriteAotCFileWithOptions(state, function, generatedCPath, &options));
+    TEST_ASSERT_FALSE(requested);
+    options.unsupportedPolicy = ZR_AOT_UNSUPPORTED_FALLBACK;
+    TEST_ASSERT_FALSE(ZrParser_Writer_WriteAotCFileWithOptions(state, function, generatedCPath, &options));
+    TEST_ASSERT_TRUE(requested);
+    options.unsupportedPolicy = ZR_AOT_UNSUPPORTED_WARN;
     TEST_ASSERT_TRUE(ZrParser_Writer_WriteAotCFileWithOptions(state, function, generatedCPath, &options));
 
     generatedCText = read_text_file_owned_or_fail(generatedCPath);

@@ -48,4 +48,6 @@ ZR_CORE_API TZrBool ZrCore_Utf8_CodePointCountToByteOffset(TZrNativeString strin
                                                            TZrSize codePointCount,
                                                            TZrSize *outOffset);
 
+ZR_CORE_API TZrUInt32 ZrCore_Utf8_SimpleCase(TZrUInt32 scalar, TZrBool upper);
+
 #endif // ZR_VM_CORE_UTF8_H
