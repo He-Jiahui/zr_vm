@@ -1666,8 +1666,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
             case ZR_INSTRUCTION_ENUM(ITER_CURRENT):
                 fprintf(file, "ITER_CURRENT");
                 break;
-            case ZR_INSTRUCTION_ENUM(ASYNC_START):
-            case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+            case ZR_INSTRUCTION_ENUM(ASYNC_START): fprintf(file, "ASYNC_START"); break;
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK): fprintf(file, "AWAIT_TASK"); break;
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
                 fprintf(file, "TO_BOOL");
                 break;
