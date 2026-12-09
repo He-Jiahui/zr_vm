@@ -1725,8 +1725,6 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST):
                 fprintf(file, "ADD_SIGNED_CONST");
                 break;
-            case ZR_INSTRUCTION_ENUM(ASYNC_START): fprintf(file, "ASYNC_START"); break;
-            case ZR_INSTRUCTION_ENUM(AWAIT_TASK): fprintf(file, "AWAIT_TASK"); break;
             case ZR_INSTRUCTION_ENUM(MUL_FLOAT_CONST): fprintf(file, "MUL_FLOAT_CONST"); break;
             case ZR_INSTRUCTION_ENUM(ADD_FLOAT_CONST): fprintf(file, "ADD_FLOAT_CONST"); break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST_PLAIN_DEST):
