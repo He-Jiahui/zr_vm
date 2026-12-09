@@ -456,6 +456,27 @@ static void test_job_constructor_and_current_scheduler_schedule_complete_callabl
  * ## References
  * tests/task/test_task_job_scheduler.c:459；tests/task/test_task_job_scheduler.c:478；tests/task/test_task_job_scheduler.c:482；tests/CMakeLists.txt:4753
  */
+/* delay returns before the parent has resumed. The value computed before
+ * suspension, the second await, and a nested async call all affect the result. */
+static void test_source_await_resumes_vm_frame(void) {
+    const char *source =
+        "let t = import(\"zr.task\");\n"
+        "async fn plus(value: int): t.Task<int> {\n"
+        "    var local = value + 3; await t.yieldNow();\n"
+        "    await t.yieldNow(); return local + 8; }\n"
+        "async fn outer(value: int): t.Task<int> { return 2 + await plus(value); }\n"
+        "let pending = outer(29); if (pending.isCompleted()) { return -1; }\n"
+        "return pending.result();\n";
+    SZrState *state = create_task_job_scheduler_test_state();
+    TZrInt64 result = 0;
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *function = compile_task_job_scheduler_source(state, source, "source_await.zr");
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result);
+    ZrTests_State_Destroy(state);
+}
+
 #include "task_scheduler_queue_reuse_cases.inc"
 
 /**
@@ -470,6 +491,7 @@ static void test_job_constructor_and_current_scheduler_schedule_complete_callabl
  */
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_source_await_resumes_vm_frame);
     RUN_TEST(test_zr_task_descriptor_publishes_job_scheduler_contract);
     RUN_TEST(test_job_constructor_and_current_scheduler_schedule_complete_callable_once);
     RUN_TEST(test_yield_now_and_delay_complete_through_task_result_abi);

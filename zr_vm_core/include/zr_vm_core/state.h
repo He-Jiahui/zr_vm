@@ -76,6 +76,8 @@ struct ZR_STRUCT_ALIGN SZrState {
     struct SZrGcDomain *gcDomain; /**< AttachState 成功后非空；销毁时先解除登记。 */
 
     EZrThreadStatus threadStatus; /**< 当前线程运行状态。 */
+    struct SZrCallInfo *sourceTaskFrame;
+    TZrBool sourceTaskPending;
     struct SZrExecutionBudget *executionBudget; /**< 可选的当前执行预算上下文；绑定层设置/清除此借用指针。 */
     struct SZrExecutionAdmission *executionAdmission; /**< Borrowed active dispatch context; restored before nonlocal exit. */
     TZrMemoryOffset previousProgramCounter; /**< 调试/恢复使用的上一条指令偏移。 */

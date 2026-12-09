@@ -250,6 +250,9 @@ void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrAr
             }
             break;
         }
+        case ZR_AST_AWAIT_EXPRESSION:
+            collect_identifiers_from_node(cs, node->data.awaitExpression.operand, identifierNames);
+            break;
         case ZR_AST_UNARY_EXPRESSION: {
             SZrUnaryExpression *unaryExpr = &node->data.unaryExpression;
             if (unaryExpr->argument != ZR_NULL) {

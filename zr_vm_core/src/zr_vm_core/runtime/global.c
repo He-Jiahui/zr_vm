@@ -749,6 +749,9 @@ void ZrCore_GlobalState_Free(SZrGlobalState *global) {
         global->parserModuleInitStateCleanup = ZR_NULL;
     }
 
+    if (global->sourceTasksCleanup && global->sourceTasks) {
+        global->sourceTasksCleanup(global, global->sourceTasks);
+    }
     if (global->nativeRegistryStateCleanup != ZR_NULL &&
         global->nativeRegistryState != ZR_NULL) {
         global->nativeRegistryStateCleanup(global, global->nativeRegistryState);

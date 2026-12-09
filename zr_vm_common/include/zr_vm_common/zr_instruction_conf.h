@@ -273,7 +273,9 @@
     Z(JUMP_IF_GREATER_EQUAL_SIGNED_CONST) \
     Z(JUMP_IF_GREATER_SIGNED_CONST) \
     Z(ADD_FLOAT_CONST) \
-    Z(MUL_FLOAT_CONST)
+    Z(MUL_FLOAT_CONST) \
+    Z(ASYNC_START) \
+    Z(AWAIT_TASK)
 
 
 /** @brief 从指令联合体取分发编号，供执行器与诊断共享同一解码入口。

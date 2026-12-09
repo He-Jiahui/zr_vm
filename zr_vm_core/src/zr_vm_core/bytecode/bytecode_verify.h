@@ -172,6 +172,9 @@ static TZrBool bytecode_verify_instruction(const SZrBytecodeVerificationView *f,
         case ZR_INSTRUCTION_ENUM(ITER_CURRENT):
         case ZR_INSTRUCTION_ENUM(DYN_ITER_INIT):
         case ZR_INSTRUCTION_ENUM(DYN_ITER_MOVE_NEXT):
+        case ZR_INSTRUCTION_ENUM(ASYNC_START):
+        case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+            return (TZrBool)(D(e) && S(a) && b == 0);
         case ZR_INSTRUCTION_ENUM(TO_BOOL):
         case ZR_INSTRUCTION_ENUM(TO_INT):
         case ZR_INSTRUCTION_ENUM(TO_UINT):

@@ -1,6 +1,9 @@
 #include "zr_vm_core/task_runtime.h"
 
 #include <string.h>
+#include <stdlib.h>
+#include "zr_vm_core/execution.h"
+#include "zr_vm_core/stack.h"
 
 #include "zr_vm_core/debug.h"
 #include "zr_vm_core/execution_control.h"
@@ -663,6 +666,8 @@ static TZrBool task_runtime_execute_task(SZrState *state, SZrObject *handle) {
  */
 /* 消费一个队头项或 cooperative 轮次，让等待和外层 pump 共用推进规则。
  * 先推进 head 再运行回调；缺失项脱开耗尽数组；无效项也算已推进；cooperative 不是墙钟 timer。 */
+static TZrBool source_task_resume_queued(SZrState *, SZrObject *, SZrObject *, TZrBool *);
+
 static TZrBool task_runtime_scheduler_step_internal(SZrState *state, SZrObject *scheduler) {
     SZrObject *queue;
     SZrObject *handle;
@@ -699,6 +704,11 @@ static TZrBool task_runtime_scheduler_step_internal(SZrState *state, SZrObject *
     }
 
     handle = ZR_CAST_OBJECT(state, queuedValue->value.object);
+    if (state->global->sourceTasks) {
+        TZrBool handled = ZR_FALSE;
+        if (!source_task_resume_queued(state, scheduler, handle, &handled)) return ZR_FALSE;
+        if (handled) return ZR_TRUE;
+    }
     if (!task_runtime_get_bool_field(state, handle, kTaskCooperativeTaskField, ZR_FALSE)) {
         return task_runtime_execute_task(state, handle);
     }
@@ -1398,6 +1408,8 @@ static const ZrLibModuleDescriptor g_task_descriptor = {
 
 /** @brief 为 CLI、worker 或测试 global 挂接 registry 并注册 zr.task 运行期描述符。
  * @note global 有效；注册不执行 Job，也不创建 core task-frame；registry 持有静态 descriptor 身份。 */
+#include "task/task_source_activation.inc"
+
 TZrBool ZrCore_TaskRuntime_RegisterBuiltins(SZrGlobalState *global) {
     if (global == ZR_NULL) {
         return ZR_FALSE;
@@ -1407,5 +1419,9 @@ TZrBool ZrCore_TaskRuntime_RegisterBuiltins(SZrGlobalState *global) {
         return ZR_FALSE;
     }
 
-    return ZrLibrary_NativeRegistry_RegisterModule(global, &g_task_descriptor);
+    if (!ZrLibrary_NativeRegistry_RegisterModule(global, &g_task_descriptor)) return ZR_FALSE;
+    global->startSourceTask = source_task_start;
+    global->pollSourceTask = source_task_poll_operand;
+    global->sourceTasksCleanup = source_tasks_shutdown;
+    return ZR_TRUE;
 }
