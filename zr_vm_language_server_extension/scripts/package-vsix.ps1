@@ -1,4 +1,4 @@
-# package.json 的 package:vsix 和手工发布入口使用此包装器，把同一组构建参数传给
+﻿# package.json 的 package:vsix 和手工发布入口使用此包装器，把同一组构建参数传给
 # vsce 的 vscode:prepublish 链：compile -> native/WASM build -> sync -> VSIX。
 # 调用方需提供可用的 npm、原生工具链及 WASM 工具链；自定义构建目录须专用于本项目。
 [CmdletBinding()]
