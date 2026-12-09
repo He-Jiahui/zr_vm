@@ -467,8 +467,7 @@ static TZrBool lsp_inlay_try_append_declaration_hint(SZrState *state,
     }
 
     /* 提示位置贴近声明或函数体入口；位置转换使用当前文档内容以保留 UTF-16 列。 */
-    /* TODO: PositionFromFilePositionForDocument 在快照获取失败时返回 0:0；
-     * 核查缓存分析器仍可用而定位快照失败的请求，避免把异处提示误放到文档开头。 */
+    SZrFilePosition sourcePosition;
     switch (astNode->type) {
         case ZR_AST_VARIABLE_DECLARATION:
             if (astNode->data.variableDeclaration.typeInfo != ZR_NULL ||
@@ -476,75 +475,55 @@ static TZrBool lsp_inlay_try_append_declaration_hint(SZrState *state,
                 astNode->data.variableDeclaration.pattern->type != ZR_AST_IDENTIFIER_LITERAL) {
                 return ZR_TRUE;
             }
-            position = ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                    context, uri, declaration->declarationRange.end);
+            sourcePosition = declaration->declarationRange.end;
             break;
 
         case ZR_AST_CLASS_FIELD:
             if (astNode->data.classField.typeInfo != ZR_NULL) {
                 return ZR_TRUE;
             }
-            position = ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                    context, uri, declaration->declarationRange.end);
+            sourcePosition = declaration->declarationRange.end;
             break;
 
         case ZR_AST_STRUCT_FIELD:
             if (astNode->data.structField.typeInfo != ZR_NULL) {
                 return ZR_TRUE;
             }
-            position = ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                    context, uri, declaration->declarationRange.end);
+            sourcePosition = declaration->declarationRange.end;
             break;
 
         case ZR_AST_FUNCTION_DECLARATION:
             if (astNode->data.functionDeclaration.returnType != ZR_NULL) {
                 return ZR_TRUE;
             }
-            position = astNode->data.functionDeclaration.body != ZR_NULL
-                           ? ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 astNode->data.functionDeclaration.body->location.start)
-                           : ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 declaration->declarationRange.end);
+            sourcePosition = astNode->data.functionDeclaration.body != ZR_NULL
+                           ? astNode->data.functionDeclaration.body->location.start
+                           : declaration->declarationRange.end;
             break;
 
         case ZR_AST_CLASS_METHOD:
             if (astNode->data.classMethod.returnType != ZR_NULL) {
                 return ZR_TRUE;
             }
-            position = astNode->data.classMethod.body != ZR_NULL
-                           ? ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 astNode->data.classMethod.body->location.start)
-                           : ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 declaration->declarationRange.end);
+            sourcePosition = astNode->data.classMethod.body != ZR_NULL
+                           ? astNode->data.classMethod.body->location.start
+                           : declaration->declarationRange.end;
             break;
 
         case ZR_AST_STRUCT_METHOD:
             if (astNode->data.structMethod.returnType != ZR_NULL) {
                 return ZR_TRUE;
             }
-            position = astNode->data.structMethod.body != ZR_NULL
-                           ? ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 astNode->data.structMethod.body->location.start)
-                           : ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                                 context,
-                                 uri,
-                                 declaration->declarationRange.end);
+            sourcePosition = astNode->data.structMethod.body != ZR_NULL
+                           ? astNode->data.structMethod.body->location.start
+                           : declaration->declarationRange.end;
             break;
 
         default:
             return ZR_TRUE;
     }
 
+    if (!ZrLanguageServer_Lsp_TryPositionForDocument(context, uri, sourcePosition, &position)) return ZR_TRUE;
     if (!lsp_inlay_position_in_range(position, range)) {
         return ZR_TRUE;
     }
@@ -709,8 +688,7 @@ static TZrBool lsp_inlay_append_parameter_hints(SZrState *state,
                 continue;
             }
 
-            position = ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(
-                    context, uri, mapping->argumentRange.start);
+            if (!ZrLanguageServer_Lsp_TryPositionForDocument(context, uri, mapping->argumentRange.start, &position)) continue;
             if (!lsp_inlay_position_in_range(position, range)) {
                 continue;
             }

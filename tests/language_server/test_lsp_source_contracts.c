@@ -352,7 +352,7 @@ static void test_lsp_shared_document_helpers_do_not_use_legacy_fallbacks(void) {
 
     rangeStart = strstr(source, "SZrLspRange ZrLanguageServer_Lsp_RangeFromFileRangeForDocument(");
     rangeEnd = rangeStart != NULL
-                   ? strstr(rangeStart, "SZrLspPosition ZrLanguageServer_Lsp_PositionFromFilePositionForDocument(")
+                   ? strstr(rangeStart, "TZrBool ZrLanguageServer_Lsp_TryPositionForDocument(")
                    : NULL;
     positionStart = rangeEnd;
     positionEnd = positionStart != NULL
@@ -556,7 +556,7 @@ static void test_lsp_inlay_position_conversion_uses_shared_document_helper(void)
         return;
     }
 
-    assert_text_contains(source, "ZrLanguageServer_Lsp_PositionFromFilePositionForDocument");
+    assert_text_contains(source, "ZrLanguageServer_Lsp_TryPositionForDocument");
     assert_text_contains_none(source, "lsp_inlay_position_from_file_position");
     assert_text_contains_none(source, "ZrLanguageServer_LspPosition_FromFilePositionWithContent");
 

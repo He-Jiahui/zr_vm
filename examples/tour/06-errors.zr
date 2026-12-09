@@ -1,0 +1,7 @@
+let exception = import("zr.system.exception");
+fn board(seats: int): int {
+    if (seats == 0) { throw new exception.RuntimeError("No seats left"); }
+    return seats - 1;
+}
+try { return board(0); }
+catch (error) { return error.message; }

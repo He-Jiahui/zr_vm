@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import re
 import statistics
+import shutil
+import tempfile
 import subprocess
 
 
@@ -20,15 +22,25 @@ def main():
     env = dict(os.environ, ZR_VM_MEASURE_STARTUP='1', ZR_VM_NO_CACHE='1')
     for project in projects:
         shares = []
-        for i in range(args.repeat):
-            run = subprocess.run([cli, project.resolve()], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                 text=True, env=env, timeout=120, check=True)
-            matches = re.findall(r'^zr\.startup entry_ready_us=(\d+) parse_compile_us=(\d+)$', run.stderr, re.M)
-            if len(matches) != 1: raise RuntimeError(f'{project}: expected one timing record, got {matches}')
-            ready, compile_us = map(int, matches[0])
-            if not 0 < compile_us <= ready: raise ValueError(matches[0])
-            shares.append(compile_us / ready)
-            print(json.dumps(dict(project=str(project), sample=i+1, entry_ready_us=ready, parse_compile_us=compile_us)))
+        # As in the benchmark runner, supply its generated scale module. Use
+        # source only: recorded binaries or caches would skip the measured compile.
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            staged = root / project.name
+            shutil.copyfile(project, staged)
+            shutil.copytree(project.parent / 'src', root / 'src')
+            (root / 'src' / 'bench_config.zr').write_text('pub fn scale(): int { return 1; }\n')
+            for i in range(args.repeat):
+                run = subprocess.run([cli, staged], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                     text=True, env=env, timeout=120)
+                if run.returncode:
+                    raise RuntimeError(f"{project}: CLI exited {run.returncode}: {run.stderr}")
+                matches = re.findall(r'^zr\.startup entry_ready_us=(\d+) parse_compile_us=(\d+)$', run.stderr, re.M)
+                if len(matches) != 1: raise RuntimeError(f'{project}: expected one timing record, got {matches}')
+                ready, compile_us = map(int, matches[0])
+                if not 0 < compile_us <= ready: raise ValueError(matches[0])
+                shares.append(compile_us / ready)
+                print(json.dumps(dict(project=str(project), sample=i+1, entry_ready_us=ready, parse_compile_us=compile_us)))
         print(json.dumps(dict(project=str(project), median_compile_share=statistics.median(shares))))
 
 

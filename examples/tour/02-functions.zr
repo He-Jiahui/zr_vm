@@ -1,0 +1,4 @@
+fn distance(speed: int, seconds: int): int {
+    return speed * seconds;
+}
+return distance(7, 6);
