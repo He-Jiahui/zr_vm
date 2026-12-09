@@ -98,9 +98,15 @@ static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
     SZrInferredType type;
     ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
     SZrIdentifier *name = param->data.parameter.name;
-    TZrBool bound = ZrParser_AstTypeToInferredType_Convert(cs, param->data.parameter.typeInfo, &type) &&
-        ZrParser_TypeEnvironment_RegisterVariableExWithContext(cs->state, cs->typeEnv, name->name,
-                                                              &type, param, param->location, name->syntaxContext);
+    /* Runtime exception filters also accept exposed names with no nominal
+     * declaration in the source environment, for example NullReferenceError.
+     * Keep those handlers dynamic, and retain a resolved annotation when one exists. */
+    if (!ZrParser_AstTypeToInferredType_Convert(cs, param->data.parameter.typeInfo, &type)) {
+        ZrParser_InferredType_Free(cs->state, &type);
+        ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    }
+    TZrBool bound = ZrParser_TypeEnvironment_RegisterVariableExWithContext(
+        cs->state, cs->typeEnv, name->name, &type, param, param->location, name->syntaxContext);
     ZrParser_InferredType_Free(cs->state, &type);
     if (bound) ZrParser_Statement_Compile(cs, body);
     else ZrParser_Compiler_Error(cs, "Cannot bind catch parameter type", param->location);
