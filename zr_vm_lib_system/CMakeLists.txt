@@ -11,3 +11,4 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
         DESTINATION include)
 
 zr_install_module(${zr_curr_module_name})
+zr_link_third_party_for_module(${zr_curr_module_name} "zr_c_json")

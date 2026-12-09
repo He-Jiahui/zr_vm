@@ -72,6 +72,7 @@
     {"id": "module-system", "path": "03-modules/system.md", "kind": "module", "parent": "modules-library"},
     {"id": "module-container", "path": "03-modules/container.md", "kind": "module", "parent": "modules-library"},
     {"id": "module-math", "path": "03-modules/math.md", "kind": "module", "parent": "modules-library"},
+    {"id": "module-data-providers", "path": "03-modules/data-providers.md", "kind": "module", "parent": "modules-library"},
     {"id": "module-network", "path": "03-modules/network.md", "kind": "module", "parent": "modules-library"},
     {"id": "module-iteration", "path": "03-modules/iteration.md", "kind": "module", "parent": "modules-library"},
     {"id": "module-task-thread", "path": "03-modules/task-thread.md", "kind": "module", "parent": "modules-library"},

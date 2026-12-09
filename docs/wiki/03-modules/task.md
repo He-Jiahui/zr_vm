@@ -31,11 +31,9 @@ doc_type: module-detail
 | `Job<T>` | `init Job<T>(callable: fn() -> T \| fn() -> Task<T>)` | 创建 cold、non-Copy、只能消费一次的工作值 |
 | `Scheduler.schedule` | `schedule<T>(job: Job<T>): Task<T>` | 按值消费 `job`，返回 caller-domain Task |
 | `yieldNow` | `yieldNow(): Task<void>` | 产生一个 cooperative turn |
-| `delay` | `delay(duration: Duration): Task<void>` | 通过当前 scheduler 延迟完成 |
+| `delay` | `delay(turns: int): Task<void>` | 通过当前 scheduler 延迟完成 |
 
-`delay` 的 descriptor 契约使用 `Duration` 名称；当前 runtime callback 读取非负整数
-turn 表示（测试也以整数传入），在独立 Duration provider 落地前应把它视为兼容实现细节，
-不要在跨 provider 的公共接口中假定具体单位。
+`delay(turns: int)` 接受非负的调度轮数；它不读取墙钟，也不保证毫秒延时。
 
 ## 类型和状态
 

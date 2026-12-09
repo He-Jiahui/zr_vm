@@ -76,6 +76,8 @@ if(TARGET zr_vm_cli_executable)
     set_tests_properties(text_provider PROPERTIES FIXTURES_SETUP text_provider_fixture)
     add_test(NAME collection_algorithms COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_collection_algorithms.cmake")
     set_tests_properties(collection_algorithms PROPERTIES FIXTURES_SETUP collection_algorithms_fixture)
+    add_test(NAME data_providers COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_data_providers.cmake")
+    set_tests_properties(data_providers PROPERTIES FIXTURES_SETUP data_providers_fixture)
     add_test(NAME native_lambda_loops
             COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_native_lambda_loops.cmake")
