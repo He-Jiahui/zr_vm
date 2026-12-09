@@ -4,7 +4,7 @@ file(REMOVE_RECURSE "${TEST_WORK_DIR}")
 file(MAKE_DIRECTORY "${TEST_WORK_DIR}/src")
 configure_file("${SOURCE_FILE}" "${TEST_WORK_DIR}/src/main.zr" COPYONLY)
 set(project "${TEST_WORK_DIR}/probe.zrp")
-file(WRITE "${project}" "{\"name\":\"inline_struct_regression\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
+file(WRITE "${project}" "{\"name\":\"inline_struct_regression\",\"typing\":\"gradual\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}\n")
 
 if(EXECUTION_MODE STREQUAL "compile" OR EXECUTION_MODE STREQUAL "binary")
     execute_process(COMMAND "${CLI_EXE}" --compile "${project}"

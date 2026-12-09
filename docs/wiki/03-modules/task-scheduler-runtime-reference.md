@@ -77,11 +77,10 @@ Task<T>       result(): T; isCompleted(): bool
 Job<T>        cold callable: fn() -> T or fn() -> Task<T>
 Scheduler     schedule(job: Job<T>): Task<T>
 yieldNow()    Task<void>
-delay(duration: Duration)    Task<void>  // descriptor 签名；实际 callback 读非负整数 turn
+delay(turns: int)    Task<void>  // descriptor 签名；实际 callback 读非负整数 turn
 ```
 
-`delay` 的 descriptor 参数写为 `Duration`，当前回调却读取非负整数并按 scheduler turn
-计数，不提供墙上时钟等待。TODO: 需统一参数契约与当前实现，并加入对应回归验证。
+`delay(turns: int)` 接受非负的调度轮数；它不读取墙钟，也不保证毫秒延时。
 
 当前模块 materialize 时公开 `currentScheduler` 属性。`Async`、`spawn` 和脚本可调用的
 `pump`/`step` 均不在当前 descriptor 中；不要用旧 task 模块的成员编写当前脚本。

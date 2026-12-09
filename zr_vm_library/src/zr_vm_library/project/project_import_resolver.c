@@ -1,3 +1,4 @@
+#include "cJSON/cJSON.h"
 #include "zr_vm_library/project.h"
 
 #include "zr_vm_core/string.h"
@@ -935,6 +936,22 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportModuleKey(const SZrLibrary
         return ZR_FALSE;
     }
 
+    if (project && project->manifestVersion>=2 && rawSpecifier[0]=='@') {
+        SZrLibrary_ModuleSpecifier packageSpec;
+        if(!ZrLibrary_ModuleSpecifier_Parse(rawSpecifier,&packageSpec,errorBuffer,errorBufferSize)) return ZR_FALSE;
+        const char *name=packageSpec.identity.packageName;
+        const SZrLibrary_ProjectDependencyReference *ref=project_resolver_find_dependency_ref(project,currentDependencyPackage,name,strlen(name));
+        if(ref && ref->packageIndex<project->dependencyPackageCount) {
+            const SZrLibrary_ProjectDependencyPackage *pkg=&project->dependencyPackages[ref->packageIndex];
+            const char *segments=packageSpec.identity.segments; char key[ZR_LIBRARY_MAX_PATH_LENGTH];
+            if(snprintf(key,sizeof(key),segments[0]?"./%s":".%s",segments)>=(int)sizeof(key)) return ZR_FALSE;
+            cJSON *target=cJSON_GetObjectItemCaseSensitive(pkg->sourceExports,key);
+            if(cJSON_IsString(target)) return project_resolver_dependency_package_key(pkg,target->valuestring,buffer,bufferSize);
+            if(!segments[0] && !pkg->sourceExports) return project_resolver_dependency_package_key(pkg,NULL,buffer,bufferSize);
+            project_resolver_set_error(errorBuffer,errorBufferSize,"package '%s' does not export '%s'",name,key); return ZR_FALSE;
+        }
+        project_resolver_set_error(errorBuffer,errorBufferSize,"package '%s' is not installed; run zr install",name); return ZR_FALSE;
+    }
     if (rawSpecifier[0] == '&') {
         const TZrChar *suffix = rawSpecifier + 1;
         TZrSize dependencyNameLength = 0;

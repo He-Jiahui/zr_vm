@@ -113,6 +113,7 @@ typedef enum EZrLibrary_ProjectDependencyPackageArtifactKind {
 
 /** @brief 已解析依赖包；原始数组和已打开的 ZRM 由 Project_Free 统一回收。 */
 typedef struct SZrLibrary_ProjectDependencyPackage {
+    struct cJSON *sourceExports; /* Owned immutable source-package export table. */
     EZrLibrary_ProjectDependencyPackageArtifactKind artifactKind;
     SZrString *name;
     SZrString *assemblyName;
@@ -313,6 +314,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     TZrUInt64 compileManifestHash; /* exact configuration parsed at project creation */
     TZrBool implicitSource; /* file names the entry source, not a manifest */
     EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
+    TZrBool strictTyping;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;

@@ -263,3 +263,5 @@ code、severity、location、message 和可选 fixes；恢复后 AST 节点会�
 Lexer keywords: `module`, `struct`, `class`, `abstract`, `virtual`, `override`, `final`, `shadow`, `interface`, `enum`, `union`, `fn`, `ref`, `typeid`, `typeof`, `share`, `degrade`, `wake`, `intoGc`, `drop`, `test`, `intermediate`, `var`, `let`, `using`, `pub`, `pri`, `pro`, `if`, `else`, `switch`, `while`, `for`, `break`, `continue`, `return`, `yield`, `super`, `new`, `set`, `get`, `static`, `const`, `in`, `out`, `throw`, `try`, `catch`, `finally`, `Infinity`, `NegativeInfinity`, `NaN`, `true`, `false`, `null`.
 
 <!-- END generated keywords -->
+
+Managed projects use strict typing by default. The parser accepts omitted parameter annotations; strict checking rejects them. Set `"typing": "gradual"` to retain inference for unannotated parameters. See `docs/parser-and-semantics/project-typing.md`.

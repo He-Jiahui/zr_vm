@@ -46,14 +46,12 @@ thread-affine lock 越过挂起点。任务 fault 在 `result()`/`await` 边界�
 | 函数 | 签名 | 说明 |
 | --- | --- | --- |
 | `yieldNow` | `(): Task<void>` | 创建经过一次 cooperative turn 的任务。 |
-| `delay` | `(duration: Duration): Task<void>` | descriptor 的时长契约；当前回调行为见下文。 |
+| `delay` | `(turns: int): Task<void>` | 按调度轮数完成。 |
 
 `currentScheduler` 在类型提示中标为只读 `Scheduler` 属性，并由模块 materialize 导出；使用
 `task.currentScheduler.schedule(job)` 调度。它不是零参数函数。
 
-TODO: `delay` descriptor 声明 `Duration`，当前回调却用 `ReadInt` 读取非负整数并把它
-作为 cooperative turns 计数，没有读取时钟。需统一 duration contract 与实现并补测试；
-当前行为不能解释为毫秒定时器。
+`delay(turns: int)` 接受非负的调度轮数；它不读取墙钟，也不保证毫秒延时。
 
 ## Task 和 Scheduler
 

@@ -257,7 +257,7 @@ static void test_zr_task_descriptor_publishes_job_scheduler_contract(void) {
     TEST_ASSERT_EQUAL_STRING("zr.task.Task<void>", yieldNow->returnTypeName);
     TEST_ASSERT_EQUAL_STRING("zr.task.Task<void>", delay->returnTypeName);
     TEST_ASSERT_EQUAL_UINT64(1U, delay->parameterCount);
-    TEST_ASSERT_EQUAL_STRING("Duration", delay->parameters[0].typeName);
+    TEST_ASSERT_EQUAL_STRING("int", delay->parameters[0].typeName);
     TEST_ASSERT_NOT_NULL(yieldNow->callback);
     TEST_ASSERT_NOT_NULL(delay->callback);
 

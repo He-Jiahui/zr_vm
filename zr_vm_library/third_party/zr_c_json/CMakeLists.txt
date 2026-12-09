@@ -1,5 +1,22 @@
 include(${CMAKE_SOURCE_DIR}/zr_vm_common/ThirdPartyMacros.cmake)
-
-set(zr_c_json_src ${CMAKE_CURRENT_SOURCE_DIR}/cJSON/cJSON.c)
-
-zr_register_owned_third_party(zr_vm_library zr_c_json ${zr_c_json_src})
+# This cJSON revision resets a process-global error pointer even on successful
+# parses. Independent VM domains and the LSP can parse on separate threads.
+set(upstream "${CMAKE_CURRENT_SOURCE_DIR}/cJSON/cJSON.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${upstream}")
+file(READ "${upstream}" source)
+set(needle "static error global_error =")
+string(FIND "${source}" "${needle}" error_decl)
+if(error_decl EQUAL -1)
+    message(FATAL_ERROR "Review cJSON's parse error storage after updating the dependency")
+endif()
+if(MSVC)
+    set(storage "__declspec(thread)")
+else()
+    set(storage "_Thread_local")
+endif()
+string(REPLACE "${needle}" "static ${storage} error global_error =" source "${source}")
+set(patched "${CMAKE_CURRENT_BINARY_DIR}/zr_cJSON.c")
+# Write only when contents differ, avoiding rebuilds on unrelated reconfiguration.
+file(GENERATE OUTPUT "${patched}" CONTENT "${source}")
+zr_register_owned_third_party(zr_vm_library zr_c_json "${patched}")
+target_include_directories(zr_third_party_zr_c_json_static PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/cJSON")

@@ -1234,19 +1234,17 @@ static TZrBool task_runtime_yield_now(ZrLibCallContext *context, SZrTypeValue *r
     return scheduler != ZR_NULL && task_runtime_create_cooperative_task(context->state, scheduler, 1, result);
 }
 
-/**
- * @brief 当前本地 delay 将非负整数解释为 cooperative 重排次数，返回 Task<void>。
- * @note descriptor 参数写作 Duration；此 callback 实际读取整数 turns，没有墙钟、休眠或 timer provider 调用。
- */
-/* delay 原生回调把 ReadInt 转换出的非负值解释为 cooperative 轮数。
- * descriptor 声明 Duration，此实现使用 ReadInt（含无符号整数及浮点转换）；不保证墙钟延迟。TODO: 从 native 参数验证和 Duration 类型消费入口核查转换契约。 */
+/* Count scheduler turns. No wall-clock duration is promised. */
 static TZrBool task_runtime_delay(ZrLibCallContext *context, SZrTypeValue *result) {
     SZrObject *scheduler;
     TZrInt64 turns;
 
-    if (context == ZR_NULL || result == ZR_NULL || !ZrLib_CallContext_ReadInt(context, 0, &turns) || turns < 0) {
-        return ZR_FALSE;
-    }
+    if (context == ZR_NULL || result == ZR_NULL) return ZR_FALSE;
+    SZrTypeValue *arg = ZrLib_CallContext_Argument(context, 0);
+    if (!arg || !(arg->type == ZR_VALUE_TYPE_INT8 || arg->type == ZR_VALUE_TYPE_INT16 ||
+                   arg->type == ZR_VALUE_TYPE_INT32 || arg->type == ZR_VALUE_TYPE_INT64) ||
+        !ZrLib_CallContext_ReadInt(context, 0, &turns) || turns < 0)
+        ZrLib_CallContext_RaiseTypeError(context, 0, "nonnegative integer scheduler turns");
 
     scheduler = task_runtime_ensure_current_scheduler(context->state);
     return scheduler != ZR_NULL && task_runtime_create_cooperative_task(context->state, scheduler, turns, result);
@@ -1291,9 +1289,9 @@ static const ZrLibParameterDescriptor g_scheduler_schedule_parameters[] = {
         {"job", "zr.task.Job<T>", "The cold Job consumed by this scheduler."},
 };
 
-/* 发布 Duration 参数形状；当前本地回调仍按整数轮数读取，不能借文案授予 timer 语义。 */
+/* Matches the callback and exported signature. */
 static const ZrLibParameterDescriptor g_delay_parameters[] = {
-        {"duration", "Duration", "The provider-owned timer duration."},
+        {"turns", "int", "Nonnegative cooperative scheduler turns."},
 };
 
 /* 隐藏 callable 参数是 cold Job 的工作载体，构造阶段不执行。 */
@@ -1340,7 +1338,7 @@ static const ZrLibFunctionDescriptor g_task_functions[] = {
          "Yield once through the current scheduler's Task completion ABI.", ZR_NULL, 0, ZR_NULL, 0,
          ZR_MEMBER_CONTRACT_ROLE_TASK_YIELD_NOW, 0U},
         {"delay", 1, 1, task_runtime_delay, "zr.task.Task<void>",
-         "Complete through the current scheduler after a provider Duration.", g_delay_parameters,
+         "Complete through the current scheduler after cooperative scheduler turns.", g_delay_parameters,
          ZR_ARRAY_COUNT(g_delay_parameters), ZR_NULL, 0, ZR_MEMBER_CONTRACT_ROLE_TASK_DELAY, 0U},
 };
 
@@ -1374,7 +1372,7 @@ static const ZrLibTypeHintDescriptor g_task_hints[] = {
         {"Job", "type", "struct Job<T>", "Cold non-Copy work consumed by Scheduler.schedule."},
         {"Scheduler", "type", "interface Scheduler", "Canonical scheduler capability."},
         {"yieldNow", "function", "yieldNow(): Task<void>", "Yield through currentScheduler."},
-        {"delay", "function", "delay(duration: Duration): Task<void>", "Timer Task through currentScheduler."},
+        {"delay", "function", "delay(turns: int): Task<void>", "Cooperative turns on currentScheduler."},
 };
 
 /* 原生提示 schema/module 的嵌入式字节串，保持原样供元数据消费。 */

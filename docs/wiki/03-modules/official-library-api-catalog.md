@@ -211,7 +211,7 @@ Complex 的 `phase()` 返回弧度；compare 按模长平方，不按分量字�
 | `Task<T>` | `result():T`、`isCompleted():bool` | 结果/状态 handle |
 | `Job<T>` | `init Job<T>(callable)` | 接受返回 `T` 或 `Task<T>` 的 callable；构造后仍是 cold work description |
 | `Scheduler` | `schedule(job: Job<T>): Task<T>` | 通过公开的 `currentScheduler` 属性提交 Job |
-| `yieldNow` / `delay` | `yieldNow(): Task<void>`；`delay(duration: Duration): Task<void>` | 当前 callback 按非负整数 turn 计数；`delay` 的 descriptor/实现参数契约仍待统一 |
+| `yieldNow` / `delay` | `yieldNow(): Task<void>`；`delay(turns: int): Task<void>` | 当前 callback 按非负整数 turn 计数，不保证墙钟延时 |
 | `await` | `await task` | 语言表达式，在允许挂起的 frame 中恢复 |
 
 `async fn` 必须显式返回 `zr.task.Task<T>`；活动 `ref`、`scoped` loan、thread-affine lock

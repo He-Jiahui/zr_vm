@@ -66,6 +66,10 @@ class WikiValidationTests(unittest.TestCase):
         self.assertEqual(result.markdown_files, len(published) + 1)  # root README is not a manifest page
         self.assertGreaterEqual(result.local_links, 100)
 
+    def test_data_providers_is_published(self) -> None:
+        manifest = json.loads((REPO_ROOT / 'docs/wiki/manifest.json').read_text(encoding='utf-8'))
+        self.assertIn('03-modules/data-providers.md', {page['path'] for page in manifest['pages']})
+
     def test_diagnostic_suggestions_is_published(self) -> None:
         manifest = json.loads((REPO_ROOT / 'docs/wiki/manifest.json').read_text(encoding='utf-8'))
         self.assertIn('06-reference/diagnostic-suggestions.md', {page['path'] for page in manifest['pages']})
