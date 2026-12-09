@@ -96,7 +96,7 @@ if (-not $SkipNpmInstall -and -not (Test-Path -LiteralPath (Join-Path $extension
 
 # npm run package 调用 vsce，vsce 再执行 vscode:prepublish；构建和同步成功后才会生成归档。
 Write-Step "Packaging VSIX with bundled native + wasm assets"
-$metadata = Get-Content -LiteralPath (Join-Path $extensionRoot 'package.json') -Raw | ConvertFrom-Json
+$metadata = Get-Content -LiteralPath (Join-Path $extensionRoot 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $vsixPath = Join-Path $extensionRoot ("{0}-{1}.vsix" -f $metadata.name, $metadata.version)
 Invoke-Checked -FilePath "npm" -ArgumentList @("run", "package", "--", "--out", $vsixPath) -WorkingDirectory $extensionRoot
 Add-Type -AssemblyName System.IO.Compression.FileSystem
