@@ -8,6 +8,7 @@
 #include "zr_vm_parser/conf.h"
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_common/zr_aot_abi.h"
+#include "zr_vm_common/zr_aot_unsupported.h"
 #include "zr_vm_core/artifact_schema.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/metadata_token.h"
@@ -85,6 +86,9 @@ typedef struct SZrAotWriterOptions {
     TZrUInt32 manifestPreserveGenericRootCount;
     const SZrAotManifestExportDeclaration *manifestExportDeclarations;
     TZrUInt32 manifestExportDeclarationCount;
+    EZrAotUnsupportedPolicy unsupportedPolicy;
+    /* Optional synchronous output, true only for a deliberate bytecode fallback. */
+    TZrBool *bytecodeFallbackRequested;
 } SZrAotWriterOptions;
 
 // 写入二进制文件 (.zro)

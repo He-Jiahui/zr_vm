@@ -798,7 +798,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     TZrUInt32 *annotationTypeLayoutRoots = ZR_NULL;
     TZrUInt32 annotationTypeLayoutRootCount = 0u;
     TZrUInt32 annotationTypeLayoutRootCapacity = 0u;
-    TZrBool requireExecutableLowering;
+    SZrAotUnsupportedReport report = {0};
     TZrBool requireFullAot;
     TZrBool enableCodeStripping;
     TZrBool stripGeneratedSymbols;
@@ -844,7 +844,10 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     zroHash = backend_aot_option_text(options, options != ZR_NULL ? options->zroHash : ZR_NULL, "unknown");
     inputKind = backend_aot_option_input_kind(options);
     inputHash = backend_aot_option_input_hash(options, sourceHash, zroHash);
-    requireExecutableLowering = options != ZR_NULL && options->requireExecutableLowering;
+    report.backend = "aot_c";
+    report.policy = options ? options->unsupportedPolicy : ZR_AOT_UNSUPPORTED_LEGACY;
+    if (options && options->requireFullAot) report.policy = ZR_AOT_UNSUPPORTED_ERROR;
+    if (options && options->bytecodeFallbackRequested) *options->bytecodeFallbackRequested = ZR_FALSE;
     requireFullAot = backend_aot_option_require_full_aot(options);
     enableCodeStripping = backend_aot_option_enable_code_stripping(options);
     stripGeneratedSymbols = backend_aot_option_strip_generated_symbols(options);
@@ -1223,28 +1226,26 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
         trimAnnotationSuppressedCount = trimAnnotationWarningTotal;
     }
 
-    if (requireExecutableLowering || backend_aot_report_first_unsupported_instruction("aot_c", moduleName, &functionTable)) {
-        for (TZrUInt32 functionIndex = 0; functionIndex < functionTable.count; functionIndex++) {
-            const SZrAotFunctionEntry *entry = &functionTable.entries[functionIndex];
-            if (entry->function != ZR_NULL && !backend_aot_function_is_executable_subset(entry->function)) {
-                backend_aot_report_first_unsupported_instruction("aot_c", moduleName, &functionTable);
-                ZrAtomicFile_Finish(&output, 0);
-                backend_aot_release_annotation_roots(state,
-                                                     annotationTypeLayoutRoots,
-                                                     annotationTypeLayoutRootCapacity);
-                backend_aot_release_annotation_roots(state, annotationRoots, annotationRootCapacity);
-                backend_aot_c_release_embedded_zrp_metadata(&embeddedZrpMetadata);
-                backend_aot_release_function_table(state, &functionTable);
-                backend_aot_exec_ir_release_module(state, &module);
-                return ZR_FALSE;
+    report.module = moduleName;
+    /* Legacy callers keep their unknown-opcode rejection contract. Explicit policies
+     * are driven by the emitter that actually produces the module, below. */
+    if (report.policy == ZR_AOT_UNSUPPORTED_LEGACY) {
+        for (TZrUInt32 index = 0; index < functionTable.count; ++index) {
+            const SZrAotFunctionEntry *entry = &functionTable.entries[index];
+            if (!entry->function || backend_aot_function_is_executable_subset(entry->function)) continue;
+            for (TZrUInt32 pc = 0; pc < entry->function->instructionsLength; ++pc) {
+                if (!backend_aot_instruction_in_legacy_subset(&entry->function->instructionsList[pc]))
+                    backend_aot_note_unsupported(&report, entry, pc, entry->function->instructionsList[pc].instruction.operationCode);
             }
         }
+        if (report.count) report.policy = ZR_AOT_UNSUPPORTED_ERROR;
     }
 
     /* BUG: moduleName/inputHash 可由 writer 选项传入，此处未经注释文本转义。
      * 含注释终止序列或换行会截断描述行并改变生成 C；CLI 的模块名也走此入口。
      * 用带引号、换行及注释终止序列的模块名做生成/编译回归。 */
     fprintf(file, "/* ZR AOT C Backend */\n");
+    fprintf(file, "/* zr.aot.unsupported=%d */\n", (int)report.policy);
     fprintf(file, "/* SemIR overlay + generated exec thunks. */\n");
     fprintf(file, "/* descriptor.moduleName = %s */\n", moduleName);
     fprintf(file, "/* descriptor.inputKind = %u */\n", (unsigned)inputKind);
@@ -1507,7 +1508,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
                                           &functionTable,
                                           &module,
                                           entry,
-                                          options);
+                                          options, &report);
         if (enableCodeStripping) {
             functionBodyEnd = ftell(file);
             if (functionBodyStart >= 0 && functionBodyEnd >= functionBodyStart) {
@@ -1624,7 +1625,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
     fprintf(file, "    return &zr_aot_module;\n");
     fprintf(file, "}\n");
 
-    if (!ZrAtomicFile_Finish(&output, !ferror(file) &&
+    if (!ZrAtomicFile_Finish(&output, !ferror(file) && !backend_aot_reject_unsupported(&report, options) &&
             backend_aot_c_publish_compacted_zrp_metadata(options, &embeddedZrpMetadata))) {
         backend_aot_release_annotation_roots(state,
                                              annotationTypeLayoutRoots,

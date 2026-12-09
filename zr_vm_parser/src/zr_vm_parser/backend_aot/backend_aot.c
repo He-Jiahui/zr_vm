@@ -44,7 +44,7 @@ const TZrChar *backend_aot_option_text(const SZrAotWriterOptions *options,
 }
 
 /* 此白名单只判定后端可识别 opcode，不证明动态调用等指令满足 full-AOT 闭包。 */
-static TZrBool backend_aot_c_instruction_supported(const TZrInstruction *instruction) {
+TZrBool backend_aot_instruction_in_legacy_subset(const TZrInstruction *instruction) {
     TZrUInt16 opcode;
 
     if (instruction == ZR_NULL) {
@@ -314,7 +314,7 @@ TZrBool backend_aot_function_is_executable_subset(const SZrFunction *function) {
     }
 
     for (instructionIndex = 0; instructionIndex < function->instructionsLength; instructionIndex++) {
-        if (!backend_aot_c_instruction_supported(&function->instructionsList[instructionIndex])) {
+        if (!backend_aot_instruction_in_legacy_subset(&function->instructionsList[instructionIndex])) {
             return ZR_FALSE;
         }
     }
@@ -330,45 +330,20 @@ static const TZrChar *backend_aot_function_display_name(const SZrFunction *funct
     return ZrCore_String_GetNativeString(function->functionName);
 }
 
-/* 只报告第一处不可降低的字节码，供写出失败路径定位函数和指令。 */
-TZrBool backend_aot_report_first_unsupported_instruction(const TZrChar *backendName,
-                                                         const TZrChar *moduleName,
-                                                         const SZrAotFunctionTable *table) {
-    TZrUInt32 functionIndex;
+void backend_aot_note_unsupported(SZrAotUnsupportedReport *report, const SZrAotFunctionEntry *entry,
+                                  TZrUInt32 pc, TZrUInt32 opcode) {
+    ++report->count;
+    ZrCore_Log_Diagnosticf(ZR_NULL, report->policy == ZR_AOT_UNSUPPORTED_ERROR ? ZR_LOG_LEVEL_ERROR : ZR_LOG_LEVEL_WARNING,
+        ZR_OUTPUT_CHANNEL_STDERR, "[ZR-AOT-001] %s: module='%s' function='%s' functionIndex=%u instructionIndex=%u opcode=%u\n",
+        report->backend, report->module, backend_aot_function_display_name(entry->function),
+        (unsigned)entry->flatIndex, (unsigned)pc, (unsigned)opcode);
+}
 
-    if (table == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    for (functionIndex = 0; functionIndex < table->count; functionIndex++) {
-        const SZrAotFunctionEntry *entry = &table->entries[functionIndex];
-        TZrUInt32 instructionIndex;
-
-        if (entry->function == ZR_NULL) {
-            continue;
-        }
-
-        for (instructionIndex = 0; instructionIndex < entry->function->instructionsLength; instructionIndex++) {
-            const TZrInstruction *instruction = &entry->function->instructionsList[instructionIndex];
-            if (backend_aot_c_instruction_supported(instruction)) {
-                continue;
-            }
-
-            ZrCore_Log_Diagnosticf(ZR_NULL,
-                                   ZR_LOG_LEVEL_ERROR,
-                                   ZR_OUTPUT_CHANNEL_STDERR,
-                                   "%s lowering unsupported: module='%s' function='%s' functionIndex=%u instructionIndex=%u opcode=%u\n",
-                                   backendName != ZR_NULL ? backendName : "aot",
-                                   moduleName != ZR_NULL ? moduleName : "__entry__",
-                                   backend_aot_function_display_name(entry->function),
-                                   (unsigned)entry->flatIndex,
-                                   (unsigned)instructionIndex,
-                                   (unsigned)instruction->instruction.operationCode);
-            return ZR_TRUE;
-        }
-    }
-
-    return ZR_FALSE;
+TZrBool backend_aot_reject_unsupported(const SZrAotUnsupportedReport *report, const SZrAotWriterOptions *options) {
+    if (!report->count || report->policy == ZR_AOT_UNSUPPORTED_WARN || report->policy == ZR_AOT_UNSUPPORTED_LEGACY) return ZR_FALSE;
+    if (report->policy == ZR_AOT_UNSUPPORTED_FALLBACK && options && options->bytecodeFallbackRequested)
+        *options->bytecodeFallbackRequested = ZR_TRUE;
+    return ZR_TRUE;
 }
 
 TZrUInt32 backend_aot_option_input_kind(const SZrAotWriterOptions *options) {

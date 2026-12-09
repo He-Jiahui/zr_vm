@@ -39,6 +39,39 @@ int ZrCli_NewProject(const char *name) {
     return 0;
 }
 
+int ZrCli_NewPlugin(const char *name) {
+    const char *letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    int segment = 1;
+    if (!*name || strlen(name)>100 || !strcmp(name,"zr") || !strncmp(name,"zr.",3)) goto invalid;
+    for (const char *c=name; *c; ++c) {
+        if (strchr(letters,*c)) segment=0;
+        else if (!segment && (*c=='_' || (*c>='0' && *c<='9'))) continue;
+        else if (!segment && *c=='.') segment=1;
+        else goto invalid;
+    }
+    if (segment) goto invalid;
+    if (make_directory(name)!=0) { perror(name); return 1; }
+    char path[256],cmake[512];
+    snprintf(path,sizeof(path),"%s/CMakeLists.txt",name);
+    snprintf(cmake,sizeof(cmake),"cmake_minimum_required(VERSION 3.20)\nproject(zr_plugin C)\nfind_package(ZR CONFIG REQUIRED)\nzr_add_native_module(%s plugin.c)\n",name);
+    if (!write_new(path,cmake)) return 1;
+    snprintf(path,sizeof(path),"%s/plugin.c",name);
+    if (!write_new(path,
+        "#include <zr_vm_library/native_binding.h>\n\n"
+        "static TZrBool answer(ZrLibCallContext *ctx, SZrTypeValue *result) {\n"
+        "    if (!ZrLib_CallContext_CheckArity(ctx, 0, 0)) return ZrLib_CallContext_SetErrorMessage(ctx, \"answer takes no arguments\");\n"
+        "    ZrLib_Value_SetInt(ctx->state, result, 42); return ZR_TRUE;\n}\n"
+        "static const ZrLibFunctionDescriptor functions[] = {{ .name=\"answer\", .minArgumentCount=0, .maxArgumentCount=0, .callback=answer, .returnTypeName=\"int\" }};\n"
+        "static const ZrLibModuleDescriptor module = { .abiVersion=ZR_VM_NATIVE_PLUGIN_ABI_VERSION, .moduleName=ZR_PLUGIN_NAME, .functions=functions, .functionCount=1, .moduleVersion=\"1.0.0\", .minRuntimeAbi=ZR_VM_NATIVE_RUNTIME_ABI_VERSION };\n"
+        "#ifdef _WIN32\n__declspec(dllexport)\n#else\n__attribute__((visibility(\"default\")))\n#endif\n"
+        "const ZrLibModuleDescriptor *ZrVm_GetNativeModule_v1(void) { return &module; }\n")) return 1;
+    snprintf(path,sizeof(path),"%s/.gitignore",name);
+    if (!write_new(path,"build/\n.zrcache/\n")) return 1;
+    printf("Created native plugin %s. Configure with -DCMAKE_PREFIX_PATH=<ZR installation>.\n",name); return 0;
+invalid:
+    fprintf(stderr,"expected a dotted module name outside the reserved zr namespace\nsee `zr help new`\n"); return 2;
+}
+
 int ZrCli_FormatFile(const char *path) {
     char *source = NULL;
     size_t n = strlen(path);
