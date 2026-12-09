@@ -313,6 +313,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     TZrUInt64 compileManifestHash; /* exact configuration parsed at project creation */
     TZrBool implicitSource; /* file names the entry source, not a manifest */
     EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
+    TZrBool strictTyping;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;

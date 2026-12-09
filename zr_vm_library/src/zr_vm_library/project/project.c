@@ -2239,6 +2239,8 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
 
     ZR_JSON_READ_STRING(state, projectJson, entry);
     project->entry = entry;
+    const cJSON *typing = cJSON_GetObjectItemCaseSensitive(projectJson, "typing");
+    project->strictTyping = !(typing && cJSON_IsString(typing) && strcmp(typing->valuestring, "gradual") == 0);
 
     ZR_JSON_READ_STRING(state, projectJson, dependency);
     project->dependency = dependency;

@@ -188,6 +188,9 @@ static const SZrDiagnosticMessage g_diagnostic_messages[] = {
             "array_index_type_mismatch",
             "Array index type mismatch",
             "Array index must be an integer"),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("strict_parameter_type", "Parameter requires a type", "Annotate the parameter explicitly in strict projects."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("strict_field_type", "Field requires a type", "Declare object explicitly when field inference has no more specific type."),
+    ZR_DIAGNOSTIC_MESSAGE_PAIR("strict_throw_type", "Invalid exception type", "Throw a non-null value derived from zr.system.exception.Error."),
     ZR_DIAGNOSTIC_MESSAGE_PAIR(
             "duplicate_type",
             "Duplicate type definition",

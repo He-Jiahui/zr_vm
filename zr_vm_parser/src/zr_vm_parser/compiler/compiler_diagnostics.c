@@ -77,6 +77,19 @@ void ZrParser_Compiler_StructuredError(SZrCompilerState *cs, const SZrStructured
     cs->hasStructuredError = ZR_TRUE;
 }
 
+void compiler_typing_error(SZrCompilerState *cs, const SZrAstNode *node, const TZrChar *code,
+                           const TZrChar *message, const TZrChar *help) {
+    SZrStructuredDiagnostic d;
+    ZrParser_StructuredDiagnostic_Init(&d);
+    if (ZrParser_DiagnosticBuilder_Build(cs->state, &d, ZR_STRUCTURED_DIAGNOSTIC_ERROR,
+            node->location, code, message, "This project uses strict typing.", help)) {
+        ZrParser_Compiler_StructuredError(cs, &d);
+    } else {
+        ZrParser_StructuredDiagnostic_Free(cs->state, &d);
+        ZrParser_Compiler_Error(cs, message, node->location);
+    }
+}
+
 static TZrBool compiler_duplicate_type_declaration_identity(
         SZrAstNode *declaration,
         SZrString **outName,

@@ -1196,6 +1196,12 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                         memberInfo.fieldSize = sizeof(TZrPtr);
                     }
 
+                    if (cs->state->global->strictProjectTyping && !field->typeInfo &&
+                        (!memberInfo.fieldTypeName || !strcmp(ZrCore_String_GetNativeString(memberInfo.fieldTypeName), "object"))) {
+                        compiler_typing_error(cs, member, "strict_field_type", "Field inference produced object.",
+                                              "Supply a concrete field type or declare object explicitly.");
+                    }
+
                     if (memberInfo.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_UNIQUE ||
                         memberInfo.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_SHARED) {
                         memberInfo.callsClose = ZR_TRUE;
