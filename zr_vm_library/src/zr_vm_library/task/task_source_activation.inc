@@ -11,7 +11,11 @@ typedef struct ZrSourceTask {
 } ZrSourceTask;
 
 static void source_task_free(SZrGlobalState *global, ZrSourceTask *task) {
-    if (task->vm) ZrCore_State_Free(global, task->vm);
+    if (task->vm) {
+        if (task->vm->callInfoList && ZR_CALL_INFO_IS_VM(task->vm->callInfoList))
+            ZrCore_ExecutionBudget_UnwindVmFrames(task->vm);
+        ZrCore_State_Free(global, task->vm);
+    }
     ZrCore_Gc_NativeCallUnpin(global, &task->taskPin);
     free(task);
 }
@@ -100,12 +104,14 @@ static TZrBool source_task_drive(SZrState *caller, SZrObject *scheduler, ZrSourc
         SZrTypeValue value;
         task_runtime_finish_object(caller, &value, task->task);
         SZrObject *queue = task_runtime_scheduler_queue(caller, scheduler);
-        if (queue && ZrLib_Array_PushValue(caller, queue, &value)) {
-            task_runtime_set_int_field(caller, task->task, kTaskStatusField, ZR_VM_TASK_STATUS_SUSPENDED);
-            if (!ZrCore_GcDomain_SharedMutationBegin(caller)) return ZR_FALSE;
+        /* Publish the resumable activation before exposing its queue entry. */
+        task_runtime_set_int_field(caller, task->task, kTaskStatusField, ZR_VM_TASK_STATUS_SUSPENDED);
+        if (queue && ZrCore_GcDomain_SharedMutationBegin(caller)) {
             task->queued = ZR_TRUE;
+            TZrBool enqueued = ZrLib_Array_PushValue(caller, queue, &value);
+            if (!enqueued) task->queued = ZR_FALSE;
             ZrCore_GcDomain_MutationEnd(caller, ZR_TRUE);
-            return ZR_TRUE;
+            if (enqueued) return ZR_TRUE;
         }
         status = ZR_THREAD_STATUS_MEMORY_ERROR;
     }

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "zr_vm_core/execution.h"
+#include "zr_vm_core/execution_budget.h"
 #include "zr_vm_core/stack.h"
 
 #include "zr_vm_core/debug.h"
@@ -704,7 +705,7 @@ static TZrBool task_runtime_scheduler_step_internal(SZrState *state, SZrObject *
     }
 
     handle = ZR_CAST_OBJECT(state, queuedValue->value.object);
-    if (state->global->sourceTasks) {
+    if (task_runtime_get_int_field(state, handle, kTaskStatusField, ZR_VM_TASK_STATUS_CREATED) == ZR_VM_TASK_STATUS_SUSPENDED) {
         TZrBool handled = ZR_FALSE;
         if (!source_task_resume_queued(state, scheduler, handle, &handled)) return ZR_FALSE;
         if (handled) return ZR_TRUE;

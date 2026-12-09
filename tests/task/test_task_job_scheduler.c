@@ -3,9 +3,11 @@
 #include "unity.h"
 #include "test_support.h"
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/task_runtime.h"
 #include "zr_vm_library/native_binding.h"
 #include "zr_vm_library/native_registry.h"
+#include "zr_vm_library/task_runtime.h"
 #include "zr_vm_parser.h"
 
 /* 注册核心 task 运行时及 parser，供源码编译与描述符回调共用。 */
@@ -494,6 +496,34 @@ static void test_await_fault_unwinds_suspended_handlers(void) {
     ZrTests_State_Destroy(state);
 }
 
+static void test_suspended_vm_retains_heap_local_through_gc(void) {
+    const char *source = "let t = import(\"zr.task\"); "
+        "async fn read(): t.Task<int> { var a = [13, 29]; await t.yieldNow(); return a[0] + a[1]; } "
+        "return read();";
+    SZrState *state = create_task_job_scheduler_test_state();
+    SZrTypeValue handle, result;
+    ZrLibCallContext ctx = {0};
+    SZrGcNativeCallPin pin;
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *fn = compile_task_job_scheduler_source(state, source, "source_await_gc.zr");
+    TEST_ASSERT_NOT_NULL(fn);
+    TEST_ASSERT_TRUE(ZrTests_Function_Execute(state, fn, &handle));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, handle.type);
+    TEST_ASSERT_TRUE(ZrCore_Gc_NativeCallPinObject(state, handle.value.object, &pin));
+    TEST_ASSERT_FALSE(ZrLibrary_TaskRuntime_IsTaskComplete(state, ZR_CAST_OBJECT(state, handle.value.object)));
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    ctx.state = state;
+    ctx.selfValue = &handle;
+    ZrCore_Value_ResetAsNull(&result);
+    const ZrLibTypeDescriptor *type = find_type_descriptor(
+        ZrLibrary_NativeRegistry_FindModule(state->global, "zr.task"), "Task");
+    TEST_ASSERT_TRUE(find_method_descriptor(type, "result")->callback(&ctx, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_NULL(state->global->sourceTasks);
+    ZrCore_Gc_NativeCallUnpin(state->global, &pin);
+    ZrTests_State_Destroy(state);
+}
+
 #include "task_scheduler_queue_reuse_cases.inc"
 
 /**
@@ -509,6 +539,7 @@ static void test_await_fault_unwinds_suspended_handlers(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_source_await_resumes_vm_frame);
+    RUN_TEST(test_suspended_vm_retains_heap_local_through_gc);
     RUN_TEST(test_await_fault_unwinds_suspended_handlers);
     RUN_TEST(test_zr_task_descriptor_publishes_job_scheduler_contract);
     RUN_TEST(test_job_constructor_and_current_scheduler_schedule_complete_callable_once);

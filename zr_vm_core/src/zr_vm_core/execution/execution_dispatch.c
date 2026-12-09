@@ -6429,7 +6429,7 @@ LZrFastInstruction_SET_CLOSURE:
                 }
                 UPDATE_BASE(callInfo);
                 PREPARE_SHARED_DESTINATION();
-                ZrCore_Value_Copy(state, destination, &output);
+                ZrCore_Value_AssignMaterializedStackValue(state, destination, &output);
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(AWAIT_TASK) {
@@ -6452,7 +6452,7 @@ LZrFastInstruction_SET_CLOSURE:
                 }
                 UPDATE_BASE(callInfo);
                 PREPARE_SHARED_DESTINATION();
-                ZrCore_Value_Copy(state, destination, &output);
+                ZrCore_Value_AssignMaterializedStackValue(state, destination, &output);
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(TO_BOOL) {
