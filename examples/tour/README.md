@@ -10,7 +10,7 @@ Start with `zr examples/tour/01-values.zr`. The CLI displays the value returned 
 | `zr examples/tour/02-functions.zr` | Read the argument and result types, then change the speed. | `42` |
 | `zr examples/tour/03-collections.zr` | Change the first reading; array indices start at zero. | `18` |
 | `zr examples/tour/04-strings.zr` | Change the greeting. `println` adds the newline. | `Hello, traveler!` |
-| `zr examples/tour/05-modules.zr` | Follow `support.units` to `support/units.zr`. | `120` minutes |
+| `zr examples/tour/05-modules` | Follow `support.units` to `05-modules/src/support/units.zr`. | `120` minutes |
 | `zr examples/tour/06-errors.zr` | Pass one seat to take the successful path instead. | `No seats left` |
 | `zr examples/tour/07-tasks.zr` | The scheduler returns a completion; `result()` observes its value. | `42` |
 | `zr examples/tour/package` | Follow `$tourmath` in `tour.zrp` to `math/math.zrp`. `import("&tourmath")` loads that dependency's entry module. | `42` |
