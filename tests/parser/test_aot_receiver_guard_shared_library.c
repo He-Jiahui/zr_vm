@@ -887,7 +887,8 @@ static void check_float_division_contract(TZrBool llvm) {
 #if defined(ZR_PLATFORM_UNIX)
     const char *source = "fn dynamicDiv(x, y) { return x / y; } "
                          "fn typedDiv(x: float, y: float): float { return x / y; } "
-                         "if (dynamicDiv(1.0, 0.0) != null) { return 1; } "
+                         "let positive = dynamicDiv(1.0, 0.0); let negative = dynamicDiv(-1.0, 0.0); "
+                         "if (positive == null || !(positive > 1000.0) || !(negative < -1000.0)) { return 1; } "
                          "if (typedDiv(1.0, 0.0) <= 1000.0) { return 2; } return 42;";
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     TEST_ASSERT_NOT_NULL(state);

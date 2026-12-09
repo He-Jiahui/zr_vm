@@ -4098,6 +4098,38 @@ async function main() {
             semanticTokenTypes.indexOf('property'),
             0),
     'semanticTokens/full must not infer an unresolved member token from punctuation');
+    // No last-good tree exists: shifting a keyword changes its encoded position
+    // but leaves the token count unchanged. A stale delta request must get fresh data.
+    const textOnlyDocument = { uri: semanticDeltaUri.replace('stdio-semantic-delta', 'stdio-text-only') };
+    client.notify('textDocument/didOpen', { textDocument: {
+        ...textOnlyDocument, languageId: 'zr', version: 1, text: 'let broken = ;\n',
+    } });
+    await waitForDiagnosticsUriVersion(client, textOnlyDocument.uri, 1, 'missing text-only open diagnostics');
+    const textOnly = await client.request('textDocument/semanticTokens/full', { textDocument: textOnlyDocument });
+    assert(textOnly.data.length > 0, 'expected text tokens for the incomplete declaration');
+    client.notify('textDocument/didChange', { textDocument: { ...textOnlyDocument, version: 2 },
+        contentChanges: [{ text: '  let broken = ;\n' }],
+    });
+    await waitForDiagnosticsUriVersion(client, textOnlyDocument.uri, 2, 'missing text-only edit diagnostics');
+    const textOnlyDelta = await client.request('textDocument/semanticTokens/full/delta', {
+        textDocument: textOnlyDocument, previousResultId: textOnly.resultId ?? `zr-snapshot:0:${textOnly.data.length}`,
+    });
+    // Recovery can supply a real snapshot. Both legal response shapes must
+    // reconstruct the edited stream, even though its length is unchanged.
+    let shifted = textOnlyDelta.data;
+    if (!shifted) {
+        assert(typeof textOnly.resultId === 'string' && Array.isArray(textOnlyDelta.edits),
+            'a text-only result without an ID must be replaced in full');
+        shifted = textOnly.data.slice();
+        for (const edit of [...textOnlyDelta.edits].reverse()) {
+            shifted.splice(edit.start, edit.deleteCount, ...(edit.data ?? []));
+        }
+    }
+    assert(shifted.length === textOnly.data.length && shifted[1] === textOnly.data[1] + 2,
+        'a same-length change must move the first token by two columns');
+    client.notify('textDocument/didClose', { textDocument: textOnlyDocument });
+    const closedTextOnly = await waitForDiagnosticsUri(client, textOnlyDocument.uri, 'missing text-only close diagnostics');
+    assert(closedTextOnly.diagnostics.length === 0, 'closing the text-only document must clear diagnostics');
     // delta 同时检查陈旧 resultId 的全量替换、未变快照的空编辑和局部改名的最小编辑。
     const staleSemanticResultId = `zr-snapshot:0000000000000000:${semanticTokens.data.length}`;
     const semanticDeltaTokens = await client.request('textDocument/semanticTokens/full/delta', {

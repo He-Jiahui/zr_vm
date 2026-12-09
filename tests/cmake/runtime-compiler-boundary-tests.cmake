@@ -66,6 +66,9 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
+    add_test(NAME arithmetic_exception_handlers
+            COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_arithmetic_handlers.cmake")
     add_test(NAME text_provider COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_text_provider.cmake")
     set_tests_properties(text_provider PROPERTIES FIXTURES_SETUP text_provider_fixture)
     add_test(NAME collection_algorithms COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_collection_algorithms.cmake")
