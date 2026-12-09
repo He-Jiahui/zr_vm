@@ -534,7 +534,33 @@ TZrBool try_parse_generic_instance_type_name(SZrState *state,
     return outArgumentTypeNames->length > 0;
 }
 
+static SZrTypePrototypeInfo *lookup_exact_active(SZrCompilerState *cs, SZrString *typeName);
+
 SZrTypePrototypeInfo *find_compiler_type_prototype_inference_exact(SZrCompilerState *cs, SZrString *typeName) {
+    if (!cs || !typeName) return ZR_NULL;
+    const char *text = ZrCore_String_GetNativeString(typeName);
+    TZrSize size = typeName->shortStringLength < ZR_VM_LONG_STRING_FLAG ? typeName->shortStringLength : typeName->longStringLength;
+    if (!text) return ZR_NULL;
+    for (TZrSize i = 0; i < cs->prototypeLookupDepth; ++i) {
+        const SZrPrototypeLookupKey *k = &cs->prototypeLookupPath[i];
+        if (k->length == size && !memcmp(k->longName ? k->longName : k->shortName, text, size))
+            return find_registered_type_prototype_inference_exact_only_local(cs, typeName);
+    }
+    if (cs->prototypeLookupDepth == ZR_PARSER_RECURSIVE_MEMBER_LOOKUP_MAX_DEPTH) return ZR_NULL;
+    SZrPrototypeLookupKey *key = &cs->prototypeLookupPath[cs->prototypeLookupDepth];
+    key->length = size;
+    key->longName = size > sizeof(key->shortName) ? ZrCore_Memory_RawMallocWithType(cs->state->global, size, ZR_MEMORY_NATIVE_TYPE_NATIVE_STRING) : ZR_NULL;
+    if (size > sizeof(key->shortName) && !key->longName) return ZR_NULL;
+    memcpy(key->longName ? key->longName : key->shortName, text, size);
+    ++cs->prototypeLookupDepth;
+    SZrTypePrototypeInfo *match = lookup_exact_active(cs, typeName);
+    --cs->prototypeLookupDepth;
+    if (key->longName) ZrCore_Memory_RawFreeWithType(cs->state->global, key->longName, size, ZR_MEMORY_NATIVE_TYPE_NATIVE_STRING);
+    key->longName = ZR_NULL;
+    return match;
+}
+
+static SZrTypePrototypeInfo *lookup_exact_active(SZrCompilerState *cs, SZrString *typeName) {
     SZrString *bestMatchName = ZR_NULL;
     TZrBool bestMatchIsImportedNative = ZR_TRUE;
     const TZrChar *typeNameText;

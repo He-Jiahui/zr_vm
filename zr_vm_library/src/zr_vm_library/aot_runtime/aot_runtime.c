@@ -6046,11 +6046,6 @@ TZrBool ZrLibrary_AotRuntime_Div(SZrState *state,
 
     if (aot_runtime_extract_numeric_double(leftValue, &leftDouble) &&
         aot_runtime_extract_numeric_double(rightValue, &rightDouble)) {
-        if (rightDouble == 0.0) {
-            ZrCore_Value_PrepareDestinationForOverwriteNoProfile(state, destinationValue);
-            ZrCore_Value_ResetAsNull(destinationValue);
-            return ZR_TRUE;
-        }
         ZrCore_Value_InitAsFloat(state, destinationValue, leftDouble / rightDouble);
         return ZR_TRUE;
     }

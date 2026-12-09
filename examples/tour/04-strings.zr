@@ -1,0 +1,2 @@
+let first = "Hello, ";
+println(first + "traveler!");

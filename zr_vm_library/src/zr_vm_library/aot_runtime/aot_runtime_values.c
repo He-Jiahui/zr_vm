@@ -563,12 +563,6 @@ static TZrBool aot_runtime_generic_numeric_binary(SZrState *state,
             !aot_runtime_generic_numeric_extract_float64(state, runtimeState, rightValue, &rightFloat)) {
             return ZR_FALSE;
         }
-        /* Generic DIV is nullable; typed DIV_FLOAT follows IEEE. */
-        if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV && rightFloat == 0.0) {
-            ZrCore_Value_PrepareDestinationForOverwriteNoProfile(state, destinationValue);
-            ZrCore_Value_ResetAsNull(destinationValue);
-            return ZR_TRUE;
-        }
         if (operation == ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD && rightFloat == 0.0) {
             return aot_runtime_arithmetic_fault(state, frame, ZR_AOT_ARITHMETIC_MODULO_ZERO);
         }

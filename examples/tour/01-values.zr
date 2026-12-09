@@ -1,0 +1,3 @@
+let crew: int = 6;
+let seats: int = 8;
+return seats - crew;
