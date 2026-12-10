@@ -1345,15 +1345,8 @@ EZrHotPatchCapabilityStatus ZrLibrary_Zrm_ValidateHotPatch(
         const SZrLibrary_ZrmArchive *target, const SZrHotPatchValidationInput *input,
         FZrHotPatchVerifySignature verifySignature, TZrPtr userData,
         SZrValidatedHotPatch *validated, SZrHotPatchDiagnostic *diagnostic) {
-    if (!target || !target->zipHandle || !validated || target->allowHotUpdate != ZR_TRUE) {
-        EZrHotPatchCapabilityStatus status = !target || !target->zipHandle || !validated
-                ? ZR_HOT_PATCH_INVALID_ARGUMENT : ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED;
-        if (validated) memset(validated, 0, sizeof(*validated));
-        if (diagnostic) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = status;
-        }
-        return status;
-    }
-    return ZrCore_HotPatch_Validate(input, verifySignature, userData, validated, diagnostic);
+    /* Reject unopened/closed archives via the validator's invalid-input path. */
+    if (!target || !target->zipHandle) input = ZR_NULL;
+    return ZrCore_HotPatch_ValidateForAssembly(target && target->zipHandle ? target->allowHotUpdate : ZR_FALSE,
+            input, verifySignature, userData, validated, diagnostic);
 }

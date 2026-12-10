@@ -239,6 +239,16 @@ ZR_CORE_API EZrHotPatchCapabilityStatus ZrCore_HotPatch_Validate(
         TZrPtr userData,
         SZrValidatedHotPatch *validated,
         SZrHotPatchDiagnostic *diagnostic);
+
+/** Assembly admission uses the loaded target's policy, never a candidate-supplied permission.
+ * An opted-in assembly follows exactly the same validation as a non-archive host. */
+ZR_CORE_API EZrHotPatchCapabilityStatus ZrCore_HotPatch_ValidateForAssembly(
+        TZrBool loadedAssemblyAllowsHotUpdate,
+        const SZrHotPatchValidationInput *input,
+        FZrHotPatchVerifySignature verifySignature,
+        TZrPtr userData,
+        SZrValidatedHotPatch *validated,
+        SZrHotPatchDiagnostic *diagnostic);
 /** @brief 核对完整外层 ZRAF、公开身份、支持的 canonical ExecIR 图及唯一匹配的入口选择器。
  * @pre outerBytes 在验签和结构解码期间保持存活且不变；调用方须同步所有写入者，回调不得改写该跨度。
  * @return 成功才发布标量快照；拒绝时清零可写的 validated，diagnostic 可为空。

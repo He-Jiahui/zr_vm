@@ -892,7 +892,6 @@ static void test_zrm_rejects_default_entry_without_a_module(void) {
     TEST_ASSERT_NOT_NULL(strstr(error, "does not name a module entry"));
 }
 
-/* BUG: 顶层 CMake 只创建 zrm_container 目标，没有 add_test；普通 CTest 不执行此套件。 */
 int main(void) {
     UNITY_BEGIN();
 

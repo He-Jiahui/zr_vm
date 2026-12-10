@@ -77,6 +77,18 @@ EZrHotPatchCapabilityStatus ZrCore_HotPatch_Validate(
         TZrPtr userData,
         SZrValidatedHotPatch *validated,
         SZrHotPatchDiagnostic *diagnostic) {
+    /* Existing artifact-only hosts have no assembly policy. ZRM hosts enter
+     * through ValidateForAssembly with policy from the reopened target. */
+    return ZrCore_HotPatch_ValidateForAssembly(ZR_TRUE, in, verifySignature, userData, validated, diagnostic);
+}
+
+EZrHotPatchCapabilityStatus ZrCore_HotPatch_ValidateForAssembly(
+        TZrBool loadedAssemblyAllowsHotUpdate,
+        const SZrHotPatchValidationInput *in,
+        FZrHotPatchVerifySignature verifySignature,
+        TZrPtr userData,
+        SZrValidatedHotPatch *validated,
+        SZrHotPatchDiagnostic *diagnostic) {
     const SZrHotPatchCapabilityManifest *m;
     const TZrByte *contentBytes = ZR_NULL;
     TZrUInt32 contentLength = 0u;
@@ -85,6 +97,8 @@ EZrHotPatchCapabilityStatus ZrCore_HotPatch_Validate(
     SZrValidatedHotPatch candidate;
     if (validated) memset(validated, 0, sizeof(*validated));
     if (!in || !in->artifact || !in->manifest || !validated) return hp_fail(diagnostic,ZR_HOT_PATCH_INVALID_ARGUMENT,0,0,0,0);
+    if (loadedAssemblyAllowsHotUpdate != ZR_TRUE)
+        return hp_fail(diagnostic, ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED, 0u, 0u, ZR_TRUE, ZR_FALSE);
     m = in->manifest;
     if (m->requirementCount > ZR_HOT_PATCH_CAPABILITY_MAX_REQUIREMENTS) {
         return hp_fail(diagnostic, ZR_HOT_PATCH_LIMIT, 0u, 0u,
