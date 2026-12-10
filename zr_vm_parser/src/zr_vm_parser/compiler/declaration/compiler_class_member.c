@@ -395,8 +395,8 @@ static SZrFunction *compile_type_member_function(
     TZrSize oldCatchClauseInfoLength = cs->catchClauseInfos.length;
     TZrSize oldExceptionHandlerInfoLength = cs->exceptionHandlerInfos.length;
     TZrSize oldTryContextLength = cs->tryContextStack.length;
-    TZrSize oldChildFunctionLength = cs->childFunctions.length;
-    TZrSize oldChildFunctionNameMapLength = cs->childFunctionNameMap.length;
+    SZrCompilerArraySnapshot savedParentChildren = {0};
+    SZrCompilerArraySnapshot savedParentChildNames = {0};
     TZrBool oldIsInConstructor = cs->isInConstructor;
     EZrCompilerInitializationPhase oldInitializationPhase =
             cs->initializationPhase;
@@ -490,10 +490,14 @@ static SZrFunction *compile_type_member_function(
         !compiler_capture_array_snapshot(
                 cs,
                 &cs->childFunctionBindingIdentities,
-                &savedParentChildFunctionBindingIdentities)) {
+                &savedParentChildFunctionBindingIdentities) ||
+        !compiler_capture_array_snapshot(cs, &cs->childFunctions, &savedParentChildren) ||
+        !compiler_capture_array_snapshot(cs, &cs->childFunctionNameMap, &savedParentChildNames)) {
         compiler_release_array_snapshot(cs, &savedParentLocalBindingIdentities);
         compiler_release_array_snapshot(cs, &savedParentClosureBindingIdentities);
         compiler_release_array_snapshot(cs, &savedParentChildFunctionBindingIdentities);
+        compiler_release_array_snapshot(cs, &savedParentChildren);
+        compiler_release_array_snapshot(cs, &savedParentChildNames);
         if (savedParentInstructions != ZR_NULL) {
             ZrCore_Memory_RawFreeWithType(cs->state->global, savedParentInstructions, savedParentInstructionsSize,
                                     ZR_MEMORY_NATIVE_TYPE_FUNCTION);
@@ -543,6 +547,8 @@ static SZrFunction *compile_type_member_function(
         compiler_release_array_snapshot(cs, &savedParentLocalBindingIdentities);
         compiler_release_array_snapshot(cs, &savedParentClosureBindingIdentities);
         compiler_release_array_snapshot(cs, &savedParentChildFunctionBindingIdentities);
+        compiler_release_array_snapshot(cs, &savedParentChildren);
+        compiler_release_array_snapshot(cs, &savedParentChildNames);
         return ZR_NULL;
     }
 
@@ -756,6 +762,13 @@ static SZrFunction *compile_type_member_function(
         emit_class_instance_field_initializers(cs, cs->currentTypeNode);
     }
 
+    if (oldFunction != ZR_NULL && node->type == ZR_AST_CLASS_METHOD && body != ZR_NULL) {
+        compiler_analyze_callable_captures(cs, body,
+                savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,
+                savedParentClosureVars, oldClosureVarLength, &savedParentClosureBindingIdentities,
+                &callableTypeScope, &semanticIrIsolation);
+    }
+
     if (body != ZR_NULL && isPropertyExpressionBody &&
         propertyAccessorNode != ZR_NULL &&
         propertyAccessorNode->data.propertyAccessor.kind ==
@@ -914,8 +927,8 @@ class_member_type_scope_cleanup:
         cs->catchClauseInfos.length = oldCatchClauseInfoLength;
         cs->exceptionHandlerInfos.length = oldExceptionHandlerInfoLength;
         cs->tryContextStack.length = oldTryContextLength;
-        cs->childFunctions.length = oldChildFunctionLength;
-        cs->childFunctionNameMap.length = oldChildFunctionNameMapLength;
+        compiler_restore_array_snapshot(cs, &cs->childFunctions, &savedParentChildren);
+        compiler_restore_array_snapshot(cs, &cs->childFunctionNameMap, &savedParentChildNames);
         compiler_restore_array_snapshot(cs,
                                         &cs->childFunctionBindingIdentities,
                                         &savedParentChildFunctionBindingIdentities);
@@ -1069,8 +1082,8 @@ class_member_type_scope_cleanup:
     cs->catchClauseInfos.length = oldCatchClauseInfoLength;
     cs->exceptionHandlerInfos.length = oldExceptionHandlerInfoLength;
     cs->tryContextStack.length = oldTryContextLength;
-    cs->childFunctions.length = oldChildFunctionLength;
-    cs->childFunctionNameMap.length = oldChildFunctionNameMapLength;
+    compiler_restore_array_snapshot(cs, &cs->childFunctions, &savedParentChildren);
+    compiler_restore_array_snapshot(cs, &cs->childFunctionNameMap, &savedParentChildNames);
     compiler_restore_array_snapshot(cs,
                                     &cs->childFunctionBindingIdentities,
                                     &savedParentChildFunctionBindingIdentities);

@@ -2104,7 +2104,8 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
                     result = ZrParser_TypeInference_RegisterRuntimePrototypes(
                             cs,
                             runtimeFunction);
-                    ZrCore_Function_Free(cs->state, runtimeFunction);
+                    /* Registered prototype metadata can still reference an embedded method. */
+                    ZrCore_Function_ReleaseHostRoot(cs->state, runtimeFunction);
                 }
             }
             import_metadata_trace("ensure import compile info register binary result=%d", (int)result);
@@ -2159,7 +2160,8 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         import_metadata_trace("ensure import compile info register runtime result=%d func=%p",
                               (int)result,
                               (void *)compiledFunction);
-        ZrCore_Function_Free(cs->state, compiledFunction);
+        /* Registered prototype metadata can still reference an embedded method. */
+        ZrCore_Function_ReleaseHostRoot(cs->state, compiledFunction);
         goto cleanup;
     }
 
