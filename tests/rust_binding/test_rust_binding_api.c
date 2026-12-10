@@ -931,12 +931,20 @@ static void test_rust_binding_call_module_export_with_owned_arguments(void) {
 static void test_rust_binding_project_session_calls_zero_arg_export_after_entry_run(void) {
     static const TZrChar *projectName = "session_zero_arg_export_project";
     static const TZrChar *mainSource =
+            "let count = import(\"counter\");\n"
+            "count.bump();\n"
             "pub fn ping(): int {\n"
-            "    return 123;\n"
+            "    return count.read();\n"
             "}\n"
             "return 0;\n";
     TZrChar workspaceRoot[ZR_TESTS_PATH_MAX];
+    static const TZrChar *counterSource =
+            "module counter;\n"
+            "var hits = 0;\n"
+            "pub fn bump(): void { hits = hits + 1; }\n"
+            "pub fn read(): int { return hits; }\n";
     TZrChar mainPath[ZR_TESTS_PATH_MAX];
+    TZrChar counterPath[ZR_TESTS_PATH_MAX];
     ZrRustBindingScaffoldOptions scaffoldOptions;
     ZrRustBindingRuntimeOptions runtimeOptions;
     ZrRustBindingRunOptions runOptions;
@@ -961,6 +969,8 @@ static void test_rust_binding_project_session_calls_zero_arg_export_after_entry_
                           ZrRustBinding_Project_Scaffold(&scaffoldOptions, &workspace));
     TEST_ASSERT_NOT_NULL(workspace);
     TEST_ASSERT_TRUE(write_text_file(mainPath, mainSource));
+    snprintf(counterPath, sizeof(counterPath), "%s/src/counter.zr", workspaceRoot);
+    TEST_ASSERT_TRUE(write_text_file(counterPath, counterSource));
 
     TEST_ASSERT_EQUAL_INT(ZR_RUST_BINDING_STATUS_OK,
                           ZrRustBinding_Runtime_NewStandard(&runtimeOptions, &runtime));
@@ -980,7 +990,7 @@ static void test_rust_binding_project_session_calls_zero_arg_export_after_entry_
                                                                         &result));
     TEST_ASSERT_NOT_NULL(result);
     TEST_ASSERT_EQUAL_INT(ZR_RUST_BINDING_STATUS_OK, ZrRustBinding_Value_ReadInt(result, &intValue));
-    TEST_ASSERT_EQUAL_INT64(123, intValue);
+    TEST_ASSERT_EQUAL_INT64(1, intValue);
 
     TEST_ASSERT_EQUAL_INT(ZR_RUST_BINDING_STATUS_OK, ZrRustBinding_Value_Free(result));
     TEST_ASSERT_EQUAL_INT(ZR_RUST_BINDING_STATUS_OK, ZrRustBinding_ProjectSession_Free(session));
