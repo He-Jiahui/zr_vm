@@ -9,6 +9,12 @@ static const SZrTypeValue *zr_rust_binding_live_value_ref(const ZrRustBindingVal
         return ZR_NULL;
     }
 
+    if (value->storage.vmValue.hasArrayCell) {
+        SZrState *state = value->storage.vmValue.owner->global->mainThreadState;
+        SZrRawObject *cell = ZR_NULL;
+        return ZrCore_GcRootHandle_Resolve(state, &value->storage.vmValue.arrayCell, &cell)
+                ? ZrLib_Array_Get(state, (SZrObject *)cell, 0) : ZR_NULL;
+    }
     return ZrLib_TempValueRoot_Value((ZrLibTempValueRoot *)&value->storage.vmValue.root);
 }
 
@@ -38,12 +44,13 @@ static TZrBool zr_rust_binding_is_container_array(ZrRustBindingValue *handle, SZ
 /* Called only for live handles already classified as Array. Resolve storage at
  * each read: the root owns the original VM value, not a cached backing pointer. */
 static SZrObject *zr_rust_binding_live_array_storage(const ZrRustBindingValue *handle) {
-    SZrTypeValue *live = ZrLib_TempValueRoot_Value((ZrLibTempValueRoot *)&handle->storage.vmValue.root);
+    const SZrTypeValue *live = zr_rust_binding_live_value_ref(handle);
     SZrState *state = handle->storage.vmValue.owner->global->mainThreadState;
     if (live == ZR_NULL) return ZR_NULL;
     if (live->type == ZR_VALUE_TYPE_ARRAY) return ZR_CAST_OBJECT(state, live->value.object);
     SZrTypeValue items = {0};
-    if (!ZrCore_Object_SuperArrayBindItems(state, &items, live)) return ZR_NULL;
+    SZrTypeValue receiver = *live; /* BindItems reads the receiver and writes only items. */
+    if (!ZrCore_Object_SuperArrayBindItems(state, &items, &receiver)) return ZR_NULL;
     return ZR_CAST_OBJECT(state, items.value.object);
 }
 
@@ -423,7 +430,12 @@ void zr_rust_binding_value_free_impl(ZrRustBindingValue *value) {
     }
 
     if (value->storageKind == ZR_RUST_BINDING_VALUE_STORAGE_VM) {
-        ZrLib_TempValueRoot_End(&value->storage.vmValue.root);
+        if (value->storage.vmValue.hasArrayCell) {
+            ZrCore_GcRootHandle_Release(value->storage.vmValue.owner->global->mainThreadState,
+                                        &value->storage.vmValue.arrayCell);
+        } else {
+            ZrLib_TempValueRoot_End(&value->storage.vmValue.root);
+        }
         zr_rust_binding_execution_owner_release(value->storage.vmValue.owner);
     } else if (value->kind == ZR_RUST_BINDING_VALUE_KIND_STRING) {
         free(value->storage.stringValue);
@@ -474,6 +486,14 @@ static ZrRustBindingValue *zr_rust_binding_value_clone(const ZrRustBindingValue 
         state = value->storage.vmValue.owner->global->mainThreadState;
         zr_rust_binding_execution_owner_retain(value->storage.vmValue.owner);
         clone->storage.vmValue.owner = value->storage.vmValue.owner;
+        if (value->storage.vmValue.hasArrayCell) {
+            if (!ZrCore_GcRootHandle_Clone(state, &value->storage.vmValue.arrayCell, &clone->storage.vmValue.arrayCell)) {
+                zr_rust_binding_value_free_impl(clone);
+                return ZR_NULL;
+            }
+            clone->storage.vmValue.hasArrayCell = ZR_TRUE;
+            return clone;
+        }
         if (!ZrLib_TempValueRoot_Begin(state, &clone->storage.vmValue.root) ||
             !ZrLib_TempValueRoot_SetValue(&clone->storage.vmValue.root, liveValue)) {
             zr_rust_binding_value_free_impl(clone);
@@ -552,6 +572,21 @@ ZrRustBindingValue *zr_rust_binding_value_new_live(ZrRustBindingExecutionOwner *
         return ZR_NULL;
     }
     if (handle->kind == ZR_RUST_BINDING_VALUE_KIND_OBJECT && zr_rust_binding_is_container_array(handle, state)) {
+        /* A session reuses its operand stack between exports. Preserve the whole
+         * tagged receiver (including ownership) in a GC-traced cell, rather than
+         * retaining a stack slot or exposing the implementation array as the value. */
+        SZrObject *cell = ZrLib_Array_New(state);
+        if (cell == ZR_NULL || !ZrCore_GcRootHandle_Create(state, &cell->super, &handle->storage.vmValue.arrayCell)) {
+            zr_rust_binding_value_free_impl(handle);
+            return ZR_NULL;
+        }
+        if (!ZrLib_Array_PushValue(state, cell, zr_rust_binding_live_value_ref(handle))) {
+            ZrCore_GcRootHandle_Release(state, &handle->storage.vmValue.arrayCell);
+            zr_rust_binding_value_free_impl(handle);
+            return ZR_NULL;
+        }
+        ZrLib_TempValueRoot_End(&handle->storage.vmValue.root);
+        handle->storage.vmValue.hasArrayCell = ZR_TRUE;
         handle->kind = ZR_RUST_BINDING_VALUE_KIND_ARRAY;
     }
     return handle;
