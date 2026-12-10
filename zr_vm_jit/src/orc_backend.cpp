@@ -104,7 +104,7 @@ struct SZrJitPublicationProof {
  *
  * ## Fields
  * manager 借用 records.data()；proofs 与记录按 codeIdentity 关联。
- * state 控制公开入口是否可操作；当前 machineCodeAvailable 固定 false，
+ * state 控制公开入口是否可操作；machineCodeAvailable 描述同步标量入口能力，
  * fallbackAvailable 来自注册 options；backendIdentity 是进程内标量摘要。
  *
  * ## Constraints and lifecycle
@@ -125,7 +125,7 @@ struct HostImpl {
     std::vector<SZrJitPublicationProof> proofs; /**< 与未收集记录关联的 facade 证明。 */
     SZrHostJitCodeManager manager{}; /**< 只管理 records 中的 core 元数据与 lease 计数。 */
     EZrJitHostState state = ZR_JIT_HOST_STATE_UNINITIALIZED; /**< 锁保护的生命周期状态。 */
-    TZrBool machineCodeAvailable = ZR_FALSE; /**< 当前无 provider，保持 false。 */
+    TZrBool machineCodeAvailable = ZR_FALSE; /**< 是否可用本机 ORC 标量编译。 */
     TZrBool fallbackAvailable = ZR_FALSE; /**< 从注册配置复制的 ExecBC fallback 能力。 */
     TZrUInt64 backendIdentity = 0u; /**< 由目标/profile 派生的非零进程内身份值。 */
 };
@@ -1716,9 +1716,9 @@ static EZrJitHostStatus compile_function(
         }
     }
     ZrJitAddBody body{};
-    if (function && impl->machineCodeAvailable &&
-        request->operationMask == ZR_HOST_JIT_OPERATION_TYPED_SCALAR &&
-        zr_jit_decode_add(function, &body)) {
+    const bool supportedBody = function && request->operationMask == ZR_HOST_JIT_OPERATION_TYPED_SCALAR &&
+                               zr_jit_decode_add(function, &body);
+    if (supportedBody && impl->machineCodeAvailable) {
         try {
             auto code = zr_jit_compile_add(body);
             if (code) {
@@ -1733,7 +1733,8 @@ static EZrJitHostStatus compile_function(
     if ((request->flags & ZR_JIT_HOST_OPTION_REQUIRE_MACHINE_CODE) != 0u ||
         (request->flags & ZR_JIT_HOST_OPTION_ALLOW_FALLBACK) == 0u ||
         !impl->fallbackAvailable) {
-        return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE,
+        return fail_jit(diagnostic, function && impl->machineCodeAvailable && !supportedBody
+                                    ? ZR_JIT_HOST_STATUS_OPERATION_UNSUPPORTED : ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE,
                         1u, 0u, 0u, 0u, request->sourceIndex);
     }
     return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_FALLBACK_EXECBC,

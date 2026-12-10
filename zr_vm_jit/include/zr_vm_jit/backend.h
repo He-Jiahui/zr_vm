@@ -7,8 +7,8 @@
  *
  * ## Summary
  * core 保持 C11；本头文件只暴露值类型、core 代码记录句柄及 facade 函数，
- * 由独立 C++ target 承载适配器。当前 target 只验证目标、导入、图声明和
- * 记录生命周期，不生成机器码；Compile 与 descriptor 回调据实返回不可用或 fallback。
+ * 由独立 C++ target 承载适配器。元数据接口验证发布声明；可选 ORC provider 仅为带实际函数体的
+ * CompileInt64 生成机器码。
  *
  * ## Constraints and lifecycle
  * 所有输入结构均为进程内 ABI，不是磁盘格式。代码 identity/hash 可参与契约核对，
@@ -240,7 +240,7 @@ typedef struct SZrJitHostCompileRequest {
  *
  * ## Constraints and lifecycle
  * 仅 QueryInfo 在已注册时填充；输出不拥有 singleton，也不会延长其生命周期。
- * supportedOperations 不表示 provider 已生成代码；当前 machineCodeAvailable 恒为 false。
+ * supportedOperations 不表示 provider 已生成代码；machineCodeAvailable 仅表示同步标量 provider 可用。
  *
  * ## References
  * @see ZrJit_Host_QueryInfo
@@ -250,7 +250,7 @@ typedef struct SZrJitHostBackendInfo {
     TZrUInt32 magic; /**< 输出结构识别值。 */
     TZrUInt32 schemaVersion; /**< 输出结构版本。 */
     EZrJitHostState state; /**< 查询瞬间的 facade 状态快照。 */
-    TZrBool machineCodeAvailable; /**< 当前 provider 的机器码能力；当前恒为 false。 */
+    TZrBool machineCodeAvailable; /**< 当前 provider 的机器码能力；不表示某份记录已有入口。 */
     TZrBool fallbackAvailable; /**< 当前注册选项是否允许 fallback。 */
     TZrUInt16 reserved; /**< 输出时清零的 ABI 保留字段。 */
     SZrHostJitTargetContract target; /**< 注册时借用值的副本。 */
@@ -691,28 +691,9 @@ ZR_API EZrJitHostStatus ZrJit_Host_Evict(
 ZR_API EZrJitHostStatus ZrJit_Host_Collect(
         TZrUInt32 *outCollected,
         SZrJitHostDiagnostic *diagnostic);
-/**
- * ## Summary
- * @brief 按已租用记录查询执行入口地址。
- *
- * ## Parameters
- * @param[in] handle 由 facade manager 管理的有效记录句柄；调用期间只读借用。
- * @param[out] entryAddress 非空原生指针输出；进入时先置零。
- * @param[out] diagnostic 可空；失败时给出参数或 provider 状态。
- *
- * ## Returns
- * @return 当前没有 ORC provider；非空参数时返回 BACKEND_UNAVAILABLE 且地址为零。
- * 空 handle 或地址输出返回 INVALID_ARGUMENT；此 stub 不解析非空 handle 的内容。
- *
- * ## Constraints and lifecycle
- * 当前实现从不返回可执行地址；不得将零值转型或执行。未来 provider 必须另行核对
- * lease 生命周期与地址失效条件。
- *
- * ## References
- * @see ZrJit_Host_Acquire
- * @see ZrJit_Host_Release
- * @see SZrHostJitCodeHandle
- */
+/** Resolve a published native record under its active lease. Metadata-only records
+ * have no entry. Retired and released handles cannot acquire a new entry address.
+ * The caller must keep its lease until every invocation using that address returns. */
 ZR_API EZrJitHostStatus ZrJit_Host_LookupEntry(
         const SZrHostJitCodeHandle *handle,
         TZrNativePtr *entryAddress,

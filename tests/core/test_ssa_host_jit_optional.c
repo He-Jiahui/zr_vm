@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <string.h>
+#include <stdio.h>
 
 #include "host_jit_fixture.h"
 
@@ -258,6 +259,7 @@ int main(void) {
     assert(ZrJit_Host_LookupEntry(&active, &entry, &diagnostic) ==
            ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE);
     assert(entry == 0);
+    puts("published=metadata-only callable_entry=none");
     assert(ZrJit_Host_Evict(publication.codeIdentity, &diagnostic) ==
            ZR_JIT_HOST_STATUS_OK);
     assert(ZrJit_Host_Collect(&collected, &diagnostic) == ZR_JIT_HOST_STATUS_OK);
