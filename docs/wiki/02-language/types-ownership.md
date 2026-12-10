@@ -115,9 +115,7 @@ fn readLineOr(defaultValue: string = ""): string {
 }
 ```
 
-descriptor 文档中的 `string?` 只表示“返回 string 或 null”，不能直接复制为 `T?` 类型后缀。
-对 nullable value 进行成员访问前使用 `if (x != null)` 或 `x?.member`；semantic phase 会
-检查 guard 是否覆盖所有控制流路径。
+Native descriptor `string?` and a source `string?` both carry the nullable type bit. Use `x?.member` to propagate null. The initial warning checks the current binding at direct member access; full path-sensitive guard analysis is not yet guaranteed.
 
 ## 泛型实例和协议
 
