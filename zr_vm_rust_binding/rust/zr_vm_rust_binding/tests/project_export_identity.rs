@@ -28,10 +28,19 @@ fn nested_imports_and_host_exports_share_one_initialization(
             .as_int()?,
         1
     );
-    // The active session, not the continued existence of a source file, owns the counter.
+    assert_eq!(
+        session
+            .call_module_export("parts.second.reader", "observe", &[])?
+            .as_int()?,
+        1
+    );
+    // Both consumers have loaded. Cached exports keep working without either kind of artifact.
     fs::remove_file(src.join("state/shared.zr"))?;
+    let binary = ws.project_root()?.join("bin/state/shared.zro");
+    if binary.exists() {
+        fs::remove_file(binary)?;
+    }
     for (module, export, expected) in [
-        ("parts.second.reader", "observe", 1),
         ("state.shared", "read", 1),
         ("state/shared", "read", 1),
         ("parts/first/writer", "advance", 2),
