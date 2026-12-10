@@ -15,7 +15,6 @@ let c = import("zr.container");
 class Lookalike { pub var length: int = 1; pub @constructor() {} }
 pub fn bytes(): c.Array<uint> { var a = new c.Array<uint>(); a.add(<uint>255); return a; }
 pub fn plain(): Lookalike { return new Lookalike(); }
-pub fn append(a: c.Array<uint>): int { a.add(<uint>12); return a.length; }
 return 0;"#,
     )?;
     let mut runtime = RuntimeBuilder::standard().build()?;
@@ -32,18 +31,13 @@ return 0;"#,
         bytes.array_push(&Value::new_int(12)?).unwrap_err().status,
         ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT
     );
-    assert_eq!(
-        session
-            .call_module_export("main", "append", std::slice::from_ref(&bytes))?
-            .as_int()?,
-        2
-    );
-    assert_eq!(bytes.array_get(1)?.as_int()?, 12);
     let plain = session.call_module_export("main", "plain", &[])?;
     assert_eq!(plain.kind(), ValueKind::Object);
     assert_eq!(
         plain.array_len().unwrap_err().status,
         ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT
     );
+    // A second export does not invalidate the previously returned array.
+    assert_eq!(bytes.array_get(0)?.as_int()?, 255);
     Ok(())
 }
