@@ -290,7 +290,7 @@ TZrInt32 ZrCore_State_ResetThread(SZrState *state, EZrThreadStatus status) {
     }
     // 复用线程时恢复内嵌 Native 入口帧，避免上一轮脚本调用帧继续可达。
     SZrCallInfo *callInfo = state->callInfoList = &state->baseCallInfo;
-    // 清除入口槽；随后按返回状态重建错误槽或空闲栈顶。
+    // 清除入口槽；重用基础帧时只保留空闲栈顶。
     ZrCore_Value_ResetAsNull(&state->stackBase.valuePointer->value);
     callInfo->functionBase.valuePointer = state->stackBase.valuePointer;
     callInfo->callStatus = ZR_CALL_STATUS_NATIVE_CALL;
@@ -307,13 +307,9 @@ TZrInt32 ZrCore_State_ResetThread(SZrState *state, EZrThreadStatus status) {
     state->aotGcRootFrameStack = ZR_NULL;
     state->aotGcRootFrameDepth = 0u;
     status = ZrCore_Exception_TryStop(state, 1, status);
-    if (status != ZR_THREAD_STATUS_FINE) {
-        /* MarkError leaves stackTop one slot before its destination. Collapse the
-         * failed frame to the same base boundary as a clean reset. */
-        ZrCore_Exception_MarkError(state, status, state->stackBase.valuePointer + 2);
-    } else {
-        state->stackTop.valuePointer = state->stackBase.valuePointer + 1;
-    }
+    /* Reset returns a status, not a call result. After unwinding there is no
+     * live result slot to read; rebuild the base frame identically on error. */
+    state->stackTop.valuePointer = state->stackBase.valuePointer + 1;
     callInfo->functionTop.valuePointer = state->stackTop.valuePointer + ZR_STACK_NATIVE_CALL_RESERVED_MIN;
     /* A host call uses scratch slots above functionTop, making this reserved
      * window visible to GC. Retired packed frames can leave non-value bytes

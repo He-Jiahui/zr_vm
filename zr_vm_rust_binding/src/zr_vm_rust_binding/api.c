@@ -1,4 +1,7 @@
 #include "internal.h"
+#include "zr_vm_core/exception.h"
+#include "zr_vm_core/module.h"
+#include "zr_vm_library/project.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -116,6 +119,18 @@ static void zr_rust_binding_init_project_command(SZrCliCommand *command,
     command->programArgCount = options != ZR_NULL ? options->programArgCount : 0U;
 }
 
+typedef struct ZrRustBindingExportLookup {
+    const TZrChar *moduleName;
+    const TZrChar *exportName;
+    TZrBool found;
+} ZrRustBindingExportLookup;
+
+/* Export discovery can initialize an as-yet unloaded module and throw. */
+static void zr_rust_binding_find_export(SZrState *state, TZrPtr argument) {
+    ZrRustBindingExportLookup *lookup = argument;
+    lookup->found = ZrLib_Module_GetExport(state, lookup->moduleName, lookup->exportName) != ZR_NULL;
+}
+
 /* session 导出调用把 host 参数临时 root 到目标 global，返回值再交给 owner 维持生命周期。 */
 ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
         ZrRustBindingExecutionOwner *owner,
@@ -153,7 +168,15 @@ ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
         return ZR_RUST_BINDING_STATUS_EXECUTION_TERMINATED;
     }
 
-    if (ZrLib_Module_GetExport(state, moduleName, exportName) == ZR_NULL) {
+    ZrRustBindingExportLookup lookup = {moduleName, exportName, ZR_FALSE};
+    if (ZrCore_Exception_TryRun(state, zr_rust_binding_find_export, &lookup) != ZR_THREAD_STATUS_FINE ||
+        state->threadStatus != ZR_THREAD_STATUS_FINE) {
+        zr_rust_binding_copy_current_exception_message(state, exceptionMessage, sizeof(exceptionMessage));
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
+                                         "failed to resolve module export %s.%s: %s",
+                                         moduleName, exportName, exceptionMessage);
+    }
+    if (!lookup.found) {
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_NOT_FOUND,
                                          "module export %s.%s not found",
                                          moduleName,
@@ -1109,6 +1132,43 @@ zr_rust_binding_call_module_export_cleanup_error:
 }
 
 /* session 保留已运行入口的 global；Export、GcStep、Checkpoint 共用该 owner，调用方须串行使用。 */
+typedef struct ZrRustBindingSessionEntry {
+    const TZrChar *name;
+    SZrGcRootLease nameRoot;
+    TZrBool loaded;
+} ZrRustBindingSessionEntry;
+
+static void zr_rust_binding_import_entry(SZrState *state, TZrPtr argument) {
+    ZrRustBindingSessionEntry *entry = argument;
+    SZrString *name = ZrCore_String_CreateTryHitCache(state, (TZrNativeString)entry->name);
+    if (name != ZR_NULL && ZrCore_Gc_RootLeaseAcquire(state, ZR_CAST_RAW_OBJECT_AS_SUPER(name), &entry->nameRoot)) {
+        entry->loaded = ZrCore_Module_ImportByPath(state, name) != ZR_NULL;
+    }
+}
+
+/* An interpreted session retains the entry module, not the CLI's top-level
+ * return value. Initialize through the same loader its subsequent exports use. */
+static TZrBool zr_rust_binding_start_interpreted_session(SZrCliPreparedProjectRuntime *prepared,
+                                                         SZrCliRunCapture *capture) {
+    SZrState *state = prepared->global->mainThreadState;
+    const SZrLibrary_Project *project = ZrLibrary_Project_GetFromGlobal(prepared->global);
+    ZrRustBindingSessionEntry entry = {prepared->effectiveEntryModule, {0}, ZR_FALSE};
+    if (project == ZR_NULL || project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC) {
+        return ZR_FALSE;
+    }
+    EZrThreadStatus status = ZrCore_Exception_TryRun(state, zr_rust_binding_import_entry, &entry);
+    ZrCore_Gc_RootLeaseRelease(prepared->global, &entry.nameRoot);
+    if (status != ZR_THREAD_STATUS_FINE || state->threadStatus != ZR_THREAD_STATUS_FINE || !entry.loaded) {
+        return ZR_FALSE;
+    }
+    memset(capture, 0, sizeof(*capture));
+    ZrCore_Value_ResetAsNull(&capture->result);
+    prepared->global->scriptEntryKey = ZR_NULL;
+    capture->global = prepared->global;
+    prepared->global = ZR_NULL;
+    return ZR_TRUE;
+}
+
 ZrRustBindingStatus ZrRustBinding_ProjectSession_Start(ZrRustBindingRuntime *runtime,
                                                        const ZrRustBindingProjectWorkspace *workspace,
                                                        const ZrRustBindingRunOptions *options,
@@ -1143,7 +1203,9 @@ ZrRustBindingStatus ZrRustBinding_ProjectSession_Start(ZrRustBindingRuntime *run
     }
 
     zr_rust_binding_apply_runtime_options(runtime, prepared.global);
-    if (!ZrCli_Runtime_RunPreparedProjectCapture(&prepared, &command, &capture)) {
+    if (!(command.executionMode == ZR_CLI_EXECUTION_MODE_INTERP
+              ? zr_rust_binding_start_interpreted_session(&prepared, &capture)
+              : ZrCli_Runtime_RunPreparedProjectCapture(&prepared, &command, &capture))) {
         ZrCli_Runtime_PreparedProject_Free(&prepared);
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
                                          "failed to load project entry for session: %s",
