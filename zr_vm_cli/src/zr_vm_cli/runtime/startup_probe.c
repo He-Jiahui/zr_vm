@@ -52,5 +52,5 @@ static SZrFunction *compile_timed(SZrState *state, const char *source, TZrSize l
     return fn;
 }
 void ZrCli_StartupProbe_Attach(SZrGlobalState *global) {
-    if (start && global->compileSource == ZrParser_Source_Compile) global->compileSource = compile_timed;
+    if (start && ZrParser_IsDefaultSourceCompiler(global)) global->compileSource = compile_timed;
 }

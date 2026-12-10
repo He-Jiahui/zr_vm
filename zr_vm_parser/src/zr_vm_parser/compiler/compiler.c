@@ -1541,6 +1541,10 @@ TZrBool ZrParser_CompilerState_SeedSubmissionContext(
     return compiler_submission_seed_context(cs, context);
 }
 
+TZrBool ZrParser_IsDefaultSourceCompiler(const struct SZrGlobalState *global) {
+    return global != ZR_NULL && global->compileSource == ZrParser_Source_Compile;
+}
+
 // 注册 compileSource 函数到 globalState
 void ZrParser_ToGlobalState_Register(struct SZrState *state) {
     if (state == ZR_NULL || state->global == ZR_NULL) {

@@ -835,6 +835,9 @@ ZR_PARSER_API TZrBool ZrParser_CompilerState_SeedSubmissionContext(
 
 // 注册 compileSource 函数到 globalState
 // 在 global 初始化时调用此函数来注册 parser 模块
+/* Compare the registered compiler in its own module; Windows import thunks
+ * need not have the same address in the executable and parser DLL. */
+ZR_PARSER_API TZrBool ZrParser_IsDefaultSourceCompiler(const struct SZrGlobalState *global);
 ZR_PARSER_API void ZrParser_ToGlobalState_Register(struct SZrState *state);
 
 // 内部辅助函数（在 compiler.c 中实现）
