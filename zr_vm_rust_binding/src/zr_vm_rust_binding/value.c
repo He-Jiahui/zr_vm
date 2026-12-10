@@ -12,6 +12,41 @@ static const SZrTypeValue *zr_rust_binding_live_value_ref(const ZrRustBindingVal
     return ZrLib_TempValueRoot_Value((ZrLibTempValueRoot *)&value->storage.vmValue.root);
 }
 
+/* A container Array is an instance of the loaded module's Array prototype, not
+ * an ARRAY-tagged value. Neither a name, a length field nor an items cache alone
+ * identifies that type. Leave the original instance in the handle's GC root. */
+static TZrBool zr_rust_binding_is_container_array(ZrRustBindingValue *handle, SZrState *state) {
+    const SZrTypeValue *live = zr_rust_binding_live_value_ref(handle);
+    if (live == ZR_NULL || live->type != ZR_VALUE_TYPE_OBJECT || live->isNative || !live->value.object) {
+        return ZR_FALSE;
+    }
+    SZrObject *object = ZR_CAST_OBJECT(state, live->value.object);
+    if (object == ZR_NULL || object->internalType != ZR_OBJECT_INTERNAL_TYPE_OBJECT ||
+        !ZrCore_ObjectPrototype_ImplementsProtocol(object->prototype, ZR_PROTOCOL_ID_ARRAY_LIKE) ||
+        !ZrLib_Module_GetLoaded(state, "zr.container")) {
+        return ZR_FALSE;
+    }
+    const SZrTypeValue *type = ZrLib_Module_GetExport(state, "zr.container", "Array");
+    if (type == ZR_NULL || type->type != ZR_VALUE_TYPE_OBJECT || !type->value.object) return ZR_FALSE;
+    SZrObject *prototype = ZR_CAST_OBJECT(state, type->value.object);
+    /* Looking up the export can allocate. Re-read the receiver from its root. */
+    live = zr_rust_binding_live_value_ref(handle);
+    return prototype != ZR_NULL && prototype->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE &&
+           ZrCore_Object_IsInstanceOfPrototype(ZR_CAST_OBJECT(state, live->value.object), (SZrObjectPrototype *)prototype);
+}
+
+/* Called only for live handles already classified as Array. Resolve storage at
+ * each read: the root owns the original VM value, not a cached backing pointer. */
+static SZrObject *zr_rust_binding_live_array_storage(const ZrRustBindingValue *handle) {
+    SZrTypeValue *live = ZrLib_TempValueRoot_Value((ZrLibTempValueRoot *)&handle->storage.vmValue.root);
+    SZrState *state = handle->storage.vmValue.owner->global->mainThreadState;
+    if (live == ZR_NULL) return ZR_NULL;
+    if (live->type == ZR_VALUE_TYPE_ARRAY) return ZR_CAST_OBJECT(state, live->value.object);
+    SZrTypeValue items = {0};
+    if (!ZrCore_Object_SuperArrayBindItems(state, &items, live)) return ZR_NULL;
+    return ZR_CAST_OBJECT(state, items.value.object);
+}
+
 static TZrBool zr_rust_binding_owned_array_reserve(ZrRustBindingOwnedArray *arrayValue, TZrSize minimumCapacity) {
     ZrRustBindingValue **newItems;
     TZrSize newCapacity;
@@ -516,6 +551,9 @@ ZrRustBindingValue *zr_rust_binding_value_new_live(ZrRustBindingExecutionOwner *
         zr_rust_binding_value_free_impl(handle);
         return ZR_NULL;
     }
+    if (handle->kind == ZR_RUST_BINDING_VALUE_KIND_OBJECT && zr_rust_binding_is_container_array(handle, state)) {
+        handle->kind = ZR_RUST_BINDING_VALUE_KIND_ARRAY;
+    }
     return handle;
 }
 
@@ -747,7 +785,6 @@ ZrRustBindingStatus ZrRustBinding_Value_ReadString(const ZrRustBindingValue *val
 }
 
 ZrRustBindingStatus ZrRustBinding_Value_Array_Length(const ZrRustBindingValue *value, TZrSize *outLength) {
-    const SZrTypeValue *liveValue;
 
     if (value == ZR_NULL || outLength == ZR_NULL) {
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "value or outLength is null");
@@ -756,8 +793,13 @@ ZrRustBindingStatus ZrRustBinding_Value_Array_Length(const ZrRustBindingValue *v
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "value is not array");
     }
 
-    liveValue = zr_rust_binding_live_value_ref(value);
-    *outLength = liveValue != ZR_NULL ? ZrLib_Array_Length((SZrObject *)liveValue->value.object) : value->storage.arrayValue.count;
+    if (value->storageKind == ZR_RUST_BINDING_VALUE_STORAGE_VM) {
+        SZrObject *items = zr_rust_binding_live_array_storage(value);
+        if (!items) return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR, "array storage unavailable");
+        *outLength = ZrLib_Array_Length(items);
+    } else {
+        *outLength = value->storage.arrayValue.count;
+    }
     zr_rust_binding_clear_error();
     return ZR_RUST_BINDING_STATUS_OK;
 }
@@ -765,7 +807,6 @@ ZrRustBindingStatus ZrRustBinding_Value_Array_Length(const ZrRustBindingValue *v
 ZrRustBindingStatus ZrRustBinding_Value_Array_Get(const ZrRustBindingValue *value,
                                                   TZrSize index,
                                                   ZrRustBindingValue **outElement) {
-    const SZrTypeValue *liveValue;
     const SZrTypeValue *elementValue;
 
     if (value == ZR_NULL || outElement == ZR_NULL) {
@@ -775,10 +816,11 @@ ZrRustBindingStatus ZrRustBinding_Value_Array_Get(const ZrRustBindingValue *valu
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "value is not array");
     }
 
-    liveValue = zr_rust_binding_live_value_ref(value);
-    if (liveValue != ZR_NULL) {
+    if (value->storageKind == ZR_RUST_BINDING_VALUE_STORAGE_VM) {
+        SZrObject *items = zr_rust_binding_live_array_storage(value);
+        if (!items) return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR, "array storage unavailable");
         elementValue = ZrLib_Array_Get(value->storage.vmValue.owner->global->mainThreadState,
-                                       (SZrObject *)liveValue->value.object,
+                                       items,
                                        index);
         if (elementValue == ZR_NULL) {
             return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_NOT_FOUND, "array index out of range");
@@ -817,6 +859,11 @@ ZrRustBindingStatus ZrRustBinding_Value_Array_Push(ZrRustBindingValue *value, co
         SZrState *state = value->storage.vmValue.owner->global->mainThreadState;
         const SZrTypeValue *liveValue = zr_rust_binding_live_value_ref(value);
 
+        /* A typed container owns its add/type/length semantics. Never append
+         * directly to its private storage through the raw-array push API. */
+        if (liveValue && liveValue->type != ZR_VALUE_TYPE_ARRAY) {
+            return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "use the container's add method");
+        }
         if (liveValue == ZR_NULL || !ZrLib_TempValueRoot_Begin(state, &elementRoot)) {
             return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR, "failed to root array element");
         }
