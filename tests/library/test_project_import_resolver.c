@@ -367,6 +367,10 @@ static void test_project_import_resolver_accepts_relative_and_alias_specifiers(v
     SZrLibrary_Project *project = create_test_project(&state);
 
     assert_import_resolves(project, "feature/app/main", "feature/app/absolute", "feature/app/absolute");
+    assert_import_resolves(project, "feature/app/main", "feature.app.absolute", "feature/app/absolute");
+    assert_import_resolves(project, "main", "zr.system", "zr.system");
+    assert_import_resolves(project, "main", "native:engine.render", "native:engine.render");
+    assert_import_resolves(project, "main", "artifacts/fixture.zrm", "artifacts/fixture.zrm");
     assert_import_resolves(project, "feature/app/main", ".helper.util", "feature/app/helper/util");
     assert_import_resolves(project, "feature/app/main", "..common.math", "feature/common/math");
     assert_import_resolves(project, "feature/app/main", "...root.entry", "root/entry");

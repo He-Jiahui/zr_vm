@@ -1163,6 +1163,18 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportModuleKey(const SZrLibrary
         return ZR_FALSE;
     }
 
+    /* Graph discovery, metadata and bytecode must see the same workspace key.
+     * Normalize extensions first; native providers and archive locators are not paths. */
+    if (project != ZR_NULL && strchr(buffer, '.') != ZR_NULL &&
+        !project_resolver_has_suffix(buffer, strlen(buffer), ZR_LIBRARY_ZRM_FILE_EXTENSION,
+                                     sizeof(ZR_LIBRARY_ZRM_FILE_EXTENSION) - 1)) {
+        SZrLibrary_ModuleSpecifier specifier;
+        if (ZrLibrary_ModuleSpecifier_Parse(buffer, &specifier, ZR_NULL, 0) &&
+            specifier.kind == ZR_LIBRARY_MODULE_SPECIFIER_KIND_WORKSPACE) {
+            return project_resolver_convert_dot_suffix(specifier.identity.segments, buffer, bufferSize);
+        }
+    }
+
     return ZR_TRUE;
 }
 

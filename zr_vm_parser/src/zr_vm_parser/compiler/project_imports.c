@@ -1,6 +1,7 @@
 #include "zr_vm_parser/project_imports.h"
 
 #include "zr_vm_library/project.h"
+#include "zr_vm_library/native_registry.h"
 
 #include "zr_vm_core/string.h"
 
@@ -212,7 +213,10 @@ static TZrBool project_imports_canonicalize_import_expression(SZrState *state,
         return ZR_TRUE;
     }
 
-    if (project_imports_is_build_dependency(project, rawSpecifier)) {
+    /* Legacy hosts can register a dotted native name without a native: prefix. */
+    if ((project != ZR_NULL && strchr(rawSpecifier, '.') != ZR_NULL &&
+         ZrLibrary_NativeRegistry_FindModule(state->global, rawSpecifier) != ZR_NULL) ||
+        project_imports_is_build_dependency(project, rawSpecifier)) {
         return ZR_TRUE;
     }
 
