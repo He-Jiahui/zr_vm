@@ -6193,9 +6193,13 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             ZrCore_ExecutionBudget_UnwindVmFrames(STATE);                                                              \
             goto LZrExecutionDone;                                                                                     \
         }                                                                                                              \
-        if ((STATE)->hasCurrentException && execution_unwind_exception_to_handler((STATE), &(CALL_INFO))) {           \
-            goto LZrReturning;                                                                                         \
-        }                                                                                                              \
+        if ((STATE)->hasCurrentException) {                                                                           \
+            if (execution_unwind_exception_to_handler((STATE), &(CALL_INFO))) {                                       \
+                goto LZrReturning;                                                                                    \
+            }                                                                                                         \
+            /* No script handler: the VM frame was unwound. Deliver the original error to the host. */                \
+            ZrCore_Exception_Throw((STATE), (STATE)->currentExceptionStatus);                                         \
+        }                                                                                                             \
         if ((CALL_INFO) != ZR_NULL &&                                                                                  \
             (((STATE)->stackTop.valuePointer < (CALL_INFO)->functionBase.valuePointer + 1) ||                         \
              ((STATE)->stackTop.valuePointer > (CALL_INFO)->functionTop.valuePointer))) {                             \
