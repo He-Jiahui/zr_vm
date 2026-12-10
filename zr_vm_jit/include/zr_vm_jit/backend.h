@@ -746,6 +746,17 @@ ZR_API EZrJitHostStatus ZrJit_Host_Compile(
         SZrHostJitCodeHandle *outHandle,
         SZrJitHostDiagnostic *diagnostic);
 
+/* Synchronous compile: the caller supplies a stable ExecBC body, not just its hash.
+ * The leaf accepts two signed i64 parameters and returns one checked ADD_SIGNED
+ * result. Call only while holding its acquired lease, with a valid output slot.
+ * Entry returns 1 on success, 0 on overflow (output remains unchanged).
+ * FALLBACK_EXECBC is a decision for the caller, never a native entry. */
+struct SZrFunction;
+typedef TZrInt32 (*FZrJitInt64Entry)(TZrInt64, TZrInt64, TZrInt64 *);
+ZR_API EZrJitHostStatus ZrJit_Host_CompileInt64(
+        const SZrJitHostCompileRequest *request, const struct SZrFunction *function,
+        SZrHostJitCodeHandle *outHandle, SZrJitHostDiagnostic *diagnostic);
+
 #ifdef __cplusplus
 }
 #endif
