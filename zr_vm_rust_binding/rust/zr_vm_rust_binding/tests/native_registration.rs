@@ -925,3 +925,56 @@ fn callback_arity_error_drops_locals_before_script_catch() -> Result<(), Box<dyn
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     Ok(())
 }
+
+#[test]
+fn project_session_preserves_native_callback_denial() -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = acquire_test_lock();
+    let temp = tempfile::tempdir()?;
+    let workspace = ProjectWorkspace::scaffold(temp.path().join("denial"), "denial")?;
+    fs::write(
+        workspace.project_root()?.join("src/main.zr"),
+        r#"let host = import("denial_host");
+pub fn deny(): int { return host.deny(); }
+pub fn caught(): string {
+    try { host.deny(); } catch (e) { return e.message; }
+    return "callback unexpectedly succeeded";
+}
+return 0;"#,
+    )?;
+    let module = ModuleBuilder::new("denial_host")
+        .add_function(
+            FunctionBuilder::new("deny", 0, 0, |_| {
+                Err(zr_vm_rust_binding::Error::new(
+                    ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
+                    "t928-denial-marker",
+                ))
+            })
+            .return_type("int"),
+        )
+        .build()?;
+    let mut runtime = RuntimeBuilder::standard().build()?;
+    let _registration = runtime.register_native_module(module)?;
+    let mut session = workspace.start_session(&mut runtime, &RunOptions::default())?;
+    assert_eq!(
+        session
+            .call_module_export("main", "caught", &[])?
+            .as_string()?,
+        "t928-denial-marker"
+    );
+    let error = session
+        .call_module_export("main", "deny", &[])
+        .err()
+        .expect("native callback must deny");
+    assert_eq!(
+        error.status,
+        ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_RUNTIME_ERROR
+    );
+    assert!(error.message.contains("t928-denial-marker"), "{error}");
+    assert!(
+        !error
+            .message
+            .contains("execution safepoint poll failed: invalid-function"),
+        "{error}"
+    );
+    Ok(())
+}
