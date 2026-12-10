@@ -21,7 +21,8 @@ typedef enum EZrHotPatchCapabilityStatus {
     ZR_HOT_PATCH_IMPORT_FORBIDDEN,
     ZR_HOT_PATCH_PROFILE_MISMATCH,
     ZR_HOT_PATCH_LIMIT,
-    ZR_HOT_PATCH_CONTENT_CHANGED
+    ZR_HOT_PATCH_CONTENT_CHANGED,
+    ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED
 } EZrHotPatchCapabilityStatus;
 
 /** @brief 宿主提供的逐 token 授权声明；非零需求与清单总需求合并后必须属于宿主许可集合。

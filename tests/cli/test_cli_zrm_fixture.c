@@ -158,7 +158,7 @@ static void prepare_zrm_reference_runtime_fixture(TZrChar *rootPath,
     static const TZrChar *consumerProjectContent =
             "{\n"
             "  \"manifestVersion\": 1,\n"
-            "  \"assembly\": { \"name\": \"zr.fixture.consumer\", \"version\": \"1.0.0\", \"output\": \"dist/consumer.zrm\" },\n"
+            "  \"assembly\": { \"name\": \"zr.fixture.consumer\", \"version\": \"1.0.0\", \"output\": \"dist/consumer.zrm\", \"allowHotUpdate\": true },\n"
             "  \"source\": \"src\",\n"
             "  \"binary\": \"bin\",\n"
             "  \"entry\": \"main\",\n"
@@ -206,6 +206,7 @@ static void assert_zrm_has_resource(const TZrChar *zrmPath, const TZrChar *resou
     memset(error, 0, sizeof(error));
 
     TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_Zrm_Open(zrmPath, &archive, error, sizeof(error)), error);
+    TEST_ASSERT_TRUE(archive.allowHotUpdate);
     entry = ZrLibrary_Zrm_FindResource(&archive, resourceName);
     TEST_ASSERT_NOT_NULL(entry);
     TEST_ASSERT_EQUAL_STRING(resourceName, entry->logicalName);
