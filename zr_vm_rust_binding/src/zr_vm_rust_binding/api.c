@@ -2,6 +2,7 @@
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_library/project.h"
+#include "zr_vm_library/native_registry.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -119,15 +120,46 @@ static void zr_rust_binding_init_project_command(SZrCliCommand *command,
     command->programArgCount = options != ZR_NULL ? options->programArgCount : 0U;
 }
 
+/* Host selectors for workspace modules must agree with the compiler's import key.
+ * Registered or lazily discovered dotted native providers retain their names. */
+static const TZrChar *zr_rust_binding_project_export_key(SZrState *state,
+                                                        const TZrChar *name,
+                                                        TZrChar *key, TZrSize keySize) {
+    const SZrLibrary_Project *project;
+    TZrChar path[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (strchr(name, '.') == ZR_NULL || name[0] == '.' || strpbrk(name, "/\\:@#$") != ZR_NULL ||
+        ZrLibrary_NativeRegistry_FindModule(state->global, name) != ZR_NULL) {
+        return name;
+    }
+    project = ZrLibrary_Project_GetFromGlobal(state->global);
+    if (project == ZR_NULL || !ZrLibrary_Project_ResolveImportModuleKey(project, ZR_NULL, name,
+                                                                         key, keySize, ZR_NULL, 0) ||
+        strlen(name) != strlen(key) || strcmp(name, key) == 0) {
+        return name;
+    }
+    /* A live session retains its modules even if source files change or disappear. */
+    if (ZrLib_Module_GetLoaded(state, key) != ZR_NULL ||
+        (ZrLibrary_Project_ResolveSourcePath(project, key, path, sizeof(path)) &&
+         ZrLibrary_File_Exist(path) == ZR_LIBRARY_FILE_IS_FILE) ||
+        (ZrLibrary_Project_ResolveBinaryPath(project, key, path, sizeof(path)) &&
+         ZrLibrary_File_Exist(path) == ZR_LIBRARY_FILE_IS_FILE)) {
+        return key;
+    }
+    return name;
+}
+
 typedef struct ZrRustBindingExportLookup {
     const TZrChar *moduleName;
     const TZrChar *exportName;
     TZrBool found;
+    TZrChar moduleKey[ZR_LIBRARY_MAX_PATH_LENGTH];
 } ZrRustBindingExportLookup;
 
 /* Export discovery can initialize an as-yet unloaded module and throw. */
 static void zr_rust_binding_find_export(SZrState *state, TZrPtr argument) {
     ZrRustBindingExportLookup *lookup = argument;
+    lookup->moduleName = zr_rust_binding_project_export_key(state, lookup->moduleName,
+                                                            lookup->moduleKey, sizeof(lookup->moduleKey));
     lookup->found = ZrLib_Module_GetExport(state, lookup->moduleName, lookup->exportName) != ZR_NULL;
 }
 
@@ -168,7 +200,7 @@ ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
         return ZR_RUST_BINDING_STATUS_EXECUTION_TERMINATED;
     }
 
-    ZrRustBindingExportLookup lookup = {moduleName, exportName, ZR_FALSE};
+    ZrRustBindingExportLookup lookup = {moduleName, exportName, ZR_FALSE, {0}};
     if (ZrCore_Exception_TryRun(state, zr_rust_binding_find_export, &lookup) != ZR_THREAD_STATUS_FINE ||
         state->threadStatus != ZR_THREAD_STATUS_FINE) {
         zr_rust_binding_copy_current_exception_message(state, exceptionMessage, sizeof(exceptionMessage));
@@ -182,6 +214,7 @@ ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
                                          moduleName,
                                          exportName);
     }
+    moduleName = lookup.moduleName;
     if (!ZrCore_ExecutionBudget_Poll(state, ZR_FALSE)) {
         return ZR_RUST_BINDING_STATUS_EXECUTION_TERMINATED;
     }
@@ -980,6 +1013,7 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
                                                            ZrRustBindingValue *const *arguments,
                                                            TZrSize argumentCount,
                                                            ZrRustBindingValue **outResult) {
+    TZrChar moduleKey[ZR_LIBRARY_MAX_PATH_LENGTH];
     SZrCliCommand command;
     SZrCliPreparedProjectRuntime prepared;
     SZrCliRunCapture capture;
@@ -1033,6 +1067,7 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
 
     captureActive = ZR_TRUE;
     state = capture.global->mainThreadState;
+    moduleName = zr_rust_binding_project_export_key(state, moduleName, moduleKey, sizeof(moduleKey));
     if (ZrLib_Module_GetExport(state, moduleName, exportName) == ZR_NULL) {
         ZrCli_Runtime_RunCapture_Free(&capture);
         ZrCli_Runtime_PreparedProject_Free(&prepared);
