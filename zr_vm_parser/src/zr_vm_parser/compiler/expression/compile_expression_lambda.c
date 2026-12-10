@@ -403,7 +403,8 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
     // 检查是否有可变参数
     // 2. 编译函数体（block）
     if (lambda->block != ZR_NULL) {
-        ZrParser_Statement_Compile(cs, lambda->block);
+        if (lambda->isAsync) compiler_compile_async_body(cs, lambda->block);
+        else ZrParser_Statement_Compile(cs, lambda->block);
         if (!cs->hasError) {
             compiler_validate_out_parameter_definite_assignment(cs, lambda->params, lambda->block, node->location);
         }

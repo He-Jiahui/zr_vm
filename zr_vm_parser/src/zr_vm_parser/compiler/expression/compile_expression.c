@@ -2605,6 +2605,18 @@ ZR_PARSER_API void ZrParser_Expression_Compile(SZrCompilerState *cs, SZrAstNode 
             break;
         
         // 表达式
+        case ZR_AST_AWAIT_EXPRESSION: {
+            TZrBool tail = cs->isInTailCallContext;
+            cs->isInTailCallContext = ZR_FALSE;
+            ZrParser_Expression_Compile(cs, node->data.awaitExpression.operand);
+            cs->isInTailCallContext = tail;
+            if (!cs->hasError) {
+                TZrUInt32 src = cs->lastExpressionSlot, dest = allocate_stack_slot(cs);
+                emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(AWAIT_TASK), dest, src, 0));
+                cs->lastExpressionSlot = dest;
+            }
+            break;
+        }
         case ZR_AST_UNARY_EXPRESSION:
             compile_unary_expression(cs, node);
             break;

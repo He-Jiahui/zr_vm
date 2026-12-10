@@ -121,17 +121,16 @@ GetEntry/FindByName 借用函数身份对应的调用次数与 clock() tick 换�
 
 ### 源码声明
 
+<!-- zr-example-test passed=1 skipped=0 -->
 ~~~zr
+let testing = import("zr.testing");
+
 #zr.testing.test#
 #zr.testing.case(2, 3, 5)#
 fn add_case(a: int, b: int, expected: int): void {
-    zr.testing.equal(add(a, b), expected);
+    testing.assert(a + b == expected);
 }
 
-zr.testing.assert(value != null, "value must exist");
-let error = zr.testing.throws<zr.system.exception.TypeError>(
-    () => parse("bad")
-);
 ~~~
 
 稳定导出：assert(condition: bool, message?: string): void、

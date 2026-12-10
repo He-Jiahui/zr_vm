@@ -53,14 +53,13 @@ doc_type: language-reference
 import-expression = "import", "(", string-literal, ")" ;
 ```
 
+下面的源文件只依赖官方 provider。项目模块、别名和包需要额外的 `.zrp` 配置，见下表。
+
 ```zr
-let builtin = import("zr.system");
-let workspace = import("engine.render");
-let alias = import("#nativeRender");
-let packageRoot = import("@fixturedep");
-let packageTool = import("@fixturedep/tool");
-let artifact = import("artifacts/fixturedep.zrm");
-let file = import("file:${URI}");
+let system = import("zr.system");
+let fs = import("zr.system.fs");
+let math = import("zr.math");
+return math.abs(-7);
 ```
 
 `import` 是 contextual keyword，必须是 module-scope 静态表达式，括号内只能有一个 string literal。裸 `import path`、`import(variable)`、`zr.import(...)` 和 `%import` 都会得到明确诊断；动态加载应使用 provider/runtime API，而不是绕过静态 module graph。
@@ -76,7 +75,7 @@ Library resolver 将 literal 归类为七种 kind：
 | Workspace | `engine.render`、`./math/vector` | 当前 `.zrp` source graph。 |
 | Relative | `./child`、`../shared` | 相对 current module 规范化。 |
 | Alias | `#nativeRender` | manifest `aliases` 展开后再解析。 |
-| Package | `@fixturedep/tool` | dependency manifest/package export。 |
+| Package | `@fixturedep.tool` | dependency manifest/package export。 |
 | File | `file:/.../lib.zrm` | file URI，按平台 path policy 定位。 |
 
 点号和斜杠只影响 raw spelling；resolver 产生的 `SZrLibrary_ModuleIdentity` 才是缓存和 call binding 的 key。registered-native 与 workspace 即使显示名相同，也属于不同 domain，不能靠字符串拼接合并。
@@ -107,6 +106,8 @@ Library resolver 将 literal 归类为七种 kind：
 `.zrm` 使用 `zr.zrm/v1` 和 `META-INF/zrm.json`；模块、资源和 compile-tool executable 分别位于 `modules/`、`resources/`、`compile-tools/`。OpenBytes 形式借用 immutable bytes，必须在 Close 前保持存活；ReadEntry 返回的副本由 Library API 释放。
 
 ## async、Task 与 await
+
+字节码编译器先检查 `await` 的类型和借用边界，再生成轮询指令。任务未完成时，解释器保留当前调用帧，等调度器恢复后从同一处继续。下面的示例由 wiki 编译测试覆盖。
 
 ```zr
 let task = import("zr.task");
@@ -171,7 +172,7 @@ if (project == ZR_NULL) {
 
 SZrLibrary_ModuleSpecifier specifier;
 TZrChar errorBuffer[256];
-if (!ZrLibrary_ModuleSpecifier_Parse("@fixturedep/tool",
+if (!ZrLibrary_ModuleSpecifier_Parse("@fixturedep.tool",
                                     &specifier,
                                     errorBuffer,
                                     sizeof(errorBuffer))) {
@@ -187,7 +188,7 @@ if (!ZrCore_TaskRuntime_RegisterBuiltins(state->global)) {
 ```
 
 自建宿主可按上例在同一 global 注册当前内建 task provider；CLI 标准模块注册路径已调用
-该入口。旧版 `zr_vm_lib_task` 的 `ZrVmTask_Register` 没有进入顶层构建和当前 CLI 路径。
+该入口。旧版 `archive/zr_vm_lib_task` 的 `ZrVmTask_Register` 没有进入顶层构建和当前 CLI 路径。
 宿主还须保持 manifest/archive/path 的 owner 生命周期，并在关闭前释放 project、
 Task/Job、FFI handle 和 native registry。常用入口：
 

@@ -126,6 +126,11 @@ struct ZR_STRUCT_ALIGN SZrGlobalState {
     TZrPtr aotModuleLoaderUserData;
     FZrNativeModuleLoader nativeModuleLoader;
     TZrPtr nativeModuleLoaderUserData;
+    /* Optional zr.task provider. A pending poll leaves the input in its VM slot. */
+    TZrBool (*startSourceTask)(struct SZrState *, const SZrTypeValue *, SZrTypeValue *);
+    TZrBool (*pollSourceTask)(struct SZrState *, const SZrTypeValue *, SZrTypeValue *, TZrBool *);
+    TZrPtr sourceTasks;
+    FZrGlobalOpaqueStateCleanup sourceTasksCleanup;
     TZrPtr nativeRegistryState;
     FZrGlobalOpaqueStateCleanup nativeRegistryStateCleanup;
     FZrProviderModuleNameResolver providerModuleNameResolver;

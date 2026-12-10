@@ -30,11 +30,15 @@ doc_type: module-detail
 
 ## Task、Job、Scheduler
 
+字节码编译器先检查 `await` 的类型和借用边界，再生成轮询指令。任务未完成时，解释器保留当前调用帧，等调度器恢复后从同一处继续。下面的示例由 wiki 编译测试覆盖。
+
 ```zr
 let task = import("zr.task");
-var job = init task.Job<int>(fn() => { return 17; });
-let done = task.currentScheduler.schedule<int>(job);
-let answer = await done;
+async fn answer(): task.Task<int> {
+    var job = init task.Job<int>(fn() => { return 17; });
+    let done = task.currentScheduler.schedule<int>(job);
+    return await done;
+}
 ```
 
 `Job<T>` 是 move-only 的 cold callable：构造不执行、不排队；第一次 schedule 消费 callable，
@@ -48,10 +52,13 @@ async 函数必须显式返回 `zr.task.Task<T>`。`await` 是语义 suspension 
 ## ThreadScheduler
 
 ```zr
+let task = import("zr.task");
 let th = import("zr.thread");
-let scheduler = new th.ThreadScheduler(2);
-let result = await scheduler.schedule<int>(
-    init task.Job<int>(fn() => { return 42; }));
+async fn answer(): task.Task<int> {
+    let scheduler = new th.ThreadScheduler(2);
+    let result = scheduler.schedule<int>(init task.Job<int>(fn() => { return 42; }));
+    return await result;
+}
 ```
 
 `Send` 表示值可移动到 worker，`Sync` 表示可共享；borrowed、loaned、Shared/Weak shell
@@ -81,5 +88,5 @@ ZrVmThread_Runtime_ShutdownIsolatedSchedulers(global);
 ```
 
 `ZrVmThread_Runtime_GetLastSchedulerWorkerDomain` 可读取最近 worker 的 domain identity。
-`zr_vm_lib_task` 目录保留旧实验实现，但不在顶层产品图中；生产文档和 provider inventory
+`archive/zr_vm_lib_task` 目录保留旧实验实现，但不在顶层产品图中；生产文档和 provider inventory
 只认可 `zr.task` canonical contract 与 `zr.thread` provider。

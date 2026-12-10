@@ -113,11 +113,10 @@ doc_type: api-reference
 
 ```zr
 let math = import("zr.math");
+let alpha = 1.25;
 let t = math.clamp(alpha, 0.0, 1.0);
 let angle = math.radians(90.0);
-if (math.almostEqual(math.sin(angle), 1.0)) {
-    math.invokeCallback((x: float) => x * x, 3.0);
-}
+return math.almostEqual(math.sin(angle) * t, 1.0);
 ```
 
 scalar 实现使用宿主 `<math.h>`；NaN 不应直接参与 `almostEqual` 的 true 判定，调用者需要
@@ -153,8 +152,7 @@ returns the squared length directly.
 返回新对象并保留 receiver，构造器则可能复用 binding 的兼容目标。模长不超过 EPSILON
 时 normalized 返回零复数。乘法公式为 `(a+bi)(c+di)=(ac-bd)+(ad+bc)i`。
 
-compare 按模长平方返回 -1/0/1，不比较分量字典序。**BUG:** 有限 (1e200, 0) 与 (2e200, 0) 的平方模长都溢出到 Inf，当前返回 0，折叠了不同模长。
-**TODO:** NaN / unordered 的 VM tri-state 策略仍待结合实际 compare 消费规则核查；不把这一政策疑问与上述有限输入缺陷混同。
+Compare orders scaled magnitudes; NaN retains the existing unordered result of zero.
 `magnitude` and `normalized` use the same scaled norm when the sum of squares
 overflows or underflows. **BUG:** 两个有限 (1e200, 1e200) 相乘，精确实部为 0，当前两个中间乘积溢出后以 Inf-Inf 写入 NaN。
 
@@ -169,6 +167,7 @@ setter 不写结果槽，helper 仍返回 true；常规 VM 派发预置 NULL，�
 四元数，因为当前实现不归一化输入，也不对 dot 进行夹紧。
 
 ```zr
+let math = import("zr.math");
 let q0 = init math.Quaternion(0.0, 0.0, 0.0, 1.0);
 let q1 = init math.Quaternion(0.0, 0.0, 1.0, 0.0);
 let halfway = q0.slerp(q1, 0.5);
@@ -206,6 +205,8 @@ NULL 并保留旧块、VM 没有异常，void setter 只记录日志；factory �
 `toString`。Matrix4x4 还提供静态 `translation(x,y,z)`、`scale(x,y,z)`、`rotationX/Y/Z(angle)`。
 
 ```zr
+let math = import("zr.math");
+let position = new math.Vector4(1.0, 0.0, 0.0, 1.0);
 let model = math.Matrix4x4.translation(1.0, 2.0, 0.0)
            .mulMatrix(math.Matrix4x4.rotationZ(math.radians(45.0)));
 let world = model.mulVector(position);
@@ -224,6 +225,7 @@ false；若 VM 没有异常，native dispatcher 将该失败投影为 null。des
 参数签名文字与实现不一致。调用时传入完整数据数组：
 
 ```zr
+let math = import("zr.math");
 let tensor = new math.Tensor([2, 3], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 tensor.set([0, 1], 4.0);
 let value = tensor.get([0, 1]);
@@ -301,10 +303,7 @@ GetType 返回模块持有的静态描述符与嵌套表；GetFunctions 返回 N
 
 ### 已确认问题与待核查边界
 
-- BUG: 合法有限 (1e200, 0) 的平方在 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:20 和 zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:39 溢出，使模长为无穷、
-  归一化结果为零；结论来自完整数值调用路径，不代表本批新增执行复现。
-- TODO: zr_vm_lib_math/src/zr_vm_lib_math/complex/complex.c:89 对 NaN 和双边平方溢出也可给 0；需追踪 VM compare 消费策略和
-  数值边界用例，确认 unordered/溢出与等模的区分意图。
+- Finite extreme complex magnitudes use scaling; the edge table includes subnormals, infinities, NaN and overflow cases.
 - BUG: 有效 state/receiver 生成未驻留短串，且短串对象创建成功而 HASH_BUCKET 扩容失败时，
   zr_vm_core/src/zr_vm_core/hash_set.c:181 → zr_vm_core/include/zr_vm_core/hash_set.h:537 → zr_vm_core/src/zr_vm_core/string.c:808 正常返回 NULL；
   zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c:1313 不写结果槽，但 zr_vm_lib_math/src/zr_vm_lib_math/common.c:519 仍 true；常规派发在 zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c:362 预置 NULL。此为合法失败路径的静态证明，未执行故障注入。

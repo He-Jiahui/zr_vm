@@ -40,13 +40,12 @@ if-expression = "if", "(", expr, ")", block,
 ```
 
 ```zr
-if (ready) {
-    start();
-} else if (retryable) {
-    retry();
-} else {
-    fail();
+fn nextState(ready: bool, retryable: bool): int {
+    if (ready) { return 1; }
+    else if (retryable) { return 2; }
+    else { return 0; }
 }
+return nextState(false, true);
 ```
 
 条件括号和两个 body brace 都是必需的；`else if` 只是递归的 `if` 节点，不是特殊 token。AST
@@ -58,9 +57,13 @@ contract。
 ## while
 
 ```zr
-while (queue.length > 0) {
-    consume(queue[0]);
+var remaining = 3;
+var total = 0;
+while (remaining > 0) {
+    total += remaining;
+    remaining -= 1;
 }
+return total;
 ```
 
 `while` 需要非空的括号条件和 block。CFG 通常形成 header -> body -> back-edge，并把 `break` 连接到 loop exit、`continue` 连接到 header；条件表达式中的副作用仍按普通 expression 规则处理。
@@ -75,17 +78,21 @@ for-statement = "for", "(",
 ```
 
 ```zr
-for (var i: int = 0; i < values.length; i += 1) {
-    consume(values[i]);
+var total = 0;
+for (var index: int = 0; index < 4; index += 1) {
+    total += index;
 }
+return total;
 ```
 
 初始化、条件和步进都可省略，但两个分号仍需保留：
 
 ```zr
-for (; ready; ) {
-    poll();
+var remaining = 3;
+for (; remaining > 0; ) {
+    remaining -= 1;
 }
+return remaining;
 ```
 
 `parse_for_loop` 会分别建立 `init`、`cond`、`step` AST；变量声明在头部不额外要求语句分号，分隔符由 for parser 消费。不要把 `for (item in values)` 当成 C 风格 for，它会被前瞻逻辑分派到 foreach parser。
@@ -98,13 +105,12 @@ foreach-statement = "for", "(", ("var" | "let"), binding-pattern,
 ```
 
 ```zr
+let values = [1, 2, 3];
+var sum = 0;
 for (let item in values) {
-    consume(item);
+    sum += item;
 }
-
-for (var [key, value] in entries) {
-    index(key, value);
-}
+return sum;
 ```
 
 `let` 在 foreach header 中表示只读/const iteration binding，`var` 表示可写 binding。pattern 可以是 identifier、对象解构或数组解构，`in` 后必须是 expression。迭代器协议、借用和元素类型由 semantic/provider 决定；parser 只记录 pattern、可选 TypeRef、容器 expression 和 body。
@@ -119,17 +125,15 @@ switch-statement = "switch", "(", expr, ")", "{",
 ```
 
 ```zr
+union State { Ready; Busy(value: int); Idle; }
+var state: State = State.Busy(7);
+var observed = 0;
 switch (state) {
-    (Ready) {
-        start();
-    }
-    (Busy(value)) {
-        observe(value);
-    }
-    () {
-        fallback();
-    }
+    (Ready) { observed = 1; }
+    (Busy(value)) { observed = value; }
+    () { observed = -1; }
 }
+return observed;
 ```
 
 同一 switch 至多有一个 `()` default 分支，可以放在任意分支位置；重复 default 在 parser 阶段报错。
@@ -139,19 +143,16 @@ union variant 的 move pattern 可以写成 `Variant(move value)` 或 `Variant {
 ## break、continue、return
 
 ```zr
-for (var i: int = 0; i < 10; i += 1) {
-    if (i == 3) { continue; }
-    if (i == 8) { break; }
+fn sumOdds(limit: int): int {
+    var total = 0;
+    for (var i: int = 0; i < limit; i += 1) {
+        if (i == 8) { break; }
+        if (i % 2 == 0) { continue; }
+        total += i;
+    }
+    return total;
 }
-
-fn read(): int {
-    if (ready) { return value; }
-    return 0;
-}
-
-fn borrowResult(): ref int {
-    return ref storage;
-}
+return sumOdds(10);
 ```
 
 这几类语句都需要分号。`return ref expr;` 会在 AST 中设置 `isReferenceReturn` 和 source location；返回的 Place/lifetime 是否满足函数 contract 由 borrow analysis 决定。`break`/`continue` 的可选 expression 若被 parser 读取，也必须经过后续 loop/value contract 验证；不要把它当作通用 `goto`。
@@ -159,7 +160,8 @@ fn borrowResult(): ref int {
 ## yield 与迭代器
 
 ```zr
-fn values(start: int): Iterator<int> {
+let iteration = import("zr.iteration");
+fn values(start: int): iteration.Iterator<int> {
     yield start;
     yield start + 1;
 }
@@ -176,17 +178,16 @@ try-statement = "try", block,
 ```
 
 ```zr
+let exception = import("zr.system.exception");
+var score = 0;
 try {
-    run();
-} catch (error: RuntimeError) {
-    report(error);
-} catch (fallback) {
-    recover(fallback);
+    throw new exception.RuntimeError("retry");
+} catch (reason) {
+    score = 1;
 } finally {
-    closeResources();
+    score += 10;
 }
-
-throw error;
+return score;
 ```
 
 可以有多个 catch；每个 catch 的参数列表使用普通 parameter grammar，括号和 body 都必须闭合。`finally` 最多一个，且没有参数。parser 建立 try block、catch clause array 和 finally block；CFG builder 为正常边、异常边和 finally cleanup 边分别建模，确保 `return`/`break`/`throw` 离开 try 时仍执行 finally。
@@ -196,25 +197,26 @@ throw error;
 最简单的 block-scoped resource：
 
 ```zr
-using (openFile("data.txt")) {
-    readAll();
+var result = 0.0;
+using (var math = import("zr.math")) {
+    result = math.abs(-7);
 }
+return result;
 ```
 
 也可以绑定资源，或用 union/import guard：
 
 ```zr
-using (let file = openFile("data.txt")) {
-    readAll(file);
-}
-
-using let [first, second] = acquirePair();
-
-using (let plugin = import("native:engine.render")) {
-    plugin.render();
+union Option<T> { None; @Some(value: T); }
+var score = 0;
+var empty: Option<int> = Option<int>.None;
+using (var [item]: Option.Some = empty) {
+    score = item;
 } else {
-    log("plugin unavailable");
+    score = -1;
 }
+using [extra] = Option<int>.Some(10);
+return score + extra;
 ```
 
 形式化地说，当前 parser 接受三类形状：

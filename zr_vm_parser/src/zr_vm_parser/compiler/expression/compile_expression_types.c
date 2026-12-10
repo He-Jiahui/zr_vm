@@ -1787,6 +1787,14 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
             continue;
         }
 
+        /* The caller stores a managed place in ref/out argument slots. Giving
+         * the slot the referent's inline layout makes generated AOT calls skip
+         * the staged reference when passing a struct to a method. */
+        if (passingMode != ZR_NULL &&
+            (*passingMode == ZR_PARAMETER_PASSING_MODE_REF || *passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
+            call_parameter_uses_managed_reference(parameterList, index)) {
+            continue;
+        }
         if (expectedType != ZR_NULL &&
             !emit_argument_conversion_if_needed(cs, argNode, argSlot, expectedType)) {
             return ZR_FALSE;

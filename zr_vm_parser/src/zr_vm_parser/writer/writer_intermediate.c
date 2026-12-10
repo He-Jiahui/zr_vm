@@ -886,6 +886,8 @@ static void writer_intermediate_write_nested_function(FILE *file,
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED): fprintf(file, "ADD_SIGNED"); break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_PLAIN_DEST): fprintf(file, "ADD_SIGNED_PLAIN_DEST"); break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST): fprintf(file, "ADD_SIGNED_CONST"); break;
+            case ZR_INSTRUCTION_ENUM(ASYNC_START): fprintf(file, "ASYNC_START"); break;
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK): fprintf(file, "AWAIT_TASK"); break;
             case ZR_INSTRUCTION_ENUM(MUL_FLOAT_CONST): fprintf(file, "MUL_FLOAT_CONST"); break;
             case ZR_INSTRUCTION_ENUM(ADD_FLOAT_CONST): fprintf(file, "ADD_FLOAT_CONST"); break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST_PLAIN_DEST): fprintf(file, "ADD_SIGNED_CONST_PLAIN_DEST"); break;
@@ -1664,6 +1666,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
             case ZR_INSTRUCTION_ENUM(ITER_CURRENT):
                 fprintf(file, "ITER_CURRENT");
                 break;
+            case ZR_INSTRUCTION_ENUM(ASYNC_START): fprintf(file, "ASYNC_START"); break;
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK): fprintf(file, "AWAIT_TASK"); break;
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
                 fprintf(file, "TO_BOOL");
                 break;
@@ -2275,6 +2279,8 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteIntermediateFile(SZrState *state, SZr
                 break;
 
             // 使用 operand1[0] (TZrUInt16) 的指令（单操作数）
+            case ZR_INSTRUCTION_ENUM(ASYNC_START):
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
             case ZR_INSTRUCTION_ENUM(TO_INT):
             case ZR_INSTRUCTION_ENUM(TO_UINT):

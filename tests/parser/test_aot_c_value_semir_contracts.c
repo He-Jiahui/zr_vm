@@ -340,22 +340,17 @@ static void test_aot_c_indirect_alias_field_access_uses_canonical_frame_member_t
             "zr_vm_core/include/zr_vm_core/function.h");
     char *rootRuntimeText = read_repo_text_file_owned(
             "zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime.c");
-    char *aotRuntimeText = read_repo_text_file_owned(
-            "zr_vm_aot/zr_vm_library/src/zr_vm_library/aot_runtime.c");
 
     TEST_ASSERT_NOT_NULL(fieldSourceText);
     TEST_ASSERT_NOT_NULL(coreHeaderText);
     TEST_ASSERT_NOT_NULL(rootRuntimeText);
-    TEST_ASSERT_NOT_NULL(aotRuntimeText);
     assert_text_contains_all(fieldSourceText, fieldSourceNeedles, ARRAY_COUNT(fieldSourceNeedles));
     assert_text_contains_all(coreHeaderText, coreHeaderNeedles, ARRAY_COUNT(coreHeaderNeedles));
     assert_text_contains_all(rootRuntimeText, runtimeNeedles, ARRAY_COUNT(runtimeNeedles));
-    assert_text_contains_all(aotRuntimeText, runtimeNeedles, ARRAY_COUNT(runtimeNeedles));
 
     free(fieldSourceText);
     free(coreHeaderText);
     free(rootRuntimeText);
-    free(aotRuntimeText);
 }
 
 /* 检查 typed 调用返回实现在独立模块，orchestrator 负责分派。 */

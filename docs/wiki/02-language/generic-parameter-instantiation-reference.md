@@ -62,7 +62,7 @@ display 均使用 `const N: int`。普通 type 参数没有 `<T: Constraint>` �
 
 ```zr
 struct Window<const Width: int> {
-    var pixels: byte[Width];
+    var pixels: u8[Width];
 }
 
 interface Producer<out T> {
@@ -127,7 +127,14 @@ class DefaultCtor { }
 class NeedNew<T> where T: new() { var value: T; }
 
 new NeedNew<DefaultCtor>();    // 可构造
-new NeedNew<AbstractThing>();  // semantic constraint failure
+```
+
+错误：interface 不满足 `new()` 约束。
+
+```zr
+interface AbstractThing {}
+class NeedNew<T> where T: new() { var value: T; }
+new NeedNew<AbstractThing>();
 ```
 
 不要用 `T: Send + Sync` 或 `<T: Send>` 替代上述语法。若某个 provider 要求多个 protocol，
@@ -160,12 +167,10 @@ class/struct/new、owner 和 ownership qualifier 上全部成立。否则调用�
 ambiguous diagnostic，而不是选择一个运行时随机分派。
 
 ```zr
-fn same<T>(left: in T, right: in T): bool
-where T: IEquatable<T> {
-    return left.equals(right);
+let builtin = import("zr.builtin");
+fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
+    return left == right;
 }
-
-let equal = same(1, 1);
 let explicitlyEqual = same<int>(1, 1);
 ```
 

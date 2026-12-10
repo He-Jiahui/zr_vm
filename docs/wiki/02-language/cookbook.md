@@ -61,8 +61,9 @@ let right = 2;
 
 ```zr
 struct Point {
-    var x: int;
-    var y: int;
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
 }
 
 class Counter {
@@ -99,14 +100,10 @@ function type 必须使用 `->`；`=>` 只用于匿名函数的 expression body�
 ## 配方三：optional chain 与条件表达式
 
 ```zr
-fn displayName(maybeUser: User): string {
-    let name = maybeUser?.profile?.name;
-    return name != null ? name : "anonymous";
-}
-
-fn callIfPresent(callback: fn(int) -> int, value: int): int {
-    let answer = callback?.(value);
-    return answer != null ? answer : 0;
+resource class Profile { pub const fn rank(): int { return 7; } }
+fn displayRank(profile: Weak<Profile>): int {
+    let rank = profile?.rank();
+    return rank != null ? <int>rank : 0;
 }
 ```
 
@@ -123,26 +120,22 @@ parser 会报告 optional computed access 不支持。先保存/检查容器，�
 ## 配方四：资源作用域与 using guard
 
 ```zr
-resource class FileHandle {
-    pub fn read(): string { return "data"; }
-}
+var value = 0.0;
+using (var math = import("zr.math")) { value = math.abs(-7); }
 
-fn load(path: string): string {
-    using (let file = openFile(path)) {
-        return file.read();
-    }
+union Option<T> { None; @Some(value: T); }
+var score = 0;
+var empty: Option<int> = Option<int>.None;
+using (var [item]: Option.Some = empty) {
+    score = item;
+} else {
+    score = -1;
 }
-
-fn useOptionalPlugin(): void {
-    using (let plugin = import("native:engine.render")) {
-        plugin.render();
-    } else {
-        log("plugin unavailable");
-    }
-}
+using [extra] = Option<int>.Some(10);
+return score + extra;
 ```
 
-**预期结果**：离开 `using` body 的正常、异常、return、break 或 continue 边都进入统一 cleanup CFG；带 `let plugin = ...` 的 guard 才允许 `else`。资源的 Drop/close 语义由 resource class/provider descriptor 定义。
+**预期结果**：离开 `using` body 的正常、异常、return、break 或 continue 边都进入统一 cleanup CFG；这里 `Option.Some` 的 guard 失败时执行 `else`。资源的 Drop/close 语义由 resource class/provider descriptor 定义。
 
 **错误用法**：
 
@@ -159,7 +152,9 @@ using (openFile(path)) {
 ## 配方五：for、foreach 与 switch
 
 ```zr
-fn sum(values: Array<int>): int {
+let c = import("zr.container");
+union Result<T> { Ok(value: T); Error(message: string); }
+fn sum(values: c.Array<int>): int {
     var total: int = 0;
     for (let item in values) {
         total += item;
@@ -194,7 +189,7 @@ switch (choice) {
 
 当前语法没有 `case` 关键字，也不接受没有 body brace 的单行 case；改用 `(Ok(value)) { ... }`。
 
-## 配方六：async/await 与 iterator
+## 配方六：async 函数与 iterator
 
 ```zr
 let task = import("zr.task");
@@ -204,10 +199,7 @@ async fn fetch(value: int): task.Task<int> {
     return value + 1;
 }
 
-async fn run(value: int): task.Task<int> {
-    let answer = await fetch(value);
-    return answer;
-}
+fn start(value: int): task.Task<int> { return fetch(value); }
 
 fn numbers(value: int): iteration.Iterator<int> {
     yield value;
@@ -215,7 +207,7 @@ fn numbers(value: int): iteration.Iterator<int> {
 }
 ```
 
-**预期结果**：`async fn` 标记 Task-producing function，`await` 形成 suspension boundary；`yield` 把普通函数变成可恢复 iterator frame。borrowed/ref/affine guard 能否跨边界由 semantic flow 决定，不能只看 parser 是否成功。
+**预期结果**：`async fn` 标记 Task-producing function，示例返回尚未等待的 task；`yield` 把普通函数变成可恢复 iterator frame。borrowed/ref/affine guard 能否跨边界由 semantic flow 决定，不能只看 parser 是否成功。
 
 **错误用法**：
 

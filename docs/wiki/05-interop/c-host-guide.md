@@ -97,7 +97,7 @@ ZrVmLibFfi_Register(global);
 ~~~
 
 当前 `zr.task` 使用 `zr_vm_core/task_runtime.h` 的 `ZrCore_TaskRuntime_RegisterBuiltins`
-入口；保留在 `zr_vm_lib_task` 的 `ZrVmTask_Register` 未进入顶层构建。其余函数名以所链接
+入口；保留在 `archive/zr_vm_lib_task` 的 `ZrVmTask_Register` 未进入顶层构建。其余函数名以所链接
 provider 的 module.h 为准。注册失败时读取：
 
 ~~~c

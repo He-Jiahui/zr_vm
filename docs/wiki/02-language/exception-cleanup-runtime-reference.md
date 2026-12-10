@@ -161,16 +161,17 @@ pending slot，标记 handler 为 `FINALLY`，执行 finally body。`execution_f
 
 ```zr
 let fs = import("zr.system.fs");
-let file = init fs.File("audit.log");
+let file = new fs.File("audit.log");
 
-using (let stream = file.open("a")) {
+let stream = file.open("a");
+try {
     try {
         stream.writeText("begin\n");
         // 可能抛 IOException 的工作
     } finally {
         stream.flush();
     }
-}
+} finally { stream.close(); }
 ```
 
 `finally` 与 using close 都可能调用用户/provider 代码，因此不应在 cleanup 内保存 borrowed

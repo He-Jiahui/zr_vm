@@ -103,11 +103,11 @@ source-form        = "in" | "out" | "ref" | "ref", "readonly"
 ```
 
 ```zr
-fn scale(ref value: f64, factor: f64): void {
+fn scale(value: ref f64, factor: f64): void {
     value = value * factor;
 }
 
-fn parse(source: in string, out result: i32): bool {
+fn parse(source: in string, result: out i32): bool {
     result = 42;
     return true;
 }
@@ -145,7 +145,7 @@ var classify = fn(value: int): string {
     return "not-positive";
 };
 
-var waitFor = async fn(value: zr.task.Task<int>): zr.task.Task<int> => await value;
+let answer = increment(2);
 ```
 
 `=>` expression body 被 parser 归一成带 `return` 的 block AST，因此 diagnostics 和 cleanup
@@ -172,8 +172,11 @@ fn invalid(): fn() -> int {
 一个 primary/postfix chain 可以连续追加成员、generic call、直接 call 与 optional call：
 
 ```zr
-let answer = service.client.fetch<int>(key, retries: 3).value;
-let maybeAnswer = callback?.(key);
+resource class Profile { pub const fn rank(): int { return 7; } }
+fn displayRank(profile: Weak<Profile>): int {
+    let rank = profile?.rank();
+    return rank != null ? <int>rank : 0;
+}
 ```
 
 ```ebnf
@@ -192,10 +195,16 @@ expression；它只在 call suffix 的 `<...>(...)` 形状中生效，不能把�
 ### 位置、命名、`ref/out` 与 spread
 
 ```zr
+fn configure(mode: string, retries: int = 1, timeout: int = 2): int { return retries * timeout; }
+fn scale(value: ref f64, factor: f64): void { value = value * factor; }
+fn parse(source: in string, result: out i32): bool { result = 42; return true; }
+fn log(prefix: string, ...names: string[]): int { return names.length; }
+var vector = 3.0;
+var parsed: i32 = 0;
 configure("fast", retries: 3, timeout: 10);
 scale(ref vector, 0.5);
-parse(text, out parsed);
-log("events", ... names);
+parse("42", out parsed);
+log("events", "first", "second");
 ```
 
 规则如下：
@@ -241,6 +250,8 @@ callee expression + source arguments
 `ZrLibCallContext`/native binding helper 读取值，具体示例见[Native callback 配方](../05-interop/native-callback-recipes.md)。
 
 ## async 与 `await`
+
+字节码编译器先检查 `await` 的类型和借用边界，再生成轮询指令。任务未完成时，解释器保留当前调用帧，等调度器恢复后从同一处继续。下面的示例由 wiki 编译测试覆盖。
 
 ```zr
 let task = import("zr.task");
@@ -325,7 +336,7 @@ yield 后的安全点继续；正常结束、close、异常和取消走不同终
 | `ZrLibrary_TaskRuntime_FaultPreparedJob` | 发布 fault | 把传入的消息写入 Task error，并将状态置为 faulted。 |
 | `ZrLibrary_TaskRuntime_ReleasePreparedJob` | 释放 work item 持有的 Task root | 恰好一次；队列已接管 Task 时也可先于任务结算。 |
 
-CLI 标准注册链已调用 `RegisterBuiltins`；旧 `zr_vm_lib_task` 的 `ZrVmTask_Register` 不在
+CLI 标准注册链已调用 `RegisterBuiltins`；旧 `archive/zr_vm_lib_task` 的 `ZrVmTask_Register` 不在
 顶层构建中。`RegisterAwaitHook` 和 `AwaitProviderTask` 用于把 provider Task 的等待行为接到 runtime；
 `IsTaskComplete` 只查询状态，不替代 completion/fault 的所有权处理。完整 C 回调的 root、
 exception 和 cancellation 规则见[核心运行时宿主 API](../05-interop/core-runtime-host-api.md)与

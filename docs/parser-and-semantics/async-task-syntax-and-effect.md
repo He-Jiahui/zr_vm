@@ -76,8 +76,17 @@ than from a function name. Named function `TypeId` registration and member
 callable refinement therefore preserve `ZR_CANONICAL_CALLABLE_EFFECT_ASYNC`;
 the lambda effect pass uses the same derivation before lowering.
 
-M1 records this topology but does not compile or execute direct await. Task
-frame creation, resume dispatch, and payload materialization are M2 work.
+The bytecode compiler emits an ordinary lexical closure for the body and
+`ASYNC_START` at the callable boundary. The registered task provider starts the
+closure on a separately traced VM stack in the caller’s GC domain. `AWAIT_TASK`
+evaluates its operand once. A pending poll saves the instruction pointer at the
+poll, leaves lexical values and exception handlers on that stack, and returns to
+the scheduler. A later poll reads the payload or unwinds the saved handlers.
+The caller receives the same task handle whether the first poll completes or
+suspends. The interpreter uses a whole VM activation; it does not emit an AOT
+frame layout or optimize synchronously completed calls into allocation-free
+calls. `task_job_scheduler` exercises source execution; `wiki_zr_examples`
+checks compilation only.
 
 ## Legacy Boundary
 

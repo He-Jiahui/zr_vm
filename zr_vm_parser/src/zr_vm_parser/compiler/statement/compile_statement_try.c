@@ -1,5 +1,6 @@
 #include "compiler/compiler_internal.h"
 #include "compiler/statement/compile_statement_internal.h"
+#include "type_inference/type_inference_internal.h"
 
 static SZrAstNodeArray *catch_clause_pattern(SZrAstNode *catchClauseNode) {
     if (catchClauseNode == ZR_NULL ||
@@ -76,6 +77,64 @@ static TZrUInt32 catch_clause_binding_slot(
             cs,
             parameter->data.parameter.name->name,
             parameter->data.parameter.name->syntaxContext);
+}
+
+/* Keep the catch annotation visible while compiling its handler, including
+ * when the handler rethrows the same error. */
+static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
+    SZrAstNodeArray *pattern = catch_clause_pattern(clause);
+    SZrAstNode *parameter = pattern != ZR_NULL && pattern->count == 1U
+            ? pattern->nodes[0] : ZR_NULL;
+    SZrAstNode *body = catch_clause_block(clause);
+    SZrCompilerCallableTypeScope scope = {0};
+    SZrInferredType type;
+    SZrIdentifier *name;
+    SZrType *annotation;
+    TZrBool resolved = ZR_TRUE;
+    TZrBool bound;
+
+    if (body == ZR_NULL) {
+        return;
+    }
+    if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER ||
+        parameter->data.parameter.typeInfo == ZR_NULL ||
+        parameter->data.parameter.name == ZR_NULL) {
+        ZrParser_Statement_Compile(cs, body);
+        return;
+    }
+    if (!compiler_callable_type_scope_begin(cs, &scope)) {
+        ZrParser_Compiler_Error(
+                cs, "Cannot enter catch parameter scope", parameter->location);
+        return;
+    }
+    name = parameter->data.parameter.name;
+    annotation = parameter->data.parameter.typeInfo;
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    /* Exposed runtime exception names can filter a handler without a source
+     * type declaration. Resolve annotations that have a static binding before
+     * invoking the converter, which reports errors for unimported names. */
+    if (annotation->isImplicitBuiltinType || annotation->subType != ZR_NULL ||
+        (annotation->name != ZR_NULL &&
+         annotation->name->type == ZR_AST_IDENTIFIER_LITERAL &&
+         type_name_is_explicitly_available_with_context_inference(
+                 cs, annotation->name->data.identifier.name,
+                 annotation->name->data.identifier.syntaxContext))) {
+        resolved = ZrParser_AstTypeToInferredType_Convert(cs, annotation, &type);
+    }
+    bound = resolved && ZrParser_TypeEnvironment_RegisterVariableExWithContext(
+            cs->state, cs->typeEnv, name->name, &type, parameter,
+            parameter->location, name->syntaxContext);
+    ZrParser_InferredType_Free(cs->state, &type);
+    if (bound) {
+        ZrParser_Statement_Compile(cs, body);
+    } else if (resolved) {
+        ZrParser_Compiler_Error(
+                cs, "Cannot bind catch parameter type", parameter->location);
+    }
+    if (!compiler_callable_type_scope_end(cs, &scope)) {
+        ZrParser_Compiler_Error(
+                cs, "Cannot restore catch parameter scope", parameter->location);
+    }
 }
 
 void compile_try_catch_finally_statement(
@@ -271,8 +330,7 @@ void compile_try_catch_finally_statement(
             }
             if (!cs->hasError &&
                 catch_clause_block(catchClauseNode) != ZR_NULL) {
-                ZrParser_Statement_Compile(
-                        cs, catch_clause_block(catchClauseNode));
+                compile_typed_catch_body(cs, catchClauseNode);
             }
             if (restoreSemanticCfgAbruptMode) {
                 cs->preSemanticIrCfgAbruptIsLocal =

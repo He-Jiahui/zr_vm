@@ -779,6 +779,9 @@ static SZrFunction *compile_type_member_function(
         expressionStatement.location = body->location;
         expressionStatement.data.expressionStatement.expr = body;
         ZrParser_Statement_Compile(cs, &expressionStatement);
+    } else if (body && ((node->type == ZR_AST_CLASS_METHOD && node->data.classMethod.isAsync) ||
+                        (node->type == ZR_AST_STRUCT_METHOD && node->data.structMethod.isAsync))) {
+        compiler_compile_async_body(cs, body);
     } else if (body != ZR_NULL) {
         ZrParser_Statement_Compile(cs, body);
     }

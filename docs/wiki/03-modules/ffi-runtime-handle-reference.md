@@ -96,11 +96,11 @@ native code 中缓存 symbol pointer 并假定库仍常驻。**BUG:** 此时 `ge
 
 ```zr
 let ffi = import("zr.ffi");
+let versionSignature = {returnType: "i32"; parameters: [];};
 let library = ffi.loadLibrary("native/codec");
 try {
     let symbol = library.getSymbol("codec_version", versionSignature);
-    let version = symbol();
-    use(version);
+    let version = symbol.call([]);
 } finally {
     library.close();
 }
@@ -130,9 +130,10 @@ source-aware `ZrParser_FfiContract_Build`，后者才能给出 parameter index �
 
 ```zr
 let ffi = import("zr.ffi");
+let unarySignature = {returnType: "f64"; parameters: [{type: "f64";}];};
 let callback = ffi.callback(unarySignature, fn(value: f64): f64 => value * 2.0);
 try {
-    nativeApi.apply(callback);
+    // 在这里把 callback 传给相应的原生入口。
 } finally {
     callback.close();
 }
@@ -165,11 +166,12 @@ callback 失败不能把未初始化 C return storage 交给 native caller；当
 ## Pointer、pin 与 BufferHandle
 
 ```zr
+let ffi = import("zr.ffi");
 let buffer = ffi.BufferHandle.allocate(256);
 try {
     let pointer = buffer.pin();
     try {
-        nativeWrite(pointer);
+        // 原生使用须在 close 之前结束。
     } finally {
         pointer.close();
     }

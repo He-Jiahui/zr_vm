@@ -52,7 +52,7 @@ TZrBool ZrMath_Vector3_Construct(ZrLibCallContext *context, SZrTypeValue *result
  *
  * ## Constraints and lifecycle
  * 由 native binding 同步派发；context、context->state 和 result 只在本次 callback 期间有效，不得保存到回调外或跨线程使用。
- * 无显式 VM 参数，只读 receiver 数值字段；缺失或非数值字段返回普通 false。有限 (1e200,0,0) 的平方和先溢出而长度仍可表示，见 BUG 块。 BUG: struct 输入 count=3 在 scalar 及 AVX2/SSE2/NEON 尾循环读取下标2越界，见 math_common.h:134。
+ * 无显式 VM 参数，只读 receiver 数值字段；缺失或非数值字段返回普通 false。有限分量的平方和溢出或下溢时，长度按最大分量缩放计算。 BUG: struct 输入 count=3 在 scalar 及 AVX2/SSE2/NEON 尾循环读取下标2越界，见 math_common.h:134。
  *
  * ## References
  * ZrMath_ReadVector3Object；ZrMath_Dot；docs/wiki/03-modules/math-api.md

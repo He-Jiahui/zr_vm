@@ -2515,6 +2515,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     if (!ZrCore_GcDomain_MutatorEnter(state)) {
         return;
     }
+    if (state->sourceTaskPending && state->sourceTaskFrame == callInfo) {
+        ZrCore_Value_AssignMaterializedStackValue(state, &ret, &(state->stackBase.valuePointer + 1)->value);
+    }
     execution_admission_suspend(state->executionAdmission);
     admission.previous = state->executionAdmission;
     admission.budget = state->executionBudget;
@@ -2529,7 +2532,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     ZR_INSTRUCTION_DISPATCH_TABLE
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
     /* This reviewed opcode count makes schema changes require a complete table update. */
-    enum { ZR_FAST_DISPATCH_OPCODE_COUNT = 250 };
+    enum { ZR_FAST_DISPATCH_OPCODE_COUNT = 252 };
     _Static_assert(ZR_FAST_DISPATCH_OPCODE_COUNT == ZR_INSTRUCTION_ENUM(ENUM_MAX),
                    "Update every fast-dispatch entry when the opcode schema changes");
     static void *const fastDispatchTable[ZR_INSTRUCTION_ENUM(ENUM_MAX)] = {
@@ -2712,6 +2715,8 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             [ZR_INSTRUCTION_ENUM(GET_MEMBER)] = &&LZrFastInstruction_GET_MEMBER,
             [ZR_INSTRUCTION_ENUM(SET_MEMBER)] = &&LZrFastInstruction_SET_MEMBER,
             [ZR_INSTRUCTION_ENUM(SET_BY_INDEX)] = &&LZrFastInstruction_SET_BY_INDEX,
+            [ZR_INSTRUCTION_ENUM(ASYNC_START)] = &&LZrFastInstruction_FALLBACK,
+            [ZR_INSTRUCTION_ENUM(AWAIT_TASK)] = &&LZrFastInstruction_FALLBACK,
             [ZR_INSTRUCTION_ENUM(TO_BOOL)] = &&LZrFastInstruction_FALLBACK,
             [ZR_INSTRUCTION_ENUM(TO_INT)] = &&LZrFastInstruction_FALLBACK,
             [ZR_INSTRUCTION_ENUM(TO_UINT)] = &&LZrFastInstruction_FALLBACK,
@@ -6415,6 +6420,43 @@ LZrFastInstruction_SET_CLOSURE:
                 // CLOSURE(ret.value.nativeObject.nativeUInt64) = BASE(B1(instruction))->value;
                 ZrCore_Value_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closureValue), newValue);
                 // *CLOSURE(ret.value.nativeObject.nativeUInt64) = BASE(B1(instruction))->value;
+            }
+            DONE(1);
+            ZR_INSTRUCTION_LABEL(ASYNC_START) {
+                SZrTypeValue output;
+                ZrCore_Value_ResetAsNull(&output);
+                callInfo->context.context.programCounter = programCounter;
+                if (!state->global->startSourceTask ||
+                    !state->global->startSourceTask(state, FRAME_VALUE_SLOT(A1(instruction)), &output)) {
+                    ZrCore_Debug_RunError(state, "Could not start async task");
+                }
+                UPDATE_BASE(callInfo);
+                PREPARE_SHARED_DESTINATION();
+                ZrCore_Value_AssignMaterializedStackValue(state, destination, &output);
+            }
+            DONE(1);
+            ZR_INSTRUCTION_LABEL(AWAIT_TASK) {
+                SZrTypeValue output;
+                TZrBool pending = ZR_FALSE;
+                ZrCore_Value_ResetAsNull(&output);
+                callInfo->context.context.programCounter = programCounter;
+                if (state->sourceTaskFrame != callInfo || !state->global->pollSourceTask ||
+                    !state->global->pollSourceTask(state, FRAME_VALUE_SLOT(A1(instruction)), &output, &pending)) {
+                    if (state->hasCurrentException) {
+                        execution_clear_pending_control(state);
+                        if (execution_unwind_exception_to_handler(state, &callInfo)) goto LZrReturning;
+                        ZrCore_Exception_Throw(state, state->currentExceptionStatus);
+                    }
+                    ZrCore_Debug_RunError(state, "Invalid async suspension point");
+                }
+                if (pending) {
+                    ZrCore_Value_AssignMaterializedStackValue(state, &(state->stackBase.valuePointer + 1)->value, &ret);
+                    state->sourceTaskPending = ZR_TRUE;
+                    goto LZrExecutionDone;
+                }
+                UPDATE_BASE(callInfo);
+                PREPARE_SHARED_DESTINATION();
+                ZrCore_Value_AssignMaterializedStackValue(state, destination, &output);
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(TO_BOOL) {

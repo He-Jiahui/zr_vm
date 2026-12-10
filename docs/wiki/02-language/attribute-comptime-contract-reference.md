@@ -59,7 +59,7 @@ pub readonly struct Label {
     pub let value: int;
 }
 
-comptime if (featureEnabled) {
+comptime if (true) {
     fn selected(): int { return 1; }
 } else {
     fn selected(): int { return 0; }
@@ -116,14 +116,21 @@ binding 阶段失败。attribute name 可解析不表示 host 已安装其 provi
 
 ## `comptime if` 与分支选择
 
+下面的 `.zrp` 配置声明 `simd` 特性；将这个 `build` 字段加到示例项目中：
+
+<!-- zr-example-project -->
+```json
+{"build":{"features":["simd"],"profiles":{"debug":{"enableFeatures":["simd"]}}}}
+```
+
 ```zr
 let compile = import("zr.compile");
-
 comptime if (compile.build.feature("simd")) {
-    fn dot(value: Vector4): f32 { return dotSimd(value); }
+    fn batchWidth(): int { return 4; }
 } else {
-    fn dot(value: Vector4): f32 { return dotScalar(value); }
+    fn batchWidth(): int { return 1; }
 }
+return batchWidth();
 ```
 
 source parser 先建立完整 if AST，并将 outer declaration 标记为 conditional pruning。Compile

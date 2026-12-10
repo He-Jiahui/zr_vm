@@ -9,6 +9,7 @@
  */
 
 #include "zr_vm_lib_math/complex.h"
+#include "norm_order.h"
 
 TZrBool ZrMath_Complex_Construct(ZrLibCallContext *context, SZrTypeValue *result) {
     static const TZrChar *const kFields[] = {"real", "imag"}; /* 字段名为静态存储，仅在模块映像驻留期间借用。 */
@@ -91,15 +92,12 @@ TZrBool ZrMath_Complex_MetaNeg(ZrLibCallContext *context, SZrTypeValue *result) 
     ZrLib_Value_SetObject(context->state, result, object, ZR_VALUE_TYPE_OBJECT);
     return ZR_TRUE;
 }
-/* BUG: 合法有限 (1e200, 0) 与 (2e200, 0) 的平方模长同为 Inf，严格不同的模长被错误比较为 0；
- * TODO: 单独核对 NaN/unordered 与 VM tri-state compare 约定；检查 complex.c:94-95 与 zr_vm_core/src/zr_vm_core/value/meta.c:29-31。 */
 TZrBool ZrMath_Complex_MetaCompare(ZrLibCallContext *context, SZrTypeValue *result) {
     /* 比较协议定义为模长平方的顺序，不解释复数本身的自然大小。 */
-    ZrMathComplex lhs; ZrMathComplex rhs; SZrObject *other = ZR_NULL; TZrFloat64 dl; TZrFloat64 dr;
+    ZrMathComplex lhs; ZrMathComplex rhs; SZrObject *other = ZR_NULL;
     if (!ZrMath_ReadComplexObject(context->state, ZrMath_SelfObject(context), &lhs) || !ZrLib_CallContext_ReadObject(context, 0, &other) ||
         !ZrMath_ReadComplexObject(context->state, other, &rhs)) return ZR_FALSE;
-    dl = lhs.real * lhs.real + lhs.imag * lhs.imag; dr = rhs.real * rhs.real + rhs.imag * rhs.imag;
-    ZrLib_Value_SetInt(context->state, result, dl > dr ? 1 : (dl < dr ? -1 : 0)); return ZR_TRUE;
+    ZrLib_Value_SetInt(context->state, result, zr_complex_norm_order(lhs.real, lhs.imag, rhs.real, rhs.imag)); return ZR_TRUE;
 }
 /* 字符串 helper 在有效 state/result 下正常返回时已发布字符串；旧短串缓存软失败的成功结论已不适用。
  * zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c:1318 在创建结果 NULL 时 Throw(MEMORY_ERROR)；zr_vm_lib_math/src/zr_vm_lib_math/common.c:532 普通返回后才会到 zr_vm_lib_math/src/zr_vm_lib_math/common.c:533 的 TRUE。 */

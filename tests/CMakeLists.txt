@@ -828,6 +828,12 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/core-bootstrap-support-oom-tests.cmak
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/string-storage-oom-tests.cmake")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/gc-allocation-debt-tests.cmake")
+add_executable(zr_complex_norm_extremes library/test_complex_norm_extremes.c)
+target_include_directories(zr_complex_norm_extremes PRIVATE "${CMAKE_SOURCE_DIR}/zr_vm_lib_math/src")
+if(UNIX)
+    target_link_libraries(zr_complex_norm_extremes PRIVATE m)
+endif()
+add_test(NAME math_complex_norm_extremes COMMAND zr_complex_norm_extremes)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native-plugin-shadow-io-tests.cmake")
 
