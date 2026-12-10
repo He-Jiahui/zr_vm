@@ -254,7 +254,10 @@ static void test_project_run_stops_and_releases_host_root_when_project_module_is
     /* 宿主按 CLI 的做法清掉失败状态后重试；失败路径没有留下阻碍再次运行的状态。 */
     g_failure.rejectModuleAfterCompile = ZR_FALSE;
     g_failure.leaseEntryAfterCompile = ZR_FALSE;
-    ZrCore_State_ResetThread(g_state, status);
+    TEST_ASSERT_EQUAL_INT(status, ZrCore_State_ResetThread(g_state, status));
+    TEST_ASSERT_FALSE(g_state->hasCurrentException);
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, g_state->currentException.type);
+    TEST_ASSERT_EQUAL_PTR(g_state->stackBase.valuePointer + 1, g_state->stackTop.valuePointer);
     TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_FINE, run_project(&result));
     assert_entry_result(&result);
     TEST_ASSERT_EQUAL_UINT32(2u, g_failure.compileCount);
