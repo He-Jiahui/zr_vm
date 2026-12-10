@@ -22,8 +22,15 @@ fn nested_imports_and_host_exports_share_one_initialization(
     let mut runtime = RuntimeBuilder::standard().build()?;
     ws.compile(&mut runtime, &CompileOptions::default())?;
     let mut session = ws.start_session(&mut runtime, &RunOptions::default())?;
+    assert_eq!(
+        session
+            .call_module_export("parts.first.writer", "advance", &[])?
+            .as_int()?,
+        1
+    );
+    // The active session, not the continued existence of a source file, owns the counter.
+    fs::remove_file(src.join("state/shared.zr"))?;
     for (module, export, expected) in [
-        ("parts.first.writer", "advance", 1),
         ("parts.second.reader", "observe", 1),
         ("state.shared", "read", 1),
         ("state/shared", "read", 1),
