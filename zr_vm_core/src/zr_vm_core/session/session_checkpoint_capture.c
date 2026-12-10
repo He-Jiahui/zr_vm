@@ -372,6 +372,50 @@ static TZrBool checkpoint_capture_prototype(SZrSessionCheckpoint *checkpoint,
     return ZR_TRUE;
 }
 
+static TZrBool checkpoint_capture_native_calls(SZrSessionCheckpoint *checkpoint,
+                                               SZrFunction *function, TZrSize objectIndex) {
+    TZrSize capacity = 0u;
+    if (function->callSiteCacheLength && !function->callSiteCaches) return ZR_FALSE;
+    for (TZrUInt32 i = 0; i < function->callSiteCacheLength; ++i) {
+        const SZrFunctionCallSiteCacheEntry *site = &function->callSiteCaches[i];
+        SZrCallBinding binding = site->binding; /* Validate a copy, never mutate the live site. */
+        if (site->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_MODULE ||
+            binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT ||
+            binding.target.targetKind != ZR_CALL_BINDING_TARGET_NATIVE) continue;
+        SZrRawObject *callable = binding.target.callableObject;
+        if (!checkpoint_native_closure_is_immortal_stateless(callable) ||
+            ZrCore_CallBinding_Validate(&binding, function->callBindingGeneration, ZR_NULL) != ZR_CALL_BINDING_OK ||
+            binding.target.native.function != ((SZrClosureNative *)callable)->nativeFunction) continue;
+        SZrObjectPrototype *owner = ((SZrClosureNative *)callable)->nativeBindingOwnerPrototype;
+        const SZrFunctionCallSitePicSlot *guard = &site->picSlots[0];
+        if ((binding.contract.ownerTypeToken != 0u) != (owner != ZR_NULL) ||
+            (owner && (site->picSlotCount != 1u || guard->cachedOwnerPrototype != owner ||
+                guard->cachedOwnerShapeId != owner->shapeId ||
+                binding.target.ownerLayoutGeneration != owner->layoutGeneration))) continue;
+        ZrCheckpointNativeCall saved = {0};
+        saved.cacheIndex = i;
+        saved.instructionIndex = site->instructionIndex;
+        saved.contract = binding.contract;
+        saved.nativeFunction = binding.target.native.function;
+        saved.targetGeneration = binding.target.targetGeneration;
+        saved.dispatchSlotCount = binding.target.dispatchSlotCount;
+        saved.ownerLayoutGeneration = binding.target.ownerLayoutGeneration;
+        if (owner) {
+            saved.ownerShapeId = guard->cachedOwnerShapeId;
+            saved.descriptorIndex = guard->cachedDescriptorIndex;
+            saved.isStatic = guard->cachedIsStatic;
+        }
+        if (!checkpoint_capture_object(checkpoint, callable, &saved.callableIndex) ||
+            !checkpoint_capture_optional_object_ref(checkpoint, (SZrRawObject *)owner, &saved.ownerIndex)) return ZR_FALSE;
+        /* Recursive capture may have moved the checkpoint object array. */
+        ZrCheckpointObject *snapshot = &checkpoint->objects[objectIndex];
+        if (!checkpoint_grow((void **)&snapshot->nativeCalls, &capacity, sizeof(saved),
+                             snapshot->nativeCallCount + 1u)) return ZR_FALSE;
+        snapshot->nativeCalls[snapshot->nativeCallCount++] = saved;
+    }
+    return ZR_TRUE;
+}
+
 /* 函数体本身不克隆；遍历其引用以保留仍由常量、子函数和缓存指向的对象。 */
 static TZrBool checkpoint_capture_function_refs(SZrSessionCheckpoint *checkpoint,
                                                  SZrFunction *function,
@@ -789,6 +833,7 @@ static TZrBool checkpoint_capture_object(SZrSessionCheckpoint *checkpoint,
         checkpoint->objects[index].rawIntDirty = object->superArrayRawIntDirty;
     } else if (raw->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
         SZrFunction *function = (SZrFunction *)raw;
+        if (!checkpoint_capture_native_calls(checkpoint, function, index)) return ZR_FALSE;
         checkpoint->objects[index].functionCallBindingGeneration = function->callBindingGeneration;
         checkpoint->objects[index].functionMetadataCodeRegistration = function->metadataCodeRegistration;
         checkpoint->objects[index].functionMetadataTypeLayoutCount = function->metadataTypeLayoutCount;
@@ -950,6 +995,7 @@ void ZrCore_SessionCheckpoint_Free(SZrState *state, SZrSessionCheckpoint *checkp
         free(checkpoint->objects[index].proPairs);
         free(checkpoint->objects[index].captureIndexes);
         free(checkpoint->objects[index].descriptors);
+        free(checkpoint->objects[index].nativeCalls);
         free(checkpoint->objects[index].functionConstants);
         free(checkpoint->objects[index].typedExportMetadataTokens);
         free(checkpoint->objects[index].rawIntData);

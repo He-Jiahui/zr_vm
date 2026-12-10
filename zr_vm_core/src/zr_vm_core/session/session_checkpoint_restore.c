@@ -1,5 +1,34 @@
 #include "session/session_checkpoint_private.h"
 
+static void checkpoint_restore_native_calls(SZrState *state, const SZrSessionCheckpoint *checkpoint,
+        const ZrCheckpointRestorePlan *plan, const ZrCheckpointObject *snapshot, SZrFunction *function) {
+    for (TZrSize i = 0; i < snapshot->nativeCallCount; ++i) {
+        const ZrCheckpointNativeCall *saved = &snapshot->nativeCalls[i];
+        SZrFunctionCallSiteCacheEntry *site = &function->callSiteCaches[saved->cacheIndex];
+        SZrCallBindingTarget *target = &site->binding.target;
+        target->targetKind = ZR_CALL_BINDING_TARGET_NATIVE;
+        target->callableObject = plan[saved->callableIndex].object;
+        target->native.function = saved->nativeFunction;
+        target->targetGeneration = saved->targetGeneration;
+        target->dispatchSlotCount = saved->dispatchSlotCount;
+        target->ownerLayoutGeneration = saved->ownerLayoutGeneration;
+        site->binding.generation = snapshot->functionCallBindingGeneration;
+        ZrCore_RawObject_Barrier(state, (SZrRawObject *)function, target->callableObject);
+        if (saved->ownerIndex != ZR_CHECKPOINT_NO_INDEX) {
+            const ZrCheckpointObject *owner = &checkpoint->objects[saved->ownerIndex];
+            SZrFunctionCallSitePicSlot *guard = &site->picSlots[0];
+            guard->cachedReceiverPrototype = guard->cachedOwnerPrototype = (SZrObjectPrototype *)plan[saved->ownerIndex].object;
+            guard->cachedReceiverVersion = guard->cachedOwnerVersion = owner->memberVersion;
+            guard->cachedReceiverShapeId = guard->cachedOwnerShapeId = saved->ownerShapeId;
+            guard->cachedReceiverShapeGeneration = guard->cachedOwnerShapeGeneration = owner->prototype->shapeGeneration;
+            guard->cachedDescriptorIndex = saved->descriptorIndex;
+            guard->cachedIsStatic = saved->isStatic;
+            site->picSlotCount = 1u;
+            ZrCore_RawObject_Barrier(state, (SZrRawObject *)function, plan[saved->ownerIndex].object);
+        }
+    }
+}
+
 void checkpoint_commit_restore_plan(
         SZrState *state,
         const SZrSessionCheckpoint *checkpoint,
@@ -377,6 +406,7 @@ void checkpoint_commit_restore_plan(
                 memset(cache->picSlots, 0, sizeof(cache->picSlots));
                 ZrCore_CallBinding_Invalidate(&cache->binding);
             }
+            checkpoint_restore_native_calls(state, checkpoint, plan, snapshot, function);
         }
     }
     checkpoint_release_restore_plan(state, checkpoint, plan);

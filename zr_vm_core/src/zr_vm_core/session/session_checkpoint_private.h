@@ -158,6 +158,23 @@ typedef struct ZrCheckpointPrototype {
     TZrSize keyOffsetPairCount;
 } ZrCheckpointPrototype;
 
+/* A linked registry call is executable state, not a receiver lookup hint. Keep
+ * only its contract, immutable native identity and graph coordinates. */
+typedef struct ZrCheckpointNativeCall {
+    TZrUInt32 cacheIndex;
+    TZrUInt32 instructionIndex;
+    SZrCallBindingContract contract;
+    TZrSize callableIndex;
+    TZrSize ownerIndex;
+    FZrNativeFunction nativeFunction;
+    TZrUInt64 targetGeneration;
+    TZrUInt64 ownerShapeId;
+    TZrUInt64 ownerLayoutGeneration;
+    TZrUInt32 dispatchSlotCount;
+    TZrUInt32 descriptorIndex;
+    TZrBool isStatic;
+} ZrCheckpointNativeCall;
+
 /* 每个可恢复对象只登记一次；句柄保身份，原生数组保留可变侧数据。 */
 typedef struct ZrCheckpointObject {
     SZrGcRootHandle handle;
@@ -204,6 +221,8 @@ typedef struct ZrCheckpointObject {
     TZrSize *prototypeInstanceIndexes;
     TZrSize prototypeInstanceCount;
     ZrCheckpointPrototype *prototype;
+    ZrCheckpointNativeCall *nativeCalls;
+    TZrSize nativeCallCount;
     TZrUInt64 functionCallBindingGeneration;
     const SZrAotCodeRegistration *functionMetadataCodeRegistration;
     TZrUInt32 functionMetadataTypeLayoutCount;

@@ -433,6 +433,35 @@ static TZrBool checkpoint_resolve_optional_callable(
     return ZR_FALSE;
 }
 
+/* All handle resolution completes before this check. Reject changed provider
+ * code and changed call-site contracts before reset; never call a loader here. */
+static TZrBool checkpoint_validate_native_calls(const SZrSessionCheckpoint *checkpoint,
+        const ZrCheckpointRestorePlan *plan, const ZrCheckpointObject *snapshot, const SZrFunction *function) {
+    for (TZrSize i = 0; i < snapshot->nativeCallCount; ++i) {
+        const ZrCheckpointNativeCall *saved = &snapshot->nativeCalls[i];
+        SZrRawObject *callable;
+        if (saved->cacheIndex >= function->callSiteCacheLength || !function->callSiteCaches ||
+            !checkpoint_resolve_plan_object(plan, checkpoint->objectCount, saved->callableIndex, &callable) ||
+            !checkpoint_native_closure_is_immortal_stateless(callable)) return ZR_FALSE;
+        const SZrClosureNative *closure = (const SZrClosureNative *)callable;
+        const SZrFunctionCallSiteCacheEntry *site = &function->callSiteCaches[saved->cacheIndex];
+        if (site->instructionIndex != saved->instructionIndex ||
+            site->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_MODULE ||
+            ZrCore_CallBinding_CompareContracts(&saved->contract, &site->binding.contract, ZR_NULL) != ZR_CALL_BINDING_OK ||
+            closure->nativeFunction != saved->nativeFunction || closure->callBindingGeneration != saved->targetGeneration ||
+            checkpoint->objects[saved->callableIndex].nativeBindingOwnerIndex != saved->ownerIndex) return ZR_FALSE;
+        if (saved->ownerIndex != ZR_CHECKPOINT_NO_INDEX) {
+            SZrRawObject *owner;
+            if (!checkpoint_resolve_optional_plan_object(plan, checkpoint->objectCount, saved->ownerIndex,
+                    ZR_RAW_OBJECT_TYPE_OBJECT, ZR_TRUE, ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE, &owner)) return ZR_FALSE;
+            const ZrCheckpointPrototype *prototype = checkpoint->objects[saved->ownerIndex].prototype;
+            if (!prototype || prototype->shapeId != saved->ownerShapeId ||
+                prototype->layoutGeneration != saved->ownerLayoutGeneration) return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool checkpoint_prepare_prototype_state(
         SZrState *state,
         const SZrSessionCheckpoint *checkpoint,
@@ -1039,6 +1068,7 @@ TZrBool checkpoint_prepare_restore_plan(
             }
         } else if (snapshot->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
             SZrFunction *function = (SZrFunction *)prepared->object;
+            if (!checkpoint_validate_native_calls(checkpoint, plan, snapshot, function)) goto failure;
             if (function->constantValueLength != snapshot->functionConstantCount ||
                 (snapshot->functionConstantCount > 0u &&
                  (function->constantValueList == ZR_NULL || prepared->functionConstants == ZR_NULL)) ||
