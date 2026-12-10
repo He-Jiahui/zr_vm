@@ -2704,6 +2704,12 @@ EZrThreadStatus ZrLibrary_Project_Run(SZrState *state, SZrTypeValue *result) {
     const SZrLibrary_Project *project = ZrLibrary_Project_GetFromGlobal(global);
     ZrCore_Value_ResetAsNull(result);
 
+    if (ZrLibrary_AotRuntime_HasModulePlan(global)) {
+        ZrLibrary_AotRuntime_RecordError(state, "planned globals require named module imports");
+        state->threadStatus = ZR_THREAD_STATUS_RUNTIME_ERROR;
+        return state->threadStatus;
+    }
+
     if (project == ZR_NULL || project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC ||
         project->entry == ZR_NULL || global->compileSource == ZR_NULL) {
         state->threadStatus = ZR_THREAD_STATUS_RUNTIME_ERROR;

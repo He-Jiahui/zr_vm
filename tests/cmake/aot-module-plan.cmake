@@ -1,0 +1,30 @@
+# Build real generated code with the configured toolchain and shared runtime.
+if(BUILD_SHARED_LIB AND TARGET zr_vm_cli_executable AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
+    set(fixture "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/projects/cold_mixed")
+    set(stage "${CMAKE_CURRENT_BINARY_DIR}/cold-mixed/$<CONFIG>")
+    set(outputs "${stage}/bin/aot_c/placements.json" "${stage}/bin/shared.zro")
+    set(inputs "${fixture}/probe.zrp" "${fixture}/src/shared.zr")
+    foreach(key root left right)
+        list(APPEND outputs "${stage}/bin/aot_c/src/${key}.c" "${stage}/bin/${key}.zro")
+        list(APPEND inputs "${fixture}/src/${key}.zr")
+    endforeach()
+    add_custom_command(OUTPUT ${outputs}
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${fixture}" "${stage}"
+        COMMAND $<TARGET_FILE:zr_vm_cli_executable> --compile "${stage}/probe.zrp" --emit-aot-c
+        DEPENDS zr_vm_cli_executable ${inputs} VERBATIM)
+    add_custom_target(zr_vm_plan_fixture DEPENDS ${outputs})
+    add_executable(zr_vm_plan_host ${CMAKE_CURRENT_SOURCE_DIR}/aot_module_plan/host.c)
+    target_link_libraries(zr_vm_plan_host PRIVATE zr_vm_library_shared zr_vm_core_shared)
+    target_include_directories(zr_vm_plan_host PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_common/include ${CMAKE_SOURCE_DIR}/zr_vm_library/include ${CMAKE_SOURCE_DIR}/zr_vm_core/include)
+    set(plan_libraries)
+    foreach(key root left right)
+        add_library(zr_vm_plan_${key} SHARED "${stage}/bin/aot_c/src/${key}.c")
+        add_dependencies(zr_vm_plan_${key} zr_vm_plan_fixture)
+        target_include_directories(zr_vm_plan_${key} PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_common/include ${CMAKE_SOURCE_DIR}/zr_vm_core/include ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
+        target_link_libraries(zr_vm_plan_${key} PRIVATE zr_vm_core_shared zr_vm_library_shared)
+        add_dependencies(zr_vm_plan_host zr_vm_plan_${key})
+        list(APPEND plan_libraries $<TARGET_FILE:zr_vm_plan_${key}>)
+    endforeach()
+    add_test(NAME aot_c_cold_module_plan COMMAND ${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/aot_module_plan/check.py" "${stage}" $<TARGET_FILE:zr_vm_plan_host> ${plan_libraries})
+endif()

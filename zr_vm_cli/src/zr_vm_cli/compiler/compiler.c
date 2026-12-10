@@ -50,6 +50,7 @@ typedef struct SZrCliModuleRecord {
     TZrSize strictSourceLength;
     SZrAstNode *strictAst;
     TZrBool strictScalarCandidate;
+    TZrBool aotBytecodeFallback;
     TZrBool dirty;
 } SZrCliModuleRecord;
 
@@ -1146,14 +1147,15 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
             success = ZR_FALSE;
         }
         if (success && emitAotC) {
-            success = ZrCli_Compiler_WriteAotCFileForModule(project,
+            success = ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(project,
                                                             state,
                                                             function,
                                                             record->moduleName,
                                                             record->sourceHash,
                                                             record->zroHash,
                                                             record->zroPath,
-                                                            record->aotCPath);
+                                                            record->aotCPath,
+                                                            &record->aotBytecodeFallback);
         }
         if (success && useComptimeCache) {
             if (comptimeCache.outputSnapshot == ZR_NULL) {
@@ -1180,14 +1182,15 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
         }
         success = zr_cli_hash_file(record->zroPath, (TZrChar *)record->zroHash, sizeof(record->zroHash));
         if (success && emitAotC) {
-            success = ZrCli_Compiler_WriteAotCFileForModule(project,
+            success = ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(project,
                                                             state,
                                                             function,
                                                             record->moduleName,
                                                             record->sourceHash,
                                                             record->zroHash,
                                                             record->zroPath,
-                                                            record->aotCPath);
+                                                            record->aotCPath,
+                                                            &record->aotBytecodeFallback);
         }
     }
     if (function != ZR_NULL) {
@@ -1383,6 +1386,34 @@ static TZrBool zr_cli_build_next_manifest(const SZrCliModuleCollection *collecti
     return ZR_TRUE;
 }
 
+/* Machine-readable input for packagers. A missing dylib never implies FALLBACK.
+ * Clean incremental rows have already passed the generated-C output check. */
+static TZrBool zr_cli_write_module_placements(const SZrCliProjectContext *project,
+                                             const SZrCliModuleCollection *modules) {
+    char path[ZR_LIBRARY_MAX_PATH_LENGTH];
+    int n = snprintf(path, sizeof(path), "%s/aot_c/placements.json", project->binaryRoot);
+    if (n < 0 || n >= (int)sizeof(path) || !ZrCli_Project_EnsureParentDirectory(path)) return ZR_FALSE;
+    ZrAtomicFile output;
+    FILE *file = ZrAtomicFile_Open(&output, path);
+    if (!file) return ZR_FALSE;
+    fputs("{\"version\":1,\"modules\":[", file);
+    for (TZrSize i = 0; i < modules->count; ++i) {
+        const SZrCliModuleRecord *row = &modules->records[i];
+        fprintf(file, "%s\n{\"key\":\"", i ? "," : "");
+        for (const unsigned char *p = (const unsigned char *)row->moduleName; *p; ++p) {
+            if (*p < 32) fprintf(file, "\\u%04x", (unsigned)*p);
+            else {
+                if (*p == '\\' || *p == '"') fputc('\\', file);
+                fputc(*p, file);
+            }
+        }
+        fprintf(file, "\",\"placement\":\"%s\",\"zroHash\":\"%s\"}",
+                row->aotBytecodeFallback ? "bytecode-fallback" : "native-c", row->zroHash);
+    }
+    fputs("\n]}\n", file);
+    return ZrAtomicFile_Finish(&output, !ferror(file));
+}
+
 TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand *command,
                                                              SZrCliCompileSummary *summary,
                                                              FZrCliProjectGlobalBootstrap bootstrap,
@@ -1565,6 +1596,13 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
         success = ZR_FALSE;
         goto cleanup;
     }
+
+    if (command->emitAotC && !zr_cli_write_module_placements(&project, &modules)) {
+        ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to publish AOT module placements\n");
+        success = ZR_FALSE;
+        goto cleanup;
+    }
+
 
 cleanup:
     if (success) {

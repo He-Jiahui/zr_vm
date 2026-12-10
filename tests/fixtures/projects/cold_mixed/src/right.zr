@@ -1,0 +1,3 @@
+module right;
+pub fn take(): int { let shared = import("shared"); return shared.next(); }
+return 0;

@@ -145,6 +145,30 @@ typedef enum EZrLibraryExecutedVia {
     ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM = 4
 } EZrLibraryExecutedVia;
 
+/** Host/packager intent for a canonical local project module. FALLBACK is an explicit
+ * build decision, never inferred from an absent or rejected dynamic library. */
+typedef enum EZrModulePlacement {
+    ZR_MODULE_REQUIRE_AOT_C = 1,
+    ZR_MODULE_REQUIRE_BYTECODE,
+    ZR_MODULE_INTENTIONAL_BYTECODE_FALLBACK
+} EZrModulePlacement;
+
+typedef struct SZrModulePlanEntry {
+    const TZrChar *moduleKey;
+    EZrModulePlacement placement;
+    const TZrChar *zroHash; /* 16 lowercase hex digits from the build, including for native-only shipping. */
+} SZrModulePlanEntry;
+
+/** Create a fresh project global with an immutable, copied, closed local module plan.
+ * Entries use slash-separated identifier keys (no filenames or aliases). The host calls
+ * named exports through ZrLib_CallModuleExport. Free with CommonGlobalState_Free. */
+ZR_LIBRARY_API SZrGlobalState *ZrLibrary_AotRuntime_NewPlannedGlobal(const TZrChar *manifestPath,
+        const SZrModulePlanEntry *entries, TZrSize count, TZrChar *error, TZrSize errorSize);
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_HasModulePlan(SZrGlobalState *global);
+/** Actual backend is NONE until that module's initialization succeeds. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_ModulePlacement(SZrGlobalState *global, const TZrChar *moduleKey,
+        EZrModulePlacement *placement, EZrLibraryExecutedVia *actual);
+
 /** @brief 在项目首次执行前建立 AOT 缓存，并按模式安装 core 模块装载回调。
  * @note global->userData 必须关联有效项目；AOT_C/AOT_LLVM 决定严格模式，requireAotPath 当前只保存未参与判断；再次配置会重置诊断、执行后端及活动记录。
  */
