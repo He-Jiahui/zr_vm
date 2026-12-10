@@ -14,6 +14,7 @@ TZrBool zr_jit_decode_binary(const SZrFunction *f, ZrJitBinaryBody *body) {
     switch (binary.instruction.operationCode) {
         case ZR_INSTRUCTION_ENUM(ADD_SIGNED): body->op = ZR_JIT_ADD_I64; break;
         case ZR_INSTRUCTION_ENUM(SUB_SIGNED): body->op = ZR_JIT_SUB_I64; break;
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED): body->op = ZR_JIT_MUL_I64; break;
         default: return ZR_FALSE;
     }
     body->lhs = binary.instruction.operand.operand1[0];

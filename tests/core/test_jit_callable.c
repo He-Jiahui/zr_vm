@@ -58,6 +58,33 @@ static TZrInt64 compare_pair(SZrState *s, const SZrTypeValue *callable, FZrJitIn
     return actual;
 }
 
+static void check_products(SZrState *s, const SZrTypeValue *callable, FZrJitInt64Entry native) {
+    assert(compare_pair(s, callable, native, -13, 6, 1) == -78);
+    assert(compare_pair(s, callable, native, INT64_MIN, 0, 1) == 0);
+    assert(compare_pair(s, callable, native, INT64_MIN, 1, 1) == INT64_MIN);
+    assert(compare_pair(s, callable, native, INT64_MAX, 1, 1) == INT64_MAX);
+    compare_pair(s, callable, native, INT64_MIN, -1, 0);
+    compare_pair(s, callable, native, INT64_MAX, -2, 0);
+    /* A 65-bit temporary would wrap this 2^126 product to a plausible zero. */
+    compare_pair(s, callable, native, INT64_MIN, INT64_MIN, 0);
+}
+
+static void check_add_sub_limits(SZrState *s, const SZrTypeValue *callable, FZrJitInt64Entry native,
+                                 unsigned lhs, int subtract) {
+    /* Place the extremes in the actual left operand for both subtraction orders. */
+    TZrInt64 args[2];
+    args[1 - lhs] = subtract ? -1 : 1; args[lhs] = INT64_MAX;
+    compare_pair(s, callable, native, args[0], args[1], 0);
+    args[1 - lhs] = subtract ? 1 : -1; args[lhs] = INT64_MIN;
+    compare_pair(s, callable, native, args[0], args[1], 0);
+    if (subtract) {
+        args[1 - lhs] = 0;
+        assert(compare_pair(s, callable, native, args[0], args[1], 1) == INT64_MIN);
+        args[lhs] = INT64_MAX;
+        assert(compare_pair(s, callable, native, args[0], args[1], 1) == INT64_MAX);
+    }
+}
+
 static void check_rejected_shapes(const SZrJitHostCompileRequest *request, const SZrFunction *valid) {
     /* Vary one property at a time on a borrowed copy; never execute malformed bytecode. */
     for (unsigned i = 0; i < 5; ++i) {
@@ -120,13 +147,16 @@ int main(void) {
         TZrInt64 at17and25;
     } leaves[] = {
         {ZR_INSTRUCTION_ENUM(ADD_SIGNED), 0, 1, 42}, {ZR_INSTRUCTION_ENUM(ADD_SIGNED), 0, 0, 34},
-        {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 0, 1, -8}, {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 1, 0, 8}
+        {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 0, 1, -8}, {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 1, 0, 8},
+        {ZR_INSTRUCTION_ENUM(MUL_SIGNED), 0, 1, 425}, {ZR_INSTRUCTION_ENUM(MUL_SIGNED), 1, 0, 425}
     };
     for (unsigned i = 0; i < sizeof(leaves)/sizeof(*leaves); ++i) {
         unsigned lhs = leaves[i].lhs, rhs = leaves[i].rhs;
         int subtract = leaves[i].opcode == ZR_INSTRUCTION_ENUM(SUB_SIGNED);
+        int multiply = leaves[i].opcode == ZR_INSTRUCTION_ENUM(MUL_SIGNED);
         f->instructionsList[0] = op(leaves[i].opcode, 2, lhs, rhs);
         ++request.publication.codeIdentity;
+        check_rejected_shapes(&request, f);
         assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Publish(&prepared, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Acquire(&active, &diag) == ZR_JIT_HOST_STATUS_OK);
@@ -136,36 +166,29 @@ int main(void) {
         assert(sample == leaves[i].at17and25);
         compare_pair(s, &callable, native, -13, 6, 1);
         compare_pair(s, &callable, native, 0, 0, 1);
-        /* Place the extremes in the actual left operand for both subtraction orders. */
-        TZrInt64 args[2];
-        args[1 - lhs] = subtract ? -1 : 1; args[lhs] = INT64_MAX;
-        compare_pair(s, &callable, native, args[0], args[1], 0);
-        args[1 - lhs] = subtract ? 1 : -1; args[lhs] = INT64_MIN;
-        compare_pair(s, &callable, native, args[0], args[1], 0);
-        if (subtract) {
-            args[1 - lhs] = 0;
-            assert(compare_pair(s, &callable, native, args[0], args[1], 1) == INT64_MIN);
-            args[lhs] = INT64_MAX;
-            assert(compare_pair(s, &callable, native, args[0], args[1], 1) == INT64_MAX);
+        if (multiply) {
+            check_products(s, &callable, native);
+        } else {
+            check_add_sub_limits(s, &callable, native, lhs, subtract);
         }
         printf("requested=host_jit actual=host_jit entry=nonzero invoked=true fallback=false "
                "op=%s operands=%u,%u inputs=17,25 result=%" PRId64 " overflow=checked_both\n",
-               subtract ? "sub" : "add", lhs, rhs, (int64_t)sample);
+               multiply ? "mul" : subtract ? "sub" : "add", lhs, rhs, (int64_t)sample);
         assert(ZrJit_Host_Evict(active.codeIdentity, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_LookupEntry(&active, &address, &diag) == ZR_JIT_HOST_STATUS_STALE_HANDLE && !address);
         assert(ZrJit_Host_Collect(&collected, &diag) == ZR_JIT_HOST_STATUS_OK && collected == 0);
         assert(ZrJit_Host_Release(&active, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Collect(&collected, &diag) == ZR_JIT_HOST_STATUS_OK && collected == 1);
     }
-    check_rejected_shapes(&request, f); /* Last leaf is SUB_SIGNED. */
+
     puts("retired_lookup=rejected entry=zero collected_after_release=true");
-    f->instructionsList[0] = op(ZR_INSTRUCTION_ENUM(MUL_SIGNED), 2, 0, 1);
+    f->instructionsList[0] = op(ZR_INSTRUCTION_ENUM(DIV_SIGNED), 2, 0, 1);
     assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_OPERATION_UNSUPPORTED);
     request.flags = ZR_JIT_HOST_OPTION_ALLOW_FALLBACK;
     assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_FALLBACK_EXECBC && !prepared.record);
     TZrInt64 fallback=0;
-    assert(interpret(s,&callable,17,25,&fallback) && fallback == 425);
-    puts("requested=host_jit actual=execbc entry=none fallback=true op=mul result=425");
+    assert(interpret(s, &callable, 425, 25, &fallback) && fallback == 17);
+    puts("requested=host_jit actual=execbc entry=none fallback=true op=div inputs=425,25 result=17");
     ZrCore_Gc_RootLeaseRelease(s->global,&closureRoot); ZrCore_Gc_RootLeaseRelease(s->global,&root);
     ZrTests_Runtime_State_Destroy(s);
     assert(ZrJit_Host_TryShutdown(&diag) == ZR_JIT_HOST_STATUS_OK);

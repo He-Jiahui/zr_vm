@@ -3,7 +3,7 @@
 #include "zr_vm_jit/backend.h"
 
 /* A decoded two-argument signed-i64 leaf. Slot indices are validated by the decoder. */
-typedef enum ZrJitBinaryOp { ZR_JIT_ADD_I64, ZR_JIT_SUB_I64 } ZrJitBinaryOp;
+typedef enum ZrJitBinaryOp { ZR_JIT_ADD_I64, ZR_JIT_SUB_I64, ZR_JIT_MUL_I64 } ZrJitBinaryOp;
 typedef struct ZrJitBinaryBody { ZrJitBinaryOp op; unsigned lhs, rhs; } ZrJitBinaryBody;
 #ifdef __cplusplus
 extern "C" {

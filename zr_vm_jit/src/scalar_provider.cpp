@@ -27,6 +27,13 @@ bool zr_jit_scalar_available(EZrHostJitArchitecture arch) {
 }
 
 std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &body) {
+    LLVMOpcode opcode;
+    switch (body.op) {
+        case ZR_JIT_ADD_I64: opcode = LLVMAdd; break;
+        case ZR_JIT_SUB_I64: opcode = LLVMSub; break;
+        case ZR_JIT_MUL_I64: opcode = LLVMMul; break;
+        default: return {};
+    }
     auto code = std::make_shared<ZrJitScalarCode>();
     LLVMOrcLLJITRef jit = nullptr;
     if (!succeeded(LLVMOrcCreateLLJIT(&jit, nullptr))) return {};
@@ -36,7 +43,9 @@ std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &bo
     auto module = LLVMModuleCreateWithNameInContext("zr.scalar", ctx);
     LLVMSetTarget(module, LLVMOrcLLJITGetTripleString(jit));
     LLVMSetDataLayout(module, LLVMOrcLLJITGetDataLayoutStr(jit));
-    auto i64 = LLVMInt64TypeInContext(ctx), wide = LLVMIntTypeInContext(ctx, 65);
+    auto i64 = LLVMInt64TypeInContext(ctx);
+    /* Compare the exact result with its sign-extended i64 truncation before storing. */
+    auto wide = LLVMIntTypeInContext(ctx, opcode == LLVMMul ? 128 : 65);
     auto i32 = LLVMInt32TypeInContext(ctx);
     LLVMTypeRef params[] = {i64, i64, LLVMPointerType(i64, 0)};
     auto fn = LLVMAddFunction(module, "zr_scalar", LLVMFunctionType(i32, params, 3, 0));
@@ -47,8 +56,7 @@ std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &bo
     LLVMPositionBuilderAtEnd(b, block);
     auto a = LLVMBuildSExt(b, LLVMGetParam(fn, body.lhs), wide, "lhs");
     auto c = LLVMBuildSExt(b, LLVMGetParam(fn, body.rhs), wide, "rhs");
-    auto result = body.op == ZR_JIT_SUB_I64 ? LLVMBuildSub(b, a, c, "difference")
-                                            : LLVMBuildAdd(b, a, c, "sum");
+    auto result = LLVMBuildBinOp(b, opcode, a, c, "result");
     auto value = LLVMBuildTrunc(b, result, i64, "value");
     LLVMBuildCondBr(b, LLVMBuildICmp(b, LLVMIntEQ, result, LLVMBuildSExt(b, value, wide, "check"), "fits"), ok, overflow);
     LLVMPositionBuilderAtEnd(b, ok);
