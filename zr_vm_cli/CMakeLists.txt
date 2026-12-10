@@ -24,6 +24,12 @@ target_compile_definitions(${zr_curr_module_exec} PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(${zr_curr_module_exec} PRIVATE Threads::Threads zr_vm_strict_runtime)
 
+# The CLI accepts UTF-8 source and paths, including arguments supplied through
+# the Windows Unicode process command line. Set the CRT process code page.
+if (MSVC)
+    target_sources(${zr_curr_module_exec} PRIVATE windows/utf8.manifest)
+endif ()
+
 if (WIN32)
     file(TO_CMAKE_PATH "${CMAKE_C_COMPILER}" zr_vm_host_c_compiler)
     target_compile_definitions(${zr_curr_module_exec} PRIVATE

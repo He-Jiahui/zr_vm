@@ -1,6 +1,8 @@
 #include "zr_vm_parser/project_imports.h"
 
 #include "zr_vm_library/project.h"
+#include "zr_vm_library/file.h"
+#include "zr_vm_library/native_registry.h"
 
 #include "zr_vm_core/string.h"
 
@@ -186,6 +188,27 @@ static TZrBool project_imports_canonicalize_node_array(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A bare dotted name can also identify a descriptor plugin discovered lazily by
+ * the host. Only substitute a workspace key when it names a project artifact;
+ * do not load native code merely to decide how to spell a graph edge. */
+static TZrBool project_imports_keep_provider_name(const SZrLibrary_Project *project,
+                                                 const TZrChar *raw, const TZrChar *key) {
+    TZrChar path[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (project == ZR_NULL || strchr(raw, '.') == ZR_NULL || strpbrk(raw, "/\\") != ZR_NULL ||
+        strlen(raw) != strlen(key) || strcmp(raw, key) == 0) {
+        return ZR_FALSE;
+    }
+    for (TZrSize i = 0; raw[i] != '\0'; ++i) {
+        if ((raw[i] == '.' ? '/' : raw[i]) != key[i]) {
+            return ZR_FALSE;
+        }
+    }
+    return !(ZrLibrary_Project_ResolveSourcePath(project, key, path, sizeof(path)) &&
+             ZrLibrary_File_Exist(path) == ZR_LIBRARY_FILE_IS_FILE) &&
+           !(ZrLibrary_Project_ResolveBinaryPath(project, key, path, sizeof(path)) &&
+             ZrLibrary_File_Exist(path) == ZR_LIBRARY_FILE_IS_FILE);
+}
+
 static TZrBool project_imports_canonicalize_import_expression(SZrState *state,
                                                               SZrAstNode *node,
                                                               const SZrLibrary_Project *project,
@@ -212,7 +235,10 @@ static TZrBool project_imports_canonicalize_import_expression(SZrState *state,
         return ZR_TRUE;
     }
 
-    if (project_imports_is_build_dependency(project, rawSpecifier)) {
+    /* Legacy hosts can register a dotted native name without a native: prefix. */
+    if ((project != ZR_NULL && strchr(rawSpecifier, '.') != ZR_NULL &&
+         ZrLibrary_NativeRegistry_FindModule(state->global, rawSpecifier) != ZR_NULL) ||
+        project_imports_is_build_dependency(project, rawSpecifier)) {
         return ZR_TRUE;
     }
 
@@ -225,6 +251,10 @@ static TZrBool project_imports_canonicalize_import_expression(SZrState *state,
                                                   errorBufferSize)) {
         project_imports_set_error_location(outErrorLocation, modulePathNode);
         return ZR_FALSE;
+    }
+
+    if (project_imports_keep_provider_name(project, rawSpecifier, resolvedModuleKey)) {
+        return ZR_TRUE;
     }
 
     if (!project_imports_replace_string_literal_value(state, modulePathNode, resolvedModuleKey)) {

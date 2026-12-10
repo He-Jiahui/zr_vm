@@ -6,6 +6,7 @@
 
 #include "harness/runtime_support.h"
 #include "zr_vm_common/zr_aot_abi.h"
+#include "zr_vm_common/zr_thread_conf.h"
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/gc_domain.h"
@@ -397,7 +398,9 @@ static void test_registered_mutator_publishes_vm_and_aot_roots(void) {
     SZrRawObject *oldAotObject = ZR_CAST_RAW_OBJECT_AS_SUPER(aotObject);
     TZrUInt64 vmHash = oldVmObject->hash;
     TZrUInt64 aotHash = oldAotObject->hash;
-    SZrTypeValueOnStack aotSlot;
+    /* A real VM stack reserves extra slots beyond its logical tail. */
+    SZrTypeValueOnStack stack[1 + ZR_THREAD_STACK_SIZE_EXTRA] = {0};
+    SZrTypeValueOnStack *aotSlot = stack;
     SZrAotGcRootSlot rootSlot;
     SZrAotGcRootMap rootMap;
     SZrAotGcRootFrame rootFrame;
@@ -407,33 +410,33 @@ static void test_registered_mutator_publishes_vm_and_aot_roots(void) {
     ZrCore_Value_InitAsRawObject(
             g_state, &g_worker.state.currentException, oldVmObject);
     g_worker.state.hasCurrentException = ZR_TRUE;
-    ZrCore_Value_InitAsRawObject(g_state, &aotSlot.value, oldAotObject);
-    aotSlot.toBeClosedValueOffset = 0u;
-    g_worker.state.stackBase.valuePointer = &aotSlot;
-    g_worker.state.stackTop.valuePointer = &aotSlot;
-    g_worker.state.stackTail.valuePointer = &aotSlot + 1;
+    ZrCore_Value_InitAsRawObject(g_state, &aotSlot->value, oldAotObject);
+    aotSlot->toBeClosedValueOffset = 0u;
+    g_worker.state.stackBase.valuePointer = aotSlot;
+    g_worker.state.stackTop.valuePointer = aotSlot;
+    g_worker.state.stackTail.valuePointer = aotSlot + 1;
     memset(&rootSlot, 0, sizeof(rootSlot));
     rootSlot.locationKind =
             (TZrUInt8)ZR_AOT_GC_ROOT_LOCATION_FRAME_BYTE_OFFSET;
     rootMap.rootCount = 1u;
     rootMap.roots = &rootSlot;
     TEST_ASSERT_TRUE(ZrCore_Gc_AotRootFramePush(
-            &g_worker.state, &rootFrame, &aotSlot, &rootMap));
+            &g_worker.state, &rootFrame, aotSlot, &rootMap));
 
     collector->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
     collector->gcDebtSize = 4096;
     ZrCore_GarbageCollector_GcStep(g_state);
 
     TEST_ASSERT_TRUE(g_worker.state.currentException.isGarbageCollectable);
-    TEST_ASSERT_TRUE(aotSlot.value.isGarbageCollectable);
+    TEST_ASSERT_TRUE(aotSlot->value.isGarbageCollectable);
     TEST_ASSERT_TRUE(collector_contains_object(
             collector, g_worker.state.currentException.value.object));
     TEST_ASSERT_TRUE(collector_contains_object(
-            collector, aotSlot.value.value.object));
+            collector, aotSlot->value.value.object));
     /* The source storage may have been freed by evacuation. Ordinary objects
      * retain their identity hash in the copied header. */
     TEST_ASSERT_EQUAL_UINT64(vmHash, g_worker.state.currentException.value.object->hash);
-    TEST_ASSERT_EQUAL_UINT64(aotHash, aotSlot.value.value.object->hash);
+    TEST_ASSERT_EQUAL_UINT64(aotHash, aotSlot->value.value.object->hash);
 
     TEST_ASSERT_TRUE(ZrCore_Gc_AotRootFramePop(
             &g_worker.state, &rootFrame));

@@ -210,6 +210,39 @@ static void test_cli_import_basic_callable_export_runs_after_recompile(void) {
     ZrCli_Runtime_RunCapture_Free(&capture);
 }
 
+/* Compile both spellings in one graph, then execute the emitted bytecode. */
+static void test_dotted_and_slash_imports_share_one_module(void) {
+    TZrChar root[ZR_TESTS_PATH_MAX], project[ZR_TESTS_PATH_MAX], path[ZR_TESTS_PATH_MAX];
+    SZrCliCommand command;
+    SZrCliCompileSummary summary = {0};
+    SZrCliRunCapture capture = {0};
+    FILE *source;
+
+    prepare_import_basic_fixture(root, sizeof(root), project, sizeof(project));
+    snprintf(path, sizeof(path), "%s/src/actors/counter.zr", root);
+    TEST_ASSERT_TRUE(ZrTests_Path_EnsureParentDirectory(path));
+    source = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(source);
+    fputs("class Counter {pub static var count:int=0;}\n"
+          "pub fn bump():int {Counter.count=Counter.count+1;return Counter.count;}\n"
+          "pub fn read():int {return Counter.count;}\n", source);
+    fclose(source);
+    snprintf(path, sizeof(path), "%s/src/main.zr", root);
+    source = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(source);
+    fputs("let dotted=import(\"actors.counter\"); let slash=import(\"actors/counter\");\n"
+          "dotted.bump(); if(slash.read()!=1){return \"split state\";} return \"shared\";", source);
+    fclose(source);
+
+    init_compile_command(&command, project);
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_EQUAL_UINT32(2, summary.compiledCount);
+    init_binary_run_command(&command, project);
+    TEST_ASSERT_TRUE(ZrCli_Runtime_RunProjectCapture(&command, &capture));
+    assert_capture_returns_expected_string(&capture, "shared", "binary");
+    ZrCli_Runtime_RunCapture_Free(&capture);
+}
+
 /* 编译并运行项目，确认请求的字节码报告实际落盘且含反汇编内容。 */
 static void test_cli_dump_bytecode_writes_disassembly_report(void) {
     TZrChar rootPath[ZR_TESTS_PATH_MAX];
@@ -368,6 +401,7 @@ int main(void) {
     UNITY_BEGIN();
 
     RUN_TEST(test_cli_import_basic_callable_export_runs_after_recompile);
+    RUN_TEST(test_dotted_and_slash_imports_share_one_module);
     RUN_TEST(test_cli_dump_bytecode_writes_disassembly_report);
     RUN_TEST(test_cli_heap_summary_writes_report);
 #if defined(ZR_VM_CLI_HAS_DEBUG_AGENT)

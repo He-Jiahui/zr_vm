@@ -1,6 +1,6 @@
 if(TARGET zr_vm_cli_executable)
     add_library(zr_vm_swarm_plugin_provider MODULE "${CMAKE_CURRENT_SOURCE_DIR}/library/swarm_plugin_provider.c")
-    target_link_libraries(zr_vm_swarm_plugin_provider PRIVATE zr_vm_library_shared)
+    target_link_libraries(zr_vm_swarm_plugin_provider PRIVATE zr_vm_library_shared zr_vm_core_shared)
     target_include_directories(zr_vm_swarm_plugin_provider PRIVATE
         "${CMAKE_SOURCE_DIR}/zr_vm_core/include" "${CMAKE_SOURCE_DIR}/zr_vm_common/include")
     set_target_properties(zr_vm_swarm_plugin_provider PROPERTIES

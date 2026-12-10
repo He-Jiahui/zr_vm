@@ -1060,7 +1060,9 @@ async function testCancelKnownRequestId(serverPath) {
     await withClient(serverPath, async (client) => {
         const uri = 'file:///cancel-known-request.zr';
         const version = 1;
-        const documentSetupTimeoutMs = 10000;
+        // Indexing 2,048 classes can take a minute in native MSVC Debug.
+        // This bounds fixture setup only; cancellation has its own response deadline.
+        const documentSetupTimeoutMs = process.platform === 'win32' ? 120000 : 10000;
         const symbols = Array.from(
             { length: 2048 },
             (_, index) => `class CancellationSymbol${index} { }`).join('\n');

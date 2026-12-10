@@ -334,7 +334,7 @@ static SZrFunction *cached_compile(SZrState *state, const char *source, TZrSize 
     return fn;
 }
 void ZrCli_CacheAttach(SZrGlobalState *global) {
-    if (global && global->compileSource == ZrParser_Source_Compile)
+    if (ZrParser_IsDefaultSourceCompiler(global))
         global->compileSource = cached_compile;
 }
 #endif

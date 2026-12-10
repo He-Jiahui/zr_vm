@@ -450,6 +450,8 @@ if (ZR_VM_RUST_BINDING_CARGO_EXECUTABLE AND zr_vm_rust_binding_cargo_target)
     endif ()
     set(zr_vm_rust_binding_cargo_runtime_environment "")
     if (zr_vm_rust_binding_runtime_env_name)
+        # Keep the native search path in a single cmake -E env argument.
+        string(REPLACE ";" "\\;" zr_vm_rust_binding_runtime_env_value "${zr_vm_rust_binding_runtime_env_value}")
         list(APPEND zr_vm_rust_binding_cargo_runtime_environment
                 "${zr_vm_rust_binding_runtime_env_name}=${zr_vm_rust_binding_runtime_env_value}")
     endif ()
@@ -462,7 +464,7 @@ if (ZR_VM_RUST_BINDING_CARGO_EXECUTABLE AND zr_vm_rust_binding_cargo_target)
                     ${zr_vm_rust_binding_cargo_runtime_environment}
                     ${ZR_VM_RUST_BINDING_CARGO_EXECUTABLE} check --workspace --locked
             WORKING_DIRECTORY "${zr_vm_rust_binding_rust_workspace}"
-            USES_TERMINAL
+            VERBATIM USES_TERMINAL
             COMMENT "Run cargo check for zr_vm_rust_binding workspace"
     )
     add_dependencies(zr_vm_rust_binding_rust_check ${zr_vm_rust_binding_cargo_target})
@@ -475,7 +477,7 @@ if (ZR_VM_RUST_BINDING_CARGO_EXECUTABLE AND zr_vm_rust_binding_cargo_target)
                     ${zr_vm_rust_binding_cargo_runtime_environment}
                     ${ZR_VM_RUST_BINDING_CARGO_EXECUTABLE} test --workspace --locked
             WORKING_DIRECTORY "${zr_vm_rust_binding_rust_workspace}"
-            USES_TERMINAL
+            VERBATIM USES_TERMINAL
             COMMENT "Run cargo test for zr_vm_rust_binding workspace"
     )
     add_dependencies(zr_vm_rust_binding_rust_test ${zr_vm_rust_binding_cargo_target})
