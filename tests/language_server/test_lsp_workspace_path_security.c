@@ -76,7 +76,7 @@ static void test_workspace_path_security_handles_unicode_windows_case(void) {
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, ZR_VM_TESTS_BINARY_DIR, -1,
                                      wideBase, MAX_PATH);
     TEST_ASSERT_TRUE(length > 0);
-    TEST_ASSERT_TRUE(swprintf(wideRoot, MAX_PATH, L"%ls\\\u00dcRoot", wideBase) > 0);
+    TEST_ASSERT_TRUE(swprintf(wideRoot, MAX_PATH, L"%ls\\\u00dcnicoderoot", wideBase) > 0);
     TEST_ASSERT_TRUE(swprintf(wideChild, MAX_PATH, L"%ls\\child", wideRoot) > 0);
     TEST_ASSERT_TRUE(CreateDirectoryW(wideRoot, NULL) != 0);
     TEST_ASSERT_TRUE(CreateDirectoryW(wideChild, NULL) != 0);

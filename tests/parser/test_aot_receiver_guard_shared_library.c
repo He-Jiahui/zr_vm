@@ -1,4 +1,5 @@
 #include "unity.h"
+#include "zr_vm_common/zr_common_conf.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -176,14 +176,31 @@ static TZrBool workspace_resolve_filesystem_path(TZrChar *path, TZrSize pathSize
     snprintf(probe, sizeof(probe), "%s", path);
     suffix[0] = '\0';
 #ifdef ZR_VM_PLATFORM_IS_WIN
-    /* Keep dot segments in the spelling passed to CreateFile: resolving them first can
-     * change their meaning when an earlier component is a junction or symbolic link. */
+    /* Win32 strips parent segments before opening a handle. Resolve the prefix
+     * physically first, then take its parent, so a junction cannot hide an escape. */
     {
         TZrChar normalizedProbe[ZR_LIBRARY_MAX_PATH_LENGTH];
         workspace_normalize_path(probe, normalizedProbe, sizeof(normalizedProbe));
         snprintf(probe, sizeof(probe), "%s", normalizedProbe);
     }
     if (probe[0] == '\0') return ZR_FALSE;
+    for (TZrChar *cursor = probe; (cursor = strstr(cursor, "/..")) != ZR_NULL;) {
+        if (cursor[3] != '/' && cursor[3] != '\0') { ++cursor; continue; }
+        TZrChar prefix[ZR_LIBRARY_MAX_PATH_LENGTH];
+        TZrSize n = (TZrSize)(cursor - probe);
+        if (n == 2 && probe[1] == ':') ++n;
+        if (n == 0) return ZR_FALSE;
+        memcpy(prefix, probe, n);
+        prefix[n] = '\0';
+        if (!workspace_resolve_filesystem_path(prefix, sizeof(prefix)) ||
+            !workspace_collapse_dot_segments(prefix, resolved, sizeof(resolved))) return ZR_FALSE;
+        TZrChar parent[ZR_LIBRARY_MAX_PATH_LENGTH];
+        if (snprintf(prefix, sizeof(prefix), "%s/..", resolved) >= (int)sizeof(prefix) ||
+            !workspace_collapse_dot_segments(prefix, parent, sizeof(parent)) ||
+            snprintf(resolved, sizeof(resolved), "%s%s", parent, cursor + 3) >= (int)sizeof(resolved)) return ZR_FALSE;
+        strcpy(probe, resolved);
+        cursor = probe;
+    }
 #endif
     for (;;) {
 #ifdef ZR_VM_PLATFORM_IS_WIN
@@ -257,6 +274,7 @@ static TZrBool workspace_resolve_filesystem_path(TZrChar *path, TZrSize pathSize
             memcpy(suffix, separator + 1U, suffixLength);
             suffix[suffixLength] = '/';
             if (separator == probe + 2 && probe[1] == ':') {
+                if (!probe[3]) return ZR_FALSE; /* No existing volume ancestor. */
                 probe[3] = '\0';
             } else {
                 *separator = '\0';
