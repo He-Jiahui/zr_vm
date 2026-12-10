@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
-#include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include "tests/harness/runtime_support.h"
@@ -48,6 +48,34 @@ static int interpret(SZrState *s, const SZrTypeValue *callable, TZrInt64 a, TZrI
     return 1;
 }
 
+static TZrInt64 compare_pair(SZrState *s, const SZrTypeValue *callable, FZrJitInt64Entry entry,
+                             TZrInt64 a, TZrInt64 b, int expectSuccess) {
+    TZrInt64 actual = 77, expected = 77;
+    assert(interpret(s, callable, a, b, &expected) == expectSuccess);
+    assert(entry(a, b, &actual) == expectSuccess);
+    assert(actual == expected);
+    if (!expectSuccess) assert(actual == 77);
+    return actual;
+}
+
+static void check_rejected_shapes(const SZrJitHostCompileRequest *request, const SZrFunction *valid) {
+    /* Vary one property at a time on a borrowed copy; never execute malformed bytecode. */
+    for (unsigned i = 0; i < 5; ++i) {
+        SZrFunction shape = *valid;
+        SZrHostJitCodeHandle handle = {0};
+        SZrJitHostDiagnostic diag;
+        switch (i) {
+            case 0: shape.hasVariableArguments = ZR_TRUE; break;
+            case 1: shape.closureValueLength = 1; break;
+            case 2: shape.exceptionHandlerCount = 1; break;
+            case 3: shape.catchClauseCount = 1; break;
+            case 4: shape.instructionsLength = 1; break;
+        }
+        assert(ZrJit_Host_CompileInt64(request, &shape, &handle, &diag) == ZR_JIT_HOST_STATUS_OPERATION_UNSUPPORTED);
+        assert(!handle.record);
+    }
+}
+
 int main(void) {
     SZrHostJitOptions options = {0};
     SZrExecIrDiagnostic ed;
@@ -86,38 +114,58 @@ int main(void) {
     SZrTypeValue callable;
     ZrCore_Value_InitAsRawObject(s, &callable, ZR_CAST_RAW_OBJECT_AS_SUPER(cl));
     callable.type = ZR_VALUE_TYPE_CLOSURE; callable.isGarbageCollectable = ZR_TRUE; callable.isNative = ZR_FALSE;
-    /* Changing the second register to arg0 must change the generated result. */
-    for (unsigned variant = 0; variant < 2; ++variant) {
-        f->instructionsList[0] = op(ZR_INSTRUCTION_ENUM(ADD_SIGNED), 2, 0, variant ? 0 : 1);
+    const struct {
+        EZrInstructionCode opcode;
+        unsigned lhs, rhs;
+        TZrInt64 at17and25;
+    } leaves[] = {
+        {ZR_INSTRUCTION_ENUM(ADD_SIGNED), 0, 1, 42}, {ZR_INSTRUCTION_ENUM(ADD_SIGNED), 0, 0, 34},
+        {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 0, 1, -8}, {ZR_INSTRUCTION_ENUM(SUB_SIGNED), 1, 0, 8}
+    };
+    for (unsigned i = 0; i < sizeof(leaves)/sizeof(*leaves); ++i) {
+        unsigned lhs = leaves[i].lhs, rhs = leaves[i].rhs;
+        int subtract = leaves[i].opcode == ZR_INSTRUCTION_ENUM(SUB_SIGNED);
+        f->instructionsList[0] = op(leaves[i].opcode, 2, lhs, rhs);
         ++request.publication.codeIdentity;
         assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Publish(&prepared, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Acquire(&active, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_LookupEntry(&active, &address, &diag) == ZR_JIT_HOST_STATUS_OK && address);
         FZrJitInt64Entry native = (FZrJitInt64Entry)address;
-        const TZrInt64 pairs[][2] = {{17,25},{-13,6},{0,0},{INT64_MAX,1},{INT64_MIN,-1}};
-        for (unsigned i=0; i<sizeof(pairs)/sizeof(*pairs); ++i) {
-            TZrInt64 actual=77, expected=77;
-            int ok = interpret(s, &callable, pairs[i][0], pairs[i][1], &expected);
-            assert(ok == (i < 3));
-            assert(native(pairs[i][0], pairs[i][1], &actual) == ok && actual == expected);
-            if (i==0) assert(ok && actual == (variant ? 34 : 42));
+        TZrInt64 sample = compare_pair(s, &callable, native, 17, 25, 1);
+        assert(sample == leaves[i].at17and25);
+        compare_pair(s, &callable, native, -13, 6, 1);
+        compare_pair(s, &callable, native, 0, 0, 1);
+        /* Place the extremes in the actual left operand for both subtraction orders. */
+        TZrInt64 args[2];
+        args[1 - lhs] = subtract ? -1 : 1; args[lhs] = INT64_MAX;
+        compare_pair(s, &callable, native, args[0], args[1], 0);
+        args[1 - lhs] = subtract ? 1 : -1; args[lhs] = INT64_MIN;
+        compare_pair(s, &callable, native, args[0], args[1], 0);
+        if (subtract) {
+            args[1 - lhs] = 0;
+            assert(compare_pair(s, &callable, native, args[0], args[1], 1) == INT64_MIN);
+            args[lhs] = INT64_MAX;
+            assert(compare_pair(s, &callable, native, args[0], args[1], 1) == INT64_MAX);
         }
-        printf("requested=host_jit actual=host_jit entry=nonzero invoked=true fallback=false operands=0,%u\n",variant?0:1);
+        printf("requested=host_jit actual=host_jit entry=nonzero invoked=true fallback=false "
+               "op=%s operands=%u,%u inputs=17,25 result=%" PRId64 " overflow=checked_both\n",
+               subtract ? "sub" : "add", lhs, rhs, (int64_t)sample);
         assert(ZrJit_Host_Evict(active.codeIdentity, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_LookupEntry(&active, &address, &diag) == ZR_JIT_HOST_STATUS_STALE_HANDLE && !address);
         assert(ZrJit_Host_Collect(&collected, &diag) == ZR_JIT_HOST_STATUS_OK && collected == 0);
         assert(ZrJit_Host_Release(&active, &diag) == ZR_JIT_HOST_STATUS_OK);
         assert(ZrJit_Host_Collect(&collected, &diag) == ZR_JIT_HOST_STATUS_OK && collected == 1);
     }
+    check_rejected_shapes(&request, f); /* Last leaf is SUB_SIGNED. */
     puts("retired_lookup=rejected entry=zero collected_after_release=true");
-    f->instructionsList[0] = op(ZR_INSTRUCTION_ENUM(SUB_SIGNED), 2, 0, 1);
+    f->instructionsList[0] = op(ZR_INSTRUCTION_ENUM(MUL_SIGNED), 2, 0, 1);
     assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_OPERATION_UNSUPPORTED);
     request.flags = ZR_JIT_HOST_OPTION_ALLOW_FALLBACK;
     assert(ZrJit_Host_CompileInt64(&request, f, &prepared, &diag) == ZR_JIT_HOST_STATUS_FALLBACK_EXECBC && !prepared.record);
     TZrInt64 fallback=0;
-    assert(interpret(s,&callable,17,25,&fallback) && fallback == -8);
-    puts("requested=host_jit actual=execbc entry=none fallback=true result=-8");
+    assert(interpret(s,&callable,17,25,&fallback) && fallback == 425);
+    puts("requested=host_jit actual=execbc entry=none fallback=true op=mul result=425");
     ZrCore_Gc_RootLeaseRelease(s->global,&closureRoot); ZrCore_Gc_RootLeaseRelease(s->global,&root);
     ZrTests_Runtime_State_Destroy(s);
     assert(ZrJit_Host_TryShutdown(&diag) == ZR_JIT_HOST_STATUS_OK);

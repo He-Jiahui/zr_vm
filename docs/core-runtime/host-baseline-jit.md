@@ -102,9 +102,9 @@ Release configurations also execute the assertions in the host JIT contract test
 Configure `ZR_VM_ENABLE_HOST_JIT=ON` and `ZR_VM_JIT_USE_LLVM=ON` with an LLVM 14+
 CMake package on a supported x86-64/AArch64 desktop host. Without LLVM the facade
 still supports metadata and fallback. `ZrJit_Host_CompileInt64` takes a borrowed
-ExecBC function: two signed i64 inputs, `ADD_SIGNED` from the parameter slots,
-then a single `FUNCTION_RETURN` of the sum. ORC generates native code for the actual
-operand selection. Its C ABI returns success and stores the sum, or returns zero on
+ExecBC function: two signed i64 inputs, `ADD_SIGNED` or `SUB_SIGNED` from the parameter slots,
+then a single `FUNCTION_RETURN` of the result. ORC generates native code for the actual
+operand selection. Its C ABI returns success and stores the result, or returns zero on
 signed overflow without changing the output. There are no VM calls or managed roots
 in the generated leaf. This is not automatic VM tiering or a general tagged-value ABI.
 
@@ -115,5 +115,5 @@ still publishes **metadata only**. The asynchronous execution-service descriptor
 legacy compile request contain hashes, not instructions, and cannot compile this leaf.
 
 `host_jit_callable_int64` invokes native and interpreted bodies with identical inputs,
-including overflow; it separately runs an unsupported subtraction in the interpreter
+including overflow; it separately runs an unsupported multiplication in the interpreter
 only after explicit fallback. `ssa_host_jit_optional` checks the metadata-only path.

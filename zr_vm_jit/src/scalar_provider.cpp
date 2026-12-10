@@ -26,7 +26,7 @@ bool zr_jit_scalar_available(EZrHostJitArchitecture arch) {
     return LLVMInitializeNativeTarget() == 0 && LLVMInitializeNativeAsmPrinter() == 0;
 }
 
-std::shared_ptr<ZrJitScalarCode> zr_jit_compile_add(const ZrJitAddBody &body) {
+std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &body) {
     auto code = std::make_shared<ZrJitScalarCode>();
     LLVMOrcLLJITRef jit = nullptr;
     if (!succeeded(LLVMOrcCreateLLJIT(&jit, nullptr))) return {};
@@ -47,9 +47,10 @@ std::shared_ptr<ZrJitScalarCode> zr_jit_compile_add(const ZrJitAddBody &body) {
     LLVMPositionBuilderAtEnd(b, block);
     auto a = LLVMBuildSExt(b, LLVMGetParam(fn, body.lhs), wide, "lhs");
     auto c = LLVMBuildSExt(b, LLVMGetParam(fn, body.rhs), wide, "rhs");
-    auto sum = LLVMBuildAdd(b, a, c, "sum");
-    auto value = LLVMBuildTrunc(b, sum, i64, "value");
-    LLVMBuildCondBr(b, LLVMBuildICmp(b, LLVMIntEQ, sum, LLVMBuildSExt(b, value, wide, "check"), "fits"), ok, overflow);
+    auto result = body.op == ZR_JIT_SUB_I64 ? LLVMBuildSub(b, a, c, "difference")
+                                            : LLVMBuildAdd(b, a, c, "sum");
+    auto value = LLVMBuildTrunc(b, result, i64, "value");
+    LLVMBuildCondBr(b, LLVMBuildICmp(b, LLVMIntEQ, result, LLVMBuildSExt(b, value, wide, "check"), "fits"), ok, overflow);
     LLVMPositionBuilderAtEnd(b, ok);
     LLVMBuildStore(b, value, LLVMGetParam(fn, 2));
     LLVMBuildRet(b, LLVMConstInt(i32, 1, 0));
@@ -71,5 +72,5 @@ std::shared_ptr<ZrJitScalarCode> zr_jit_compile_add(const ZrJitAddBody &body) {
 #else
 ZrJitScalarCode::~ZrJitScalarCode() = default;
 bool zr_jit_scalar_available(EZrHostJitArchitecture) { return false; }
-std::shared_ptr<ZrJitScalarCode> zr_jit_compile_add(const ZrJitAddBody &) { return {}; }
+std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &) { return {}; }
 #endif

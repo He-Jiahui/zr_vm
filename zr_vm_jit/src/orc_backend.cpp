@@ -1715,12 +1715,12 @@ static EZrJitHostStatus compile_function(
                             registered.layoutHash, requested.layoutHash);
         }
     }
-    ZrJitAddBody body{};
+    ZrJitBinaryBody body{};
     const bool supportedBody = function && request->operationMask == ZR_HOST_JIT_OPERATION_TYPED_SCALAR &&
-                               zr_jit_decode_add(function, &body);
+                               zr_jit_decode_binary(function, &body);
     if (supportedBody && impl->machineCodeAvailable) {
         try {
-            auto code = zr_jit_compile_add(body);
+            auto code = zr_jit_compile_binary(body);
             if (code) {
                 auto status = prepare_locked(*impl, request->publication, request->stateMaps, outHandle, diagnostic);
                 if (status == ZR_JIT_HOST_STATUS_OK) impl->proofs.back().native = std::move(code);
