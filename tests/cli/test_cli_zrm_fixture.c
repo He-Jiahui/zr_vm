@@ -1,5 +1,6 @@
 #include "unity.h"
 #include "zr_vm_library/common_state.h"
+#include "zr_vm_parser/compiler.h"
 #include "zr_vm_library/native_binding.h"
 #include "zr_vm_library/project.h"
 
@@ -295,7 +296,8 @@ static void test_package_export_roots_retain_host_only_modules_and_dependencies(
     write_project_file(root, "provider/src/hooks/console.zr",
         "module hooks.console; pub fn byName(): int { return 99; } "
         "pub fn other(): int { let dep = import(\"tools.helper\"); return dep.value(); } return 0;\n");
-    write_project_file(root, "provider/src/tools/helper.zr", "pub fn value(): int { return 27; } return 0;\n");
+    write_project_file(root, "provider/src/tools/helper.zr", "pub fn value(): int { let leaf = import(\"tools.leaf\"); return leaf.answer() + 1; } return 0;\n");
+    write_project_file(root, "provider/src/tools/leaf.zr", "pub fn answer(): int { return 26; } return 0;\n");
     write_project_file(root, "provider/src/orphan.zr", "return 74;\n");
     init_compile_command(&command, manifest, ZR_FALSE);
     TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
@@ -303,7 +305,7 @@ static void test_package_export_roots_retain_host_only_modules_and_dependencies(
     command.emitZrm = ZR_TRUE;
     TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
     TEST_ASSERT_TRUE(ZrLibrary_Zrm_Open(summary.zrmPath, &archive, error, sizeof(error)));
-    TEST_ASSERT_EQUAL_UINT(3, archive.moduleCount);
+    TEST_ASSERT_EQUAL_UINT(4, archive.moduleCount);
     TEST_ASSERT_NOT_NULL(ZrLibrary_Zrm_FindModule(&archive, "main"));
     TEST_ASSERT_NOT_NULL(ZrLibrary_Zrm_FindModule(&archive, "hooks/console"));
     TEST_ASSERT_NOT_NULL(ZrLibrary_Zrm_FindModule(&archive, "tools/helper"));
@@ -316,14 +318,22 @@ static void test_package_export_roots_retain_host_only_modules_and_dependencies(
         "{\"manifestVersion\":1,\"name\":\"consumer\",\"version\":\"1.0.0\",\"source\":\"src\","
         "\"binary\":\"bin\",\"entry\":\"main\",\"references\":{\"lib\":{\"assembly\":\"probe\","
         "\"version\":\"1.0.0\",\"path\":\"../provider/dist/api.zrm\"}}}"));
+    /* Cache a workspace module with the same local name as an archive member. */
+    write_project_file(root, "consumer/src/tools/helper.zr", "pub fn value(): int { return 701; } return 0;\n");
     SZrGlobalState *global = ZrLibrary_CommonState_CommonGlobalState_New(consumer);
     TEST_ASSERT_NOT_NULL(global);
     TEST_ASSERT_TRUE(ZrLibrary_Project_ResolveImportModuleKey(ZrLibrary_Project_GetFromGlobal(global), "main",
         "&lib.hooks.console", key, sizeof(key), error, sizeof(error)));
     SZrTypeValue out = {0};
+    ZrParser_ToGlobalState_Register(global->mainThreadState);
+    TEST_ASSERT_TRUE(ZrLib_CallModuleExport(global->mainThreadState, "tools/helper", "value", ZR_NULL, 0, &out));
+    TEST_ASSERT_EQUAL_INT64(701, out.value.nativeObject.nativeInt64);
     TEST_ASSERT_TRUE(ZrLib_CallModuleExport(global->mainThreadState, key, "byName", ZR_NULL, 0, &out));
     TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(out.type));
     TEST_ASSERT_EQUAL_INT64(99, out.value.nativeObject.nativeInt64);
+    TEST_ASSERT_TRUE(ZrLib_CallModuleExport(global->mainThreadState, key, "other", ZR_NULL, 0, &out));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(out.type));
+    TEST_ASSERT_EQUAL_INT64(27, out.value.nativeObject.nativeInt64);
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
 
     /* An old .zro must not silently stand in for a missing declared source root. */

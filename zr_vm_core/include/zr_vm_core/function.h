@@ -6,6 +6,7 @@
 #define ZR_VM_CORE_FUNCTION_H
 
 #include "zr_vm_core/conf.h"
+#include "zr_vm_core/import_scope.h"
 #include "zr_vm_core/metadata_token.h"
 #include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/raw_object.h"
@@ -813,6 +814,7 @@ struct ZR_STRUCT_ALIGN SZrFunction {
     /* Runtime-only. Instructions/operand metadata are immutable while verified.
      * Hosts must clear this flag before modifying a published function. */
     TZrBool instructionsVerified;
+    SZrImportScope importScope;
 };
 
 typedef struct SZrFunction SZrFunction;

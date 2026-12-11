@@ -2351,6 +2351,8 @@ void ZrCore_Io_Init(SZrState *state, SZrIo *io, FZrIoRead read, FZrIoClose close
     io->boundedBinaryInput = ZR_FALSE;
     io->allocationBudgetRemaining = ZR_IO_MAX_DECODE_BYTES;
     io->decodeDepth = 0;
+    io->importScope.resolve = ZR_NULL;
+    io->importScope.token = 0;
 }
 
 /* A sticky error always initializes scalar destinations. A bounded binary
