@@ -38,6 +38,7 @@ typedef struct SZrLibrary_ZrmAssemblyInfo {
     const TZrChar *entryModule;
     EZrLibrary_ProviderPhase providerPhase;
     const TZrChar *publicContractHash;
+    TZrBool allowHotUpdate; /* Zero-initialized pack requests remain locked. */
 } SZrLibrary_ZrmAssemblyInfo;
 
 /** 一个待打包模块；CompileTool 阶段还必须提供对应的可执行源码路径和 hash。 */
@@ -96,6 +97,7 @@ typedef struct SZrLibrary_ZrmArchive {
     SZrLibrary_ZrmEntryInfo *compileToolExecutables;
     TZrSize compileToolExecutableCount;
     TZrPtr zipHandle;
+    TZrBool allowHotUpdate; /* False for archives predating the opt-in. */
 } SZrLibrary_ZrmArchive;
 
 /** @brief 检查模块或资源逻辑名能否作为归档内的相对路径。
