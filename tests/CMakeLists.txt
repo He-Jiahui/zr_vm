@@ -887,6 +887,12 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/container-pair-numeric-tests.cmake")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/value-debug-string-boundary-tests.cmake")
 
+if (TARGET zr_vm_cli_executable)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME class_method_lexical_helper
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/cli/test_class_method_lexical_helper.py"
+                    $<TARGET_FILE:zr_vm_cli_executable>)
+endif ()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cli-repl-physical-line-tests.cmake")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native-call-binding-status-tests.cmake")

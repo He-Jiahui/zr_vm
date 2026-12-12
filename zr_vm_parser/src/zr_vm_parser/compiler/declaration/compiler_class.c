@@ -867,6 +867,27 @@ static void compiler_class_collect_parameter_types(SZrCompilerState *cs,
     cs->currentFunctionNode = previousFunctionNode;
 }
 
+/* The prototype starts with the unbound method for metadata/dispatch. Install the
+ * callable from the declaration frame, while its lexical slots can still be captured. */
+static void emit_class_method_closure(SZrCompilerState *cs, SZrString *className,
+                                      SZrTypeMemberInfo *member, SZrFileRange location) {
+    SZrFunction *method = member->compiledFunction;
+    TZrUInt32 prototype = emit_load_global_identifier(cs, className);
+    TZrUInt32 slot = allocate_stack_slot(cs);
+    TZrUInt32 key = compiler_get_or_add_member_entry(cs, member->name);
+    if (cs->hasError) return;
+    if (prototype > UINT16_MAX || slot > UINT16_MAX || key > UINT16_MAX ||
+        member->functionConstantIndex > UINT16_MAX || method->closureValueLength > UINT16_MAX) {
+        ZrParser_Compiler_Error(cs, "Captured method exceeds bytecode operand range", location);
+        return;
+    }
+    ZrCore_Array_Push(cs->state, &cs->childFunctions, &method);
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(CREATE_CLOSURE), (TZrUInt16)slot,
+            (TZrUInt16)member->functionConstantIndex, (TZrUInt16)method->closureValueLength));
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(SET_MEMBER), (TZrUInt16)slot,
+            (TZrUInt16)prototype, (TZrUInt16)key));
+}
+
 void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -1259,6 +1280,9 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                                ZR_CAST_RAW_OBJECT_AS_SUPER(compiledMethod));
                         memberInfo.compiledFunction = compiledMethod;
                         memberInfo.functionConstantIndex = add_constant(cs, &functionValue);
+                        if (compiledMethod->closureValueLength != 0u) {
+                            emit_class_method_closure(cs, classDecl->name->name, &memberInfo, member->location);
+                        }
                         ZR_UNUSED_PARAMETER(compiledParameterCount);
                     }
                     if (memberInfo.returnTypeName == ZR_NULL && inferredReturnTypeName != ZR_NULL) {
