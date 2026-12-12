@@ -1,0 +1,8 @@
+#ifndef ZR_LSP_HOST_CATALOG_H
+#define ZR_LSP_HOST_CATALOG_H
+#include "zr_vm_library/native_binding.h"
+typedef struct ZrLspHostCatalog ZrLspHostCatalog;
+ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *projectRoot);
+void ZrLspHostCatalog_Free(ZrLspHostCatalog *catalog);
+const ZrLibModuleDescriptor *ZrLspHostCatalog_Find(const ZrLspHostCatalog *catalog, const char *module);
+#endif

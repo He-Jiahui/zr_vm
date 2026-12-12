@@ -83,6 +83,8 @@ typedef struct {
     EZrLibraryExecutedVia executedVia;
     TZrBool requireAotPath;
     TZrBool strictProjectAot;
+    struct SZrPlannedModule *plan;
+    TZrSize planCount;
     TZrChar lastError[ZR_LIBRARY_MAX_PATH_LENGTH];
     SZrExecBcAotTestLoadedModule *records;
     TZrSize recordCount;
@@ -10063,6 +10065,7 @@ int main(void) {
  * - executedVia：实际后端报告值，配置时由根库清回 NONE。
  * - requireAotPath：保存的配置请求，不据此推断当前消费者强制策略。
  * - strictProjectAot：根库从 AOT_C/AOT_LLVM 模式导出的严格标记。
+ * - plan、planCount：项目模块执行计划及条目数；本 fixture 不安装计划。
  * - lastError：状态内固定错误缓冲，借用内容可被后续操作覆盖。
  * - records：项目拥有的记录数组；本 fixture 发布一条。
  * - recordCount：当前已发布的记录数。

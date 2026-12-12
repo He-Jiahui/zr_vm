@@ -972,7 +972,7 @@ static void module_loader_bind_import_scope(SZrFunction *function, SZrImportScop
 }
 
 /* 先复用缓存，再尝试 AOT/native，最后编译或读取源模块；成功值由缓存/GC 持有。 */
-struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *path) {
+static struct SZrObjectModule *module_loader_import(SZrState *state, SZrString *path, FZrIoLoadSource binaryReader) {
     struct SZrObjectModule *cachedModule;
     SZrGlobalState *global;
     TZrNativeString pathStr;
@@ -1005,7 +1005,7 @@ struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *p
 
     global = state->global;
     ZrCore_GlobalState_ClearModuleLoadDiagnostic(global);
-    if (global->aotModuleLoader != ZR_NULL) {
+    if (binaryReader == ZR_NULL && global->aotModuleLoader != ZR_NULL) {
         struct SZrObjectModule *aotModule =
                 global->aotModuleLoader(state, path, global->aotModuleLoaderUserData);
         if (aotModule != ZR_NULL) {
@@ -1024,7 +1024,7 @@ struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *p
 
     }
 
-    if (global->nativeModuleLoader != ZR_NULL) {
+    if (binaryReader == ZR_NULL && global->nativeModuleLoader != ZR_NULL) {
         struct SZrObjectModule *nativeModule =
                 global->nativeModuleLoader(state, path, global->nativeModuleLoaderUserData);
         if (nativeModule != ZR_NULL) {
@@ -1043,7 +1043,8 @@ struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *p
 
     }
 
-    if (global->sourceLoader == ZR_NULL) {
+    FZrIoLoadSource reader = binaryReader != ZR_NULL ? binaryReader : global->sourceLoader;
+    if (reader == ZR_NULL) {
         if (ZrCore_GlobalState_GetModuleLoadDiagnostic(global) == ZR_NULL) {
             ZrCore_GlobalState_SetModuleLoadDiagnostic(global, "loader=source result=unconfigured");
         }
@@ -1063,13 +1064,18 @@ struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *p
         return ZR_NULL;
     }
 
-    if (!global->sourceLoader(state, pathStr, ZR_NULL, &io)) {
+    if (!reader(state, pathStr, ZR_NULL, &io)) {
         if (ZrCore_GlobalState_GetModuleLoadDiagnostic(global) == ZR_NULL) {
             ZrCore_GlobalState_SetModuleLoadDiagnostic(global, "loader=source result=unavailable");
         }
         return ZR_NULL;
     }
 
+    if (binaryReader != ZR_NULL && !io.isBinary) {
+        if (io.close != ZR_NULL) io.close(state, io.customData);
+        ZrCore_GlobalState_SetModuleLoadDiagnostic(global, "loader=binary-reader result=not-binary");
+        return ZR_NULL;
+    }
     func = ZR_NULL;
     if (io.isBinary) {
         SZrIoSource *ioSource = ZrCore_Io_ReadSourceNew(&io);
@@ -1253,4 +1259,12 @@ struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *p
     state->stackTop.valuePointer = ZrCore_Function_StackAnchorRestore(state, &savedStackTopAnchor);
     ZrCore_Function_ReleaseHostRoot(state, func);
     return module;
+}
+
+struct SZrObjectModule *ZrCore_Module_ImportByPath(SZrState *state, SZrString *path) {
+    return module_loader_import(state, path, ZR_NULL);
+}
+
+struct SZrObjectModule *ZrCore_Module_ImportBinaryByPath(SZrState *state, SZrString *path, FZrIoLoadSource reader) {
+    return reader != ZR_NULL ? module_loader_import(state, path, reader) : ZR_NULL;
 }

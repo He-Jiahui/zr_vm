@@ -1,0 +1,6 @@
+module shared;
+var count = 10;
+pub fn next(): int { count = count + 1; return count; }
+// The C writer cannot lower suspension: this module intentionally publishes bytecode.
+pub async fn fetchValue(task: zr.task.Task<int>): zr.task.Task<int> { return await task; }
+return 0;

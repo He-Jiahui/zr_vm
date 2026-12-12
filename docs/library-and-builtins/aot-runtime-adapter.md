@@ -62,3 +62,5 @@ Set/Reset/GetObservationPolicy 有 execbc pipeline 测试中的真实 C 调用�
 本轮完成两份源码 798 单元的静态 caller/字段/块契约审查；不改变 token、字面值、指令、布局或运行分支。本轮没有运行 native、生成器、装载、moving GC 或 runtime 测试。人工帧 fixture 和 compile-only 历史收据只能支持各自既有场景；未补齐的合法触发、alias、records 搬迁及回调刷新核查仍以具体 TODO 保留。
 
 相关 ABI 总览见 [AOT ABI](../wiki/05-interop/aot-abi.md)，生成端说明见 [AOT Lowering、运行时 Helper 与注册参考](../wiki/10-aot-lowering-registration-reference.md)。
+
+For host-selected cold AOT/bytecode imports, see [project module placement](aot-module-plan.md).

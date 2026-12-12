@@ -1,3 +1,4 @@
+#include "module/lsp_host_catalog.h"
 #include "interface/lsp_interface_internal.h"
 #include "project/lsp_project_internal.h"
 #include "semantic/analyzer/semantic_analyzer_internal.h"
@@ -1741,6 +1742,7 @@ static void project_index_free(SZrState *state, SZrLspProjectIndex *projectIndex
 
     ZrCore_Array_Free(state, &projectIndex->files);
     ZrCore_Array_Free(state, &projectIndex->activeModuleLoads);
+    ZrLspHostCatalog_Free(projectIndex->hostCatalog);
     if (projectIndex->project != ZR_NULL) {
         ZrLibrary_Project_Free(state, projectIndex->project);
     }
@@ -1784,6 +1786,7 @@ static SZrLspProjectIndex *project_index_new_from_document(SZrState *state,
         return ZR_NULL;
     }
 
+    projectIndex->hostCatalog = ZrLspHostCatalog_Open(get_string_text(project->directory));
     projectIndex->project = project;
     projectIndex->projectFileUri = projectUri;
     projectIndex->projectFilePath = ZrCore_String_Create(state, projectPath, strlen(projectPath));

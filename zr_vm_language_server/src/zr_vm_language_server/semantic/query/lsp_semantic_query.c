@@ -1,3 +1,4 @@
+#include "module/lsp_host_catalog.h"
 #include "semantic/query/lsp_semantic_query.h"
 #include "metadata/lsp_external_metadata_identity.h"
 #include "metadata/lsp_virtual_document_identity.h"
@@ -2473,13 +2474,17 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
                 return ZR_FALSE;
             } else {
                 query->resolvedMember = importChainHit.resolvedMember;
-                if (!query->hasCanonicalSymbol ||
+                /* A project-scoped host catalog is an authoritative read-only hover source.
+                 * The compiler cannot issue executable native identities for its entries. */
+                const ZrLibModuleDescriptor *catalogModule = characterCell && projectIndex
+                    ? ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(importChainHit.moduleName)) : NULL;
+                if (!(catalogModule && catalogModule == query->resolvedMember.module.nativeDescriptor) && (!query->hasCanonicalSymbol ||
                     !semantic_query_imported_canonical_identity_is_available(context, query) ||
                     (!semantic_query_file_range_is_known(
                              query->canonicalSymbol.declarationRange) &&
                      !ZrLanguageServer_LspExternalTargetIdentity_MatchesMember(
                              &query->canonicalSymbol,
-                             &query->resolvedMember))) {
+                             &query->resolvedMember)))) {
                     ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
                     return ZR_FALSE;
                 }

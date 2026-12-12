@@ -1,3 +1,4 @@
+#include "module/lsp_host_catalog.h"
 #include "module/lsp_module_metadata.h"
 #include "module/lsp_compile_tool_projection.h"
 #include "features/lsp_virtual_documents.h"
@@ -397,6 +398,11 @@ static const ZrLibModuleDescriptor *module_metadata_resolve_native_module_descri
     }
 
     if (projectIndex != ZR_NULL) {
+        descriptor = ZrLspHostCatalog_Find(projectIndex->hostCatalog, moduleName);
+        if (descriptor) {
+            if (outSourceKind) *outSourceKind = ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_DESCRIPTOR_PLUGIN;
+            return descriptor;
+        }
         module_metadata_try_load_project_native_plugin(state, projectIndex, moduleName);
     }
 
