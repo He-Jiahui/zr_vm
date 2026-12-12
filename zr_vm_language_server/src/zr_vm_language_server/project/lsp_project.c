@@ -2437,14 +2437,20 @@ static TZrBool project_ensure_module_loaded(SZrState *state,
         }
     }
 
-    if (!project_resolve_source_path(projectIndex, get_string_text(moduleName), resolvedPath, sizeof(resolvedPath)) ||
-        ZrLibrary_File_Exist(resolvedPath) != ZR_LIBRARY_FILE_IS_FILE) {
-        lsp_project_trace("[lsp_project] ensure no-source module=%s\n", get_string_text(moduleName));
+    if (!project_resolve_source_path(projectIndex, get_string_text(moduleName), resolvedPath, sizeof(resolvedPath))) {
+        return ZR_FALSE;
+    }
+    moduleUri = ZrLanguageServer_LspUri_FromNativePath(state, resolvedPath);
+    if (moduleUri == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    moduleUri = ZrLanguageServer_LspUri_FromNativePath(state, resolvedPath);
-    if (moduleUri == ZR_NULL) {
+    /* The entry component can be open before its first save. Only an active
+     * overlay for the resolved URI can stand in for a missing source file. */
+    fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, moduleUri);
+    if ((!fileVersion || !fileVersion->isOpenDocument) &&
+        ZrLibrary_File_Exist(resolvedPath) != ZR_LIBRARY_FILE_IS_FILE) {
+        lsp_project_trace("[lsp_project] ensure no-source module=%s\n", get_string_text(moduleName));
         return ZR_FALSE;
     }
 
@@ -2458,7 +2464,6 @@ static TZrBool project_ensure_module_loaded(SZrState *state,
     }
     ZrCore_Array_Push(state, &projectIndex->activeModuleLoads, &moduleName);
 
-    fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, moduleUri);
     if (fileVersion == ZR_NULL) {
         sourceCode = ZrLibrary_File_ReadAll(state->global, resolvedPath);
         if (sourceCode == ZR_NULL) {

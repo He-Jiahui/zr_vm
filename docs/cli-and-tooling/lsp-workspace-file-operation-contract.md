@@ -4,6 +4,7 @@ related_code:
   - zr_vm_language_server/src/zr_vm_language_server/project/lsp_workspace.c
   - zr_vm_language_server_extension/src/extension.ts
   - zr_vm_language_server/stdio/stdio_workspace_files.c
+  - zr_vm_language_server/stdio/stdio_navigation.c
   - zr_vm_language_server/stdio/stdio_request_dispatch.c
   - zr_vm_language_server/stdio/zr_vm_language_server_stdio_internal.h
 implementation_files:
@@ -13,6 +14,7 @@ plan_sources:
   - docs/plans/lsp/optimize/02-snapshots-workspaces-and-diagnostics.md
 tests:
   - tests/lsp_host_catalog_stdio.py
+  - tests/lsp_component_outline_stdio.py
   - tests/language_server/stdio_file_operation_capabilities_smoke.js
   - tests/language_server/stdio_smoke.js
 doc_type: module-detail
@@ -88,3 +90,20 @@ adds the read-only virtual declaration once. This lookup does not authorize
 This is a publication trigger, not polling: changes confined to the host's
 in-memory registry require the host to republish. The catalog contains no
 executable callbacks and does not register modules in the running VM.
+
+## Component source outlines
+
+The native stdio server selects the `textDocument/documentSymbol` response
+from `capabilities.textDocument.documentSymbol.hierarchicalDocumentSymbolSupport`.
+When true, a class such as `FirstComponent:zircon.Component` has its own
+`children`, including `update`. Two components in one file can both declare
+`update`: each occurrence belongs to its declaring scope. `range` covers the
+method and `selectionRange` selects its name, in the negotiated position
+encoding. Locals and calls inside the body do not become outline entries.
+
+Without that capability, clients receive flat `SymbolInformation` entries
+with the declaring type in `containerName` for its members. Both forms use
+the current document analysis, including unsaved edits. The open buffer at
+the resolved project entry URI can supply the entry before its first save.
+Closing the buffer restores the disk version or clears the outline if there
+is no file. These source navigation results grant no rename rights.

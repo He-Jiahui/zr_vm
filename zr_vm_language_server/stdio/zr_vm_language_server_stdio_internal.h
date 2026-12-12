@@ -161,6 +161,7 @@ typedef struct SZrStdioServer {
     EZrStdioPositionEncoding positionEncoding;
     TZrBool supportsInlineCompletion;
     TZrBool supportsRangesFormatting;
+    TZrBool supportsHierarchicalDocumentSymbols;
     TZrBool deferDiagnostics;
     EZrStdioTraceLevel traceLevel;
     EZrStdioServerFaultPoint faultPoint;
@@ -224,6 +225,7 @@ cJSON *serialize_inlay_hints_array(SZrArray *hints);
 cJSON *serialize_document_highlight(const SZrLspDocumentHighlight *highlight);
 cJSON *serialize_locations_array(SZrArray *locations);
 cJSON *serialize_symbols_array(SZrArray *symbols);
+cJSON *serialize_document_outline(SZrArray *symbols, SZrArray *placements);
 cJSON *serialize_diagnostics_array(SZrArray *diagnostics);
 cJSON *serialize_diagnostics_array_for_uri(SZrArray *diagnostics, const char *uriText);
 cJSON *serialize_completion_items_array(SZrArray *items);

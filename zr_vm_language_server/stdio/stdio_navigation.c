@@ -1,4 +1,5 @@
 #include "zr_vm_language_server_stdio_internal.h"
+#include "interface/lsp_interface_internal.h"
 #include "stdio_handler_result.h"
 
 /** @brief 将源码位置上的普通悬停查询投影为 LSP 响应，查询无目标时返回 null。
@@ -216,12 +217,15 @@ SZrLspHandlerResult handle_document_symbols_request(SZrStdioServer *server, cons
         return stdio_handler_error(ZR_LSP_HANDLER_INVALID_PARAMS);
     }
 
-    if (!ZrLanguageServer_Lsp_GetDocumentSymbols(server->state, server->context, uri, &symbols)) {
-        free_symbols_array(server->state, &symbols);
-        return stdio_handler_result_from_json(server->context, cJSON_CreateArray());
+    SZrArray placements = {0};
+    TZrBool tree = server->supportsHierarchicalDocumentSymbols;
+    if (!ZrLanguageServer_Lsp_GetDocumentOutline(server->state, server->context, uri, &symbols,
+                                                  tree ? &placements : ZR_NULL)) {
+        result = cJSON_CreateArray();
+    } else {
+        result = tree ? serialize_document_outline(&symbols, &placements) : serialize_symbols_array(&symbols);
     }
-
-    result = serialize_symbols_array(&symbols);
+    ZrCore_Array_Free(server->state, &placements);
     free_symbols_array(server->state, &symbols);
     return stdio_handler_result_from_json(server->context, result);
 }
