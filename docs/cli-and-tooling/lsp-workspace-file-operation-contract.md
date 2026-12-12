@@ -54,9 +54,16 @@ On a notification the server refreshes only the affected host catalogs. It
 looks in the assembly directory first, then at the closest `zircon-project.toml`
 boundary. The loopback service takes precedence over the saved manifest.
 An empty publication or the loss of both sources removes the old suggestions.
-Source documents and their unsaved versions stay open. Completion and hover
+Source documents and their unsaved versions stay open. Completion, hover and signature help
 in class methods use the same descriptors for `zircon.math` via the root
 import and for `import("zircon.math")`.
+
+For a parsed call, `textDocument/signatureHelp` reads the published function
+label, parameter types, return type and optional documentation. A local method
+whose receiver shadows the import keeps its own signature. The comma between
+two arguments selects the second parameter even in the gap before its token;
+a comma in a comment does not. These read-only descriptors do not confer
+definition or rename authority.
 
 This is a publication trigger, not polling: changes confined to the host's
 in-memory registry require the host to republish. The catalog contains no
