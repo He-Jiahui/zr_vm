@@ -83,6 +83,12 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(SZrString *uri) {
            strchr(ZrCore_String_GetNativeString(uri), '?') != ZR_NULL;
 }
 
+TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsHost(const SZrLspVirtualDocumentIdentity *identity) {
+    return identity && identity->originUri &&
+           !strncmp(ZrCore_String_GetNativeString(identity->originUri), ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX,
+                    sizeof(ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX) - 1U);
+}
+
 /* 项目 URI、物理来源与代数共同构成虚拟文档身份，供扩展文档请求及导航重新定位。 */
 SZrString *ZrLanguageServer_LspVirtualDocumentIdentity_Create(
         SZrState *state, const SZrLspVirtualDocumentIdentity *identity) {
@@ -318,7 +324,7 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeDescriptor(
     const char *source = ZrCore_String_GetNativeString(identity.originUri);
     const ZrLibModuleDescriptor *host = ZrLspHostCatalog_Find(
             project->hostCatalog, ZrCore_String_GetNativeString(identity.moduleName));
-    if (host || !strncmp(source, ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX, sizeof(ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX) - 1)) {
+    if (host || ZrLanguageServer_LspVirtualDocumentIdentity_IsHost(&identity)) {
         if (!host || strcmp(source, ZrLspHostCatalog_Origin(project->hostCatalog)) != 0) {
             return ZR_FALSE;
         }
