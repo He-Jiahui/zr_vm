@@ -3090,7 +3090,13 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
     }
     fileRange = ZrParser_FileRange_Create(filePosition, filePosition, uri);
     memset(&callContext, 0, sizeof(callContext));
-    if (snapshot.usesFallbackAst || !analyzer || !analyzer->ast || fileVersion->parserDiagnostics.length) {
+    /* A parse error elsewhere need not invalidate this call. Never search a
+     * previous version's tree with the current document's byte offsets. */
+    const TZrBool hasCurrentAst = !snapshot.usesFallbackAst && analyzer && analyzer->ast;
+    if (hasCurrentAst) {
+        signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
+    }
+    if (!hasCurrentAst || (callContext.kind == ZR_LSP_CALL_CONTEXT_NONE && fileVersion->parserDiagnostics.length)) {
         SZrAstNode *ast = signature_parse_open_call(state, uri, snapshot.content, filePosition.offset);
         if (ast) {
             signature_find_call_context_in_node(ast, fileRange, &callContext);
@@ -3106,7 +3112,6 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return *result != ZR_NULL;
     }
-    signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
     if (callContext.kind == ZR_LSP_CALL_CONTEXT_FUNCTION_CALL && callContext.callNode != ZR_NULL &&
         callContext.callNode->type == ZR_AST_FUNCTION_CALL) {
         activeParameter = signature_active_parameter_index(&callContext.callNode->data.functionCall,
