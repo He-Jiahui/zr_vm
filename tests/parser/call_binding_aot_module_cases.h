@@ -160,4 +160,16 @@ static void test_aot_imported_function_preserves_module_capture(void) {
             "var provider = import(\"provider\"); return provider.answer();");
 }
 
+static void test_aot_imported_instance_method_preserves_module_capture(void) {
+    assert_aot_module_binding("aot_binding_instance_capture",
+            "let n = 42; pub class Box { pub fn read(): int { return n; } }",
+            "let p = import(\"provider\"); var a = new p.Box(); return a.read();");
+}
+
+static void test_aot_imported_static_method_preserves_module_capture(void) {
+    assert_aot_module_binding("aot_binding_static_capture",
+            "let n = 42; pub class Box { pub static fn read(): int { return n; } }",
+            "let p = import(\"provider\"); return p.Box.read();");
+}
+
 #endif
