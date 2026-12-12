@@ -299,6 +299,15 @@ class LocalMath {
             send("initialized", {})
             partial_calls()
             live_uri = check("live_probe")
+            literal = '"zircon.math"'
+            column = text.splitlines()[1].index(literal)
+            source_hover = send("textDocument/hover", {
+                "textDocument": doc, "position": {"line": 1, "character": column + 2},
+            }, next(ids))
+            assert source_hover and source_hover["range"] == {
+                "start": {"line": 1, "character": column},
+                "end": {"line": 1, "character": column + len(literal)},
+            }, source_hover
             assert declaration(live_uri.split("?")[0]) is None
             assert declaration(live_uri.replace("zr-host-catalog", "zr-host-catalog-invalid")) is None
             for offset in (0, len("live_probe")):
