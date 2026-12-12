@@ -531,6 +531,31 @@ static void test_project_manifest_v2_writes_canonical_declarations(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void test_project_manifest_v2_preserves_assembly_update_opt_in(void) {
+    const char *format = "{\"manifestVersion\":2,\"name\":\"game\",\"version\":\"1.0.0\",\"kind\":\"library\","
+            "\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\","
+            "\"assembly\":{\"name\":\"game.scripts\",\"output\":\"dist/game.zrm\",\"allowHotUpdate\":%s}}";
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    char text[512], output[4096];
+    TEST_ASSERT_NOT_NULL(state);
+    snprintf(text, sizeof(text), format, "\"false\"");
+    TEST_ASSERT_NULL(new_project(state, text));
+    snprintf(text, sizeof(text), format, "true,\"allowHotUpdate\":false");
+    TEST_ASSERT_NULL(new_project(state, text));
+    snprintf(text, sizeof(text), format, "true");
+    SZrLibrary_Project *project = new_project(state, text);
+    TEST_ASSERT_NOT_NULL(project);
+    TEST_ASSERT_TRUE(ZrLibrary_ProjectManifestV2_Write(project, output, sizeof(output)));
+    SZrLibrary_Project *reopened = new_project(state, output);
+    TEST_ASSERT_NOT_NULL(reopened);
+    TEST_ASSERT_TRUE(reopened->assemblyAllowHotUpdate);
+    TEST_ASSERT_EQUAL_STRING("game.scripts", ZrCore_String_GetNativeString(reopened->assemblyName));
+    TEST_ASSERT_EQUAL_STRING("dist/game.zrm", ZrCore_String_GetNativeString(reopened->assemblyOutput));
+    ZrLibrary_Project_Free(state, reopened);
+    ZrLibrary_Project_Free(state, project);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_project_manifest_v2_writer_rejects_migration_and_absolute_path_inputs(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrLibrary_Project *legacyProject;
@@ -716,6 +741,7 @@ int main(void) {
     RUN_TEST(test_project_manifest_v2_reads_owned_phase_separated_dependency_lock);
     RUN_TEST(test_project_manifest_v2_rejects_legacy_or_ambiguous_declarations);
     RUN_TEST(test_project_manifest_v2_writes_canonical_declarations);
+    RUN_TEST(test_project_manifest_v2_preserves_assembly_update_opt_in);
     RUN_TEST(test_project_manifest_v2_writer_rejects_migration_and_absolute_path_inputs);
     RUN_TEST(test_project_manifest_v2_writes_dependency_lock_separately);
 

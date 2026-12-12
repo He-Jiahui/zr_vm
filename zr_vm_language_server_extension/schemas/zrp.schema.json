@@ -57,6 +57,11 @@
           ],
           "description": "Optional assembly kind. Defaults to library."
         },
+        "allowHotUpdate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow this assembly to be the target of a validated hot update. Defaults to false."
+        },
         "output": {
           "type": "string",
           "minLength": 1,
