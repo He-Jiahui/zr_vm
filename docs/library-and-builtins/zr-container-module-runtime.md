@@ -307,16 +307,13 @@ identity来自GlobalState创建时非零counter。域切换只覆盖静态槽，
 当前普通OBJECT/ARRAY的minor原地晋升、old compaction地址稳定，缓存不建立根。
 未来搬迁及不可达对象回收时的静态裸地址重写/保活协议仍待核，不冒充当前moving-GC BUG。
 
-### BUG: 删除末项后Map成功缓存仍可命中
+### Map 删除末项后的缓存失效
 
-合法单域串行路径：Map<string,int>构造建立entries，插入Pair走generic storage_set；
-remove的find_index先命中或成功扫描填入key/Pair/index/version，然后generic last removal
-只HashSet_Remove摘bucket/elementCount，不改entries.memberVersion；self.count写到Map自身。
-在无中间GC或其它Map查询覆盖缓存、同一backing和同一字符串对象的窗口，下一containsKey
-在真实length扫描前直接true；普通/只读内联GET_ITEM都可读脱链Pair.second。
-这一逻辑结果无需推断Pair立即被free；bucket节点与Pair SZrObject分开管理。
+`Map.remove` 的查找可能刚把目标键和 Pair 存入成功缓存。删除末项没有前移写入，
+因此 `zr_container_storage_remove_last` 在确认节点数量减少后递增 `entries.memberVersion`。
+下一次 `containsKey` 和下标读取都会忽略上一个版本的缓存。包装对象的 `count` 仍由外层同步。
 
-示意可检验路径（本轮不执行、不新增实现镜像测试）：
+下面的例子重复使用同一个字符串对象。
 
     let container = import("zr.container");
     var key = "k";
@@ -325,10 +322,9 @@ remove的find_index先命中或成功扫描填入key/Pair/index/version，然后
     var removed = map.remove(key);
     var stillPresent = map.containsKey(key);
 
-remove成功时stillPresent应为false，上述可达窗口当前错误地为true。待后续修复generic
-删除时backing版本联动或显式清缓存；本轮不改行为。既有warm-cache/clear测试没有覆盖
-remove末项→同对象键contains/get。完整证明锚点由本批static Map状态和backing-reset台账
-记录；Pair.first写入的另一个版本联动疑点仍为TODO。
+删除成功后 `stillPresent` 应为 `false`，`map[key]` 应返回 `null`。
+`test_container_map_runtime_invalidates_hot_lookup_after_tail_removal` 覆盖末项和唯一项删除、
+重复删除、邻项保留与同键重插。直接改写 `Pair.first` 的版本联动仍待核对。
 
 单TU编译复用前批实际r106结果为当前源码基线；只增加新注释后的同配置对照。
 数字引用迁移、old unselected checker211保留，不授全台账、runtime、整模块或capture信用。
