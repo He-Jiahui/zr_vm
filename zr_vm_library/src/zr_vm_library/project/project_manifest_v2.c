@@ -1593,6 +1593,17 @@ ZR_LIBRARY_API TZrBool ZrLibrary_ProjectManifestV2_Write(const SZrLibrary_Projec
         cJSON_AddStringToObject(manifestJson, "entry", library_project_manifest_v2_string_text(project->entry)) == ZR_NULL) {
         goto cleanup;
     }
+    /* Omitting a false policy preserves the legacy canonical spelling. When
+     * emitting an opt-in, retain the identity and output it was attached to. */
+    if (project->assemblyAllowHotUpdate) {
+        cJSON *assembly = cJSON_AddObjectToObject(manifestJson, "assembly");
+        if (!assembly || !cJSON_AddStringToObject(assembly, "name", library_project_manifest_v2_string_text(project->name)) ||
+            !cJSON_AddStringToObject(assembly, "kind", library_project_manifest_v2_string_text(project->assemblyKind)) ||
+            (project->assemblyCulture && !cJSON_AddStringToObject(assembly, "culture", library_project_manifest_v2_string_text(project->assemblyCulture))) ||
+            (project->assemblyPublicKeyToken && !cJSON_AddStringToObject(assembly, "publicKeyToken", library_project_manifest_v2_string_text(project->assemblyPublicKeyToken))) ||
+            (project->assemblyOutput && !cJSON_AddStringToObject(assembly, "output", library_project_manifest_v2_string_text(project->assemblyOutput))) ||
+            !cJSON_AddBoolToObject(assembly, "allowHotUpdate", 1)) goto cleanup;
+    }
     if (project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC &&
         (project->manifestVersion != 3u || cJSON_AddBoolToObject(manifestJson, "StrictNoGC", 1) == ZR_NULL)) {
         goto cleanup;

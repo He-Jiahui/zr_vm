@@ -380,6 +380,7 @@ static TZrBool zr_cli_pack_zrm_assembly(const SZrCliProjectContext *project,
     assembly.culture = assemblyCulture;
     assembly.publicKeyToken = assemblyPublicKeyToken;
     assembly.kind = assemblyKind;
+    assembly.allowHotUpdate = libraryProject->assemblyAllowHotUpdate;
     assembly.entryModule = project->entryModule;
     memset(error, 0, sizeof(error));
     {
