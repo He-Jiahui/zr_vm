@@ -67,6 +67,9 @@ TZrBool ZrLanguageServer_LspProject_EnsureModuleLoadedByName(SZrState *state,
 TZrBool ZrLanguageServer_LspProject_EnsureScannedSourceGraph(SZrState *state,
                                                              SZrLspContext *context,
                                                              SZrLspProjectIndex *projectIndex);
+/** @brief Snapshot the owning project's open buffers and on-disk sources, not just its entry graph. */
+TZrBool ZrLanguageServer_LspProject_CollectOwnedSourceUris(
+        SZrState *state, SZrLspContext *context, SZrLspProjectIndex *project, SZrArray *uris);
 /** @brief 收集项目图与打开文档的去重 URI 并集，供 stdio/WASM 批量诊断；数组由调用方持有。 */
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspProject_CollectDiagnosticDocumentUris(
     SZrState *state,

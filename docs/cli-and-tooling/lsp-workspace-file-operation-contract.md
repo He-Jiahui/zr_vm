@@ -76,6 +76,15 @@ definition again. An identical republication can reuse the URI. The server
 rejects host navigation from a stale fallback AST. This does not grant
 rename or executable binding authority.
 
+From the published function name, `textDocument/references` searches the
+owning project's `.zr` sources, including components outside the entry graph
+and new unsaved buffers. An open buffer takes precedence over disk. Static
+root and category imports must resolve to the same registered member; a
+shadowing local or parameter does not count. Nested projects, fallback or
+syntax-error trees and stale publications are excluded. `includeDeclaration`
+adds the read-only virtual declaration once. This lookup does not authorize
+`prepareRename` or `rename`.
+
 This is a publication trigger, not polling: changes confined to the host's
 in-memory registry require the host to republish. The catalog contains no
 executable callbacks and does not register modules in the running VM.
