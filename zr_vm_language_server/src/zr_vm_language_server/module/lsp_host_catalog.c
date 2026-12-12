@@ -4,6 +4,7 @@
 #include <ws2tcpip.h>
 #endif
 #include "module/lsp_host_catalog.h"
+#include "zr_vm_core/artifact_schema.h"
 #include "project/lsp_workspace.h"
 #include "cJSON/cJSON.h"
 #include <stdio.h>
@@ -18,6 +19,7 @@
 #endif
 #define LIMIT (1024u * 1024u)
 struct ZrLspHostCatalog {
+    char origin[48];
     cJSON *json;
     size_t count;
     ZrLibModuleDescriptor *modules;
@@ -124,6 +126,9 @@ void ZrLspHostCatalog_Free(ZrLspHostCatalog *c) {
     free(c->modules);
     cJSON_Delete(c->json);
     free(c);
+}
+const char *ZrLspHostCatalog_Origin(const ZrLspHostCatalog *catalog) {
+    return catalog ? catalog->origin : NULL;
 }
 const ZrLibModuleDescriptor *ZrLspHostCatalog_Find(const ZrLspHostCatalog *c, const char *name) {
     if (c && name)
@@ -234,6 +239,9 @@ static char *read_catalog(const char *root, const char *changedRoot, int *matche
 static ZrLspHostCatalog *parse_catalog(char *bytes) {
     if (!bytes)
         return NULL;
+    /* Live and saved publications need the same content identity. The project
+     * URI and provider generation are carried separately by the LSP. */
+    TZrUInt64 revision = ZrCore_Artifact_HashBytes((const TZrByte *)bytes, strlen(bytes));
     cJSON *json = cJSON_Parse(bytes);
     free(bytes);
     cJSON *rows = field(json, "modules"), *v = field(json, "schema_version");
@@ -246,6 +254,8 @@ static ZrLspHostCatalog *parse_catalog(char *bytes) {
         cJSON_Delete(json);
         return NULL;
     }
+    snprintf(c->origin, sizeof(c->origin), ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX "%016llx",
+             (unsigned long long)revision);
     c->json = json;
     size_t n = (size_t)cJSON_GetArraySize(rows);
     c->modules = calloc(n + 1, sizeof(*c->modules));

@@ -189,23 +189,7 @@ void ZrLanguageServer_LspExternalCallableSignatureHelp_OpenCall(
     if (!analyzer || !ZrLanguageServer_SemanticAnalyzer_Analyze(state, analyzer, ast)) {
         goto cleanup;
     }
-    const SZrSemanticReferenceFact *decl = ZrParser_SemanticQuery_DefinitionOf(
-            analyzer->semanticContext, receiver->location, ZR_NULL);
-    /* A nested argument may lack a reference fact if the outer function is
-     * metadata-only. Require the exact local declaration, not a name match. */
-    SZrFileRange range;
-    if (decl) {
-        range = decl->range;
-    } else {
-        SZrSymbol *symbol = ZrLanguageServer_SymbolTable_LookupAtPosition(
-                analyzer->symbolTable, receiver->data.identifier.name, receiver->location);
-        if (!symbol) {
-            goto cleanup;
-        }
-        range = symbol->selectionRange;
-    }
-    if (range.start.offset != binding->aliasLocation.start.offset ||
-        range.end.offset != binding->aliasLocation.end.offset) {
+    if (!ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(analyzer, receiver, binding)) {
         goto cleanup;
     }
     SZrString *module = binding->moduleName;

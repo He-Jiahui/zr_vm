@@ -62,8 +62,19 @@ For a parsed call, `textDocument/signatureHelp` reads the published function
 label, parameter types, return type and optional documentation. A local method
 whose receiver shadows the import keeps its own signature. The comma between
 two arguments selects the second parameter even in the gap before its token;
-a comma in a comment does not. These read-only descriptors do not confer
-definition or rename authority.
+a comma in a comment does not.
+
+For a published call inside `zircon.Component`, `textDocument/definition`
+selects the function name in a read-only `zr-decompiled:` declaration. Both
+`zircon.math` through the root import and a direct category import use the
+same declaration. Clients request the text with `zr/nativeDeclarationDocument`
+and the complete returned URI, including its query. This shows the registered
+interface, not the Rust implementation. The URI includes the owning `.zrp`,
+provider generation, and a `zr-host-catalog:/` fingerprint of the publication.
+A changed or unavailable catalog cannot supply the old document; request the
+definition again. An identical republication can reuse the URI. The server
+rejects host navigation from a stale fallback AST. This does not grant
+rename or executable binding authority.
 
 This is a publication trigger, not polling: changes confined to the host's
 in-memory registry require the host to republish. The catalog contains no
