@@ -1256,12 +1256,12 @@ static TZrBool zr_cli_module_has_required_outputs(const SZrCliProjectContext *pr
     }
 
     if (emitAotC) {
-        /* Older files and artifacts emitted under a different strictness cannot be reused. */
+        /* Hybrid/error and full AOT share a policy, but differ in deopt paths and symbol stripping. */
         FILE *file = fopen(record->aotCPath, "rb");
         char signature[64], policy[64], expected[64];
-        int wanted = project->libraryProject->aotMode == ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT
-                   ? ZR_AOT_UNSUPPORTED_ERROR : project->libraryProject->aotUnsupported;
-        snprintf(expected, sizeof(expected), "/* zr.aot.unsupported=%d */", wanted);
+        TZrBool full = project->libraryProject->aotMode == ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT;
+        int wanted = full ? ZR_AOT_UNSUPPORTED_ERROR : project->libraryProject->aotUnsupported;
+        snprintf(expected, sizeof(expected), "/* zr.aot.unsupported=%d full=%u */", wanted, full ? 1u : 0u);
         TZrBool matched = file && fgets(signature, sizeof(signature), file) && fgets(policy, sizeof(policy), file);
         if (file) fclose(file);
         if (!matched) return ZR_FALSE;
@@ -1389,11 +1389,18 @@ static TZrBool zr_cli_build_next_manifest(const SZrCliModuleCollection *collecti
 
 /* Machine-readable input for packagers. A missing dylib never implies FALLBACK.
  * Clean incremental rows have already passed the generated-C output check. */
-static TZrBool zr_cli_write_module_placements(const SZrCliProjectContext *project,
-                                             const SZrCliModuleCollection *modules) {
+static TZrBool zr_cli_reconcile_module_placements(const SZrCliProjectContext *project,
+                                                 const SZrCliModuleCollection *modules,
+                                                 TZrBool emitAotC) {
     char path[ZR_LIBRARY_MAX_PATH_LENGTH];
     int n = snprintf(path, sizeof(path), "%s/aot_c/placements.json", project->binaryRoot);
-    if (n < 0 || n >= (int)sizeof(path) || !ZrCli_Project_EnsureParentDirectory(path)) return ZR_FALSE;
+    if (n < 0 || n >= (int)sizeof(path)) return ZR_FALSE;
+    if (!emitAotC) {
+        /* remove() can also delete an empty directory on POSIX. */
+        return ZrLibrary_File_Exist(path) != ZR_LIBRARY_FILE_IS_DIRECTORY &&
+               ZrCli_Project_RemoveFileIfExists(path);
+    }
+    if (!ZrCli_Project_EnsureParentDirectory(path)) return ZR_FALSE;
     ZrAtomicFile output;
     FILE *file = ZrAtomicFile_Open(&output, path);
     if (!file) return ZR_FALSE;
@@ -1622,8 +1629,9 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
         goto cleanup;
     }
 
-    if (command->emitAotC && !zr_cli_write_module_placements(&project, &modules)) {
-        ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to publish AOT module placements\n");
+    if (!zr_cli_reconcile_module_placements(&project, &modules, command->emitAotC)) {
+        ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to reconcile AOT module placements under %s\n",
+                         project.binaryRoot);
         success = ZR_FALSE;
         goto cleanup;
     }

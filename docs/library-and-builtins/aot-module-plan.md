@@ -4,6 +4,8 @@ Use `ZrLibrary_AotRuntime_NewPlannedGlobal(manifestPath, entries, count, error, 
 
 `zr --compile project.zrp --emit-aot-c` writes `bin/aot_c/placements.json` under the configured binary root on a successful managed build. `version: 1` records `key`, `placement` and `zroHash` per module. `native-c` means C was emitted and must still be linked for the target. `bytecode-fallback` means the C writer explicitly selected fallback under `aot.unsupported: fallback`. Package only successful builds. The report describes build intent; deleting a C file or dylib does not convert a native row to bytecode.
 
+A successful managed build without `--emit-aot-c` removes the previous placement report, even when an incremental build skips every module. Re-enable `--emit-aot-c` to generate a new report.
+
 A packager maps rows to `SZrModulePlanEntry`:
 
 | Placement | Ship | Required at first import |
