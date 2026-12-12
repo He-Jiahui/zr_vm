@@ -206,6 +206,7 @@ typedef struct SZrLspProjectFileRecord {
  * 查询只借用此指针；移除项目或未被其他根覆盖的工作区会销毁索引。
  */
 typedef struct SZrLspProjectIndex {
+    struct ZrLspHostCatalog *hostCatalog;
     SZrLibrary_Project *project;
     SZrString *projectFileUri;
     SZrString *projectFilePath;
