@@ -1,0 +1,7 @@
+module root;
+pub fn answer(): int {
+    let left = import("left");
+    let right = import("right");
+    return left.take() + right.take();
+}
+return 0;

@@ -119,6 +119,11 @@ ZR_CORE_API EZrArtifactStatus ZrCore_Module_OpenExecIrArtifact(
 
 // 内部模块导入 helper
 ZR_CORE_API struct SZrObjectModule *ZrCore_Module_ImportByPath(struct SZrState *state, struct SZrString *path);
+/** Use the ordinary cache and interpreter init path with a host-selected binary-only reader.
+ * No native or source loader is probed for a cold key. Nested imports use normal dispatch. */
+ZR_CORE_API struct SZrObjectModule *ZrCore_Module_ImportBinaryByPath(struct SZrState *state, SZrString *path,
+                                                                    FZrIoLoadSource reader);
+
 ZR_CORE_API TZrInt64 ZrCore_Module_ImportNativeEntry(struct SZrState *state);
 ZR_CORE_API TZrInt64 ZrCore_Module_ImportGuardNativeEntry(struct SZrState *state);
 

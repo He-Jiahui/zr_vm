@@ -1,0 +1,1 @@
+{"manifestVersion":3,"name":"cold_mixed","version":"1.0.0","kind":"app","source":"src","binary":"bin","entry":"root","aotMode":"hybrid","aot":{"unsupported":"fallback"}}
