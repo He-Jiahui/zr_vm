@@ -3090,6 +3090,13 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_AppendReference
             }
 
             if (ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(query->resolvedMember.declarationUri)) {
+                const ZrLibModuleDescriptor *host = query->projectIndex && query->moduleName
+                        ? ZrLspHostCatalog_Find(query->projectIndex->hostCatalog,
+                                                ZrCore_String_GetNativeString(query->moduleName)) : ZR_NULL;
+                if (host && host == query->resolvedMember.module.nativeDescriptor) {
+                    return ZrLanguageServer_LspSemanticImportChain_AppendHostReferences(
+                            state, context, query->projectIndex, query->moduleName, query->memberName, host, result);
+                }
                 return ZrLanguageServer_LspCrossSnapshotReferences_AppendNativeDeclaration(
                                state, context, query->projectIndex,
                                &query->resolvedMember.declarationRange, result) || result->length > 0;
