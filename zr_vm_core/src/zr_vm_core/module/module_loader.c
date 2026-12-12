@@ -855,6 +855,7 @@ static TZrInt64 module_loader_import_native_entry(SZrState *state, TZrBool allow
     struct SZrObjectModule *module;
     SZrFunction *callerFunction = ZR_NULL;
     SZrModuleImportSignatureMismatch signatureMismatch;
+    TZrBool relocated = ZR_FALSE;
 
     if (state == ZR_NULL || state->callInfoList == ZR_NULL) {
         return 0;
@@ -886,6 +887,23 @@ static TZrInt64 module_loader_import_native_entry(SZrState *state, TZrBool allow
     callerFunction = module_loader_find_import_caller_function(state);
     if (!zr_module_reflection_import_try_resolve(
                 state, path, callerFunction, &module)) {
+        if (callerFunction != ZR_NULL && callerFunction->importScope.resolve != ZR_NULL) {
+            SZrImportScope scope = callerFunction->importScope;
+            TZrStackValuePointer slot = ZrCore_Function_ReserveScratchSlots(state, 1, state->stackTop.valuePointer);
+            if (slot == ZR_NULL) {
+                ZrCore_Debug_RunError(state, "cannot root scoped module import");
+            }
+            state->stackTop.valuePointer = slot + 1;
+            functionBase = ZrCore_Function_StackAnchorRestore(state, &functionBaseAnchor);
+            path = ZR_CAST_STRING(state, ZrCore_Stack_GetValue(functionBase + 1)->value.object);
+            path = scope.resolve(state, scope.token, path);
+            if (path != ZR_NULL) {
+                functionBase = ZrCore_Function_StackAnchorRestore(state, &functionBaseAnchor);
+                relocated = !ZrCore_String_Equal(path, ZR_CAST_STRING(state,
+                        ZrCore_Stack_GetValue(functionBase + 1)->value.object));
+                ZrCore_Stack_SetRawObjectValue(state, state->stackTop.valuePointer - 1, &path->super);
+            }
+        }
         module = ZrCore_Module_ImportByPath(state, path);
     }
     functionBase = ZrCore_Function_StackAnchorRestore(state, &functionBaseAnchor);
@@ -915,8 +933,8 @@ static TZrInt64 module_loader_import_native_entry(SZrState *state, TZrBool allow
         module = ZR_NULL;
     }
 
-    if (module != ZR_NULL && !ZrCore_CallBinding_LinkImportedModule(state, callerFunction, module,
-                                                                  &state->lastCallBindingError)) {
+    if (module != ZR_NULL && !zr_module_link_imported_name(state, callerFunction, module,
+            relocated ? path : module->moduleName, &state->lastCallBindingError)) {
         ZrCore_Debug_RunError(state, "CallBinding link error: %s (token=0x%08x)",
                 ZrCore_CallBinding_StatusName(state->lastCallBindingError.status),
                 state->lastCallBindingError.targetMetadataToken);
@@ -944,13 +962,22 @@ TZrInt64 ZrCore_Module_ImportGuardNativeEntry(SZrState *state) {
     return module_loader_import_native_entry(state, ZR_TRUE);
 }
 
+/* Closures can escape their importing frame. Each lexical child keeps the mount
+ * selected for this load, including when called later directly by the host. */
+static void module_loader_bind_import_scope(SZrFunction *function, SZrImportScope scope) {
+    function->importScope = scope;
+    for (TZrUInt32 i = 0; i < function->childFunctionLength; ++i) {
+        module_loader_bind_import_scope(&function->childFunctionList[i], scope);
+    }
+}
+
 /* 先复用缓存，再尝试 AOT/native，最后编译或读取源模块；成功值由缓存/GC 持有。 */
 static struct SZrObjectModule *module_loader_import(SZrState *state, SZrString *path, FZrIoLoadSource binaryReader) {
     struct SZrObjectModule *cachedModule;
     SZrGlobalState *global;
     TZrNativeString pathStr;
     TZrSize pathLen;
-    SZrIo io;
+    SZrIo io = {0};
     SZrFunction *func;
     SZrClosure *closure;
     struct SZrObjectModule *module;
@@ -1110,6 +1137,9 @@ static struct SZrObjectModule *module_loader_import(SZrState *state, SZrString *
         }
     }
 
+    if (io.importScope.resolve != ZR_NULL) {
+        module_loader_bind_import_scope(func, io.importScope);
+    }
     module = ZrCore_Module_Create(state);
     if (module == ZR_NULL) {
         ZrCore_Function_ReleaseHostRoot(state, func);

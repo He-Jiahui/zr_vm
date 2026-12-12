@@ -3,7 +3,7 @@
 #include "harness/path_support.h"
 #include "zr_vm_core/artifact_schema.h"
 #include "zr_vm_library/file.h"
-#include "zr_vm_library/zrm.h"
+#include "zr_vm_library/zrm_hotpatch.h"
 
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
@@ -678,6 +678,83 @@ static void test_zrm_open_rejects_manifest_path_traversal_entries(void) {
 }
 
 /* 旧清单缺 phase 时保持 runtime 兼容，显式未知或空 phase 必须拒绝。 */
+/* A test verifier, not a production signature scheme. Its call count also
+ * distinguishes an assembly refusal from a patch that failed Core checks. */
+static TZrBool accept_test_signature(const TZrByte *bytes, TZrUInt32 size, const TZrByte *signature,
+                                     TZrUInt32 signatureSize, TZrPtr context) {
+    ++*(unsigned *)context;
+    return size == 1u && bytes[0] == 7u && signatureSize == 1u && signature[0] == 23u;
+}
+
+static void assert_update_admission(const SZrLibrary_ZrmArchive *target, TZrBool allowed) {
+    const TZrByte payload = 7u;
+    TZrByte signature = 23u;
+    SZrArtifactExecIrView artifact = {0};
+    SZrHotPatchCapabilityManifest manifest = {0};
+    SZrHotPatchValidationInput input = {0};
+    SZrValidatedHotPatch validated = {0};
+    SZrHotPatchDiagnostic diagnostic;
+    unsigned calls = 0;
+    artifact.buffer = &payload;
+    artifact.bufferLength = 1u;
+    manifest.baseModuleHash = input.loadedBaseModuleHash = artifact.moduleHash = 99u;
+    manifest.targetAbiVersion = input.hostAbiVersion = artifact.abiVersion = 16u;
+    manifest.targetProfile = input.hostProfile = 2u;
+    manifest.publicContractHash = input.loadedPublicContractHash = 123u;
+    manifest.contentHash = ZrCore_ArtifactExecIr_HashBytes(&payload, 1u);
+    manifest.schemaVersion = ZR_HOT_PATCH_CAPABILITY_SCHEMA_VERSION;
+    manifest.patchId = 1u;
+    input.artifact = &artifact;
+    input.manifest = &manifest;
+    input.signature = &signature;
+    input.signatureLength = 1u;
+    validated.signatureVerified = ZR_TRUE; /* A refusal must invalidate stale output. */
+    EZrHotPatchCapabilityStatus status = ZrLibrary_Zrm_ValidateHotPatch(
+            target, &input, accept_test_signature, &calls, &validated, &diagnostic);
+    TEST_ASSERT_EQUAL_INT(allowed ? ZR_HOT_PATCH_OK : ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED, status);
+    TEST_ASSERT_EQUAL_INT(status, diagnostic.status);
+    TEST_ASSERT_EQUAL_INT(allowed, validated.signatureVerified);
+    TEST_ASSERT_EQUAL_UINT(allowed ? 1u : 0u, calls);
+    if (!allowed) {
+        TEST_ASSERT_EQUAL_STRING("assembly-hot-update-disabled", ZrCore_HotPatch_StatusName(status));
+        TEST_ASSERT_NULL(validated.manifest);
+    } else {
+        signature = 0u;
+        TEST_ASSERT_EQUAL_INT(ZR_HOT_PATCH_SIGNATURE_REJECTED, ZrLibrary_Zrm_ValidateHotPatch(
+                target, &input, accept_test_signature, &calls, &validated, &diagnostic));
+        TEST_ASSERT_FALSE(validated.signatureVerified);
+    }
+}
+
+static void test_zrm_update_policy_roundtrip_and_admission(void) {
+    TZrChar archivePath[ZR_TESTS_PATH_MAX], modulePath[ZR_TESTS_PATH_MAX], error[512];
+    const TZrByte moduleByte = 42u;
+    SZrLibrary_ZrmPackModule module = {0};
+    SZrLibrary_ZrmPackRequest request = {0};
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("library", "zrm_container", "policy_module", ".zro", modulePath, sizeof(modulePath)));
+    TEST_ASSERT_TRUE(write_bytes_file(modulePath, &moduleByte, 1u));
+    request.assembly.name = "game.scripts";
+    request.assembly.version = "1.0.0";
+    request.assembly.kind = "library";
+    module.moduleKey = request.assembly.entryModule = "main";
+    module.sourcePath = modulePath;
+    module.hash = "fixture-hash";
+    request.modules = &module;
+    request.moduleCount = 1u;
+    for (int allowed = 0; allowed <= 1; ++allowed) {
+        SZrLibrary_ZrmArchive archive = {0};
+        TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("library", "zrm_container", allowed ? "policy_on" : "policy_off",
+                ".zrm", archivePath, sizeof(archivePath)));
+        request.outputPath = archivePath;
+        request.assembly.allowHotUpdate = (TZrBool)allowed;
+        TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_Zrm_WriteArchive(&request, error, sizeof(error)), error);
+        TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_Zrm_Open(archivePath, &archive, error, sizeof(error)), error);
+        TEST_ASSERT_EQUAL_INT(allowed, archive.allowHotUpdate);
+        assert_update_admission(&archive, (TZrBool)allowed);
+        ZrLibrary_Zrm_Close(&archive);
+    }
+}
+
 static void test_zrm_provider_phase_defaults_and_rejects_unknown_values(void) {
     TZrChar archivePath[ZR_TESTS_PATH_MAX];
     TZrChar error[512];
@@ -719,6 +796,8 @@ static void test_zrm_provider_phase_defaults_and_rejects_unknown_values(void) {
     TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_Zrm_Open(archivePath, &archive, error, sizeof(error)), error);
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROVIDER_PHASE_RUNTIME, archive.providerPhase);
     TEST_ASSERT_EQUAL_STRING("", archive.publicContractHash);
+    TEST_ASSERT_FALSE(archive.allowHotUpdate);
+    assert_update_admission(&archive, ZR_FALSE);
     ZrLibrary_Zrm_Close(&archive);
 
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("library",
@@ -813,7 +892,6 @@ static void test_zrm_rejects_default_entry_without_a_module(void) {
     TEST_ASSERT_NOT_NULL(strstr(error, "does not name a module entry"));
 }
 
-/* BUG: 顶层 CMake 只创建 zrm_container 目标，没有 add_test；普通 CTest 不执行此套件。 */
 int main(void) {
     UNITY_BEGIN();
 
@@ -824,6 +902,7 @@ int main(void) {
     RUN_TEST(test_zrm_open_rejects_missing_manifest_and_corrupt_zip);
     RUN_TEST(test_zrm_open_bytes_owns_reader_but_borrows_stable_source_bytes);
     RUN_TEST(test_zrm_open_rejects_manifest_path_traversal_entries);
+    RUN_TEST(test_zrm_update_policy_roundtrip_and_admission);
     RUN_TEST(test_zrm_provider_phase_defaults_and_rejects_unknown_values);
     RUN_TEST(test_zrm_rejects_default_entry_without_a_module);
 
