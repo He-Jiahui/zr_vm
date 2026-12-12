@@ -2622,14 +2622,38 @@ TZrBool ZrLanguageServer_Lsp_Rename(SZrState *state,
     return result->length > 0;
 }
 
-/**
- * @brief 从当前分析器的作用域树生成文档大纲，供 stdio_navigation 发布。
- * @details 只包含当前 URI 对应文件的顶级声明和类型成员；取消时返回失败，调用方应丢弃部分数组。
- */
-TZrBool ZrLanguageServer_Lsp_GetDocumentSymbols(SZrState *state,
-                              SZrLspContext *context,
-                              SZrString *uri,
-                              SZrArray *result) {
+/* Member scopes are created with the enclosing type's declaration range.
+ * Match that range once per scope, never a method or type name. */
+static TZrSize lsp_document_symbol_owner(SZrLspContext *context, SZrString *uri,
+                                         SZrSymbolScope *scope, SZrArray *symbols) {
+    if (!scope->parent || scope->isFunctionScope || !scope->symbols.length) {
+        return 0;
+    }
+    SZrLspRange range = ZrLanguageServer_Lsp_RangeFromFileRangeForDocument(context, uri, scope->range);
+    for (TZrSize i = symbols->length; i > 0; --i) {
+        SZrLspSymbolInformation *candidate = *(SZrLspSymbolInformation **)ZrCore_Array_Get(symbols, i - 1);
+        if (candidate->kind != ZR_LSP_SYMBOL_KIND_CLASS && candidate->kind != ZR_LSP_SYMBOL_KIND_STRUCT &&
+            candidate->kind != ZR_LSP_SYMBOL_KIND_INTERFACE) {
+            continue;
+        }
+        SZrLspRange declaration = candidate->location.range;
+        if (range.start.line == declaration.start.line && range.start.character == declaration.start.character &&
+            range.end.line == declaration.end.line && range.end.character == declaration.end.character) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+TZrBool ZrLanguageServer_Lsp_GetDocumentSymbols(SZrState *state, SZrLspContext *context,
+                                               SZrString *uri, SZrArray *result) {
+    return ZrLanguageServer_Lsp_GetDocumentOutline(state, context, uri, result, ZR_NULL);
+}
+
+/* Preserve the public flat symbol ABI. Hierarchical clients also need the
+ * selection and the owning declaration in this same analyzer snapshot. */
+TZrBool ZrLanguageServer_Lsp_GetDocumentOutline(
+        SZrState *state, SZrLspContext *context, SZrString *uri, SZrArray *result, SZrArray *placements) {
     SZrSemanticAnalyzer *analyzer;
     TZrSize scopeIndex;
 
@@ -2641,6 +2665,9 @@ TZrBool ZrLanguageServer_Lsp_GetDocumentSymbols(SZrState *state,
         ZrCore_Array_Init(state, result, sizeof(SZrLspSymbolInformation *), ZR_LSP_ARRAY_INITIAL_CAPACITY);
     }
 
+    if (placements) {
+        ZrCore_Array_Init(state, placements, sizeof(SZrLspDocumentSymbolPlacement), ZR_LSP_ARRAY_INITIAL_CAPACITY);
+    }
     analyzer = ZrLanguageServer_Lsp_GetOrCreateAnalyzer(state, context, uri);
     if (analyzer == ZR_NULL || analyzer->symbolTable == ZR_NULL) {
         return ZR_FALSE;
@@ -2660,6 +2687,8 @@ TZrBool ZrLanguageServer_Lsp_GetDocumentSymbols(SZrState *state,
             continue;
         }
 
+        TZrSize parent = 0;
+        TZrBool ownerResolved = ZR_FALSE;
         for (TZrSize symbolIndex = 0; symbolIndex < (*scopePtr)->symbols.length; symbolIndex++) {
             SZrSymbol **symbolPtr = (SZrSymbol **)ZrCore_Array_Get(&(*scopePtr)->symbols, symbolIndex);
             if (ZrLanguageServer_LspContext_IsRequestCancellationRequested(context)) {
@@ -2671,9 +2700,32 @@ TZrBool ZrLanguageServer_Lsp_GetDocumentSymbols(SZrState *state,
                 SZrSymbol *symbol = *symbolPtr;
                 SZrLspSymbolInformation *info =
                     ZrLanguageServer_Lsp_CreateSymbolInformationForDocument(state, context, uri, symbol);
-                if (info != ZR_NULL) {
-                    ZrCore_Array_Push(state, result, &info);
+                if (!info) {
+                    return ZR_FALSE;
                 }
+                if (!ownerResolved) {
+                    parent = lsp_document_symbol_owner(context, uri, *scopePtr, result);
+                    ownerResolved = ZR_TRUE;
+                }
+                if (parent) {
+                    SZrLspSymbolInformation *owner = *(SZrLspSymbolInformation **)ZrCore_Array_Get(result, parent - 1);
+                    info->containerName = owner->name;
+                }
+                if (placements) {
+                    SZrFileRange selection = ZrLanguageServer_Lsp_GetSymbolLookupRange(symbol);
+                    /* Some declaration nodes span just the introducer (e.g. let).
+                     * A DocumentSymbol must contain its name selection. */
+                    SZrLspDocumentSymbolPlacement placement = {
+                        ZrLanguageServer_Lsp_RangeFromFileRangeForDocument(context, uri, selection), parent};
+                    if (selection.start.offset < symbol->location.start.offset) {
+                        info->location.range.start = placement.selectionRange.start;
+                    }
+                    if (selection.end.offset > symbol->location.end.offset) {
+                        info->location.range.end = placement.selectionRange.end;
+                    }
+                    ZrCore_Array_Push(state, placements, &placement);
+                }
+                ZrCore_Array_Push(state, result, &info);
             }
         }
     }
