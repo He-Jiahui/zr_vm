@@ -73,9 +73,10 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
 /* 分别用编译 VM 和运行 VM 检验跨模块绑定；重载后的缓存必须指向 provider thunk 且发生命中。 */
 /* BUG: 创建 state/project 后断言失败会跳过局部清理；包含方 tearDown 为空，VM 与项目资源遗留到进程退出。 */
 static void assert_aot_module_binding_backend(const char *suite, const char *providerSource,
-        const char *consumerSource, EZrAotBackendKind backend) {
+        const char *consumerSource, EZrAotBackendKind backend, TZrInt64 expected, TZrUInt32 expectedImports) {
 #if !defined(ZR_PLATFORM_UNIX)
     (void)suite; (void)providerSource; (void)consumerSource; (void)backend;
+    (void)expected; (void)expectedImports;
     TEST_IGNORE_MESSAGE("AOT module binding execution uses the Unix shared-library loader");
 #else
     const char *projectJson = "{\"name\":\"call-binding-modules\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}";
@@ -88,10 +89,12 @@ static void assert_aot_module_binding_backend(const char *suite, const char *pro
     TZrUInt32 boundCalls = 0u;
     TEST_ASSERT_NOT_NULL(state);
     /* 编译阶段回调只在首个 VM 有效，输出落盘后销毁该 VM，再由项目运行时加载。 */
-    binding_aot_provider = (ZrTestsFixtureSource)ZR_TESTS_FIXTURE_SOURCE_TEXT("provider", providerSource);
-    state->global->sourceLoader = binding_aot_source_loader;
-    state->global->compileSource = ZrParser_Source_Compile;
-    write_binding_aot_module(state, suite, "provider", providerSource, backend);
+    if (providerSource != ZR_NULL) {
+        binding_aot_provider = (ZrTestsFixtureSource)ZR_TESTS_FIXTURE_SOURCE_TEXT("provider", providerSource);
+        state->global->sourceLoader = binding_aot_source_loader;
+        state->global->compileSource = ZrParser_Source_Compile;
+        write_binding_aot_module(state, suite, "provider", providerSource, backend);
+    }
     write_binding_aot_module(state, suite, "main", consumerSource, backend);
     ZrTests_Runtime_State_Destroy(state);
 
@@ -110,7 +113,9 @@ static void assert_aot_module_binding_backend(const char *suite, const char *pro
     TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_AotRuntime_ExecuteEntry(state, backend, &result),
             ZrLibrary_AotRuntime_GetLastError(state->global));
     TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_INT(result.type));
-    TEST_ASSERT_EQUAL_INT64(42, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_INT64(expected, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_INT(backend == ZR_AOT_BACKEND_KIND_C ? ZR_LIBRARY_EXECUTED_VIA_AOT_C : ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM,
+                          ZrLibrary_AotRuntime_GetExecutedVia(state->global));
     module = ZrLibrary_AotRuntime_ModuleLoader(state, ZrCore_String_CreateFromNative(state, "main"), project->aotRuntime);
     TEST_ASSERT_NOT_NULL(module);
     metadata = ZrCore_Module_GetMetadataRuntime(module);
@@ -123,7 +128,7 @@ static void assert_aot_module_binding_backend(const char *suite, const char *pro
         TEST_ASSERT_GREATER_THAN_UINT64(0u, entry->runtimeHitCount);
         ++boundCalls;
     }
-    TEST_ASSERT_EQUAL_UINT32(1u, boundCalls);
+    TEST_ASSERT_EQUAL_UINT32(expectedImports, boundCalls);
     /* userData 借用 project，必须先解除引用再释放项目和运行 VM。 */
     state->global->userData = ZR_NULL;
     ZrLibrary_Project_Free(state, project);
@@ -133,13 +138,13 @@ static void assert_aot_module_binding_backend(const char *suite, const char *pro
 
 /* C 后端的固定入口，和 LLVM 用例共用跨模块重定位断言。 */
 static void assert_aot_module_binding(const char *suite, const char *providerSource, const char *consumerSource) {
-    assert_aot_module_binding_backend(suite, providerSource, consumerSource, ZR_AOT_BACKEND_KIND_C);
+    assert_aot_module_binding_backend(suite, providerSource, consumerSource, ZR_AOT_BACKEND_KIND_C, 42, 1u);
 }
 
 /* LLVM 导入 provider 时也必须从模块元数据恢复可调用目标。 */
 static void test_aot_llvm_imports_provider_without_internal_bindings(void) {
     assert_aot_module_binding_backend("aot_llvm_binding_module_function", "pub fn answer(): int { return 42; }",
-            "var provider = import(\"provider\"); return provider.answer();", ZR_AOT_BACKEND_KIND_LLVM);
+            "var provider = import(\"provider\"); return provider.answer();", ZR_AOT_BACKEND_KIND_LLVM, 42, 1u);
 }
 
 /* 普通导出函数经 C AOT 模块导入后应绑定到 provider thunk。 */
@@ -171,5 +176,76 @@ static void test_aot_imported_static_method_preserves_module_capture(void) {
             "let n = 42; pub class Box { pub static fn read(): int { return n; } }",
             "let p = import(\"provider\"); return p.Box.read();");
 }
+
+static const char sharedReads[] =
+        "let p = import(\"provider\"); var a = new p.Box(); var b = new p.Box(); "
+        "var x = a.read(); var y = b.read(); var z = a.read(); return x*100+y*10+z;";
+
+static void test_aot_imported_shared_counter_mixes_scalar_and_frame(void) {
+    assert_aot_module_binding_backend("aot_binding_shared_counter",
+            "var n: int = 0; pub class Box { pub fn read(): int { n = n + 1; return n; } }",
+            sharedReads, ZR_AOT_BACKEND_KIND_C, 123, 3u);
+}
+
+static void test_aot_imported_plain_reads_mix_scalar_and_frame(void) {
+    assert_aot_module_binding_backend("aot_binding_plain_reads",
+            "pub class Box { pub fn read(): int { return 1; } }",
+            sharedReads, ZR_AOT_BACKEND_KIND_C, 111, 3u);
+}
+
+/* Keep the methods on one source line: their names and instruction counts match. */
+#define AOT_TEST_VALUES "let baseValue = 9; let firstValue = 17; let secondValue = 25; "
+#define AOT_TEST_VIRTUAL AOT_TEST_VALUES \
+        "pub class Base { pub virtual fn read(): int { return baseValue; } } " \
+        "pub class First : Base { pub override fn read(): int { return firstValue; } } " \
+        "pub class Second : Base { pub override fn read(): int { return secondValue; } } "
+#define AOT_TEST_INTERFACE AOT_TEST_VALUES \
+        "pub interface Base { fn read(): int; } " \
+        "pub class First : Base { pub fn read(): int { return firstValue; } } " \
+        "pub class Second : Base { pub fn read(): int { return secondValue; } } "
+#define AOT_TEST_LOCAL_CALLS "fn readValue(x: Base): int { return x.read(); } " \
+        "return readValue(new First())*10000 + readValue(new Second())*100 + readValue(new First());"
+
+static void test_aot_local_virtual_distinct_thunks(void) {
+    assert_aot_module_binding_backend("aot_binding_local_virtual", ZR_NULL,
+            AOT_TEST_VIRTUAL AOT_TEST_LOCAL_CALLS, ZR_AOT_BACKEND_KIND_C, 172517, 0u);
+}
+
+static void test_aot_local_interface_distinct_thunks(void) {
+    assert_aot_module_binding_backend("aot_binding_local_interface", ZR_NULL,
+            AOT_TEST_INTERFACE AOT_TEST_LOCAL_CALLS, ZR_AOT_BACKEND_KIND_C, 172517, 0u);
+}
+
+static const char typedRead[] = "let p = import(\"provider\"); var a: p.Base = new p.First(); return a.read();";
+
+static void test_aot_imported_virtual_uses_override_capture(void) {
+    assert_aot_module_binding_backend("aot_binding_typed_virtual", AOT_TEST_VIRTUAL,
+            typedRead, ZR_AOT_BACKEND_KIND_C, 17, 1u);
+}
+
+static void test_aot_imported_interface_uses_implementation_capture(void) {
+    /* This consumer uses a dynamic member lookup, not a VM_MODULE relocation. */
+    assert_aot_module_binding_backend("aot_binding_typed_interface", AOT_TEST_INTERFACE,
+            typedRead, ZR_AOT_BACKEND_KIND_C, 17, 0u);
+}
+
+static const char importedReads[] =
+        "let p = import(\"provider\"); fn readValue(x: p.Base): int { return x.read(); } "
+        "return readValue(new p.First())*10000 + readValue(new p.Second())*100 + readValue(new p.First());";
+
+static void test_aot_imported_virtual_alternates_receivers(void) {
+    assert_aot_module_binding_backend("aot_binding_virtual_receivers", AOT_TEST_VIRTUAL,
+            importedReads, ZR_AOT_BACKEND_KIND_C, 172517, 0u);
+}
+
+static void test_aot_imported_interface_alternates_receivers(void) {
+    assert_aot_module_binding_backend("aot_binding_interface_receivers", AOT_TEST_INTERFACE,
+            importedReads, ZR_AOT_BACKEND_KIND_C, 172517, 0u);
+}
+
+#undef AOT_TEST_LOCAL_CALLS
+#undef AOT_TEST_INTERFACE
+#undef AOT_TEST_VIRTUAL
+#undef AOT_TEST_VALUES
 
 #endif

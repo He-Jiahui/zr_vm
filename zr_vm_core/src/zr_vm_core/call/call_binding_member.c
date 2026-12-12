@@ -22,9 +22,16 @@ static SZrRawObject *captured_method_callable(SZrState *state, SZrObjectPrototyp
     descriptor = &owner->memberDescriptors[descriptorIndex];
     if (descriptor->methodFunction != method || descriptor->name == ZR_NULL) return ZR_NULL;
     value = object_get_own_string_value_by_name_cached_unchecked(state, &owner->super, descriptor->name);
-    if (value == ZR_NULL || value->type != ZR_VALUE_TYPE_CLOSURE || value->isNative ||
+    if (value == ZR_NULL || value->type != ZR_VALUE_TYPE_CLOSURE ||
         value->value.object == ZR_NULL || value->value.object->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
-        value->value.object->isNative) return ZR_NULL;
+        value->value.object->isNative != value->isNative) return ZR_NULL;
+    if (value->isNative) {
+        SZrClosureNative *native = ZR_CAST_NATIVE_CLOSURE(state, value->value.object);
+        if (method->metadataCodeRegistration == ZR_NULL || native->aotShimFunction != method ||
+            native->nativeFunction == ZR_NULL || native->closureValueCount != method->closureValueLength)
+            return ZR_NULL;
+        return value->value.object;
+    }
     closure = ZR_CAST_VM_CLOSURE(state, value->value.object);
     if (closure->function != method || closure->closureValueCount != method->closureValueLength) return ZR_NULL;
     return value->value.object;
