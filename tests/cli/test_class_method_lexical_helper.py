@@ -30,21 +30,25 @@ def invoke(root, *args, mode=None):
     return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30)
 
 
+def check_phases(root, label, expected, phases):
+    for phase in phases:
+        if phase == 'binary':
+            build = invoke(root, '--compile')
+            if build.returncode:
+                raise AssertionError(f'{label}/compile: {build.stdout}\n{build.stderr}')
+            (root / 'src').rename(root / 'hidden')
+        run = invoke(root, mode='binary' if phase == 'binary' else None)
+        if run.returncode or run.stdout.strip().splitlines()[-1:] != [str(expected)]:
+            raise AssertionError(f'{label}/{phase}: {run.returncode}\n{run.stdout}\n{run.stderr}')
+    print(f'{label}: {", ".join(phases)} returned {expected}')
+
+
 def check(label, helper, method, expected, **opts):
     with TemporaryDirectory(dir=Path.cwd()) as tmp:
         root = Path(tmp)
         project(root, helper, method, **opts)
         phases = ('cold', 'cached', 'binary') if opts.get('importer') else ('cold', 'cached')
-        for phase in phases:
-            if phase == 'binary':
-                build = invoke(root, '--compile')
-                if build.returncode:
-                    raise AssertionError(f'{label}/compile: {build.stdout}\n{build.stderr}')
-                (root / 'src').rename(root / 'hidden')
-            run = invoke(root, mode='binary' if phase == 'binary' else None)
-            if run.returncode or run.stdout.strip().splitlines()[-1:] != [str(expected)]:
-                raise AssertionError(f'{label}/{phase}: {run.returncode}\n{run.stdout}\n{run.stderr}')
-        print(f'{label}: {", ".join(phases)} returned {expected}')
+        check_phases(root, label, expected, phases)
 
 
 check('private', HELPER, METHOD, 3)
@@ -69,6 +73,29 @@ check('repeated captured sibling', HELPER, '''
     pri fn inner(bits: int): int { return decode(bits); }
     pub fn read(bits: int): int { var result = this.inner(bits); return result; }
 ''', 3, importer=IMPORTER)
+
+
+def check_same_name_imports(reverse):
+    with TemporaryDirectory(dir=Path.cwd()) as tmp:
+        root = Path(tmp)
+        (root / 'src/pkg').mkdir(parents=True)
+        (root / 'bin').mkdir()
+        (root / 'repro.zrp').write_text(json.dumps(dict(name='same_name', source='src', entry='main', binary='bin')))
+        for name, seed in [('left', 0), ('right', 120)]:
+            (root / f'src/pkg/{name}.zr').write_text(
+                f'var n: int = {seed}; pub class Box {{ pub fn read(): int {{ n = n + 1; return n; }} }}')
+        imports = ['let p = import("pkg.left");', 'let q = import("pkg.right");']
+        if reverse:
+            imports.reverse()
+        (root / 'src/main.zr').write_text('\n'.join(imports) + '''
+var a = new p.Box(); var b = new q.Box();
+var x = a.read(); var y = b.read(); var z = a.read();
+return x * 100000 + y * 100 + z;''')
+        check_phases(root, f'same-name classes (reverse={reverse})', 112102, ('cold', 'cached', 'binary'))
+
+
+check_same_name_imports(False)
+check_same_name_imports(True)
 
 # Swarm-style methods qualify a type with a module alias and shadow another
 # alias locally. Neither use requires the declaration frame at runtime.
