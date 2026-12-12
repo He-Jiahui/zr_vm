@@ -1,5 +1,6 @@
 #include "metadata/lsp_virtual_document_identity.h"
 #include "features/lsp_virtual_documents.h"
+#include "module/lsp_host_catalog.h"
 #include "zr_vm_core/string_builder.h"
 #include "zr_vm_library/native_registry.h"
 #include "cJSON/cJSON.h"
@@ -211,6 +212,18 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeUri(
     if (outUri != ZR_NULL) {
         *outUri = ZR_NULL;
     }
+    /* A project host catalog is data only. It has no shared library path
+     * and must never be resolved through the native plugin loader. */
+    if (state && context && outUri && projectIndex && moduleName &&
+        ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(moduleName))) {
+        identity.moduleName = moduleName;
+        identity.projectUri = projectIndex->projectFileUri;
+        identity.originUri = ZrCore_String_CreateFromNative(
+                state, (TZrNativeString)ZrLspHostCatalog_Origin(projectIndex->hostCatalog));
+        identity.providerGeneration = context->semanticSnapshotProviderGeneration;
+        *outUri = ZrLanguageServer_LspVirtualDocumentIdentity_Create(state, &identity);
+        return *outUri != ZR_NULL;
+    }
     if (outUri == ZR_NULL || !ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleUri(
                 state, projectIndex, moduleName, &origin)) {
         return ZR_FALSE;
@@ -299,8 +312,18 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeDescriptor(
     if (context == ZR_NULL || outDescriptor == ZR_NULL ||
         !ZrLanguageServer_LspVirtualDocumentIdentity_Parse(state, uri, &identity) ||
         identity.providerGeneration != context->semanticSnapshotProviderGeneration ||
-        (project = ZrLanguageServer_LspProject_FindProjectByProjectUri(context, identity.projectUri, ZR_NULL)) == ZR_NULL ||
-        !identity_ensure_project_provider(state, project, identity.moduleName) ||
+        (project = ZrLanguageServer_LspProject_FindProjectByProjectUri(context, identity.projectUri, ZR_NULL)) == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    const char *source = ZrCore_String_GetNativeString(identity.originUri);
+    const ZrLibModuleDescriptor *host = ZrLspHostCatalog_Find(
+            project->hostCatalog, ZrCore_String_GetNativeString(identity.moduleName));
+    if (host || !strncmp(source, ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX, sizeof(ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX) - 1)) {
+        if (!host || strcmp(source, ZrLspHostCatalog_Origin(project->hostCatalog)) != 0) {
+            return ZR_FALSE;
+        }
+        resolved.nativeDescriptor = host;
+    } else if (!identity_ensure_project_provider(state, project, identity.moduleName) ||
         !ZrLanguageServer_LspModuleMetadata_ResolveImportedModule(
                 state, ZR_NULL, project, identity.moduleName, &resolved) ||
         resolved.sourceKind != ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_DESCRIPTOR_PLUGIN ||

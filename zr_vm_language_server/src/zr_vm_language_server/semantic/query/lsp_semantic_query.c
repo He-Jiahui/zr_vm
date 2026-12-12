@@ -2325,11 +2325,17 @@ void ZrLanguageServer_LspSemanticQuery_Free(SZrState *state, SZrLspSemanticQuery
     memset(query, 0, sizeof(*query));
 }
 
+typedef enum EZrLspQueryMode {
+    ZR_LSP_QUERY_CANONICAL_CARET,
+    ZR_LSP_QUERY_DEFINITION_CARET,
+    ZR_LSP_QUERY_HOVER_CELL
+} EZrLspQueryMode;
+
 static TZrBool semantic_query_resolve_at_position(SZrState *state,
                                                   SZrLspContext *context,
                                                   SZrString *uri,
                                                   SZrLspPosition position,
-                                                  TZrBool characterCell,
+                                                  EZrLspQueryMode mode,
                                                   SZrLspSemanticQuery *query);
 
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(
@@ -2338,7 +2344,13 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPositi
     SZrString *uri,
     SZrLspPosition position,
     SZrLspSemanticQuery *query) {
-    return semantic_query_resolve_at_position(state, context, uri, position, ZR_FALSE, query);
+    return semantic_query_resolve_at_position(state, context, uri, position, ZR_LSP_QUERY_CANONICAL_CARET, query);
+}
+
+TZrBool ZrLanguageServer_LspSemanticQuery_ResolveDefinitionAtPosition(
+        SZrState *state, SZrLspContext *context, SZrString *uri,
+        SZrLspPosition position, SZrLspSemanticQuery *query) {
+    return semantic_query_resolve_at_position(state, context, uri, position, ZR_LSP_QUERY_DEFINITION_CARET, query);
 }
 
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
@@ -2347,16 +2359,16 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveHoverAtP
     SZrString *uri,
     SZrLspPosition position,
     SZrLspSemanticQuery *query) {
-    return semantic_query_resolve_at_position(state, context, uri, position, ZR_TRUE, query);
+    return semantic_query_resolve_at_position(state, context, uri, position, ZR_LSP_QUERY_HOVER_CELL, query);
 }
 
-/* characterCell: hover asks about the character under the pointer, so the parser matches the
+/* Hover asks about the character under the pointer, so the parser matches the
  * one-character cell half-open; caret requests keep a zero-width position (closed match). */
 static TZrBool semantic_query_resolve_at_position(SZrState *state,
                                                   SZrLspContext *context,
                                                   SZrString *uri,
                                                   SZrLspPosition position,
-                                                  TZrBool characterCell,
+                                                  EZrLspQueryMode mode,
                                                   SZrLspSemanticQuery *query) {
     SZrFilePosition endPosition;
     SZrSemanticAnalyzer *analyzer;
@@ -2377,7 +2389,7 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
     query->position = position;
     filePosition = ZrLanguageServer_Lsp_GetDocumentFilePosition(context, uri, position);
     endPosition = filePosition;
-    if (characterCell) {
+    if (mode == ZR_LSP_QUERY_HOVER_CELL) {
         endPosition.column += 1;
         if (filePosition.offset > 0U) {
             endPosition.offset += 1U;
@@ -2474,17 +2486,22 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
                 return ZR_FALSE;
             } else {
                 query->resolvedMember = importChainHit.resolvedMember;
-                /* A project-scoped host catalog is authoritative for read-only hover and signature help.
+                /* A project-scoped host catalog is authoritative for read-only interface queries.
                  * The compiler cannot issue executable native identities for its entries. */
-                const ZrLibModuleDescriptor *catalogModule = characterCell && projectIndex
+                const ZrLibModuleDescriptor *catalogModule = projectIndex
                     ? ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(importChainHit.moduleName)) : NULL;
-                if (!(catalogModule && catalogModule == query->resolvedMember.module.nativeDescriptor) && (!query->hasCanonicalSymbol ||
-                    !semantic_query_imported_canonical_identity_is_available(context, query) ||
-                    (!semantic_query_file_range_is_known(
-                             query->canonicalSymbol.declarationRange) &&
-                     !ZrLanguageServer_LspExternalTargetIdentity_MatchesMember(
-                             &query->canonicalSymbol,
-                             &query->resolvedMember)))) {
+                if (catalogModule && catalogModule == query->resolvedMember.module.nativeDescriptor) {
+                    /* A last-good tree may still reference an import deleted from the overlay. */
+                    SZrFileVersion *version = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
+                    if (mode == ZR_LSP_QUERY_CANONICAL_CARET || !version || version->usesFallbackAst) {
+                        ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
+                        return ZR_FALSE;
+                    }
+                } else if (!query->hasCanonicalSymbol ||
+                           !semantic_query_imported_canonical_identity_is_available(context, query) ||
+                           (!semantic_query_file_range_is_known(query->canonicalSymbol.declarationRange) &&
+                            !ZrLanguageServer_LspExternalTargetIdentity_MatchesMember(
+                                    &query->canonicalSymbol, &query->resolvedMember))) {
                     ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
                     return ZR_FALSE;
                 }

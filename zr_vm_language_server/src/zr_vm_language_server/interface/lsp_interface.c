@@ -2520,7 +2520,7 @@ TZrBool ZrLanguageServer_Lsp_GetDefinition(SZrState *state,
     }
 
     ZrLanguageServer_LspSemanticQuery_Init(&semanticQuery);
-    if (ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(state, context, uri, position, &semanticQuery) &&
+    if (ZrLanguageServer_LspSemanticQuery_ResolveDefinitionAtPosition(state, context, uri, position, &semanticQuery) &&
         ZrLanguageServer_LspSemanticQuery_AppendDefinitions(state, context, &semanticQuery, result)) {
         ZrLanguageServer_LspSemanticQuery_Free(state, &semanticQuery);
         return ZR_TRUE;

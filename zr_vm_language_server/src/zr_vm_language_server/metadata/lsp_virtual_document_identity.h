@@ -4,7 +4,7 @@
 #include "module/lsp_module_metadata.h"
 
 /**
- * 虚拟 URI 的项目作用域、物理来源及 provider 代数。
+ * 虚拟 URI 的项目作用域、插件来源或宿主清单版本及 provider 代数。
  * 字符串由 VM GC 持有；解析结果不持有外部 descriptor。
  */
 typedef struct SZrLspVirtualDocumentIdentity {
@@ -38,7 +38,7 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveBinaryUri(
         SZrString *moduleName, SZrString **outUri);
 /**
  * @brief 校验项目、代数及物理来源后借出原生插件 descriptor。
- * @note 此入口只接受原生 descriptor 插件，不用于读取二进制 .zro 的文本。
+ * @note 接收原生插件或项目当前发布的只读宿主描述，不用于读取二进制 .zro 的文本。
  */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeDescriptor(
         SZrState *state, SZrLspContext *context, SZrString *uri,

@@ -3,6 +3,8 @@
 #include "interface/lsp_interface_internal.h"
 
 #include "zr_vm_library/file.h"
+#include "module/lsp_host_catalog.h"
+#include "zr_vm_parser/semantic_query.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -203,6 +205,27 @@ static TZrBool semantic_import_chain_append_location(SZrState *state,
     return ZR_TRUE;
 }
 
+TZrBool ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(
+        SZrSemanticAnalyzer *analyzer, SZrAstNode *receiver, const SZrLspImportBinding *binding) {
+    const SZrSemanticReferenceFact *decl = ZrParser_SemanticQuery_DefinitionOf(
+            analyzer->semanticContext, receiver->location, ZR_NULL);
+    /* A nested argument may lack a reference fact if the outer function is
+     * metadata-only. Require the exact local declaration, not a name match. */
+    SZrFileRange range;
+    if (decl) {
+        range = decl->range;
+    } else {
+        SZrSymbol *symbol = ZrLanguageServer_SymbolTable_LookupAtPosition(
+                analyzer->symbolTable, receiver->data.identifier.name, receiver->location);
+        if (!symbol) {
+            return ZR_FALSE;
+        }
+        range = symbol->selectionRange;
+    }
+    return range.start.offset == binding->aliasLocation.start.offset &&
+           range.end.offset == binding->aliasLocation.end.offset;
+}
+
 /** @brief 从导入别名起逐段解析静态成员链，并在光标命中处停下供语义查询消费。
  *  @note 计算属性与非成员节点终止链；函数调用节点被略过，不负责表达式值的动态类型。 */
 static TZrBool semantic_import_chain_resolve_primary_expression(SZrState *state,
@@ -234,6 +257,12 @@ static TZrBool semantic_import_chain_resolve_primary_expression(SZrState *state,
 
     binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(bindings, receiverNode->data.identifier.name);
     if (binding == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    if (projectIndex && binding->moduleName &&
+        ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(binding->moduleName)) &&
+        !ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(analyzer, receiverNode, binding)) {
         return ZR_FALSE;
     }
 
