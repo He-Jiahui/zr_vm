@@ -7,6 +7,7 @@
 #include "features/lsp_virtual_documents.h"
 #include "metadata/lsp_native_declaration_projection.h"
 #include "metadata/lsp_virtual_document_identity.h"
+#include "module/lsp_host_catalog.h"
 #include "project/lsp_project_internal.h"
 #include "zr_vm_parser/strict_no_gc.h"
 #include "project/lsp_workspace.h"
@@ -2129,6 +2130,25 @@ TZrBool ZrLanguageServer_Lsp_GetHover(SZrState *state,
 
     if (state == ZR_NULL || context == ZR_NULL || uri == ZR_NULL || result == ZR_NULL) {
         return ZR_FALSE;
+    }
+
+    /* Published declarations have no source analyzer. The semantic resolver
+     * checks the catalog owner, generation and fingerprint before rendering. */
+    if (ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(uri)) {
+        SZrLspVirtualDocumentIdentity identity;
+        if (!ZrLanguageServer_LspVirtualDocumentIdentity_Parse(state, uri, &identity)) {
+            return ZR_FALSE;
+        }
+        if (strncmp(ZrCore_String_GetNativeString(identity.originUri), ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX,
+                    sizeof(ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX) - 1U) == 0) {
+            SZrLspSemanticQuery query;
+            ZrLanguageServer_LspSemanticQuery_Init(&query);
+            TZrBool built = ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
+                    state, context, uri, position, &query) &&
+                    ZrLanguageServer_LspSemanticQuery_BuildHover(state, context, &query, result);
+            ZrLanguageServer_LspSemanticQuery_Free(state, &query);
+            return built;
+        }
     }
 
     ZrLanguageServer_Lsp_ProjectEnsureProjectForUri(state, context, uri);

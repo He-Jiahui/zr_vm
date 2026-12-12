@@ -78,6 +78,13 @@ definition again. An identical republication can reuse the URI. The server
 rejects host navigation from a stale fallback AST. This does not grant
 rename or executable binding authority.
 
+`textDocument/hover` works directly on a published declaration URI without
+opening it as source. Hovering a function name shows its signature and available
+documentation. Module and type names use the same metadata as source hover.
+The range covers only the declared name, excluding the following delimiter.
+An outdated or incomplete URI yields no hover, even if another project still
+publishes the same member. Virtual documents remain read-only.
+
 From the published function name, `textDocument/references` searches the
 owning project's `.zr` sources, including components outside the entry graph
 and new unsaved buffers. An open buffer takes precedence over disk. Static

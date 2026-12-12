@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 
 def catalog(name, value_type="Integer"):
@@ -36,7 +36,8 @@ def catalog(name, value_type="Integer"):
                                 "return_type": {"type_name": value_type},
                             }
                         ],
-                        "types": [],
+                        "types": [{"name": "SampleValue", "prototype_kind": "class",
+                                   "documentation": "published sample type"}],
                     },
                 }
             ],
@@ -115,6 +116,18 @@ class LocalMath {
         def declaration(uri):
             return send("zr/nativeDeclarationDocument", {"uri": uri}, next(ids))
 
+        def with_identity(uri, **changes):
+            identity = json.loads(unquote(urlsplit(uri).query))
+            wire = json.dumps(dict(identity, **changes), separators=(",", ":"), ensure_ascii=False)
+            return uri.split("?")[0] + "?" + quote(wire, safe="")
+
+        def virtual_hover(target, offset=0):
+            start = target["range"]["start"]
+            return send("textDocument/hover", {
+                "textDocument": {"uri": target["uri"]},
+                "position": dict(start, character=start["character"] + offset),
+            }, next(ids))
+
         def references(target, include=False):
             return send("textDocument/references", {
                 "textDocument": {"uri": target["uri"]}, "position": target["range"]["start"],
@@ -153,6 +166,16 @@ class LocalMath {
             row = content.splitlines()[start["line"]]
             assert start["line"] == end["line"] and row[start["character"]:end["character"]] == member, location
             assert f"pub fn {member}(left: {value_type}, right: {value_type}): {value_type}" in row, row
+            # No didOpen or source overlay for the generated document. Hover
+            # must match the name cell, not the closed caret used by definition.
+            for offset in (0, len(member) // 2, len(member) - 1):
+                hover = virtual_hover(location, offset)
+                assert hover and hover["range"] == location["range"], (location, hover)
+                markdown = hover["contents"]["value"]
+                assert f"Signature: {member}(left: {value_type}, right: {value_type}): {value_type}" in markdown, hover
+                assert f"fixture {member}" in markdown, hover
+            for offset in (-1, len(member), len(member) + 1):
+                assert virtual_hover(location, offset) is None, (member, offset)
             return uri
 
         def check(name, document=doc, value_type="Integer"):
@@ -276,6 +299,15 @@ class LocalMath {
             send("initialized", {})
             partial_calls()
             live_uri = check("live_probe")
+            literal = '"zircon.math"'
+            column = text.splitlines()[1].index(literal)
+            source_hover = send("textDocument/hover", {
+                "textDocument": doc, "position": {"line": 1, "character": column + 2},
+            }, next(ids))
+            assert source_hover and source_hover["range"] == {
+                "start": {"line": 1, "character": column},
+                "end": {"line": 1, "character": column + len(literal)},
+            }, source_hover
             assert declaration(live_uri.split("?")[0]) is None
             assert declaration(live_uri.replace("zr-host-catalog", "zr-host-catalog-invalid")) is None
             for offset in (0, len("live_probe")):
@@ -285,6 +317,26 @@ class LocalMath {
                 "textDocument": doc, "position": {"line": 4, "character": text.splitlines()[4].index("live_probe") + 1}
             }, next(ids))
             (live,) = definition(doc, 4, "live_probe")
+            # Check the other declarations using the actual rendered rows.
+            rows = declaration(live_uri).splitlines()
+            for token, expected in [("zircon.math", "module <zircon.math>"),
+                                    ("SampleValue", "published sample type")]:
+                ((line, row),) = [(i, row) for i, row in enumerate(rows) if token in row]
+                start = {"line": line, "character": row.index(token)}
+                end = dict(start, character=start["character"] + len(token))
+                location = {"uri": live_uri, "range": {"start": start, "end": end}}
+                hover = virtual_hover(location)
+                assert hover and hover["range"] == location["range"], (location, hover)
+                assert expected in hover["contents"]["value"], hover
+                assert virtual_hover(location, len(token)) is None
+            identity = json.loads(unquote(urlsplit(live_uri).query))
+            for invalid in (
+                live_uri.split("?")[0],
+                with_identity(live_uri, generation=str(int(identity["generation"]) + 1)),
+                with_identity(live_uri, origin=identity["origin"] + "0"),
+                with_identity(live_uri, project=(root / "missing.zrp").as_uri()),
+            ):
+                assert virtual_hover(dict(live, uri=invalid)) is None, invalid
             local_hits = [occurrence(doc, text, line, "live_probe") for line in (4, 8)]
             expect_references(live, local_hits)
             for method, extra in [("prepareRename", {}), ("rename", {"newName": "rewritten"})]:
@@ -363,10 +415,14 @@ class OtherComponent:zircon.Component {
             print("host definition: live root and saved direct import select the declared function name")
             assert declaration(live_uri) is None
             assert not references(live, True)
+            assert virtual_hover(live) is None
             (saved_target,) = definition(doc, 5, "saved_probe")
             # The method parameter named math at line 11 shadows the import.
             expect_references(saved_target, [occurrence(doc, text, 5, "saved_probe")])
             assert declaration(other_uri)
+            assert virtual_hover(other_live), "another project's current publication was lost"
+            swapped = with_identity(saved_uri, project=json.loads(unquote(urlsplit(other_uri).query))["project"])
+            assert swapped != saved_uri and virtual_hover(dict(saved_target, uri=swapped)) is None
             check("live_probe", other_doc)
             changed(other_saved, 2)
             check("saved_probe", other_doc)
@@ -376,6 +432,7 @@ class OtherComponent:zircon.Component {
             float_uri = check("saved_probe", value_type="Float")
             assert float_uri != saved_uri and declaration(saved_uri) is None
             assert not references(saved_target, True)
+            assert virtual_hover(saved_target) is None
             (float_target,) = definition(doc, 5, "saved_probe")
             expect_references(float_target, [occurrence(doc, text, 5, "saved_probe")])
             saved.write_text('{"schema_version":1,"modules":[]}')
@@ -383,6 +440,8 @@ class OtherComponent:zircon.Component {
             check(None)
             assert declaration(float_uri) is None
             assert not references(float_target, True)
+            assert virtual_hover(float_target) is None
+            print("host declaration hover: exact names, refreshed signatures, stale and disabled URI checks passed")
             print("host references: scoped disk and overlay calls, shadowing, read-only and stale checks passed")
             print("host definition: stale, disabled and unscoped documents rejected; nested projects isolated")
             saved.write_bytes(catalog("saved_probe"))
