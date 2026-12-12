@@ -130,6 +130,11 @@ void ZrLspHostCatalog_Free(ZrLspHostCatalog *c) {
 const char *ZrLspHostCatalog_Origin(const ZrLspHostCatalog *catalog) {
     return catalog ? catalog->origin : NULL;
 }
+const ZrLibModuleDescriptor *ZrLspHostCatalog_At(const ZrLspHostCatalog *c, TZrSize index) {
+    if (!c || index >= c->count || (c->count == 1 && !c->modules->functionCount && !c->modules->typeCount))
+        return NULL;
+    return c->modules + index;
+}
 const ZrLibModuleDescriptor *ZrLspHostCatalog_Find(const ZrLspHostCatalog *c, const char *name) {
     if (c && name)
         for (size_t i = 0; i < c->count; i++)

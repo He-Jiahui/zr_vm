@@ -85,6 +85,18 @@ The range covers only the declared name, excluding the following delimiter.
 An outdated or incomplete URI yields no hover, even if another project still
 publishes the same member. Virtual documents remain read-only.
 
+`workspace/symbol` searches the current publications of loaded projects by
+module, function and type name. As with source symbols, a query is an ASCII
+case-insensitive substring of the name. The results retain the owning project:
+identical members from different projects point to separate declaration URIs.
+A category such as `zircon.math` has one module hit, not a second hit for its
+`math` link in the root module.
+
+`textDocument/documentSymbol` on that URI lists the published declarations.
+Hierarchical clients see the module with its children, full declaration ranges
+and name selections. Flat clients get name locations and module containers.
+An outdated publication supplies no outline. Parameters are not exports.
+
 From the published function name, `textDocument/references` searches the
 owning project's `.zr` sources, including components outside the entry graph
 and new unsaved buffers. An open buffer takes precedence over disk. Static

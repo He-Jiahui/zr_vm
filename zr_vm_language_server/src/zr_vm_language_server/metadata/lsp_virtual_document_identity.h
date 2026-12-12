@@ -25,6 +25,8 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_Parse
         SZrState *state, SZrString *uri, SZrLspVirtualDocumentIdentity *outIdentity);
 /** @brief 快速识别带查询身份的声明 URI；它不是完整格式或权限校验。 */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(SZrString *uri);
+/* Routing only. ResolveNativeDescriptor still validates the claimed identity. */
+TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsHost(const SZrLspVirtualDocumentIdentity *identity);
 /** @brief 为项目原生插件建立代数绑定的虚拟 URI；内建模块沿用已有声明 URI。 */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeUri(
         SZrState *state, SZrLspContext *context, SZrLspProjectIndex *projectIndex,

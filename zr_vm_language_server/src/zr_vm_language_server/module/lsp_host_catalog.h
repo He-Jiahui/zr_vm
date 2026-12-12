@@ -7,5 +7,7 @@ const char *ZrLspHostCatalog_Origin(const ZrLspHostCatalog *catalog);
 ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *projectRoot);
 void ZrLspHostCatalog_Refresh(ZrLspHostCatalog **slot, const char *root, const char *changedRoot);
 void ZrLspHostCatalog_Free(ZrLspHostCatalog *catalog);
+/* Borrowed until refresh. The synthetic root is omitted for an empty publication. */
+const ZrLibModuleDescriptor *ZrLspHostCatalog_At(const ZrLspHostCatalog *catalog, TZrSize index);
 const ZrLibModuleDescriptor *ZrLspHostCatalog_Find(const ZrLspHostCatalog *catalog, const char *module);
 #endif
