@@ -433,20 +433,21 @@ static void backend_aot_write_c_scalar_i64_binary(FILE *file,
             "        }\n"
             "        zr_aot_destination = &frame.slotBase[%u].value;\n",
             (unsigned)destinationSlot);
-    if (!useWrittenScalarSources) {
+    /* A prior scalar result may have skipped its value slot. Check only
+     * operands that this instruction actually reloads from the frame. */
+    if (!leftLocalWrittenBefore) {
         fprintf(file,
-                "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(frame.slotBase[%u].value.type)",
-                (unsigned)leftSlot);
-        if (!hasRightLiteral) {
-            fprintf(file,
-                    " ||\n"
-                    "            !ZR_VALUE_IS_TYPE_SIGNED_INT(frame.slotBase[%u].value.type)",
-                    (unsigned)rightSlot);
-        }
-        fprintf(file,
-                ") {\n"
+                "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(frame.slotBase[%u].value.type)) {\n"
                 "            ZR_AOT_C_FAIL();\n"
-                "        }\n");
+                "        }\n",
+                (unsigned)leftSlot);
+    }
+    if (!hasRightLiteral && !rightLocalWrittenBefore) {
+        fprintf(file,
+                "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(frame.slotBase[%u].value.type)) {\n"
+                "            ZR_AOT_C_FAIL();\n"
+                "        }\n",
+                (unsigned)rightSlot);
     }
     if (useScalarLocals) {
         if (!leftLocalWrittenBefore) {

@@ -2906,6 +2906,30 @@ void backend_aot_write_c_function_body(FILE *file,
                                                             instruction->instruction.operationCode);
                 break;
         }
+        /* The fused direct emitters materialize only the frame result. Keep
+         * the scalar write promised by the reaching-definition analysis. */
+        switch (instruction->instruction.operationCode) {
+            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
+            case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
+            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
+            case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
+            case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
+            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
+            case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
+            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
+            case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
+            case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
+            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
+            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
+            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
+                if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, destinationSlot)) {
+                    fprintf(file, "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame, %u, &zr_aot_s%u));\n",
+                            (unsigned)destinationSlot, (unsigned)destinationSlot);
+                }
+                break;
+            default:
+                break;
+        }
     }
 
     /* 意外落到字节码末尾仍报错；正常 return/fail 经统一出口逆序弹根并析构。 */
