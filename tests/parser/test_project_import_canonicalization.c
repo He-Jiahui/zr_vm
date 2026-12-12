@@ -3186,6 +3186,16 @@ static void test_required_import_runtime_reports_descriptor_plugin_load_error(vo
     TEST_ASSERT_NOT_NULL(strstr(lastError, "failed to load native plugin"));
     TEST_ASSERT_NOT_NULL(strstr(lastError, "zrvm_native_acme_bad"));
 
+    /* 下一次普通未命中不得继承上一次插件加载失败的诊断。 */
+    moduleName = ZrCore_String_CreateFromNative(state, "feature/app/missing");
+    TEST_ASSERT_NOT_NULL(moduleName);
+    TEST_ASSERT_NULL(ZrCore_Module_ImportByPath(state, moduleName));
+    diagnostic = ZrCore_GlobalState_GetModuleLoadDiagnostic(global);
+    TEST_ASSERT_NOT_NULL(diagnostic);
+    TEST_ASSERT_NOT_NULL(strstr(diagnostic, "loader=project-source"));
+    TEST_ASSERT_NOT_NULL(strstr(diagnostic, "feature/app/missing"));
+    TEST_ASSERT_NULL(strstr(diagnostic, "acme.bad"));
+
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
 }
 

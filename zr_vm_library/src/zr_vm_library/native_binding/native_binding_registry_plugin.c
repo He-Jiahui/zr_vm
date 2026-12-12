@@ -939,6 +939,8 @@ struct SZrObjectModule *native_registry_loader(SZrState *state, SZrString *modul
 
     native_binding_trace_import(state, "[zr_native_import] loader request module=%s\n", nativeModuleName);
 
+    /* 普通未命中不写错误，只有本次查找的插件错误才能覆盖项目源诊断。 */
+    native_registry_clear_error(registry);
     descriptor = native_registry_find_descriptor_or_plugin(state, registry, nativeModuleName);
 
     if (descriptor == ZR_NULL) {
