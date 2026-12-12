@@ -2387,7 +2387,18 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
     ZrLanguageServer_LspSemanticQuery_Init(query);
     query->uri = uri;
     query->position = position;
-    filePosition = ZrLanguageServer_Lsp_GetDocumentFilePosition(context, uri, position);
+    if (mode == ZR_LSP_QUERY_HOVER_CELL && ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(uri)) {
+        /* Virtual documents do not have an overlay. Project the cursor against
+         * the same read-only text used to produce the declaration ranges. */
+        SZrString *text = ZR_NULL;
+        if (!ZrLanguageServer_Lsp_GetNativeDeclarationDocument(state, context, uri, &text)) {
+            return ZR_FALSE;
+        }
+        const TZrChar *content = ZrCore_String_GetNativeString(text);
+        filePosition = ZrLanguageServer_LspPosition_ToFilePositionWithContent(position, content, strlen(content));
+    } else {
+        filePosition = ZrLanguageServer_Lsp_GetDocumentFilePosition(context, uri, position);
+    }
     endPosition = filePosition;
     if (mode == ZR_LSP_QUERY_HOVER_CELL) {
         endPosition.column += 1;
@@ -2720,12 +2731,18 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_BuildHover(SZrS
                                                                             SZrLspHover **result) {
     SZrLspMetadataProvider provider;
     SZrFileRange hoverRange;
+    TZrBool scoped;
 
     if (state == ZR_NULL || context == ZR_NULL || query == ZR_NULL || result == ZR_NULL ||
         !semantic_query_document_version_is_current(state, context, query)) {
         return ZR_FALSE;
     }
+    scoped = ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(query->uri);
     hoverRange = semantic_query_hover_reference_range(query);
+    /* Declaration navigation accepts the caret just after a name. Hover does not. */
+    if (scoped && hoverRange.start.offset == hoverRange.end.offset) {
+        return ZR_FALSE;
+    }
 
     if (query->kind == ZR_LSP_SEMANTIC_QUERY_TARGET_IMPORTED_MEMBER) {
         ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
@@ -2745,9 +2762,11 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_BuildHover(SZrS
                                                                                  hoverRange,
                                                                                  result);
         }
+        /* Source import resolution already selected the literal or alias span.
+         * Scoped declarations keep a cursor in queryRange and a separate name span. */
         return ZrLanguageServer_LspMetadataProvider_CreateImportedModuleHover(&provider,
                                                                               &query->resolvedModule,
-                                                                              query->queryRange,
+                                                                              scoped ? hoverRange : query->queryRange,
                                                                               result);
     }
 
