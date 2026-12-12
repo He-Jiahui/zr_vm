@@ -248,6 +248,28 @@ static TZrBool compiler_member_infer_return_type_name(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* The lexical scan runs before local declarations and type qualifiers are
+ * resolved. Keep the entire capture layout if the method (or a nested
+ * callable) can use it; otherwise publish an ordinary stateless method. */
+static void discard_unused_method_captures(SZrCompilerState *cs) {
+    if (cs->closureVarCount == 0 || cs->childFunctions.length != 0) {
+        return;
+    }
+    for (TZrSize i = 0; i < cs->instructions.length; ++i) {
+        const TZrInstruction *inst = ZrCore_Array_Get(&cs->instructions, i);
+        switch (inst->instruction.operationCode) {
+            case ZR_INSTRUCTION_ENUM(GETUPVAL):
+            case ZR_INSTRUCTION_ENUM(SETUPVAL):
+            case ZR_INSTRUCTION_ENUM(GET_CLOSURE):
+            case ZR_INSTRUCTION_ENUM(SET_CLOSURE):
+                return;
+        }
+    }
+    cs->closureVarCount = 0;
+    cs->closureVars.length = 0;
+    cs->closureBindingIdentities.length = 0;
+}
+
 static SZrFunction *compile_type_member_function(
         SZrCompilerState *cs,
         SZrAstNode *node,
@@ -866,6 +888,9 @@ class_member_type_scope_cleanup:
     }
     if (!cs->hasError) {
         TZrUInt32 typedClosureBindingCount = 0;
+        if (node->type == ZR_AST_CLASS_METHOD) {
+            discard_unused_method_captures(cs);
+        }
         if (!compiler_build_typed_closure_bindings(cs,
                                                    &cs->currentFunction->typedClosureBindings,
                                                    &typedClosureBindingCount)) {

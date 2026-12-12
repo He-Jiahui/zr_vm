@@ -45,6 +45,32 @@ check('forward declaration', HELPER, METHOD, 3, late=True)
 check('helper captures module local', 'let bias = 9;\n' + HELPER.replace('bits + 1', 'bits + bias'), METHOD, 11)
 check('method parameter shadows helper', HELPER, 'pub fn read(decode: int): int { return decode + 5; }', 7)
 
+# Swarm-style methods qualify a type with a module alias and shadow another
+# alias locally. Neither use requires the declaration frame at runtime.
+with TemporaryDirectory(dir=Path.cwd()) as tmp:
+    root = Path(tmp)
+    source = root / 'stateless.zr'
+    source.write_text('''let exception = import("zr.system.exception");
+let system = import("zr.system");
+class Config {
+    pub @constructor() {}
+    pub fn configure(n: int): int {
+        let system = import("zr.system");
+        var args = system.process.arguments;
+        if (n < 0) { throw new exception.RuntimeError("negative"); }
+        return n + 1;
+    }
+}
+var cfg = new Config();
+return cfg.configure(41);
+''')
+    dump = root / 'entry.txt'
+    run = subprocess.run([str(CLI), '--dump-bytecode', str(dump), str(source)], cwd=root,
+                         capture_output=True, text=True, timeout=30)
+    if run.returncode or run.stdout.strip().splitlines()[-1:] != ['42'] or 'CREATE_CLOSURE' in dump.read_text():
+        raise AssertionError(f'stateless method captured module aliases: {run.stdout}\n{run.stderr}')
+    print('stateless method: no capture for type qualifiers or shadowed imports')
+
 # A same-named helper that exists only in the importer must never satisfy the method.
 with TemporaryDirectory(dir=Path.cwd()) as tmp:
     root = Path(tmp)
