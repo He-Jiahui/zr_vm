@@ -65,4 +65,9 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_AppendMatchingLocationsForUri(SZ
                                                                               SZrString *memberName,
                                                                               SZrArray *result);
 
+/** @brief Reverse lookup for current, read-only host declarations without compiler reference facts. */
+TZrBool ZrLanguageServer_LspSemanticImportChain_AppendHostReferences(
+        SZrState *state, SZrLspContext *context, SZrLspProjectIndex *project,
+        SZrString *module, SZrString *member, const ZrLibModuleDescriptor *host, SZrArray *result);
+
 #endif

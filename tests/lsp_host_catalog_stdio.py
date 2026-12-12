@@ -115,6 +115,29 @@ class LocalMath {
         def declaration(uri):
             return send("zr/nativeDeclarationDocument", {"uri": uri}, next(ids))
 
+        def references(target, include=False):
+            return send("textDocument/references", {
+                "textDocument": {"uri": target["uri"]}, "position": target["range"]["start"],
+                "context": {"includeDeclaration": include},
+            }, next(ids)) or []
+
+        def expect_references(target, expected):
+            def key(location):
+                span = location["range"]
+                return (unquote(location["uri"]), span["start"]["line"], span["start"]["character"],
+                        span["end"]["line"], span["end"]["character"])
+
+            for include in (False, True):
+                actual = sorted(map(key, references(target, include)))
+                wanted = sorted(expected + ([key(target)] if include else []))
+                assert actual == wanted, (actual, wanted)
+
+        def occurrence(document, source, line, member, last=False):
+            row = source.splitlines()[line]
+            offset = row.rindex(member) if last else row.index(member)
+            start = len(row[:offset].encode("utf-16-le")) // 2
+            return (unquote(document["uri"]), line, start, line, start + len(member))
+
         def check_definition(document, line, member, value_type):
             (location,) = definition(document, line, member)
             uri = location["uri"]
@@ -261,12 +284,20 @@ class LocalMath {
             assert not send("textDocument/prepareRename", {
                 "textDocument": doc, "position": {"line": 4, "character": text.splitlines()[4].index("live_probe") + 1}
             }, next(ids))
+            (live,) = definition(doc, 4, "live_probe")
+            local_hits = [occurrence(doc, text, line, "live_probe") for line in (4, 8)]
+            expect_references(live, local_hits)
+            for method, extra in [("prepareRename", {}), ("rename", {"newName": "rewritten"})]:
+                assert not send("textDocument/" + method, {
+                    "textDocument": {"uri": live_uri}, "position": live["range"]["start"], **extra
+                }, next(ids))
             # Do not reuse the old declaration at the same coordinates when the
             # prior import was removed and an incomplete call retained the old AST.
             edited = text.replace('import("zircon")', 'import("otherx")').replace('22);', '')
             send("textDocument/didChange", {"textDocument": dict(doc, version=next(versions)),
                                             "contentChanges": [{"text": edited}]})
             assert not definition(doc, 4, "live_probe"), "old import leaked into edited buffer"
+            assert not references(live), "fallback AST supplied stale references"
             send("textDocument/didChange", {"textDocument": dict(doc, version=next(versions)),
                                             "contentChanges": [{"text": text}]})
             # Another ZE project in the workspace has its own publication boundary.
@@ -283,6 +314,46 @@ class LocalMath {
             send("textDocument/didOpen", {"textDocument": dict(other_doc, text=text, languageId="zr", version=1)})
             other_uri = check("live_probe", other_doc)
             assert other_uri != live_uri
+            # A component outside the entry graph, an open-only buffer, and a
+            # nested project with the same catalog but a different owner.
+            component = '''let zircon = import("zircon");
+let api = import("zircon.math");
+class OtherComponent:zircon.Component {
+    fn update() {
+        /* 🚲 */ let n = api.live_probe(1, 2) + api.live_probe(3, 4);
+        // api.live_probe(1, 2);
+        let label = "api.live_probe";
+    }
+    fn localReceiver() {
+        let api = 1;
+        api.live_probe(1, 2);
+    }
+}
+'''
+            src = nested / "src"
+            (src / "absent.zr").write_text("// no matching import\n")
+            sibling = src / "unopened.zr"
+            sibling.write_text(component)
+            child = src / "child"
+            (child / "src").mkdir(parents=True)
+            (child / "project.zrp").write_text(json.dumps(dict(settings, name="child")))
+            (child / "src/main.zr").write_text(component)
+            unsaved = {"uri": (src / "unsaved.zr").as_uri()}
+            send("textDocument/didOpen", {"textDocument": dict(unsaved, text=component, languageId="zr", version=1)})
+            extras = [occurrence(document, component, 4, "live_probe", last)
+                      for document in ({"uri": sibling.as_uri()}, unsaved) for last in (False, True)]
+            expect_references(live, local_hits + extras)
+            # A malformed method can lose its lexical scope during parser recovery.
+            send("textDocument/didChange", {"textDocument": dict(unsaved, version=2),
+                                            "contentChanges": [{"text": component.replace("localReceiver", "shadow")}]})
+            expect_references(live, local_hits + extras[:2])
+            send("textDocument/didChange", {"textDocument": dict(unsaved, version=3),
+                                            "contentChanges": [{"text": component}]})
+            sibling.write_text("// no remaining uses\n")
+            changed(sibling, 2)
+            expect_references(live, local_hits + extras[2:])
+            (other_live,) = definition(other_doc, 4, "live_probe")
+            expect_references(other_live, [occurrence(other_doc, text, line, "live_probe") for line in (4, 8)])
             other_saved.write_bytes(catalog("saved_probe"))
             endpoint = directory / "endpoint"
             live_address = endpoint.read_bytes()
@@ -291,6 +362,10 @@ class LocalMath {
             saved_uri = check("saved_probe")
             print("host definition: live root and saved direct import select the declared function name")
             assert declaration(live_uri) is None
+            assert not references(live, True)
+            (saved_target,) = definition(doc, 5, "saved_probe")
+            # The method parameter named math at line 11 shadows the import.
+            expect_references(saved_target, [occurrence(doc, text, 5, "saved_probe")])
             assert declaration(other_uri)
             check("live_probe", other_doc)
             changed(other_saved, 2)
@@ -300,10 +375,15 @@ class LocalMath {
             changed(saved, 2)
             float_uri = check("saved_probe", value_type="Float")
             assert float_uri != saved_uri and declaration(saved_uri) is None
+            assert not references(saved_target, True)
+            (float_target,) = definition(doc, 5, "saved_probe")
+            expect_references(float_target, [occurrence(doc, text, 5, "saved_probe")])
             saved.write_text('{"schema_version":1,"modules":[]}')
             changed(saved, 2)
             check(None)
             assert declaration(float_uri) is None
+            assert not references(float_target, True)
+            print("host references: scoped disk and overlay calls, shadowing, read-only and stale checks passed")
             print("host definition: stale, disabled and unscoped documents rejected; nested projects isolated")
             saved.write_bytes(catalog("saved_probe"))
             changed(saved, 2)
