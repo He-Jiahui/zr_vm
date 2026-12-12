@@ -69,7 +69,7 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPositi
     SZrString *uri,
     SZrLspPosition position,
     SZrLspSemanticQuery *query);
-/** @brief hover 专用解析：以光标所在字符格（start 后一字符）为查询位置，parser 按半开范围命中覆盖该字符的事实。
+/** @brief 悬停和调用签名的只读查询：按半开范围命中指定字符，允许项目发布的接口描述。
  *  @note definition/references/rename 等 caret 请求仍用 ResolveAtPosition 的零宽位置（闭区间，`foo|` 命中 foo）。 */
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
     SZrState *state,

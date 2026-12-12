@@ -880,6 +880,48 @@ static void test_cli_incremental_decorator_import_rename_reuses_clean_dependenci
     ZrCli_Runtime_RunCapture_Free(&capture);
 }
 
+static void test_cli_disabling_aot_c_removes_module_placements(void) {
+    TZrChar root[ZR_TESTS_PATH_MAX];
+    TZrChar project[ZR_TESTS_PATH_MAX];
+    TZrChar source[ZR_TESTS_PATH_MAX];
+    TZrChar generated[ZR_TESTS_PATH_MAX];
+    TZrChar placements[ZR_TESTS_PATH_MAX];
+    SZrCliCommand command;
+    SZrCliCompileSummary summary = {0};
+
+    build_generated_project_root("aot_placements_toggle", root, sizeof(root));
+    clean_directory_tree(root);
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/app.zrp", project, sizeof(project)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/src/main.zr", source, sizeof(source)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/out/aot_c/src/main.c", generated, sizeof(generated)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/out/aot_c/placements.json", placements, sizeof(placements)));
+    TEST_ASSERT_TRUE(write_text_file(project, "{\"name\":\"app\",\"source\":\"src\",\"binary\":\"out\",\"entry\":\"main\"}"));
+    TEST_ASSERT_TRUE(write_text_file(source, "return 42;\n"));
+
+    init_incremental_compile_command(&command, project);
+    command.emitAotC = ZR_TRUE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(generated));
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(placements));
+
+    command.emitAotC = ZR_FALSE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.skippedCount);
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(generated));
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(placements));
+
+    command.emitAotC = ZR_TRUE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(generated));
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(placements));
+
+    command.incremental = ZR_FALSE;
+    command.emitAotC = ZR_FALSE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(generated));
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(placements));
+}
+
 /* 关闭中间产物时，可达模块的旧 .zri 也应删除，避免下次构建误读。 */
 static void test_cli_incremental_disabling_intermediate_prunes_stale_zri_for_reachable_modules(void) {
     TZrChar projectRoot[ZR_TESTS_PATH_MAX];
@@ -1144,8 +1186,8 @@ static void test_cli_project_aot_mode_keeps_hybrid_writer_option_default(void) {
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
 }
 
-/* 从实际项目编译入口确认 full AOT 会生成对应 C 源文件。 */
-static void test_cli_compile_emit_aot_c_writes_full_aot_project_c_source(void) {
+/* 仅切换项目模式也要重新生成 C；两种模式的 unsupported 策略都默认为 error。 */
+static void test_cli_incremental_aot_c_tracks_full_and_hybrid_modes(void) {
     static const TZrChar *projectContent =
             "{\n"
             "  \"name\": \"cli_emit_aot_c_full\",\n"
@@ -1217,6 +1259,52 @@ static void test_cli_compile_emit_aot_c_writes_full_aot_project_c_source(void) {
     assert_text_not_contains(aotCText, "\"typed inline struct direct call metadata drift\"");
     free(aotCText);
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
+
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&compileCommand, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.skippedCount);
+
+    TEST_ASSERT_TRUE(rewrite_text_file_replacing_once(projectPath, "full-aot", "hybrid"));
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&compileCommand, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.compiledCount);
+    TEST_ASSERT_TRUE(ZrCli_Project_ReadTextFile(aotCPath, &aotCText, &aotCTextLength));
+    assert_text_contains(aotCText, "/* symbol_stripping.generatedSymbols = 0 */");
+    assert_text_contains(aotCText, "/* zr_aot_generic_call_typed_missing_instance_deopt deopt=");
+    assert_text_not_contains(aotCText, "/* zr_aot_generic_call_typed_full_aot_no_deopt */");
+    free(aotCText);
+
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&compileCommand, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.skippedCount);
+
+    TEST_ASSERT_TRUE(rewrite_text_file_replacing_once(projectPath, "hybrid", "full-aot"));
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&compileCommand, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.compiledCount);
+    TEST_ASSERT_TRUE(ZrCli_Project_ReadTextFile(aotCPath, &aotCText, &aotCTextLength));
+    assert_text_contains(aotCText, "/* symbol_stripping.generatedSymbols = 1 */");
+    assert_text_contains(aotCText, "/* zr_aot_generic_call_typed_full_aot_no_deopt */");
+    assert_text_not_contains(aotCText, "/* zr_aot_generic_call_typed_missing_instance_deopt deopt=");
+    free(aotCText);
+}
+
+/* typeof 需要运行时反射；增量切换到 full AOT 时不可跳过完整性校验。 */
+static void test_cli_incremental_full_aot_rejects_cached_hybrid_reflection(void) {
+    TZrChar root[ZR_TESTS_PATH_MAX], projectPath[ZR_TESTS_PATH_MAX], mainPath[ZR_TESTS_PATH_MAX];
+    SZrCliCommand command;
+    SZrCliCompileSummary summary = {0};
+
+    build_generated_project_root("aot_mode_reflection", root, sizeof(root));
+    clean_directory_tree(root);
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/app.zrp", projectPath, sizeof(projectPath)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/src/main.zr", mainPath, sizeof(mainPath)));
+    TEST_ASSERT_TRUE(write_text_file(projectPath,
+            "{\"name\":\"reflection\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\",\"aotMode\":\"hybrid\"}"));
+    TEST_ASSERT_TRUE(write_text_file(mainPath, "var value: int = 42; return typeof(value);"));
+    init_incremental_compile_command(&command, projectPath);
+    command.emitAotC = ZR_TRUE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(rewrite_text_file_replacing_once(projectPath, "hybrid", "full-aot"));
+    TEST_ASSERT_FALSE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    command.incremental = ZR_FALSE;
+    TEST_ASSERT_FALSE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
 }
 
 /* 编译跨包导入时，依赖模块的二进制产物应保存在依赖包根。 */
@@ -1417,6 +1505,7 @@ static void test_cli_compile_keeps_imports_valid_when_module_collection_grows(vo
 int main(void) {
     UNITY_BEGIN();
 
+    RUN_TEST(test_cli_disabling_aot_c_removes_module_placements);
     RUN_TEST(test_cli_compile_keeps_imports_valid_when_module_collection_grows);
     RUN_TEST(test_cli_incremental_decorator_import_compile_skips_clean_rebuild_and_keeps_binary_run_stable);
     RUN_TEST(test_cli_incremental_decorator_import_prunes_removed_modules_and_keeps_binary_run_consistent);
@@ -1426,7 +1515,8 @@ int main(void) {
     RUN_TEST(test_cli_project_path_resolution_maps_dependency_module_to_package_roots);
     RUN_TEST(test_cli_project_aot_mode_applies_full_aot_writer_option);
     RUN_TEST(test_cli_project_aot_mode_keeps_hybrid_writer_option_default);
-    RUN_TEST(test_cli_compile_emit_aot_c_writes_full_aot_project_c_source);
+    RUN_TEST(test_cli_incremental_aot_c_tracks_full_and_hybrid_modes);
+    RUN_TEST(test_cli_incremental_full_aot_rejects_cached_hybrid_reflection);
     RUN_TEST(test_cli_incremental_compiles_dependency_modules_into_package_binary_root);
     RUN_TEST(test_cli_compile_emit_zrm_packs_reachable_modules_and_resources);
     RUN_TEST(test_cli_incremental_persists_comptime_cache_and_recovers_corruption);

@@ -50,6 +50,9 @@ SZrFileRange ZrLanguageServer_Lsp_GetSymbolLookupRange(SZrSymbol *symbol);
 TZrBool ZrLanguageServer_Lsp_IsOffsetInCodeSpan(const TZrChar *content,
                                                 TZrSize contentLength,
                                                 TZrSize offset);
+/** 在相邻实参之间的 [start, end) 内查找代码逗号，忽略注释和字符串。 */
+TZrBool ZrLanguageServer_Lsp_HasArgumentSeparator(const TZrChar *content, TZrSize contentLength,
+                                                  TZrSize start, TZrSize end);
 /** 为补全/签名帮助同时容许紧邻代码末端的光标。 */
 TZrBool ZrLanguageServer_Lsp_IsCursorOffsetInCodeSpan(const TZrChar *content,
                                                       TZrSize contentLength,

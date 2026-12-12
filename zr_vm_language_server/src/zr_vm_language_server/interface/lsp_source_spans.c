@@ -41,25 +41,21 @@ static TZrSize lsp_source_span_skip_string(const TZrChar *content,
  * BUG: 反引号模板字符串内的 `${expr}` 会被整体当成字符串跳过，
  * 而 parser_literals.c 的模板解析将该片段作为表达式；插值中的语义查询和补全会被错误屏蔽。
  */
-TZrBool ZrLanguageServer_Lsp_IsOffsetInCodeSpan(const TZrChar *content,
-                                                TZrSize contentLength,
-                                                TZrSize offset) {
+static TZrBool code_span_matches(const TZrChar *content, TZrSize contentLength,
+                                 TZrSize start, TZrSize end, int match) {
     TZrSize cursor = 0;
 
-    if (content == ZR_NULL || contentLength == 0 || offset >= contentLength) {
+    if (content == ZR_NULL || start >= end || end > contentLength) {
         return ZR_FALSE;
     }
 
-    while (cursor < contentLength && cursor <= offset) {
+    while (cursor < end) {
         TZrSize spanEnd;
 
         if (cursor + 1 < contentLength && content[cursor] == '/' && content[cursor + 1] == '/') {
             cursor += 2;
             while (cursor < contentLength && content[cursor] != '\n' && content[cursor] != '\r') {
                 cursor++;
-            }
-            if (offset < cursor) {
-                return ZR_FALSE;
             }
             continue;
         }
@@ -71,28 +67,33 @@ TZrBool ZrLanguageServer_Lsp_IsOffsetInCodeSpan(const TZrChar *content,
                 cursor++;
             }
             cursor = cursor + 1 < contentLength ? cursor + 2 : contentLength;
-            if (offset < cursor) {
-                return ZR_FALSE;
-            }
             continue;
         }
 
         spanEnd = lsp_source_span_skip_string(content, contentLength, cursor);
         if (spanEnd != cursor) {
             cursor = spanEnd;
-            if (offset < cursor) {
-                return ZR_FALSE;
-            }
             continue;
         }
 
-        if (cursor == offset) {
+        if (cursor >= start && (match < 0 || content[cursor] == match)) {
             return ZR_TRUE;
         }
         cursor++;
     }
 
     return ZR_FALSE;
+}
+
+TZrBool ZrLanguageServer_Lsp_IsOffsetInCodeSpan(const TZrChar *content,
+                                                TZrSize contentLength,
+                                                TZrSize offset) {
+    return offset < contentLength && code_span_matches(content, contentLength, offset, offset + 1, -1);
+}
+
+TZrBool ZrLanguageServer_Lsp_HasArgumentSeparator(const TZrChar *content, TZrSize contentLength,
+                                                  TZrSize start, TZrSize end) {
+    return code_span_matches(content, contentLength, start, end, ',');
 }
 
 /** 补全和签名帮助容许光标位于代码片段末端，故同时检查光标前一个字节。 */

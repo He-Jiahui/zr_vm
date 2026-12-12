@@ -10,7 +10,7 @@ import tempfile
 import threading
 
 
-def catalog(name):
+def catalog(name, value_type="Integer"):
     return json.dumps(
         {
             "schema_version": 1,
@@ -24,8 +24,15 @@ def catalog(name):
                             {
                                 "name": name,
                                 "documentation": "fixture " + name,
-                                "parameters": [],
-                                "return_type": {"type_name": "Integer"},
+                                "parameters": [
+                                    {
+                                        "name": arg,
+                                        "type_ref": {"type_name": value_type},
+                                        "documentation": f"{name} {arg} parameter",
+                                    }
+                                    for arg in ("left", "right")
+                                ],
+                                "return_type": {"type_name": value_type},
                             }
                         ],
                         "types": [],
@@ -58,8 +65,16 @@ def refresh_probe(root, nested, directory):
 let math = import("zircon.math");
 class SampleComponent:zircon.Component {
     fn update() {
-        zircon.math.live_probe();
-        math.saved_probe();
+        zircon.math.live_probe(11 /* not, yet */ , 22);
+        math.saved_probe(11, 22);
+    }
+    fn local(math: LocalMath) {
+        math.saved_probe(11);
+    }
+}
+class LocalMath {
+    pub fn saved_probe(value: int): int {
+        return value;
     }
 }
 '''
@@ -83,7 +98,13 @@ class SampleComponent:zircon.Component {
         def changed(path, kind):
             send("workspace/didChangeWatchedFiles", {"changes": [{"uri": path.as_uri(), "type": kind}]})
 
-        def check(name, document=doc):
+        def signature_at(document, line, marker):
+            position = {"line": line, "character": text.splitlines()[line].index(marker) + len(marker)}
+            return send("textDocument/signatureHelp", {
+                "textDocument": document, "position": position,
+            }, next(ids))
+
+        def check(name, document=doc, value_type="Integer"):
             for line, member in [(4, "live_probe"), (5, "saved_probe")]:
                 start = text.splitlines()[line].index(member)
                 for method, offset in [("completion", 0), ("hover", 1)]:
@@ -94,6 +115,27 @@ class SampleComponent:zircon.Component {
                     for candidate in ["live_probe", "saved_probe"]:
                         expected = candidate == name and (method == "completion" or member == name)
                         assert ("fixture " + candidate in result) == expected, (name, member, method, result[:500])
+                separator = "*/ ," if line == 4 else ","
+                positions = [("(", 0), ("1", 0), (separator, 1), ("2", 1)]
+                if line == 4:
+                    positions.append(("*/ ", 0))
+                    assert not signature_at(document, line, "not,")
+                for marker, index in positions:
+                    help_result = signature_at(document, line, marker)
+                    if member != name:
+                        assert not help_result, (name, member, help_result)
+                        continue
+                    assert help_result and help_result["activeParameter"] == index, (member, index, help_result)
+                    (signature,) = help_result["signatures"]
+                    expected = f"{member}(left: {value_type}, right: {value_type}): {value_type}"
+                    assert signature["label"] == expected, signature
+                    assert signature["documentation"]["value"] == "fixture " + member, signature
+                    assert len(signature["parameters"]) == 2, signature
+                    for parameter, key in zip(signature["parameters"], ("left", "right")):
+                        assert parameter["label"] == f"{key}: {value_type}", parameter
+                        assert f"{member} {key} parameter" in parameter["documentation"]["value"], parameter
+            shadowed = signature_at(document, 8, "11")
+            assert shadowed["signatures"][0]["label"] == "fn saved_probe(value: int): int", shadowed
 
         timer = threading.Timer(30, proc.kill)
         timer.start()
@@ -126,6 +168,9 @@ class SampleComponent:zircon.Component {
             changed(other_saved, 2)
             check("saved_probe", other_doc)
             saved = directory / "interfaces.json"
+            saved.write_bytes(catalog("saved_probe", "Float"))
+            changed(saved, 2)
+            check("saved_probe", value_type="Float")
             saved.write_text('{"schema_version":1,"modules":[]}')
             changed(saved, 2)
             check(None)
@@ -150,14 +195,14 @@ class SampleComponent:zircon.Component {
             timer.cancel()
             if proc.poll() is None:
                 proc.kill()
-    print("open component: live, offline, disabled, restored, deleted, recreated, reconnected; nested project isolated")
+    print("open component: completion, hover and signatures refreshed; nested project and local method isolated")
 
 
 def probe(root, name, via_root=False):
     text = (
         'let math = import("zircon.math");\npub fn test(): int { return math.'
         + name
-        + "(); }\n"
+        + "(11, 22); }\n"
     )
     if via_root:
         text = text.replace(
