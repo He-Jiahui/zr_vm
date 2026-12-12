@@ -122,6 +122,16 @@ void ZrLanguageServer_Lsp_AppendDiagnosticForDocument(SZrState *state,
                                                       SZrString *uri,
                                                       SZrArray *result,
                                                       SZrDiagnostic *diag);
+/* Parallel to the flat document result only when requested by stdio. Parent
+ * indices are one-based (zero = root), never borrowed AST or scope pointers. */
+typedef struct SZrLspDocumentSymbolPlacement {
+    SZrLspRange selectionRange;
+    TZrSize parent;
+} SZrLspDocumentSymbolPlacement;
+
+ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_GetDocumentOutline(
+        SZrState *state, SZrLspContext *context, SZrString *uri, SZrArray *result, SZrArray *placements);
+
 /** 无上下文的符号投影；缺源文本时范围会降为零，工作区调用方需谨慎。 */
 SZrLspSymbolInformation *ZrLanguageServer_Lsp_CreateSymbolInformation(SZrState *state,
                                                                       SZrSymbol *symbol);

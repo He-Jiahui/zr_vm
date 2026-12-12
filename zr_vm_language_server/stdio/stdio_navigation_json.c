@@ -1,4 +1,6 @@
 #include "zr_vm_language_server_stdio_internal.h"
+#include "interface/lsp_interface_internal.h"
+#include "stdio_json_builder.h"
 
 /** @brief 将大纲/工作区符号的展示身份和位置复制到 JSON；调用方仍持有原生符号。 */
 cJSON *serialize_symbol_information(const SZrLspSymbolInformation *info) {
@@ -360,6 +362,52 @@ cJSON *serialize_symbols_array(SZrArray *symbols) {
         }
     }
     return json;
+}
+
+/* Scope traversal emits owners before their members. The JSON tree owns each
+ * node; the index holds only borrowed pointers for attaching later children. */
+cJSON *serialize_document_outline(SZrArray *symbols, SZrArray *placements) {
+    cJSON *roots = cJSON_CreateArray();
+    if (!roots || !symbols->length) {
+        return roots;
+    }
+    cJSON **nodes = calloc(symbols->length, sizeof(*nodes));
+    if (!nodes || placements->length != symbols->length) {
+        goto fail;
+    }
+    for (TZrSize i = 0; i < symbols->length; ++i) {
+        SZrLspSymbolInformation *info = *(SZrLspSymbolInformation **)ZrCore_Array_Get(symbols, i);
+        SZrLspDocumentSymbolPlacement *placement = ZrCore_Array_Get(placements, i);
+        cJSON *children = roots;
+        if (placement->parent) {
+            if (placement->parent > i) {
+                goto fail;
+            }
+            cJSON *owner = nodes[placement->parent - 1];
+            children = cJSON_GetObjectItemCaseSensitive(owner, "children");
+            if (!children && !(children = cJSON_AddArrayToObject(owner, "children"))) {
+                goto fail;
+            }
+        }
+        cJSON *item = nodes[i] = cJSON_CreateObject();
+        if (!stdio_json_add_owned_array_item(children, item)) {
+            goto fail;
+        }
+        char *name = zr_string_to_c_string(info->name);
+        cJSON *label = name ? cJSON_AddStringToObject(item, ZR_LSP_FIELD_NAME, name) : NULL;
+        free(name);
+        if (!label || !cJSON_AddNumberToObject(item, ZR_LSP_FIELD_KIND, info->kind) ||
+            !stdio_json_add_owned_item(item, ZR_LSP_FIELD_RANGE, serialize_range(info->location.range)) ||
+            !stdio_json_add_owned_item(item, ZR_LSP_FIELD_SELECTION_RANGE, serialize_range(placement->selectionRange))) {
+            goto fail;
+        }
+    }
+    free(nodes);
+    return roots;
+fail:
+    free(nodes);
+    cJSON_Delete(roots);
+    return NULL;
 }
 
 /** @brief 复制同文档高亮列表；查询为空时仍返回空数组。 */
