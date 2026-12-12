@@ -91,6 +91,13 @@ static TZrBool external_signature_append_parameters(
         signature == ZR_NULL) {
         return ZR_FALSE;
     }
+    if (contract->documentation != ZR_NULL && contract->documentation[0] != '\0') {
+        signature->documentation = ZrCore_String_Create(
+                state, (TZrNativeString)contract->documentation, strlen(contract->documentation));
+        if (signature->documentation == ZR_NULL) {
+            return ZR_FALSE;
+        }
+    }
     for (TZrSize index = 0U; index < contract->parameterCount; index++) {
         SZrLspParameterInformation *parameter;
         TZrChar label[ZR_LSP_TEXT_BUFFER_LENGTH];
@@ -153,7 +160,9 @@ ZrLanguageServer_LspExternalCallableSignatureHelp_Resolve(
     ZrLanguageServer_LspSemanticQuery_Init(&query);
     lspRange = ZrLanguageServer_Lsp_RangeFromFileRangeForDocument(
             context, uri, calleeRange);
-    if (!ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(
+    /* The AST already located the callee token. Like hover, inspect its first
+     * character, not a navigation caret that requires an executable identity. */
+    if (!ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
                 state, context, uri, lspRange.start, &query) ||
         (query.sourceKind != ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_BUILTIN &&
          query.sourceKind !=
