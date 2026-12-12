@@ -105,6 +105,7 @@ typedef struct SZrImportedBindingContext {
     SZrObjectModule *module;
     SZrFunction *provider;
     SZrCallBindingDiagnostic *diagnostic;
+    SZrString *importName;
 } SZrImportedBindingContext;
 
 /* 导入失败撤销现场目标；保留编译期契约供错误报告和未来重载重新定位。 */
@@ -307,10 +308,10 @@ static TZrBool link_imported_function(SZrFunction *consumer, void *data) {
             consumer->constantValueList[entry->bindingLocation.targetIndex].type != ZR_VALUE_TYPE_STRING ||
             consumer->constantValueList[entry->bindingLocation.targetIndex].value.object == ZR_NULL)
             return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
-        if (context->module->moduleName == ZR_NULL || !ZrCore_String_Equal(
+        if (context->importName == ZR_NULL || !ZrCore_String_Equal(
                     ZR_CAST_STRING(context->state,
                             consumer->constantValueList[entry->bindingLocation.targetIndex].value.object),
-                    context->module->moduleName)) continue;
+                    context->importName)) continue;
         if (!zr_call_binding_site_matches(consumer, index))
             return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
         if (entry->binding.target.targetKind != ZR_CALL_BINDING_TARGET_NONE) {
@@ -382,12 +383,18 @@ static TZrBool link_imported_function(SZrFunction *consumer, void *data) {
 }
 
 /* 模块导入入口：沿 consumer 根图按稳定 token 重定位，供下一次调用直接使用。 */
-TZrBool ZrCore_CallBinding_LinkImportedModule(SZrState *state, SZrFunction *consumer,
-        SZrObjectModule *module, SZrCallBindingDiagnostic *diagnostic) {
-    SZrImportedBindingContext context = {state, module, ZR_NULL, diagnostic};
+TZrBool zr_module_link_imported_name(SZrState *state, SZrFunction *consumer,
+        SZrObjectModule *module, SZrString *importName, SZrCallBindingDiagnostic *diagnostic) {
+    SZrImportedBindingContext context = {state, module, ZR_NULL, diagnostic, importName};
     if (consumer == ZR_NULL || module == ZR_NULL) return ZR_TRUE;
     context.provider = ZrCore_CallBinding_GetModuleFunction(state, module);
     if (context.provider == ZR_NULL) return ZR_TRUE;
     while (consumer->ownerFunction != ZR_NULL) consumer = consumer->ownerFunction;
     return ZrCore_CallBinding_VisitFunctions(consumer, link_imported_function, &context);
+}
+
+TZrBool ZrCore_CallBinding_LinkImportedModule(SZrState *state, SZrFunction *consumer,
+        SZrObjectModule *module, SZrCallBindingDiagnostic *diagnostic) {
+    return zr_module_link_imported_name(state, consumer, module,
+            module != ZR_NULL ? module->moduleName : ZR_NULL, diagnostic);
 }

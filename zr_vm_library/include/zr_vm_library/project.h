@@ -259,6 +259,7 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     SZrString *assemblyPublicKeyToken;
     SZrString *assemblyKind;
     SZrString *assemblyOutput;
+    TZrBool assemblyAllowHotUpdate;
     SZrString *description;
     SZrString *author;
     SZrString *email;

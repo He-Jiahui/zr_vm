@@ -978,3 +978,50 @@ return 0;"#,
     );
     Ok(())
 }
+
+#[test]
+fn nested_native_module_denial_leaves_project_session_callable(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = acquire_test_lock();
+    let temp = tempfile::tempdir()?;
+    let workspace = ProjectWorkspace::scaffold(temp.path().join("probe"), "probe")?;
+    fs::write(
+        workspace.project_root()?.join("src/main.zr"),
+        r#"let math = import("probe.math");
+ pub fn value(): float { return math.round(-1.5); }
+ pub fn caught(): string { try { math.round(-1.5); } catch (e) { return e.message; } return "not denied"; }
+ pub fn alive(): int { return 42; }
+ return 0;"#,
+    )?;
+    let module = ModuleBuilder::new("probe.math")
+        .add_function(
+            FunctionBuilder::new("round", 1, 1, |_| {
+                Err(zr_vm_rust_binding::Error::new(
+                    ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                    "denied math.scalar",
+                ))
+            })
+            .parameter("x", "float", "")
+            .return_type("float"),
+        )
+        .build()?;
+    let mut runtime = RuntimeBuilder::standard().build()?;
+    let _registration = runtime.register_native_module(module)?;
+    let mut session = workspace.start_session(&mut runtime, &RunOptions::default())?;
+    let error = session
+        .call_module_export("main", "value", &[])
+        .err()
+        .expect("native callback must deny");
+    assert!(error.message.contains("denied math.scalar"), "{error}");
+    assert_eq!(
+        session
+            .call_module_export("main", "caught", &[])?
+            .as_string()?,
+        "denied math.scalar"
+    );
+    assert_eq!(
+        session.call_module_export("main", "alive", &[])?.as_int()?,
+        42
+    );
+    Ok(())
+}
