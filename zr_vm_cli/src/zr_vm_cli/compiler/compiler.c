@@ -1436,6 +1436,30 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
         goto cleanup;
     }
 
+    /* Public package subpaths can be the first import made by an external host.
+     * Seed their workspace targets as well as the entry; the ordinary graph walk
+     * deduplicates shared dependencies and still excludes unrelated sources. */
+    if (command->emitZrm) {
+        const SZrLibrary_Project *manifest = project.libraryProject;
+        for (TZrSize i = 0; i < manifest->packageExportCount; ++i) {
+            const SZrLibrary_ProjectPackageExport *exportItem = &manifest->packageExports[i];
+            /* The validated target is a workspace identity, not a filename.
+             * For example tools.zr denotes tools/zr, not the module tools. */
+            TZrChar moduleKey[sizeof(exportItem->target.identity.segments)];
+            memcpy(moduleKey, exportItem->target.identity.segments, sizeof(moduleKey));
+            for (TZrChar *part = moduleKey; *part != '\0'; ++part) {
+                if (*part == '.') *part = '/';
+            }
+            if (!zr_cli_collect_module_recursive(&project, scanGlobal->mainThreadState, &modules,
+                                                 moduleKey, ZR_FALSE, error, sizeof(error))) {
+                ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to collect package export '%s': %s\n",
+                                 ZrCore_String_GetNativeString(exportItem->key), error);
+                success = ZR_FALSE;
+                goto cleanup;
+            }
+        }
+    }
+
     if (command->incremental && !ZrCli_Project_LoadManifest(&project, &previousManifest)) {
         ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to load manifest: %s\n", project.manifestPath);
         success = ZR_FALSE;

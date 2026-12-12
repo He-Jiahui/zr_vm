@@ -9,6 +9,7 @@
 #include "compiler/compiler.h"
 #include "runtime/runtime.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/execution_budget.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
@@ -99,6 +100,8 @@ struct ZrRustBindingValue {
         struct {
             ZrRustBindingExecutionOwner *owner;
             ZrLibTempValueRoot root;
+            SZrGcRootHandle arrayCell; /* GC-traced value cell, independent of session call frames. */
+            TZrBool hasArrayCell;
         } vmValue;
     } storage;
 };

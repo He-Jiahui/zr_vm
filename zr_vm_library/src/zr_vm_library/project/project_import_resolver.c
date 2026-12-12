@@ -1,5 +1,5 @@
 #include "cJSON/cJSON.h"
-#include "zr_vm_library/project.h"
+#include "project/project_zrm_import.h"
 
 #include "zr_vm_core/string.h"
 #include "zr_vm_library/file.h"
@@ -1492,11 +1492,12 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveAssemblyOutputPath(const SZrLibr
 }
 
 /* 只查询已打开依赖归档的模块条目；返回指针随项目关闭归档而失效。 */
-ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveZrmModuleEntry(
+TZrBool library_project_resolve_zrm_module_entry(
         const SZrLibrary_Project *project,
         const TZrChar *moduleName,
         const SZrLibrary_ZrmArchive **outArchive,
-        const SZrLibrary_ZrmEntryInfo **outEntry) {
+        const SZrLibrary_ZrmEntryInfo **outEntry,
+        TZrSize *outPackageIndex) {
     TZrChar dependencyName[ZR_LIBRARY_MAX_PATH_LENGTH];
     TZrChar dependencyVersion[ZR_LIBRARY_MAX_PATH_LENGTH];
     const TZrChar *dependencyModulePath;
@@ -1533,7 +1534,29 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveZrmModuleEntry(
         return ZR_FALSE;
     }
 
+    if (outPackageIndex != ZR_NULL) *outPackageIndex = (TZrSize)(package - project->dependencyPackages);
     *outArchive = &package->zrmArchive;
     *outEntry = entry;
     return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_Project_ResolveZrmModuleEntry(const SZrLibrary_Project *project, const TZrChar *moduleName,
+        const SZrLibrary_ZrmArchive **outArchive, const SZrLibrary_ZrmEntryInfo **outEntry) {
+    return library_project_resolve_zrm_module_entry(project, moduleName, outArchive, outEntry, ZR_NULL);
+}
+
+/* Archive members take precedence over workspace names, including cached ones.
+ * External keys and host/native modules retain the normal provider lookup. */
+SZrString *library_project_resolve_zrm_import(SZrState *state, TZrSize index, SZrString *key) {
+    const SZrLibrary_Project *project = ZrLibrary_Project_GetFromGlobal(state->global);
+    if (project == ZR_NULL || index >= project->dependencyPackageCount) return ZR_NULL;
+    const SZrLibrary_ProjectDependencyPackage *package = &project->dependencyPackages[index];
+    const TZrChar *name = ZrCore_String_GetNativeString(key);
+    if (ZrLibrary_Zrm_FindModule(&package->zrmArchive, name) == ZR_NULL) return key;
+    TZrChar qualified[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (!project_resolver_dependency_package_key(package, name, qualified, sizeof(qualified))) {
+        ZrCore_GlobalState_SetModuleLoadDiagnostic(state->global, "cannot qualify assembly member '%s'", name);
+        return ZR_NULL;
+    }
+    return ZrCore_String_Create(state, qualified, strlen(qualified));
 }

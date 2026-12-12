@@ -24,6 +24,7 @@
 
 #include "project/project_aot_options.h"
 #include "project/project_exports.h"
+#include "project/project_zrm_import.h"
 #include "project/project_features.h"
 #include "assembly_policy.h"
 #include "project/project_manifest_v2.h"
@@ -2532,12 +2533,13 @@ static TZrBool library_project_load_zrm_module_entry(SZrState *state,
     const SZrLibrary_ZrmArchive *archive;
     const SZrLibrary_ZrmEntryInfo *entry;
     SZrLibrary_ProjectMemoryReader *reader;
+    TZrSize packageIndex;
     TZrByte *bytes = ZR_NULL;
     TZrSize byteCount = 0;
     TZrChar error[ZR_LIBRARY_ZRM_ERROR_BUFFER_LENGTH];
 
     if (state == ZR_NULL || state->global == ZR_NULL || project == ZR_NULL || moduleName == ZR_NULL || io == ZR_NULL ||
-        !ZrLibrary_Project_ResolveZrmModuleEntry(project, moduleName, &archive, &entry) ||
+        !library_project_resolve_zrm_module_entry(project, moduleName, &archive, &entry, &packageIndex) ||
         archive->providerPhase != ZR_LIBRARY_PROVIDER_PHASE_RUNTIME) {
         return ZR_FALSE;
     }
@@ -2570,6 +2572,8 @@ static TZrBool library_project_load_zrm_module_entry(SZrState *state,
                    library_project_memory_read_implementation,
                    library_project_memory_close_implementation,
                    reader);
+    io->importScope.resolve = library_project_resolve_zrm_import;
+    io->importScope.token = packageIndex;
     io->isBinary = ZR_TRUE;
     return ZR_TRUE;
 }
