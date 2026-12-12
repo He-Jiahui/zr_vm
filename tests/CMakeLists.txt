@@ -62,6 +62,10 @@ set(ZR_VM_PROJECTS_RUNNER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_projects_
 set(ZR_VM_PERFORMANCE_RUNNER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_performance_suite.cmake)
 find_program(ZR_VM_NODE_EXECUTABLE node)
 find_program(ZR_VM_BENCHMARK_PYTHON_EXECUTABLE NAMES python3 python)
+if(TARGET zr_vm_language_server_stdio AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME lsp_host_catalog_stdio COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lsp_host_catalog_stdio.py" $<TARGET_FILE:zr_vm_language_server_stdio>)
+endif()
 if(UNIX AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
     add_test(NAME distribution_unix_install COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_distribution_install.py")
