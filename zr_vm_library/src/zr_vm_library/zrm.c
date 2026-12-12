@@ -1,4 +1,5 @@
-#include "zr_vm_library/zrm.h"
+#include "zr_vm_library/zrm_hotpatch.h"
+#include "assembly_policy.h"
 
 #include "cJSON/cJSON.h"
 #ifndef MINIZ_NO_ZLIB_COMPATIBLE_NAMES
@@ -647,6 +648,7 @@ TZrBool ZrLibrary_Zrm_WriteArchive(const SZrLibrary_ZrmPackRequest *request,
         !zrm_add_manifest_string(assembly, "publicKeyToken", request->assembly.publicKeyToken) ||
         !zrm_add_manifest_string(assembly, "kind", request->assembly.kind != ZR_NULL ? request->assembly.kind : "library") ||
         !zrm_add_manifest_string(assembly, "providerPhase", providerPhase) ||
+        !cJSON_AddBoolToObject(assembly, "allowHotUpdate", request->assembly.allowHotUpdate == ZR_TRUE) ||
         !zrm_add_manifest_string(assembly,
                                  "publicContractHash",
                                  request->assembly.publicContractHash != ZR_NULL ? request->assembly.publicContractHash : "") ||
@@ -981,6 +983,10 @@ static TZrBool zrm_open_initialized_reader(
     }
 
     assembly = cJSON_GetObjectItemCaseSensitive(manifest, "assembly");
+    if (!library_read_assembly_hot_update(manifest, &archive->allowHotUpdate)) {
+        zrm_set_error(errorBuffer, errorBufferSize, "invalid assembly.allowHotUpdate declaration (expected one boolean)");
+        goto cleanup;
+    }
     if (!cJSON_IsObject(assembly) ||
         !zrm_json_optional_string(assembly, "providerPhase", &providerPhase) ||
         !zrm_copy_text(
@@ -1333,4 +1339,14 @@ void ZrLibrary_Zrm_FreeBytes(TZrByte *bytes) {
     if (bytes != ZR_NULL) {
         mz_free(bytes);
     }
+}
+
+EZrHotPatchCapabilityStatus ZrLibrary_Zrm_ValidateHotPatch(
+        const SZrLibrary_ZrmArchive *target, const SZrHotPatchValidationInput *input,
+        FZrHotPatchVerifySignature verifySignature, TZrPtr userData,
+        SZrValidatedHotPatch *validated, SZrHotPatchDiagnostic *diagnostic) {
+    /* Reject unopened/closed archives via the validator's invalid-input path. */
+    if (!target || !target->zipHandle) input = ZR_NULL;
+    return ZrCore_HotPatch_ValidateForAssembly(target && target->zipHandle ? target->allowHotUpdate : ZR_FALSE,
+            input, verifySignature, userData, validated, diagnostic);
 }
