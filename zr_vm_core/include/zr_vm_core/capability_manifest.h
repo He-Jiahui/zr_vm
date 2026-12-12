@@ -21,7 +21,8 @@ typedef enum EZrHotPatchCapabilityStatus {
     ZR_HOT_PATCH_IMPORT_FORBIDDEN,
     ZR_HOT_PATCH_PROFILE_MISMATCH,
     ZR_HOT_PATCH_LIMIT,
-    ZR_HOT_PATCH_CONTENT_CHANGED
+    ZR_HOT_PATCH_CONTENT_CHANGED,
+    ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED
 } EZrHotPatchCapabilityStatus;
 
 /** @brief 宿主提供的逐 token 授权声明；非零需求与清单总需求合并后必须属于宿主许可集合。
@@ -233,6 +234,16 @@ typedef struct SZrValidatedHotPatchZraf {
  * 调用签名回调和读取逐项需求前返回 ZR_HOT_PATCH_LIMIT，并填充 expected/actual。
  * 成功 token 捕获原始字节地址与长度；调用方须保持字节存储到 Apply 完成。 */
 ZR_CORE_API EZrHotPatchCapabilityStatus ZrCore_HotPatch_Validate(
+        const SZrHotPatchValidationInput *input,
+        FZrHotPatchVerifySignature verifySignature,
+        TZrPtr userData,
+        SZrValidatedHotPatch *validated,
+        SZrHotPatchDiagnostic *diagnostic);
+
+/** Assembly admission uses the loaded target's policy, never a candidate-supplied permission.
+ * An opted-in assembly follows exactly the same validation as a non-archive host. */
+ZR_CORE_API EZrHotPatchCapabilityStatus ZrCore_HotPatch_ValidateForAssembly(
+        TZrBool loadedAssemblyAllowsHotUpdate,
         const SZrHotPatchValidationInput *input,
         FZrHotPatchVerifySignature verifySignature,
         TZrPtr userData,

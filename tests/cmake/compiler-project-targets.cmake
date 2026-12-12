@@ -483,6 +483,14 @@
         target_link_libraries(zr_vm_zrm_container_test PRIVATE zr_vm_library_static zr_third_party_zr_miniz_static)
     endif ()
 
+    add_test(NAME zrm_container COMMAND $<TARGET_FILE:zr_vm_zrm_container_test>)
+    if (TARGET zr_vm_cli_executable)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        add_test(NAME zrm_project_hot_update
+                COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tests/cli/test_zrm_project_hot_update.py"
+                        $<TARGET_FILE:zr_vm_cli_executable>)
+    endif ()
+
     zr_vm_add_unity_test_target(
             zr_vm_native_binding_direct_call_test
             ${CMAKE_SOURCE_DIR}/tests/library/test_native_binding_direct_call.c

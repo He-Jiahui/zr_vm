@@ -19,6 +19,7 @@
  * @see ZrJit_Host_TryShutdown
  */
 #include "zr_vm_jit/backend.h"
+#include "scalar_provider.h"
 
 #include <algorithm>
 #include <cstring>
@@ -86,6 +87,7 @@ void destroy_backend(TZrPtr userData);
  * @see erase_collected_proofs
  */
 struct SZrJitPublicationProof {
+    std::shared_ptr<ZrJitScalarCode> native;
     TZrUInt64 codeIdentity; /**< 对应 core manager 记录的 identity。 */
     TZrUInt64 signatureHash; /**< Prepare 时核对的签名摘要。 */
     TZrUInt64 layoutHash; /**< publication 的布局摘要。 */
@@ -102,7 +104,7 @@ struct SZrJitPublicationProof {
  *
  * ## Fields
  * manager 借用 records.data()；proofs 与记录按 codeIdentity 关联。
- * state 控制公开入口是否可操作；当前 machineCodeAvailable 固定 false，
+ * state 控制公开入口是否可操作；machineCodeAvailable 描述同步标量入口能力，
  * fallbackAvailable 来自注册 options；backendIdentity 是进程内标量摘要。
  *
  * ## Constraints and lifecycle
@@ -123,7 +125,7 @@ struct HostImpl {
     std::vector<SZrJitPublicationProof> proofs; /**< 与未收集记录关联的 facade 证明。 */
     SZrHostJitCodeManager manager{}; /**< 只管理 records 中的 core 元数据与 lease 计数。 */
     EZrJitHostState state = ZR_JIT_HOST_STATE_UNINITIALIZED; /**< 锁保护的生命周期状态。 */
-    TZrBool machineCodeAvailable = ZR_FALSE; /**< 当前无 provider，保持 false。 */
+    TZrBool machineCodeAvailable = ZR_FALSE; /**< 是否可用本机 ORC 标量编译。 */
     TZrBool fallbackAvailable = ZR_FALSE; /**< 从注册配置复制的 ExecBC fallback 能力。 */
     TZrUInt64 backendIdentity = 0u; /**< 由目标/profile 派生的非零进程内身份值。 */
 };
@@ -675,14 +677,9 @@ EZrExecutionBackendStatus query_target(
                                 target->layoutHash);
         return ZR_EXECUTION_BACKEND_STATUS_CONTRACT_MISMATCH;
     }
-    if (!impl->machineCodeAvailable) {
-        fill_backend_diagnostic(diagnostic,
-                                ZR_EXECUTION_BACKEND_STATUS_BACKEND_UNAVAILABLE,
-                                1u, 0u);
-        return ZR_EXECUTION_BACKEND_STATUS_BACKEND_UNAVAILABLE;
-    }
-    fill_backend_diagnostic(diagnostic, ZR_EXECUTION_BACKEND_STATUS_OK);
-    return ZR_EXECUTION_BACKEND_STATUS_OK;
+    /* This asynchronous descriptor carries hashes only, not a function body. */
+    fill_backend_diagnostic(diagnostic, ZR_EXECUTION_BACKEND_STATUS_BACKEND_UNAVAILABLE, 1u, 0u);
+    return ZR_EXECUTION_BACKEND_STATUS_BACKEND_UNAVAILABLE;
 }
 
 /**
@@ -1312,7 +1309,7 @@ extern "C" TZrBool ZrJit_Host_Register(
         candidate->records.resize(capacity);
         candidate->proofs.reserve(capacity);
         candidate->backendIdentity = backend_identity(*options);
-        candidate->machineCodeAvailable = ZR_FALSE;
+        candidate->machineCodeAvailable = zr_jit_scalar_available(options->target.architecture) ? ZR_TRUE : ZR_FALSE;
         candidate->fallbackAvailable =
                 (options->flags & ZR_HOST_JIT_OPTION_FLAG_ALLOW_FALLBACK) != 0u
                 ? ZR_TRUE : ZR_FALSE;
@@ -1647,14 +1644,24 @@ extern "C" EZrJitHostStatus ZrJit_Host_LookupEntry(
         return diagnostic != ZR_NULL ? diagnostic->status
                                      : ZR_JIT_HOST_STATUS_NOT_REGISTERED;
     }
-    (void)impl;
+    SZrHostJitCodeView view{};
+    SZrHostJitDiagnostic cd{};
+    auto check = ZrCore_HostJit_Code_Resolve(&impl->manager, handle, &view, &cd);
+    if (check != ZR_HOST_JIT_STATUS_OK) return map_core_status(check, diagnostic, &cd);
+    if (view.state != ZR_HOST_JIT_CODE_PUBLISHED) return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_STALE_HANDLE);
+    for (const auto &proof : impl->proofs) {
+        if (proof.codeIdentity == view.codeIdentity && proof.native) {
+            *entryAddress = proof.native->entry;
+            return ZR_JIT_HOST_STATUS_OK;
+        }
+    }
     return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE,
                     1u, 0u);
 }
 
 /* 当前验证请求与注册目标后选择 fallback 或不可用，不产生代码记录或地址。 */
-extern "C" EZrJitHostStatus ZrJit_Host_Compile(
-        const SZrJitHostCompileRequest *request,
+static EZrJitHostStatus compile_function(
+        const SZrJitHostCompileRequest *request, const SZrFunction *function,
         SZrHostJitCodeHandle *outHandle,
         SZrJitHostDiagnostic *diagnostic) {
     clear_jit_diagnostic(diagnostic);
@@ -1708,19 +1715,42 @@ extern "C" EZrJitHostStatus ZrJit_Host_Compile(
                             registered.layoutHash, requested.layoutHash);
         }
     }
-    if (impl->machineCodeAvailable) {
-        /* The optional source deliberately has no LLVM ABI dependency yet;
-         * an ORC provider can replace this branch without changing callers. */
-        return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE);
+    ZrJitBinaryBody body{};
+    const bool supportedBody = function && request->operationMask == ZR_HOST_JIT_OPERATION_TYPED_SCALAR &&
+                               zr_jit_decode_binary(function, &body);
+    if (supportedBody && impl->machineCodeAvailable) {
+        try {
+            auto code = zr_jit_compile_binary(body);
+            if (code) {
+                auto status = prepare_locked(*impl, request->publication, request->stateMaps, outHandle, diagnostic);
+                if (status == ZR_JIT_HOST_STATUS_OK) impl->proofs.back().native = std::move(code);
+                return status;
+            }
+        } catch (const std::bad_alloc &) { return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_CAPACITY); }
     }
     /* 只有请求和注册两层都允许 fallback 时才返回可继续执行 ExecBC 的提示状态，
      * 否则保持显式 BACKEND_UNAVAILABLE。 */
     if ((request->flags & ZR_JIT_HOST_OPTION_REQUIRE_MACHINE_CODE) != 0u ||
         (request->flags & ZR_JIT_HOST_OPTION_ALLOW_FALLBACK) == 0u ||
         !impl->fallbackAvailable) {
-        return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE,
+        return fail_jit(diagnostic, function && impl->machineCodeAvailable && !supportedBody
+                                    ? ZR_JIT_HOST_STATUS_OPERATION_UNSUPPORTED : ZR_JIT_HOST_STATUS_BACKEND_UNAVAILABLE,
                         1u, 0u, 0u, 0u, request->sourceIndex);
     }
     return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_FALLBACK_EXECBC,
                     1u, 0u, 0u, 0u, request->sourceIndex);
+}
+
+extern "C" EZrJitHostStatus ZrJit_Host_Compile(const SZrJitHostCompileRequest *request,
+        SZrHostJitCodeHandle *handle, SZrJitHostDiagnostic *diagnostic) {
+    return compile_function(request, nullptr, handle, diagnostic);
+}
+
+extern "C" EZrJitHostStatus ZrJit_Host_CompileInt64(const SZrJitHostCompileRequest *request,
+        const SZrFunction *function, SZrHostJitCodeHandle *handle, SZrJitHostDiagnostic *diagnostic) {
+    if (!function) {
+        if (handle) *handle = {};
+        return fail_jit(diagnostic, ZR_JIT_HOST_STATUS_INVALID_ARGUMENT);
+    }
+    return compile_function(request, function, handle, diagnostic);
 }

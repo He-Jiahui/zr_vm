@@ -148,6 +148,17 @@ machine-local cache path. Artifact default-entry selection and actual provider l
 ### Artifact Entry And Provider Phase
 
 Syntax 10R M2.4 adds provider facts to the `.zrm` assembly record without expanding module identity. The optional
+`assembly.allowHotUpdate` is an optional JSON boolean in a project assembly declaration (for example,
+`"assembly": {"name": "game.scripts", "allowHotUpdate": true}`). The packer writes the effective boolean to
+`META-INF/zrm.json`. If absent in either a project or an older archive, the assembly is not hot-updatable.
+Strings, numbers and ambiguous duplicate declarations do not opt an assembly in.
+
+For an ExecIR update to a loaded `.zrm`, use `ZrLibrary_Zrm_ValidateHotPatch` (`zr_vm_library/zrm_hotpatch.h`)
+with the **loaded target archive**, not metadata from the incoming patch. Refusal returns
+`ZR_HOT_PATCH_ASSEMBLY_UPDATE_DISABLED` without producing a validated patch. An opt-in only permits the usual
+Core validation to run: the host still supplies the target identities and signature verifier, and still uses
+the normal publication path after validation. This setting neither selects a code backend nor enables machine-code patches.
+
 `assembly.providerPhase` is one of `runtime`, `test`, or `compileTool`; old `zr.zrm/v1` manifests without it load as
 `runtime`. `assembly.publicContractHash` is an optional artifact contract fact. Unknown, empty, null, or non-string
 phases reject the archive. The declared default `entry` must resolve to a module key. The writer rejects duplicate
