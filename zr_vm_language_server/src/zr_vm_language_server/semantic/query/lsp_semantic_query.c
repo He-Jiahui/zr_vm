@@ -2474,7 +2474,7 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
                 return ZR_FALSE;
             } else {
                 query->resolvedMember = importChainHit.resolvedMember;
-                /* A project-scoped host catalog is an authoritative read-only hover source.
+                /* A project-scoped host catalog is authoritative for read-only hover and signature help.
                  * The compiler cannot issue executable native identities for its entries. */
                 const ZrLibModuleDescriptor *catalogModule = characterCell && projectIndex
                     ? ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(importChainHit.moduleName)) : NULL;

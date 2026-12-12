@@ -736,8 +736,8 @@ static TZrBool signature_build_label_from_method(SZrState *state,
 }
 
 /* 普通函数调用把光标映射到当前实参，结果传给规范与外部 callable 投影。 */
-/* TODO: 光标越过最后一个完整实参时这里保留该索引，而构造器路径会前移一位；核查逗号后的签名高亮语义。 */
-static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFilePosition position) {
+static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFilePosition position,
+                                                const SZrFileVersionContentSnapshot *snapshot) {
     TZrInt32 activeIndex = 0;
 
     if (call == ZR_NULL || call->args == ZR_NULL || call->args->count == 0) {
@@ -757,6 +757,13 @@ static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFileP
 
         if (position.offset > argNode->location.end.offset) {
             activeIndex = (TZrInt32)index;
+            /* A comma trigger lands before the next argument's AST range. */
+            if (index + 1 < call->args->count && call->args->nodes[index + 1] != ZR_NULL &&
+                position.offset < call->args->nodes[index + 1]->location.start.offset &&
+                !snapshot->usesFallbackAst && ZrLanguageServer_Lsp_HasArgumentSeparator(
+                    snapshot->content, snapshot->contentLength, argNode->location.end.offset, position.offset)) {
+                return activeIndex + 1;
+            }
         }
     }
 
@@ -2999,6 +3006,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
     SZrFilePosition filePosition;
     SZrFileRange fileRange;
     SZrLspCallContext callContext;
+    TZrInt32 activeParameter = 0;
 
     if (state == ZR_NULL || context == ZR_NULL || uri == ZR_NULL || result == ZR_NULL) {
         return ZR_FALSE;
@@ -3019,11 +3027,15 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return ZR_TRUE;
     }
-    ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
-
     fileRange = ZrParser_FileRange_Create(filePosition, filePosition, uri);
     memset(&callContext, 0, sizeof(callContext));
     signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
+    if (callContext.kind == ZR_LSP_CALL_CONTEXT_FUNCTION_CALL && callContext.callNode != ZR_NULL &&
+        callContext.callNode->type == ZR_AST_FUNCTION_CALL) {
+        activeParameter = signature_active_parameter_index(&callContext.callNode->data.functionCall,
+                                                          filePosition, &snapshot);
+    }
+    ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
     if (callContext.kind == ZR_LSP_CALL_CONTEXT_NONE) {
         return ZR_FALSE;
     }
@@ -3038,9 +3050,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                            analyzer,
                            fileRange,
                            callContext.argumentNodes,
-                           signature_active_parameter_index(
-                                   &callContext.callNode->data.functionCall,
-                                   filePosition),
+                           activeParameter,
                            result) &&
                    *result != ZR_NULL;
         }
@@ -3056,9 +3066,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                                   uri,
                                   calleeRange,
                                   callContext.argumentNodes,
-                                  signature_active_parameter_index(
-                                          &callContext.callNode->data.functionCall,
-                                          filePosition),
+                                  activeParameter,
                                   result)
                         : ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_NOT_EXTERNAL;
         if (externalStatus == ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_RESOLVED) {
@@ -3077,8 +3085,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                 analyzer,
                 fileRange,
                 callContext.argumentNodes,
-                signature_active_parameter_index(
-                        &callContext.callNode->data.functionCall, filePosition),
+                activeParameter,
                 result)) {
         return *result != ZR_NULL;
     }
