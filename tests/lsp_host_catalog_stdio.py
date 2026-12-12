@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from urllib.parse import unquote, urlsplit
 
 
 def catalog(name, value_type="Integer"):
@@ -68,6 +69,9 @@ class SampleComponent:zircon.Component {
         zircon.math.live_probe(11 /* not, yet */ , 22);
         math.saved_probe(11, 22);
     }
+    fn direct() {
+        math.live_probe(11, 22);
+    }
     fn local(math: LocalMath) {
         math.saved_probe(11);
     }
@@ -104,8 +108,37 @@ class LocalMath {
                 "textDocument": document, "position": position,
             }, next(ids))
 
+        def definition(document, line, member, offset=1):
+            position = {"line": line, "character": text.splitlines()[line].index(member) + offset}
+            return send("textDocument/definition", {"textDocument": document, "position": position}, next(ids))
+
+        def declaration(uri):
+            return send("zr/nativeDeclarationDocument", {"uri": uri}, next(ids))
+
+        def check_definition(document, line, member, value_type):
+            (location,) = definition(document, line, member)
+            uri = location["uri"]
+            target = urlsplit(uri)
+            assert target.scheme == "zr-decompiled" and target.path == "/zircon.math.zr", uri
+            identity = json.loads(unquote(target.query))
+            project = document["uri"].rsplit("/src/", 1)[0] + "/project.zrp"
+            assert unquote(identity["project"]) == unquote(project), identity
+            assert identity["origin"].startswith("zr-host-catalog:/"), identity
+            content = declaration(uri)
+            assert content, location
+            start, end = location["range"]["start"], location["range"]["end"]
+            row = content.splitlines()[start["line"]]
+            assert start["line"] == end["line"] and row[start["character"]:end["character"]] == member, location
+            assert f"pub fn {member}(left: {value_type}, right: {value_type}): {value_type}" in row, row
+            return uri
+
         def check(name, document=doc, value_type="Integer"):
+            target = None
             for line, member in [(4, "live_probe"), (5, "saved_probe")]:
+                if name == member:
+                    target = check_definition(document, line, member, value_type)
+                else:
+                    assert not definition(document, line, member), member
                 start = text.splitlines()[line].index(member)
                 for method, offset in [("completion", 0), ("hover", 1)]:
                     response = send("textDocument/" + method, {
@@ -134,11 +167,18 @@ class LocalMath {
                     for parameter, key in zip(signature["parameters"], ("left", "right")):
                         assert parameter["label"] == f"{key}: {value_type}", parameter
                         assert f"{member} {key} parameter" in parameter["documentation"]["value"], parameter
-            shadowed = signature_at(document, 8, "11")
+            shadowed = signature_at(document, 11, "11")
             assert shadowed["signatures"][0]["label"] == "fn saved_probe(value: int): int", shadowed
 
+            local = definition(document, 11, "saved_probe")
+            assert len(local) == 1 and local[0]["uri"] == document["uri"], local
+            if name == "live_probe":
+                assert definition(document, 8, name) == definition(document, 4, name)
+            return target
+
+        versions = count(1)
+
         def partial_calls():
-            versions = count(1)
 
             def query(position):
                 return send("textDocument/signatureHelp", {"textDocument": doc, "position": position}, next(ids))
@@ -212,7 +252,23 @@ class LocalMath {
             send("initialize", {"rootUri": root.as_uri(), "capabilities": {}}, next(ids))
             send("initialized", {})
             partial_calls()
-            check("live_probe")
+            live_uri = check("live_probe")
+            assert declaration(live_uri.split("?")[0]) is None
+            assert declaration(live_uri.replace("zr-host-catalog", "zr-host-catalog-invalid")) is None
+            for offset in (0, len("live_probe")):
+                (edge,) = definition(doc, 4, "live_probe", offset)
+                assert edge["uri"] == live_uri, edge
+            assert not send("textDocument/prepareRename", {
+                "textDocument": doc, "position": {"line": 4, "character": text.splitlines()[4].index("live_probe") + 1}
+            }, next(ids))
+            # Do not reuse the old declaration at the same coordinates when the
+            # prior import was removed and an incomplete call retained the old AST.
+            edited = text.replace('import("zircon")', 'import("otherx")').replace('22);', '')
+            send("textDocument/didChange", {"textDocument": dict(doc, version=next(versions)),
+                                            "contentChanges": [{"text": edited}]})
+            assert not definition(doc, 4, "live_probe"), "old import leaked into edited buffer"
+            send("textDocument/didChange", {"textDocument": dict(doc, version=next(versions)),
+                                            "contentChanges": [{"text": text}]})
             # Another ZE project in the workspace has its own publication boundary.
             other = root / "other"
             (other / "src").mkdir(parents=True)
@@ -225,23 +281,30 @@ class LocalMath {
             other_saved.parent.mkdir(parents=True)
             other_saved.write_bytes(catalog("live_probe"))
             send("textDocument/didOpen", {"textDocument": dict(other_doc, text=text, languageId="zr", version=1)})
-            check("live_probe", other_doc)
+            other_uri = check("live_probe", other_doc)
+            assert other_uri != live_uri
             other_saved.write_bytes(catalog("saved_probe"))
             endpoint = directory / "endpoint"
             live_address = endpoint.read_bytes()
             endpoint.unlink()
             changed(endpoint, 3)
-            check("saved_probe")
+            saved_uri = check("saved_probe")
+            print("host definition: live root and saved direct import select the declared function name")
+            assert declaration(live_uri) is None
+            assert declaration(other_uri)
             check("live_probe", other_doc)
             changed(other_saved, 2)
             check("saved_probe", other_doc)
             saved = directory / "interfaces.json"
             saved.write_bytes(catalog("saved_probe", "Float"))
             changed(saved, 2)
-            check("saved_probe", value_type="Float")
+            float_uri = check("saved_probe", value_type="Float")
+            assert float_uri != saved_uri and declaration(saved_uri) is None
             saved.write_text('{"schema_version":1,"modules":[]}')
             changed(saved, 2)
             check(None)
+            assert declaration(float_uri) is None
+            print("host definition: stale, disabled and unscoped documents rejected; nested projects isolated")
             saved.write_bytes(catalog("saved_probe"))
             changed(saved, 2)
             check("saved_probe")

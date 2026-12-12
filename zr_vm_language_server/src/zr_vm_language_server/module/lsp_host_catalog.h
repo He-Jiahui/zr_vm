@@ -2,6 +2,8 @@
 #define ZR_LSP_HOST_CATALOG_H
 #include "zr_vm_library/native_binding.h"
 typedef struct ZrLspHostCatalog ZrLspHostCatalog;
+#define ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX "zr-host-catalog:/"
+const char *ZrLspHostCatalog_Origin(const ZrLspHostCatalog *catalog);
 ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *projectRoot);
 void ZrLspHostCatalog_Refresh(ZrLspHostCatalog **slot, const char *root, const char *changedRoot);
 void ZrLspHostCatalog_Free(ZrLspHostCatalog *catalog);
