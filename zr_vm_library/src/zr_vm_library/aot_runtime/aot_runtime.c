@@ -1737,6 +1737,16 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
         return ZR_NULL;
     }
 
+    /* Two modules can have __entry functions with identical line ranges and
+     * instruction counts. Prefer the actual owner over a structural match. */
+    for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
+        SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+        if (record->functionTable == ZR_NULL) continue;
+        for (TZrUInt32 index = 0; index < record->functionCount; ++index) {
+            if (record->functionTable[index] == function) return record;
+        }
+    }
+
     for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
         SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
         if (aot_runtime_find_function_index_in_record(record, function) != UINT32_MAX) {
