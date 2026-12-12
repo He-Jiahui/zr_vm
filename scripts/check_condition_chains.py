@@ -14,6 +14,7 @@ from typing import Iterator
 
 
 LIMIT = 16
+STDIN = Path("-")
 TOKEN = re.compile(
     r"(?P<skip>\s+|//[^\n]*|/\*.*?(?:\*/|\Z))"
     r'|"(?:\\.|[^"\\])*"'
@@ -153,27 +154,72 @@ def source_files(path: Path) -> Iterator[Path]:
         raise ValueError(f"{path}: no .zr files found")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="+", type=Path, help=".zr files or directories (recursive)")
-    args = parser.parse_args()
-    total = 0
+def collect_files(paths: list[Path], *, generated: bool = False) -> dict[Path, Path]:
+    # Keep the supplied spelling for diagnostics, even when roots overlap.
+    files = {}
+    for path in paths:
+        if generated and path == STDIN:
+            if STDIN in files:
+                raise ValueError("--generated - can only be used once")
+            files[STDIN] = STDIN
+        else:
+            for file in source_files(path):
+                files[file.resolve()] = file
+    return files
+
+
+def read_source(path: Path, generated: bool) -> str:
     try:
-        files = sorted({file for path in args.paths for file in source_files(path)})
-        for path in files:
-            try:
-                source = path.read_text(encoding="utf-8-sig")
-            except UnicodeDecodeError as error:
-                raise ValueError(f"{path}: {error}") from error
-            for issue in check(source):
-                print(f"{path}:{issue.line}:{issue.column}: t962u: conditional chain has "
+        if path == STDIN:
+            source = sys.stdin.buffer.read().decode("utf-8-sig")
+            source = source.replace("\r\n", "\n").replace("\r", "\n")
+        else:
+            source = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+    if generated and not source.strip():
+        raise ValueError(f"{path}: empty generated ZR source")
+    return source
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Run after generation. Exit: 0 clean, 1 findings, 2 input error.",
+    )
+    parser.add_argument("paths", nargs="*", type=Path, help=".zr files or directories (recursive)")
+    parser.add_argument("--generated", action="append", default=[], type=Path, metavar="PATH",
+                        help="generated .zr file or directory, or - for one ZR source on stdin (repeatable)")
+    args = parser.parse_intermixed_args()
+    if not args.paths and not args.generated:
+        parser.error("supply a source path or --generated PATH")
+    total = 0
+    generated_total = 0
+    try:
+        files = collect_files(args.paths)
+        generated = collect_files(args.generated, generated=True)
+        files.update(generated)
+        for key, path in sorted(files.items(), key=lambda item: item[1]):
+            is_generated = key in generated
+            issues = check(read_source(path, is_generated))
+            total += len(issues)
+            if is_generated:
+                generated_total += len(issues)
+            label = "<stdin>" if path == STDIN else str(path)
+            kind = "generated " if is_generated else ""
+            advice = "Split the checks in the generator" if is_generated else "Split into short checks"
+            for issue in issues:
+                print(f"{label}:{issue.line}:{issue.column}: t962u: {kind}conditional chain has "
                       f"{issue.count} operators (||, &&, ?:); maximum {LIMIT}. "
-                      "Split into short checks preserving short-circuit order.")
-                total += 1
+                      f"{advice} preserving short-circuit order.")
     except (OSError, ValueError) as error:
         print(f"{parser.prog}: {error}", file=sys.stderr)
         return 2
-    print(f"Checked {len(files)} .zr file(s); {total} overlong chain(s).")
+    if generated:
+        print(f"Generated: {len(generated)} source(s), {generated_total} finding(s); "
+              f"other: {len(files) - len(generated)} source(s), {total - generated_total} finding(s).")
+    unit = "source(s)" if STDIN in generated else "file(s)"
+    print(f"Checked {len(files)} .zr {unit}; {total} overlong chain(s).")
     return int(total != 0)
 
 

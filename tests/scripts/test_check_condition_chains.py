@@ -71,9 +71,66 @@ class ChainTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def run_checker(self, *paths):
+    def run_checker(self, *paths, stdin=""):
         return subprocess.run([sys.executable, SCRIPTS / "check_condition_chains.py", *paths],
-                              capture_output=True, text=True)
+                              input=stdin, capture_output=True, text=True)
+
+    def test_generated_guards_and_handwritten_code_share_one_limit(self):
+        def guard(start, stop):
+            comparisons = " &&\n    ".join(f"size({i}) == {i}" for i in range(start, stop))
+            return f"if (!({comparisons})) {{\n    return -1;\n}}\n"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            handwritten = root / "src" / "main.zr"
+            handwritten.parent.mkdir()
+            handwritten.write_text(f"return {chain(16)};", encoding="utf-8")
+            output = root / "build" / "data files"
+            output.mkdir(parents=True)
+            generated = output / "contracts.zr"
+            generated.write_text(guard(0, 17) + guard(17, 36), encoding="utf-8")
+            result = self.run_checker(handwritten.parent, "--generated", root / "build")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Generated: 1 source(s), 1 finding(s); other: 1 source(s), 0 finding(s).", result.stdout)
+            # The first guard spans 19 lines. Operator 17 ends the next guard's 17th row.
+            self.assertIn(f"{generated}:36:20:", result.stdout)
+            self.assertIn("generated conditional chain has 18 operators", result.stdout)
+
+            # Generated output is also under the positional root. Count it once.
+            handwritten.write_text(f"return {chain(17)};", encoding="utf-8")
+            result = self.run_checker(root, "--generated", root / "build", "--generated", generated)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"{handwritten}:1:", result.stdout)
+            self.assertIn("Generated: 1 source(s), 1 finding(s); other: 1 source(s), 1 finding(s).", result.stdout)
+            self.assertIn("Checked 2 .zr file(s); 2 overlong chain(s).", result.stdout)
+
+            # Regeneration replaces the long guard with two short ones.
+            generated.write_text(guard(0, 17) + guard(17, 27) + guard(27, 36), encoding="utf-8")
+            result = self.run_checker("--generated", output)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("Generated: 1 source(s), 0 finding(s)", result.stdout)
+
+    def test_generated_stream_receives_the_same_diagnostics(self):
+        source = f"return ({chain(15)}) ? ready : fallback"
+        self.assertEqual(self.run_checker("--generated", "-", stdin=source + ";").returncode, 0)
+        result = self.run_checker("--generated", "-", stdin=source + "\n  && active;")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("<stdin>:2:3: t962u: generated conditional chain has 17", result.stdout)
+        self.assertIn("in the generator", result.stdout)
+
+    def test_missing_generated_output_cannot_be_masked_by_clean_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ok.zr").write_text("return true;", encoding="utf-8")
+            output = root / "build"
+            output.mkdir()
+            for path in (output, output / "absent.zr", "-"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.run_checker(root, "--generated", path).returncode, 2)
+            (output / "empty.zr").write_text("  \n", encoding="utf-8")
+            self.assertEqual(self.run_checker(root, "--generated", output).returncode, 2)
+        self.assertEqual(self.run_checker("--generated", "-", "--generated", "-").returncode, 2)
+        self.assertEqual(self.run_checker().returncode, 2)
 
     def test_recursive_read_only_scan_and_exit_codes(self):
         with tempfile.TemporaryDirectory() as directory:
