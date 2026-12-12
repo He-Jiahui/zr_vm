@@ -12,6 +12,8 @@ Run `zr hello.zr` to start a script or `zr new demo` to create a project. The [T
 
 See the [language specification](docs/zr_language_specification.md), [support matrix](docs/wiki/06-reference/status-matrix.md) and [contributor build instructions](docs/wiki/04-tools/build-validation.md).
 
+For optional checks on handwritten and generated ZR, see [condition chains](CONTRIBUTING.md#checking-zr-condition-chains) and [statement granularity](CONTRIBUTING.md#reviewing-statement-granularity).
+
 ## 目录
 
 | 路径 | 内容 |

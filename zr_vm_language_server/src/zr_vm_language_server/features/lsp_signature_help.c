@@ -2999,6 +2999,38 @@ static TZrBool signature_resolve_construct_help(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A last-good tree can describe a complete local call before the edit, but
+ * only if the byte delta is from that very tree. A second broken edit loses
+ * that guarantee. Never resolve changed or incomplete calls from old text. */
+static void signature_find_unchanged_local_call(SZrSemanticAnalyzer *analyzer,
+                                                 const SZrFileVersion *version,
+                                                 SZrFileRange cursor,
+                                                 SZrLspCallContext *result) {
+    if (!version->previousContentHasCurrentAst || !version->hasIncrementalInfo ||
+        !analyzer || !analyzer->ast || analyzer->ast != version->ast) {
+        return;
+    }
+    const TZrSize prefix = version->lastChangeInfo.newRange.start.offset;
+    if (cursor.start.offset >= prefix) {
+        return;
+    }
+    SZrLspCallContext previous = {0};
+    signature_find_call_context_in_node(analyzer->ast, cursor, &previous);
+    if (!previous.callNode || previous.callNode->location.end.offset <= cursor.start.offset ||
+        previous.callNode->location.end.offset > prefix ||
+        !signature_context_has_local_canonical_call(analyzer, &previous)) {
+        return;
+    }
+    const SZrAstNode *callee = signature_context_call_callee(&previous);
+    const SZrSemanticReferenceFact *declaration = callee ? ZrParser_SemanticQuery_DefinitionOf(
+            analyzer->semanticContext, callee->location, ZR_NULL) : ZR_NULL;
+    if (declaration && declaration->node && declaration->node->location.end.offset &&
+        declaration->node->location.end.offset <= prefix &&
+        ZrLanguageServer_Lsp_StringsEqual(declaration->node->location.source, cursor.source)) {
+        *result = previous;
+    }
+}
+
 /* Complete only the current prefix for a read-only query. Never publish a
  * synthetic tree, or apply the previous version's offsets to the new text. */
 static SZrAstNode *signature_parse_open_call(SZrState *state, SZrString *uri,
@@ -3090,7 +3122,14 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
     }
     fileRange = ZrParser_FileRange_Create(filePosition, filePosition, uri);
     memset(&callContext, 0, sizeof(callContext));
-    if (snapshot.usesFallbackAst || !analyzer || !analyzer->ast || fileVersion->parserDiagnostics.length) {
+    /* A parse error elsewhere need not invalidate this call. */
+    if (snapshot.usesFallbackAst) {
+        signature_find_unchanged_local_call(analyzer, fileVersion, fileRange, &callContext);
+    } else if (analyzer && analyzer->ast) {
+        signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
+    }
+    if (callContext.kind == ZR_LSP_CALL_CONTEXT_NONE &&
+        (snapshot.usesFallbackAst || !analyzer || !analyzer->ast || fileVersion->parserDiagnostics.length)) {
         SZrAstNode *ast = signature_parse_open_call(state, uri, snapshot.content, filePosition.offset);
         if (ast) {
             signature_find_call_context_in_node(ast, fileRange, &callContext);
@@ -3106,7 +3145,6 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return *result != ZR_NULL;
     }
-    signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
     if (callContext.kind == ZR_LSP_CALL_CONTEXT_FUNCTION_CALL && callContext.callNode != ZR_NULL &&
         callContext.callNode->type == ZR_AST_FUNCTION_CALL) {
         activeParameter = signature_active_parameter_index(&callContext.callNode->data.functionCall,
