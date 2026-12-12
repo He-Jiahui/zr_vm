@@ -70,8 +70,48 @@ void free_generic_declaration(SZrState *state, SZrGenericDeclaration *generic) {
     ZrCore_Memory_RawFreeWithType(state->global, generic, sizeof(SZrGenericDeclaration), ZR_MEMORY_NATIVE_TYPE_ARRAY);
 }
 
-// 按节点种类释放其拥有的子树；数组容器的 Free 本身不会释放元素。
+static void release_ast_node(SZrState *state, SZrAstNode *node) {
+    ZrParser_Ownership_Release(node->ownership);
+    ZrCore_Memory_RawFreeWithType(state->global, node, sizeof(SZrAstNode), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+}
 
+/* A flat operator sequence can build a much deeper tree than the parser's
+ * nesting limit. During destruction, reuse each consumed left edge as a
+ * parent link. Clearing the right edge marks the final visit, so both children
+ * are released before their parent without allocating a cleanup stack. */
+static void free_infix_tree(SZrState *state, SZrAstNode *node) {
+    SZrAstNode *parent = ZR_NULL;
+    for (;;) {
+        while (node != ZR_NULL && (node->type == ZR_AST_LOGICAL_EXPRESSION ||
+                                  node->type == ZR_AST_BINARY_EXPRESSION)) {
+            SZrAstNode **left = node->type == ZR_AST_LOGICAL_EXPRESSION
+                    ? &node->data.logicalExpression.left : &node->data.binaryExpression.left;
+            SZrAstNode *child = *left;
+            *left = parent;
+            parent = node;
+            node = child;
+        }
+        ZrParser_Ast_Free(state, node);
+        while (parent != ZR_NULL) {
+            SZrAstNode **right = parent->type == ZR_AST_LOGICAL_EXPRESSION
+                    ? &parent->data.logicalExpression.right : &parent->data.binaryExpression.right;
+            if (*right != ZR_NULL) {
+                node = *right;
+                *right = ZR_NULL;
+                break;
+            }
+            SZrAstNode *done = parent;
+            parent = done->type == ZR_AST_LOGICAL_EXPRESSION
+                    ? done->data.logicalExpression.left : done->data.binaryExpression.left;
+            release_ast_node(state, done);
+        }
+        if (parent == ZR_NULL) {
+            return;
+        }
+    }
+}
+
+// 按节点种类释放其拥有的子树；数组容器的 Free 本身不会释放元素。
 void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
     if (node == ZR_NULL) {
         return;
@@ -378,30 +418,14 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
             }
             break;
         }
-        case ZR_AST_BINARY_EXPRESSION: {
-            SZrBinaryExpression *expr = &node->data.binaryExpression;
-            if (expr->left != ZR_NULL) {
-                ZrParser_Ast_Free(state, expr->left);
-            }
-            if (expr->right != ZR_NULL) {
-                ZrParser_Ast_Free(state, expr->right);
-            }
-            break;
-        }
+        case ZR_AST_BINARY_EXPRESSION:
+        case ZR_AST_LOGICAL_EXPRESSION:
+            free_infix_tree(state, node);
+            return;
         case ZR_AST_UNARY_EXPRESSION: {
             SZrUnaryExpression *expr = &node->data.unaryExpression;
             if (expr->argument != ZR_NULL) {
                 ZrParser_Ast_Free(state, expr->argument);
-            }
-            break;
-        }
-        case ZR_AST_LOGICAL_EXPRESSION: {
-            SZrLogicalExpression *expr = &node->data.logicalExpression;
-            if (expr->left != ZR_NULL) {
-                ZrParser_Ast_Free(state, expr->left);
-            }
-            if (expr->right != ZR_NULL) {
-                ZrParser_Ast_Free(state, expr->right);
             }
             break;
         }
@@ -888,9 +912,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
             break;
     }
 
-    ZrParser_Ownership_Release(node->ownership);
-    // 释放节点本身
-    ZrCore_Memory_RawFreeWithType(state->global, node, sizeof(SZrAstNode), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    release_ast_node(state, node);
 }
 
 // 解析结构体字段
