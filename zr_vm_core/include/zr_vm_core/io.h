@@ -6,6 +6,7 @@
 #define ZR_VM_CORE_IO_H
 
 #include "zr_vm_core/conf.h"
+#include "zr_vm_core/import_scope.h"
 #include "zr_vm_core/metadata_token.h"
 #include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/value.h"
@@ -57,6 +58,7 @@ struct ZR_STRUCT_ALIGN SZrIo {
     /* Private decoder state; initialized by Io_Init and scoped to ReadSourceNew. */
     TZrBool boundedBinaryInput;
     TZrUInt32 decodeDepth;
+    SZrImportScope importScope;
 };
 
 typedef struct SZrIo SZrIo;

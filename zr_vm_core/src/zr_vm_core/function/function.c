@@ -294,6 +294,8 @@ SZrFunction *ZrCore_Function_New(struct SZrState *state) {
     function->localVariableLength = 0;
     function->lineInSourceStart = 0;
     function->lineInSourceEnd = 0;
+    function->importScope.resolve = ZR_NULL;
+    function->importScope.token = 0;
     function->sourceCodeList = ZR_NULL;
     function->sourceHash = ZR_NULL;
     function->exportedVariables = ZR_NULL;

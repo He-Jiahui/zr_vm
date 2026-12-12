@@ -25,6 +25,10 @@
 #include "zr_vm_common/zr_string_conf.h"
 #include "xxHash/xxhash.h"
 
+/* Link using the name recorded by the consumer, after its loader selected the provider. */
+TZrBool zr_module_link_imported_name(SZrState *state, SZrFunction *consumer,
+        SZrObjectModule *module, SZrString *importName, SZrCallBindingDiagnostic *diagnostic);
+
 /* 与编译产物成员访问标记同宽，供原型可见性恢复。 */
 typedef TZrUInt8 EZrAccessModifier;
 

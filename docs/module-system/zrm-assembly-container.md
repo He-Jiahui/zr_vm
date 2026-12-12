@@ -245,3 +245,9 @@ This is intentionally project-assembly scoped. `.zro` execution without an emitt
 - The container manifest is JSON inside ZIP and not yet signed or authenticated. Assembly identity and hashes are validation metadata, not a security boundary.
 - The reader currently accepts repeated `logicalName` values in a hand-built manifest. In a CompileTool archive, duplicate executable rows can satisfy the count check while `Find*` resolves only the first row. The writer's duplicate-rejection test does not cover this reader path; see the `BUG:` review note in `zrm_parse_entry_array`.
 - `ReadEntry()` currently treats a failed miniz heap extraction as success when miniz clears the size output to zero. Resource callers use its boolean result, so an extraction failure can be reported as empty content. See the `BUG:` review note at the extraction check; no regression test has yet been added under this comment-only task.
+
+## Keeping modules called by a host
+
+With `--compile project.zrp --emit-zrm`, the CLI starts from the project entry **and the workspace targets in `package.exports`**. Each target brings its ordinary import dependencies; several public keys may point to the same module. For example, `"package": {"name": "@tools", "exports": {".": "main", "./console": "hooks.console"}}` retains `modules/hooks/console.zro` even if no project script imports it. Specify the module containing a public function the host calls by name. This is a module keep-list, not a list of individual function names.
+
+A source file outside those import closures is not packaged. A literal import still retains its target when its result is unused: importing can run module initialization. An opaque host string does not create a root by itself. Plain compilation without `--emit-zrm` still starts from the entry only.
