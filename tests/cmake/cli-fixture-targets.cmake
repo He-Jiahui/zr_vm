@@ -127,9 +127,19 @@ if (TARGET zr_vm_cli_executable AND
             ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/runtime.c
     )
     add_test(NAME cli_zrm_package_export_roots COMMAND zr_vm_cli_zrm_fixture_test --package-export-roots)
+    # 导入收集在小栈线程上遍历深 AST，防止按深度消耗原生栈的实现回归。
+    zr_vm_add_unity_test_target(
+            zr_vm_cli_import_collector_depth_test
+            ${CMAKE_SOURCE_DIR}/tests/cli/test_cli_import_collector_depth.c
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/project/project.c
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/startup_probe.c
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/runtime.c
+    )
+    add_test(NAME cli_import_collector_depth COMMAND zr_vm_cli_import_collector_depth_test)
     include("${CMAKE_SOURCE_DIR}/zr_vm_cli/compiler_sources.cmake")
     foreach(compiler_fixture IN ITEMS zr_vm_cli_project_incremental_test zr_vm_cli_aot_writer_options_test
-            zr_vm_cli_aot_compacted_metadata_sidecar_test zr_vm_cli_import_basic_fixture_test zr_vm_cli_zrm_fixture_test)
+            zr_vm_cli_aot_compacted_metadata_sidecar_test zr_vm_cli_import_basic_fixture_test zr_vm_cli_zrm_fixture_test
+            zr_vm_cli_import_collector_depth_test)
         zr_vm_target_add_cli_compiler(${compiler_fixture})
     endforeach()
     target_include_directories(zr_vm_cli_import_basic_fixture_test PRIVATE
@@ -147,8 +157,24 @@ if (TARGET zr_vm_cli_executable AND
             ${CMAKE_SOURCE_DIR}/zr_vm_lib_network/include
             ${CMAKE_SOURCE_DIR}/zr_vm_lib_debug/include
     )
+    target_include_directories(zr_vm_cli_import_collector_depth_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/tests/harness
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/src
+            ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_math/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_system/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_container/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_ffi/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_network/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_debug/include
+    )
     foreach(t IN ITEMS zr_vm_cli_project_incremental_test zr_vm_cli_aot_writer_options_test
-            zr_vm_cli_aot_compacted_metadata_sidecar_test zr_vm_cli_import_basic_fixture_test zr_vm_cli_zrm_fixture_test)
+            zr_vm_cli_aot_compacted_metadata_sidecar_test zr_vm_cli_import_basic_fixture_test zr_vm_cli_zrm_fixture_test
+            zr_vm_cli_import_collector_depth_test)
         if(TARGET ${t})
             if(BUILD_STATIC_LIB)
                 zr_cache_target(${t} static)
@@ -269,9 +295,22 @@ if (TARGET zr_vm_cli_executable AND
                 zr_vm_lib_ffi_shared
                 zr_vm_lib_network_shared
         )
+        target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE
+                zr_vm_parser_shared
+                zr_vm_core_shared
+                zr_vm_library_shared
+                zr_vm_lib_math_shared
+                zr_vm_lib_system_shared
+                zr_vm_lib_container_shared
+                zr_vm_lib_iteration_shared
+                zr_vm_lib_ffi_shared
+                zr_vm_lib_network_shared
+        )
         if (TARGET zr_vm_debug_shared)
             target_link_libraries(zr_vm_cli_import_basic_fixture_test PRIVATE zr_vm_debug_shared)
+            target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE zr_vm_debug_shared)
             target_compile_definitions(zr_vm_cli_import_basic_fixture_test PRIVATE ZR_VM_CLI_HAS_DEBUG_AGENT=1)
+            target_compile_definitions(zr_vm_cli_import_collector_depth_test PRIVATE ZR_VM_CLI_HAS_DEBUG_AGENT=1)
         endif ()
     else ()
         target_link_libraries(zr_vm_cli_project_incremental_test PRIVATE
@@ -329,9 +368,22 @@ if (TARGET zr_vm_cli_executable AND
                 zr_vm_lib_ffi_static
                 zr_vm_lib_network_static
         )
+        target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE
+                zr_vm_parser_static
+                zr_vm_core_static
+                zr_vm_library_static
+                zr_vm_lib_math_static
+                zr_vm_lib_system_static
+                zr_vm_lib_container_static
+                zr_vm_lib_iteration_static
+                zr_vm_lib_ffi_static
+                zr_vm_lib_network_static
+        )
         if (TARGET zr_vm_debug_static)
             target_link_libraries(zr_vm_cli_import_basic_fixture_test PRIVATE zr_vm_debug_static)
+            target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE zr_vm_debug_static)
             target_compile_definitions(zr_vm_cli_import_basic_fixture_test PRIVATE ZR_VM_CLI_HAS_DEBUG_AGENT=1)
+            target_compile_definitions(zr_vm_cli_import_collector_depth_test PRIVATE ZR_VM_CLI_HAS_DEBUG_AGENT=1)
         endif ()
     endif ()
     if (TARGET zr_vm_lib_thread_shared)
@@ -339,22 +391,26 @@ if (TARGET zr_vm_cli_executable AND
         target_link_libraries(zr_vm_cli_aot_writer_options_test PRIVATE zr_vm_lib_thread_shared)
         target_link_libraries(zr_vm_cli_aot_compacted_metadata_sidecar_test PRIVATE zr_vm_lib_thread_shared)
         target_link_libraries(zr_vm_cli_import_basic_fixture_test PRIVATE zr_vm_lib_thread_shared)
+        target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE zr_vm_lib_thread_shared)
         target_link_libraries(zr_vm_cli_zrm_fixture_test PRIVATE zr_vm_lib_thread_shared)
         target_compile_definitions(zr_vm_cli_project_incremental_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_aot_writer_options_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_aot_compacted_metadata_sidecar_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_import_basic_fixture_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
+        target_compile_definitions(zr_vm_cli_import_collector_depth_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_zrm_fixture_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
     elseif (TARGET zr_vm_lib_thread_static)
         target_link_libraries(zr_vm_cli_project_incremental_test PRIVATE zr_vm_lib_thread_static)
         target_link_libraries(zr_vm_cli_aot_writer_options_test PRIVATE zr_vm_lib_thread_static)
         target_link_libraries(zr_vm_cli_aot_compacted_metadata_sidecar_test PRIVATE zr_vm_lib_thread_static)
         target_link_libraries(zr_vm_cli_import_basic_fixture_test PRIVATE zr_vm_lib_thread_static)
+        target_link_libraries(zr_vm_cli_import_collector_depth_test PRIVATE zr_vm_lib_thread_static)
         target_link_libraries(zr_vm_cli_zrm_fixture_test PRIVATE zr_vm_lib_thread_static)
         target_compile_definitions(zr_vm_cli_project_incremental_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_aot_writer_options_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_aot_compacted_metadata_sidecar_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_import_basic_fixture_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
+        target_compile_definitions(zr_vm_cli_import_collector_depth_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
         target_compile_definitions(zr_vm_cli_zrm_fixture_test PRIVATE ZR_VM_HAS_THREAD_MODULE=1)
     endif ()
 endif ()

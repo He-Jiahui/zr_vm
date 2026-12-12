@@ -436,175 +436,199 @@ static TZrBool zr_cli_load_binary_function(SZrState *state, const TZrChar *path,
     return *outFunction != ZR_NULL;
 }
 
-static TZrBool zr_cli_collect_imports_from_ast(SZrAstNode *node, SZrCliStringList *imports);
+/* 字面量 import 收集使用堆上的显式工作栈：左结合的长 ||/&& 链与 else-if 链只增加栈项，
+ * 不再按 AST 深度消耗原生栈（原递归每层约 4 KiB，Windows 2 MiB 线程约 500 层即溢出）。
+ * 整次遍历共用一个模块名规范化缓冲区；StringList 会复制每个名字，复用缓冲区是安全的。 */
+typedef struct SZrCliImportScan {
+    SZrAstNode **stack;
+    TZrSize count;
+    TZrSize capacity;
+    SZrCliStringList *imports;
+    TZrChar normalizedModule[ZR_LIBRARY_MAX_PATH_LENGTH];
+} SZrCliImportScan;
 
-static TZrBool zr_cli_collect_imports_from_array(SZrAstNodeArray *nodes, SZrCliStringList *imports) {
-    if (nodes == ZR_NULL || nodes->nodes == ZR_NULL) {
+static TZrBool zr_cli_import_scan_push(SZrCliImportScan *scan, SZrAstNode *node) {
+    SZrAstNode **newStack;
+    TZrSize newCapacity;
+
+    if (node == ZR_NULL) {
         return ZR_TRUE;
     }
-
-    for (TZrSize index = 0; index < nodes->count; index++) {
-        if (!zr_cli_collect_imports_from_ast(nodes->nodes[index], imports)) {
+    if (scan->count == scan->capacity) {
+        if (scan->capacity > ZR_MAX_SIZE / 2 / sizeof(*newStack)) {
             return ZR_FALSE;
         }
+        newCapacity = scan->capacity == 0 ? 64 : scan->capacity * 2;
+        newStack = (SZrAstNode **) realloc(scan->stack, newCapacity * sizeof(*newStack));
+        if (newStack == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        scan->stack = newStack;
+        scan->capacity = newCapacity;
     }
-
+    scan->stack[scan->count++] = node;
     return ZR_TRUE;
 }
 
-/* 在 canonicalize 之后收集字面量 import，用于计算增量依赖闭包。动态 import
- * 没有静态模块键，不能据此判断其依赖已被扫描。 */
-static TZrBool zr_cli_collect_imports_from_ast(SZrAstNode *node, SZrCliStringList *imports) {
-    TZrChar normalizedModule[ZR_LIBRARY_MAX_PATH_LENGTH];
-
-    if (node == ZR_NULL || imports == ZR_NULL) {
+/* 逆序入栈，出栈时仍按源码顺序先序访问，保持 import 列表顺序与原递归实现一致。 */
+static TZrBool zr_cli_import_scan_push_array(SZrCliImportScan *scan, SZrAstNodeArray *nodes) {
+    if (nodes == ZR_NULL || nodes->nodes == ZR_NULL) {
         return ZR_TRUE;
     }
+    for (TZrSize index = nodes->count; index > 0; index--) {
+        if (!zr_cli_import_scan_push(scan, nodes->nodes[index - 1])) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
 
+/* 每个 case 按源码顺序的逆序压入子节点：先压最后访问的子节点。 */
+static TZrBool zr_cli_import_scan_visit(SZrCliImportScan *scan, SZrAstNode *node) {
     switch (node->type) {
         case ZR_AST_SCRIPT:
-            return zr_cli_collect_imports_from_array(node->data.script.statements, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.script.statements);
 
         case ZR_AST_STRUCT_DECLARATION:
-            return zr_cli_collect_imports_from_array(node->data.structDeclaration.members, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.structDeclaration.members);
 
         case ZR_AST_CLASS_DECLARATION:
-            return zr_cli_collect_imports_from_array(node->data.classDeclaration.members, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.classDeclaration.members);
 
         case ZR_AST_ENUM_DECLARATION:
-            return zr_cli_collect_imports_from_array(node->data.enumDeclaration.members, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.enumDeclaration.members);
 
         case ZR_AST_INTERFACE_DECLARATION:
-            return zr_cli_collect_imports_from_array(node->data.interfaceDeclaration.members, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.interfaceDeclaration.members);
 
         case ZR_AST_FUNCTION_DECLARATION:
-            return zr_cli_collect_imports_from_ast(node->data.functionDeclaration.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.functionDeclaration.body);
 
         case ZR_AST_COMPILE_TIME_DECLARATION:
-            return zr_cli_collect_imports_from_ast(node->data.compileTimeDeclaration.declaration, imports);
+            return zr_cli_import_scan_push(scan, node->data.compileTimeDeclaration.declaration);
 
         case ZR_AST_EXTERN_BLOCK:
-            return zr_cli_collect_imports_from_array(node->data.externBlock.declarations, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.externBlock.declarations);
 
         case ZR_AST_STRUCT_FIELD:
-            return zr_cli_collect_imports_from_ast(node->data.structField.init, imports);
+            return zr_cli_import_scan_push(scan, node->data.structField.init);
 
         case ZR_AST_STRUCT_METHOD:
-            return zr_cli_collect_imports_from_ast(node->data.structMethod.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.structMethod.body);
 
         case ZR_AST_STRUCT_META_FUNCTION:
-            return zr_cli_collect_imports_from_ast(node->data.structMetaFunction.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.structMetaFunction.body);
 
         case ZR_AST_ENUM_MEMBER:
-            return zr_cli_collect_imports_from_ast(node->data.enumMember.value, imports);
+            return zr_cli_import_scan_push(scan, node->data.enumMember.value);
 
         case ZR_AST_CLASS_FIELD:
-            return zr_cli_collect_imports_from_ast(node->data.classField.init, imports);
+            return zr_cli_import_scan_push(scan, node->data.classField.init);
 
         case ZR_AST_CLASS_METHOD:
-            return zr_cli_collect_imports_from_ast(node->data.classMethod.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.classMethod.body);
 
         case ZR_AST_CLASS_PROPERTY:
-            return zr_cli_collect_imports_from_ast(node->data.classProperty.modifier, imports);
+            return zr_cli_import_scan_push(scan, node->data.classProperty.modifier);
 
         case ZR_AST_CLASS_META_FUNCTION:
-            return zr_cli_collect_imports_from_array(node->data.classMetaFunction.superArgs, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.classMetaFunction.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.classMetaFunction.body) &&
+                   zr_cli_import_scan_push_array(scan, node->data.classMetaFunction.superArgs);
 
         case ZR_AST_PROPERTY_GET:
-            return zr_cli_collect_imports_from_ast(node->data.propertyGet.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.propertyGet.body);
 
         case ZR_AST_PROPERTY_SET:
-            return zr_cli_collect_imports_from_ast(node->data.propertySet.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.propertySet.body);
 
         case ZR_AST_BLOCK:
-            return zr_cli_collect_imports_from_array(node->data.block.body, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.block.body);
 
         case ZR_AST_EXPRESSION_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.expressionStatement.expr, imports);
+            return zr_cli_import_scan_push(scan, node->data.expressionStatement.expr);
 
         case ZR_AST_VARIABLE_DECLARATION:
-            return zr_cli_collect_imports_from_ast(node->data.variableDeclaration.value, imports);
+            return zr_cli_import_scan_push(scan, node->data.variableDeclaration.value);
 
         case ZR_AST_USING_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.usingStatement.resource, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.usingStatement.body, imports);
+            return zr_cli_import_scan_push(scan, node->data.usingStatement.body) &&
+                   zr_cli_import_scan_push(scan, node->data.usingStatement.resource);
 
         case ZR_AST_RETURN_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.returnStatement.expr, imports);
+            return zr_cli_import_scan_push(scan, node->data.returnStatement.expr);
 
         case ZR_AST_BREAK_CONTINUE_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.breakContinueStatement.expr, imports);
+            return zr_cli_import_scan_push(scan, node->data.breakContinueStatement.expr);
 
         case ZR_AST_THROW_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.throwStatement.expr, imports);
+            return zr_cli_import_scan_push(scan, node->data.throwStatement.expr);
 
         case ZR_AST_OUT_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.outStatement.expr, imports);
+            return zr_cli_import_scan_push(scan, node->data.outStatement.expr);
 
         case ZR_AST_CATCH_CLAUSE:
-            return zr_cli_collect_imports_from_ast(node->data.catchClause.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.catchClause.block);
 
         case ZR_AST_TRY_CATCH_FINALLY_STATEMENT:
-            return zr_cli_collect_imports_from_ast(node->data.tryCatchFinallyStatement.block, imports) &&
-                   zr_cli_collect_imports_from_array(node->data.tryCatchFinallyStatement.catchClauses, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.tryCatchFinallyStatement.finallyBlock, imports);
+            return zr_cli_import_scan_push(scan, node->data.tryCatchFinallyStatement.finallyBlock) &&
+                   zr_cli_import_scan_push_array(scan, node->data.tryCatchFinallyStatement.catchClauses) &&
+                   zr_cli_import_scan_push(scan, node->data.tryCatchFinallyStatement.block);
 
         case ZR_AST_ASSIGNMENT_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.assignmentExpression.left, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.assignmentExpression.right, imports);
+            return zr_cli_import_scan_push(scan, node->data.assignmentExpression.right) &&
+                   zr_cli_import_scan_push(scan, node->data.assignmentExpression.left);
 
         case ZR_AST_BINARY_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.binaryExpression.left, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.binaryExpression.right, imports);
+            return zr_cli_import_scan_push(scan, node->data.binaryExpression.right) &&
+                   zr_cli_import_scan_push(scan, node->data.binaryExpression.left);
 
         case ZR_AST_LOGICAL_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.logicalExpression.left, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.logicalExpression.right, imports);
+            return zr_cli_import_scan_push(scan, node->data.logicalExpression.right) &&
+                   zr_cli_import_scan_push(scan, node->data.logicalExpression.left);
 
         case ZR_AST_CONDITIONAL_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.conditionalExpression.test, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.conditionalExpression.consequent, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.conditionalExpression.alternate, imports);
+            return zr_cli_import_scan_push(scan, node->data.conditionalExpression.alternate) &&
+                   zr_cli_import_scan_push(scan, node->data.conditionalExpression.consequent) &&
+                   zr_cli_import_scan_push(scan, node->data.conditionalExpression.test);
 
         case ZR_AST_UNARY_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.unaryExpression.argument, imports);
+            return zr_cli_import_scan_push(scan, node->data.unaryExpression.argument);
 
         case ZR_AST_TYPE_CAST_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.typeCastExpression.expression, imports);
+            return zr_cli_import_scan_push(scan, node->data.typeCastExpression.expression);
 
         case ZR_AST_LAMBDA_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.lambdaExpression.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.lambdaExpression.block);
 
         case ZR_AST_IF_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.ifExpression.condition, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.ifExpression.thenExpr, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.ifExpression.elseExpr, imports);
+            return zr_cli_import_scan_push(scan, node->data.ifExpression.elseExpr) &&
+                   zr_cli_import_scan_push(scan, node->data.ifExpression.thenExpr) &&
+                   zr_cli_import_scan_push(scan, node->data.ifExpression.condition);
 
         case ZR_AST_SWITCH_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.switchExpression.expr, imports) &&
-                   zr_cli_collect_imports_from_array(node->data.switchExpression.cases, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.switchExpression.defaultCase, imports);
+            return zr_cli_import_scan_push(scan, node->data.switchExpression.defaultCase) &&
+                   zr_cli_import_scan_push_array(scan, node->data.switchExpression.cases) &&
+                   zr_cli_import_scan_push(scan, node->data.switchExpression.expr);
 
         case ZR_AST_SWITCH_CASE:
-            return zr_cli_collect_imports_from_ast(node->data.switchCase.value, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.switchCase.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.switchCase.block) &&
+                   zr_cli_import_scan_push(scan, node->data.switchCase.value);
 
         case ZR_AST_SWITCH_DEFAULT:
-            return zr_cli_collect_imports_from_ast(node->data.switchDefault.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.switchDefault.block);
 
         /* TODO: 这里只下探参数，成员表达式也只下探计算属性。须用嵌套在
          * callee/object 的字面量 import 样例核对是否遗漏增量依赖边。 */
         case ZR_AST_FUNCTION_CALL:
-            return zr_cli_collect_imports_from_array(node->data.functionCall.args, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.functionCall.args);
 
         case ZR_AST_MEMBER_EXPRESSION:
             return !node->data.memberExpression.computed ||
-                   zr_cli_collect_imports_from_ast(node->data.memberExpression.property, imports);
+                   zr_cli_import_scan_push(scan, node->data.memberExpression.property);
 
         case ZR_AST_PRIMARY_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.primaryExpression.property, imports) &&
-                   zr_cli_collect_imports_from_array(node->data.primaryExpression.members, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.primaryExpression.members) &&
+                   zr_cli_import_scan_push(scan, node->data.primaryExpression.property);
 
         case ZR_AST_IMPORT_EXPRESSION:
             if (node->data.importExpression.modulePath != ZR_NULL &&
@@ -612,52 +636,76 @@ static TZrBool zr_cli_collect_imports_from_ast(SZrAstNode *node, SZrCliStringLis
                 node->data.importExpression.modulePath->data.stringLiteral.value != ZR_NULL &&
                 ZrCli_Project_NormalizeModuleName(
                         ZrCore_String_GetNativeString(node->data.importExpression.modulePath->data.stringLiteral.value),
-                        normalizedModule,
-                        sizeof(normalizedModule))) {
-                return ZrCli_Project_StringList_AppendUnique(imports, normalizedModule);
+                        scan->normalizedModule,
+                        sizeof(scan->normalizedModule))) {
+                return ZrCli_Project_StringList_AppendUnique(scan->imports, scan->normalizedModule);
             }
             return ZR_TRUE;
 
         case ZR_AST_PROTOTYPE_REFERENCE_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.prototypeReferenceExpression.target, imports);
+            return zr_cli_import_scan_push(scan, node->data.prototypeReferenceExpression.target);
 
         case ZR_AST_CONSTRUCT_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.constructExpression.target, imports) &&
-                   zr_cli_collect_imports_from_array(node->data.constructExpression.args, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.constructExpression.args) &&
+                   zr_cli_import_scan_push(scan, node->data.constructExpression.target);
 
         case ZR_AST_ARRAY_LITERAL:
-            return zr_cli_collect_imports_from_array(node->data.arrayLiteral.elements, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.arrayLiteral.elements);
 
         case ZR_AST_OBJECT_LITERAL:
-            return zr_cli_collect_imports_from_array(node->data.objectLiteral.properties, imports);
+            return zr_cli_import_scan_push_array(scan, node->data.objectLiteral.properties);
 
         case ZR_AST_KEY_VALUE_PAIR:
-            return zr_cli_collect_imports_from_ast(node->data.keyValuePair.key, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.keyValuePair.value, imports);
+            return zr_cli_import_scan_push(scan, node->data.keyValuePair.value) &&
+                   zr_cli_import_scan_push(scan, node->data.keyValuePair.key);
 
         case ZR_AST_UNPACK_LITERAL:
-            return zr_cli_collect_imports_from_ast(node->data.unpackLiteral.element, imports);
+            return zr_cli_import_scan_push(scan, node->data.unpackLiteral.element);
 
         case ZR_AST_GENERATOR_EXPRESSION:
-            return zr_cli_collect_imports_from_ast(node->data.generatorExpression.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.generatorExpression.block);
 
         case ZR_AST_WHILE_LOOP:
-            return zr_cli_collect_imports_from_ast(node->data.whileLoop.cond, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.whileLoop.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.whileLoop.block) &&
+                   zr_cli_import_scan_push(scan, node->data.whileLoop.cond);
 
         case ZR_AST_FOR_LOOP:
-            return zr_cli_collect_imports_from_ast(node->data.forLoop.init, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.forLoop.cond, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.forLoop.step, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.forLoop.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.forLoop.block) &&
+                   zr_cli_import_scan_push(scan, node->data.forLoop.step) &&
+                   zr_cli_import_scan_push(scan, node->data.forLoop.cond) &&
+                   zr_cli_import_scan_push(scan, node->data.forLoop.init);
 
         case ZR_AST_FOREACH_LOOP:
-            return zr_cli_collect_imports_from_ast(node->data.foreachLoop.expr, imports) &&
-                   zr_cli_collect_imports_from_ast(node->data.foreachLoop.block, imports);
+            return zr_cli_import_scan_push(scan, node->data.foreachLoop.block) &&
+                   zr_cli_import_scan_push(scan, node->data.foreachLoop.expr);
 
         default:
             return ZR_TRUE;
     }
+}
+
+/* 在 canonicalize 之后收集字面量 import，用于计算增量依赖闭包。动态 import
+ * 没有静态模块键，不能据此判断其依赖已被扫描。工作栈分配失败时返回 false。 */
+TZrBool ZrCli_Compiler_CollectImportsFromAst(SZrAstNode *root, SZrCliStringList *imports) {
+    SZrCliImportScan scan;
+    TZrBool ok;
+
+    if (root == ZR_NULL || imports == ZR_NULL) {
+        return ZR_TRUE;
+    }
+
+    scan.stack = ZR_NULL;
+    scan.count = 0;
+    scan.capacity = 0;
+    scan.imports = imports;
+    scan.normalizedModule[0] = '\0';
+
+    ok = zr_cli_import_scan_push(&scan, root);
+    while (ok && scan.count > 0) {
+        ok = zr_cli_import_scan_visit(&scan, scan.stack[--scan.count]);
+    }
+    free(scan.stack);
+    return ok;
 }
 
 static void report_strict_source_diagnostic(void *context, const SZrFileRange *location,
@@ -807,7 +855,7 @@ static TZrBool zr_cli_collect_module_recursive(const SZrCliProjectContext *proje
         }
 
         if (!(strict ? ZrParser_Ast_Visit(ast, collect_strict_import, &recordSlot->imports)
-                      : zr_cli_collect_imports_from_ast(ast, &recordSlot->imports))) {
+                      : ZrCli_Compiler_CollectImportsFromAst(ast, &recordSlot->imports))) {
             ZrParser_Ast_Free(state, ast);
             snprintf(errorBuffer, errorBufferSize, "failed to collect imports for: %s", recordSlot->moduleName);
             return ZR_FALSE;
