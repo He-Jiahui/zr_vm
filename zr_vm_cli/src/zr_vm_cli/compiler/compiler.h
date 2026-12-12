@@ -3,6 +3,7 @@
 
 #include "command/command.h"
 #include "project/project.h"
+#include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/writer.h"
 
 /** @brief 一次项目编译的观测结果；计数只反映本次扫描的模块集合。 */
@@ -24,6 +25,9 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
                                                              SZrCliCompileSummary *summary,
                                                              FZrCliProjectGlobalBootstrap bootstrap,
                                                              TZrPtr userData);
+/** @brief 按源码先序把 AST 中的字面量 import 追加到 imports（去重）；显式工作栈不随 AST 深度消耗原生栈。
+ *  工作栈或列表分配失败时返回 false。 */
+TZrBool ZrCli_Compiler_CollectImportsFromAst(SZrAstNode *root, SZrCliStringList *imports);
 /** @brief 把项目 AOT 模式投影到 writer，保证 full AOT 与符号裁剪一致。 */
 TZrBool ZrCli_Compiler_ApplyProjectAotWriterOptions(const SZrCliProjectContext *project,
                                                     SZrAotWriterOptions *options);
