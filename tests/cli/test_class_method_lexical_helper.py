@@ -12,30 +12,39 @@ METHOD = 'pub fn read(bits: int): int { return decode(bits); }'
 ENTRY = 'fn decode(bits: int): int { return 999; }\nlet codec = import("codec");\nreturn codec.test();'
 
 
-def project(root, helper, method, *, late=False):
-    reader = 'class Reader { pub @constructor() {}\n' + method + '\n}'
+def project(root, helper, method, *, late=False, importer=None):
+    reader = ('pub ' if importer else '') + 'class Reader { pub @constructor() {}\n' + method + '\n}'
     exercise = 'pub fn test(): int { var reader = new Reader(); return reader.read(2); }'
     (root / 'src').mkdir()
     (root / 'bin').mkdir()
     (root / 'repro.zrp').write_text(json.dumps(dict(name='method_scope_repro', source='src', entry='main', binary='bin')))
     parts = [reader, helper] if late else [helper, reader]
     (root / 'src/codec.zr').write_text('\n'.join([*parts, exercise]))
-    (root / 'src/main.zr').write_text(ENTRY)
+    (root / 'src/main.zr').write_text(importer or ENTRY)
 
 
-def invoke(root, *args):
-    return subprocess.run([str(CLI), *args, 'repro.zrp'], cwd=root, capture_output=True, text=True, timeout=30)
+def invoke(root, *args, mode=None):
+    command = [str(CLI), *args, 'repro.zrp']
+    if mode:
+        command.extend(['--execution-mode', mode])
+    return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30)
 
 
 def check(label, helper, method, expected, **opts):
     with TemporaryDirectory(dir=Path.cwd()) as tmp:
         root = Path(tmp)
         project(root, helper, method, **opts)
-        for phase in ('cold', 'cached'):
-            run = invoke(root)
+        phases = ('cold', 'cached', 'binary') if opts.get('importer') else ('cold', 'cached')
+        for phase in phases:
+            if phase == 'binary':
+                build = invoke(root, '--compile')
+                if build.returncode:
+                    raise AssertionError(f'{label}/compile: {build.stdout}\n{build.stderr}')
+                (root / 'src').rename(root / 'hidden')
+            run = invoke(root, mode='binary' if phase == 'binary' else None)
             if run.returncode or run.stdout.strip().splitlines()[-1:] != [str(expected)]:
                 raise AssertionError(f'{label}/{phase}: {run.returncode}\n{run.stdout}\n{run.stderr}')
-        print(f'{label}: cold and cached returned {expected}')
+        print(f'{label}: {", ".join(phases)} returned {expected}')
 
 
 check('private', HELPER, METHOD, 3)
@@ -44,6 +53,22 @@ check('inline control', HELPER, METHOD.replace('decode(bits)', 'bits + 1'), 3)
 check('forward declaration', HELPER, METHOD, 3, late=True)
 check('helper captures module local', 'let bias = 9;\n' + HELPER.replace('bits + 1', 'bits + bias'), METHOD, 11)
 check('method parameter shadows helper', HELPER, 'pub fn read(decode: int): int { return decode + 5; }', 7)
+
+# Call the exported class from the consumer, not through codec.test(). The
+# same-named consumer bindings must never substitute for the declaration frame.
+IMPORTER = '''fn decode(bits: int): int { return 999; }
+let bias = 100;
+let codec = import("codec");
+var reader = new codec.Reader();
+reader.read(1);
+return reader.read(2);'''
+check('imported method helper', HELPER, METHOD, 3, importer=IMPORTER)
+check('imported method local', 'let bias = 40;',
+      METHOD.replace('decode(bits)', 'bits + bias'), 42, importer=IMPORTER)
+check('repeated captured sibling', HELPER, '''
+    pri fn inner(bits: int): int { return decode(bits); }
+    pub fn read(bits: int): int { var result = this.inner(bits); return result; }
+''', 3, importer=IMPORTER)
 
 # Swarm-style methods qualify a type with a module alias and shadow another
 # alias locally. Neither use requires the declaration frame at runtime.

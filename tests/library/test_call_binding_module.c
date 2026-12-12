@@ -55,7 +55,7 @@ static void assert_module_call(const char *providerSource, const char *consumer,
     function = compile_consumer(consumer);
     TEST_ASSERT_NOT_NULL(function);
     entry = module_binding(function);
-    TEST_ASSERT_NOT_NULL_MESSAGE(entry, "Imported static call must publish a provider binding");
+    TEST_ASSERT_NOT_NULL_MESSAGE(entry, "Imported call must publish a provider binding");
     TEST_ASSERT_NOT_EQUAL_UINT32(0u, entry->binding.contract.targetMetadataToken);
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
     TEST_ASSERT_EQUAL_INT64(expected, result);
@@ -86,6 +86,17 @@ static void test_source_module_call_meta_is_token_bound(void) {
 static void test_module_function_keeps_captured_module_state(void) {
     assert_module_call("var offset: int = 41; pub fn answer(): int { return offset; }",
             "var provider = import(\"call_binding_provider\"); return provider.answer();", 41);
+}
+
+static void test_imported_instance_method_keeps_captured_module_state(void) {
+    assert_module_call("let bias = 40; pub class Counter { pub fn add(value: int): int { return value + bias; } }",
+            "var provider = import(\"call_binding_provider\"); var counter = new provider.Counter(); "
+            "return counter.add(2);", 42);
+}
+
+static void test_imported_static_method_keeps_captured_module_state(void) {
+    assert_module_call("let bias = 42; pub class Counter { pub static fn answer(): int { return bias; } }",
+            "var provider = import(\"call_binding_provider\"); return provider.Counter.answer();", 42);
 }
 
 /* 二进制 provider 与源码 provider 应暴露相同的函数、类型绑定契约。 */
@@ -152,6 +163,8 @@ int main(void) {
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
     RUN_TEST(test_module_function_keeps_captured_module_state);
+    RUN_TEST(test_imported_instance_method_keeps_captured_module_state);
+    RUN_TEST(test_imported_static_method_keeps_captured_module_state);
     RUN_TEST(test_binary_provider_keeps_function_and_type_contracts);
     RUN_TEST(test_provider_reload_rebinds_existing_calls);
     RUN_TEST(test_source_module_meta_call_is_token_bound);

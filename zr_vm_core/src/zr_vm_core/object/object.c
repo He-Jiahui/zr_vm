@@ -2524,7 +2524,9 @@ SZrFunction *ZrCore_Object_GetMemberCachedCallableTargetUnchecked(struct SZrStat
 
     descriptor = &ownerPrototype->memberDescriptors[descriptorIndex];
     if (descriptor->methodFunction != ZR_NULL) {
-        return descriptor->methodFunction;
+        /* A raw function cannot carry the declaration environment. Keep the
+         * descriptor path so a cache hit reads the installed closure. */
+        return descriptor->methodFunction->closureValueLength == 0u ? descriptor->methodFunction : ZR_NULL;
     }
     if (descriptor->name == ZR_NULL) {
         return ZR_NULL;
