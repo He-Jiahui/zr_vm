@@ -1256,12 +1256,12 @@ static TZrBool zr_cli_module_has_required_outputs(const SZrCliProjectContext *pr
     }
 
     if (emitAotC) {
-        /* Older files and artifacts emitted under a different strictness cannot be reused. */
+        /* Hybrid/error and full AOT share a policy, but differ in deopt paths and symbol stripping. */
         FILE *file = fopen(record->aotCPath, "rb");
         char signature[64], policy[64], expected[64];
-        int wanted = project->libraryProject->aotMode == ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT
-                   ? ZR_AOT_UNSUPPORTED_ERROR : project->libraryProject->aotUnsupported;
-        snprintf(expected, sizeof(expected), "/* zr.aot.unsupported=%d */", wanted);
+        TZrBool full = project->libraryProject->aotMode == ZR_LIBRARY_PROJECT_AOT_MODE_FULL_AOT;
+        int wanted = full ? ZR_AOT_UNSUPPORTED_ERROR : project->libraryProject->aotUnsupported;
+        snprintf(expected, sizeof(expected), "/* zr.aot.unsupported=%d full=%u */", wanted, full ? 1u : 0u);
         TZrBool matched = file && fgets(signature, sizeof(signature), file) && fgets(policy, sizeof(policy), file);
         if (file) fclose(file);
         if (!matched) return ZR_FALSE;
