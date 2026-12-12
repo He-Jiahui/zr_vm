@@ -28,6 +28,10 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspWorkspace_RemoveFolder(SZrSta
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspWorkspace_CanProcessFileEvent(SZrLspContext *context,
                                                                                   SZrString *uri);
 
+/** @brief Refresh project-scoped host descriptors without rebuilding source indexes or overlays. */
+ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspWorkspace_RefreshHostCatalogs(SZrLspContext *context,
+                                                                               SZrString *uri);
+
 /** @brief Compare two absolute filesystem paths after dot-segment and existing-link resolution. */
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspWorkspace_IsPathWithinRoot(const TZrChar *candidatePath,
                                                                                 const TZrChar *rootPath);

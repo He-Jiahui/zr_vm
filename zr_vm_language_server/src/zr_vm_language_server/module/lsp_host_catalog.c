@@ -4,6 +4,7 @@
 #include <ws2tcpip.h>
 #endif
 #include "module/lsp_host_catalog.h"
+#include "project/lsp_workspace.h"
 #include "cJSON/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -188,7 +189,7 @@ static int project_module(ZrLibModuleDescriptor *m, const cJSON *o) {
 }
 /* A ZR assembly can be nested under a ZE project. Only a project marker
  * authorizes consulting an ancestor's catalog. Never cross that boundary. */
-static char *read_catalog(const char *root) {
+static char *read_catalog(const char *root, const char *changedRoot, int *matched) {
     char directory[4096], path[4096];
     if (!root || !*root || strlen(root) > sizeof(directory) - 48)
         return NULL;
@@ -202,6 +203,13 @@ static char *read_catalog(const char *root) {
         if (marker)
             fclose(marker);
         if (assembly || project) {
+            /* The caller already checked that root is under changedRoot. A local
+             * catalog shadows its parent, even on an unrelated parent event. */
+            if (changedRoot && ZrLanguageServer_LspWorkspace_IsPathWithinRoot(changedRoot, directory) &&
+                ZrLanguageServer_LspWorkspace_IsPathWithinRoot(directory, changedRoot))
+                *matched = 1;
+            if (project && changedRoot && !*matched)
+                return NULL;
             snprintf(path, sizeof(path), "%s/.zircon/zr-language/endpoint", directory);
             char *bytes = from_service(path);
             if (!bytes) {
@@ -223,8 +231,7 @@ static char *read_catalog(const char *root) {
     return NULL;
 }
 
-ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
-    char *bytes = read_catalog(root);
+static ZrLspHostCatalog *parse_catalog(char *bytes) {
     if (!bytes)
         return NULL;
     cJSON *json = cJSON_Parse(bytes);
@@ -277,4 +284,20 @@ ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
 fail:
     ZrLspHostCatalog_Free(c);
     return NULL;
+}
+
+ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
+    return parse_catalog(read_catalog(root, NULL, NULL));
+}
+
+void ZrLspHostCatalog_Refresh(ZrLspHostCatalog **slot, const char *root, const char *changedRoot) {
+    int matched = 0;
+    char *bytes = read_catalog(root, changedRoot, &matched);
+    if (!matched) {
+        free(bytes);
+        return;
+    }
+    ZrLspHostCatalog *previous = *slot;
+    *slot = parse_catalog(bytes);
+    ZrLspHostCatalog_Free(previous);
 }

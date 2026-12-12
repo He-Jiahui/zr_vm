@@ -1,6 +1,7 @@
 """Exercise the stdio server against different live and offline project catalogs."""
 
 import json
+from itertools import count
 from pathlib import Path
 import socketserver
 import subprocess
@@ -41,6 +42,117 @@ class CatalogServer(socketserver.StreamRequestHandler):
             self.wfile.write(catalog("live_probe") + b"\n")
 
 
+def packet(method, params=None, request_id=None):
+    obj = dict(jsonrpc="2.0", method=method)
+    if params is not None:
+        obj["params"] = params
+    if request_id is not None:
+        obj["id"] = request_id
+    data = json.dumps(obj).encode()
+    return f"Content-Length: {len(data)}\r\n\r\n".encode() + data
+
+
+def refresh_probe(root, nested, directory):
+    # One unsaved component, no didChange, close or project reload between queries.
+    text = '''let zircon = import("zircon");
+let math = import("zircon.math");
+class SampleComponent:zircon.Component {
+    fn update() {
+        zircon.math.live_probe();
+        math.saved_probe();
+    }
+}
+'''
+    doc = {"uri": (nested / "src/main.zr").as_uri()}
+    with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        def send(method, params=None, request_id=None):
+            proc.stdin.write(packet(method, params, request_id))
+            proc.stdin.flush()
+            if request_id is None:
+                return
+            while True:
+                header = proc.stdout.readline()
+                assert header.startswith(b"Content-Length:"), header
+                size = int(header.split(b":")[1])
+                separator = proc.stdout.readline()
+                assert separator == b"\r\n", separator
+                reply = json.loads(proc.stdout.read(size))
+                if reply.get("id") == request_id:
+                    return reply["result"]
+
+        def changed(path, kind):
+            send("workspace/didChangeWatchedFiles", {"changes": [{"uri": path.as_uri(), "type": kind}]})
+
+        def check(name, document=doc):
+            for line, member in [(4, "live_probe"), (5, "saved_probe")]:
+                start = text.splitlines()[line].index(member)
+                for method, offset in [("completion", 0), ("hover", 1)]:
+                    response = send("textDocument/" + method, {
+                        "textDocument": document, "position": {"line": line, "character": start + offset}
+                    }, next(ids))
+                    result = json.dumps(response)
+                    for candidate in ["live_probe", "saved_probe"]:
+                        expected = candidate == name and (method == "completion" or member == name)
+                        assert ("fixture " + candidate in result) == expected, (name, member, method, result[:500])
+
+        timer = threading.Timer(30, proc.kill)
+        timer.start()
+        ids = count(1)
+        try:
+            send("initialize", {"rootUri": root.as_uri(), "capabilities": {}}, next(ids))
+            send("initialized", {})
+            send("textDocument/didOpen", {"textDocument": dict(doc, text=text, languageId="zr", version=1)})
+            check("live_probe")
+            # Another ZE project in the workspace has its own publication boundary.
+            other = root / "other"
+            (other / "src").mkdir(parents=True)
+            (other / "zircon-project.toml").touch()
+            settings = json.loads((nested / "project.zrp").read_bytes())
+            (other / "project.zrp").write_text(json.dumps(dict(settings, name="other")))
+            (other / "src/main.zr").write_text("// disk version without imports\n")
+            other_doc = {"uri": (other / "src/main.zr").as_uri()}
+            other_saved = other / ".zircon/zr-language/interfaces.json"
+            other_saved.parent.mkdir(parents=True)
+            other_saved.write_bytes(catalog("live_probe"))
+            send("textDocument/didOpen", {"textDocument": dict(other_doc, text=text, languageId="zr", version=1)})
+            check("live_probe", other_doc)
+            other_saved.write_bytes(catalog("saved_probe"))
+            endpoint = directory / "endpoint"
+            live_address = endpoint.read_bytes()
+            endpoint.unlink()
+            changed(endpoint, 3)
+            check("saved_probe")
+            check("live_probe", other_doc)
+            changed(other_saved, 2)
+            check("saved_probe", other_doc)
+            saved = directory / "interfaces.json"
+            saved.write_text('{"schema_version":1,"modules":[]}')
+            changed(saved, 2)
+            check(None)
+            saved.write_bytes(catalog("saved_probe"))
+            changed(saved, 2)
+            check("saved_probe")
+            saved.unlink()
+            changed(saved, 3)
+            check(None)
+            saved.write_bytes(catalog("saved_probe"))
+            changed(saved, 1)
+            check("saved_probe")
+            endpoint.write_bytes(live_address)
+            changed(endpoint, 1)
+            check("live_probe")
+            send("shutdown", None, next(ids))
+            send("exit")
+            proc.stdin.close()
+            code = proc.wait()
+            assert code == 0, code
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+    print("open component: live, offline, disabled, restored, deleted, recreated, reconnected; nested project isolated")
+
+
 def probe(root, name, via_root=False):
     text = (
         'let math = import("zircon.math");\npub fn test(): int { return math.'
@@ -76,15 +188,7 @@ def probe(root, name, via_root=False):
         ("shutdown", None, 4),
         ("exit", None, None),
     ]
-    wire = b""
-    for method, params, i in messages:
-        obj = dict(jsonrpc="2.0", method=method, params=params)
-        if params is None:
-            del obj["params"]
-        if i is not None:
-            obj["id"] = i
-        data = json.dumps(obj).encode()
-        wire += f"Content-Length: {len(data)}\r\n\r\n".encode() + data
+    wire = b"".join(packet(*message) for message in messages)
     result = subprocess.run([sys.argv[1]], input=wire, capture_output=True, timeout=30)
     assert result.returncode == 0, (
         result.returncode,
@@ -132,6 +236,7 @@ if __name__ == "__main__":
             (d / "endpoint").write_text("127.0.0.1:" + str(srv.server_address[1]))
             probe(root, "live_probe")
             probe(nested, "live_probe", True)
+            refresh_probe(root, nested, d)
             srv.shutdown()
         probe(root, "saved_probe")
         probe(nested, "saved_probe", True)

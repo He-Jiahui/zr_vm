@@ -1,5 +1,8 @@
 ---
 related_code:
+  - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog.c
+  - zr_vm_language_server/src/zr_vm_language_server/project/lsp_workspace.c
+  - zr_vm_language_server_extension/src/extension.ts
   - zr_vm_language_server/stdio/stdio_workspace_files.c
   - zr_vm_language_server/stdio/stdio_request_dispatch.c
   - zr_vm_language_server/stdio/zr_vm_language_server_stdio_internal.h
@@ -9,6 +12,7 @@ plan_sources:
   - docs/plans/lsp/optimize/00-baseline-and-contract.md
   - docs/plans/lsp/optimize/02-snapshots-workspaces-and-diagnostics.md
 tests:
+  - tests/lsp_host_catalog_stdio.py
   - tests/language_server/stdio_file_operation_capabilities_smoke.js
   - tests/language_server/stdio_smoke.js
 doc_type: module-detail
@@ -38,3 +42,22 @@ unopened project indexing, open-overlay version changes, stale disk rejection,
 same-URI rejection, rename indexing and definition navigation. Browser parity
 for file operations remains a Plan 05 gate; this document records native
 ownership only.
+
+## Published host interfaces
+
+The native extension watches `**/.zircon/zr-language/{interfaces.json,endpoint}`
+with `workspace/didChangeWatchedFiles`. Other clients should send the same
+create, change and delete notifications. Open the ZE project folder in the
+workspace so publications above nested `.zrp` assemblies are in scope.
+
+On a notification the server refreshes only the affected host catalogs. It
+looks in the assembly directory first, then at the closest `zircon-project.toml`
+boundary. The loopback service takes precedence over the saved manifest.
+An empty publication or the loss of both sources removes the old suggestions.
+Source documents and their unsaved versions stay open. Completion and hover
+in class methods use the same descriptors for `zircon.math` via the root
+import and for `import("zircon.math")`.
+
+This is a publication trigger, not polling: changes confined to the host's
+in-memory registry require the host to republish. The catalog contains no
+executable callbacks and does not register modules in the running VM.

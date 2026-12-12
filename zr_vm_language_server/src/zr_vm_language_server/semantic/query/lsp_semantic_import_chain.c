@@ -493,6 +493,10 @@ static TZrBool semantic_import_chain_resolve_recursive(SZrState *state,
                                                            node->data.structMetaFunction.body,
                                                            queryRange,
                                                            outHit);
+        case ZR_AST_CLASS_DECLARATION:
+            return semantic_import_chain_resolve_in_node_array(state, provider, analyzer, projectIndex,
+                                                               bindings, node->data.classDeclaration.members,
+                                                               queryRange, outHit);
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_resolve_recursive(state,
                                                            provider,
@@ -1099,6 +1103,10 @@ static TZrBool semantic_import_chain_append_recursive(SZrState *state,
                                                           targetModuleName,
                                                           targetMemberName,
                                                           result) || appended;
+        case ZR_AST_CLASS_DECLARATION:
+            return semantic_import_chain_append_in_node_array(state, provider, analyzer, projectIndex,
+                                                              bindings, node->data.classDeclaration.members,
+                                                              uri, targetModuleName, targetMemberName, result) || appended;
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_append_recursive(state,
                                                           provider,

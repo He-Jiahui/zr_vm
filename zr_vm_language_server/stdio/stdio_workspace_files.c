@@ -128,6 +128,10 @@ static int handle_single_workspace_file_change(SZrStdioServer *server, SZrString
         return 1;
     }
 
+    if (ZrLanguageServer_LspWorkspace_RefreshHostCatalogs(server->context, uri)) {
+        return 1;
+    }
+
     if (changeType == 3) {
         if (workspace_file_string_ends_with(uri, ".zrp")) {
             ZrLanguageServer_LspProject_RemoveProjectByProjectUriPreservingOpenDocuments(
