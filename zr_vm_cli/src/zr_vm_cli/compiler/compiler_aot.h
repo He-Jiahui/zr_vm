@@ -48,4 +48,14 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
                                               const TZrChar *zroPath,
                                               const TZrChar *aotCPath);
 
+TZrBool ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(const SZrCliProjectContext *project,
+                                              SZrState *state,
+                                              SZrFunction *function,
+                                              const TZrChar *moduleName,
+                                              const TZrChar *sourceHash,
+                                              const TZrChar *zroHash,
+                                              const TZrChar *zroPath,
+                                              const TZrChar *aotCPath,
+                                              TZrBool *usedFallback);
+
 #endif

@@ -39,6 +39,8 @@
 #include "zr_vm_core/value.h"
 #include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_library/file.h"
+#include "zr_vm_library/common_state.h"
+#include <stdlib.h>
 #include "zr_vm_library/project.h"
 
 /* 借用 core 的通用 callable 桥接入口；缓存访问器将已解析的 receiver/arguments 交给它，
@@ -99,6 +101,14 @@ typedef struct SZrLibraryAotLoadedModule {
     TZrBool moduleExecuted;
 } SZrLibraryAotLoadedModule;
 
+typedef struct SZrPlannedModule {
+    TZrChar *key;
+    TZrChar hash[17];
+    TZrBool started;
+    EZrModulePlacement placement;
+    EZrLibraryExecutedVia actual;
+} SZrPlannedModule;
+
 /* project->aotRuntime 拥有已载入记录；ConfigureGlobal 安装的 core loader 仅借用本状态。 */
 typedef struct SZrLibraryAotRuntimeState {
     /* 宿主最近配置的请求模式，与实际执行后端分开。 */
@@ -109,6 +119,8 @@ typedef struct SZrLibraryAotRuntimeState {
     TZrBool requireAotPath;
     /* 由 AOT_C/AOT_LLVM 模式决定的严格装载标志。 */
     TZrBool strictProjectAot;
+    SZrPlannedModule *plan;
+    TZrSize planCount;
     /* 固定诊断缓冲，借用者不得保存跨后续操作的内容假设。 */
     TZrChar lastError[ZR_LIBRARY_MAX_PATH_LENGTH];
     /* 项目拥有的可迁移数组；活跃 frame 不得假设地址长期稳定。 */
@@ -120,6 +132,8 @@ typedef struct SZrLibraryAotRuntimeState {
     /* 同步 thunk/shim 派发借用的活动记录，嵌套调用保存再恢复。 */
     SZrLibraryAotLoadedModule *activeRecord;
 } SZrLibraryAotRuntimeState;
+
+static SZrPlannedModule *module_plan_find(SZrLibraryAotRuntimeState *runtime, const TZrChar *key);
 
 /* 全局 GC 后清理回调持有的库句柄队列，与项目记录分离以延迟 dlclose/FreeLibrary。 */
 typedef struct SZrLibraryAotRetiredLibraries {
@@ -3142,6 +3156,17 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         return ZR_FALSE;
     }
 
+    if (runtimeState->plan != ZR_NULL) {
+        SZrPlannedModule *row = module_plan_find(runtimeState, normalizedModule);
+        if (!row || row->placement != ZR_MODULE_REQUIRE_AOT_C ||
+            descriptor->inputKind != ZR_AOT_INPUT_KIND_BINARY || !descriptor->inputHash ||
+            strcmp(row->hash, descriptor->inputHash) != 0) {
+            aot_runtime_close_library(handle);
+            aot_runtime_fail(state, runtimeState, "planned native input hash mismatch for '%s'", normalizedModule);
+            return ZR_FALSE;
+        }
+    }
+
     /* TODO: 核查已存在 source/zro 且 descriptor 声明 inputHash 时的读取失败：当前 hash_file 的 false 使匹配条件为假，需沿合法产物构建、文件可读性变化及装载后续证明是否跳过应有的拒绝；尚无完整合法触发证明。 */
 
     if ((EZrAotInputKind)descriptor->inputKind == ZR_AOT_INPUT_KIND_SOURCE && sourceExists &&
@@ -3391,7 +3416,7 @@ TZrBool ZrLibrary_AotRuntime_ConfigureGlobal(SZrGlobalState *global,
                                              TZrBool requireAotPath) {
     SZrLibraryAotRuntimeState *runtimeState = aot_runtime_ensure_state(global);
 
-    if (runtimeState == ZR_NULL) {
+    if (runtimeState == ZR_NULL || runtimeState->plan != ZR_NULL) {
         return ZR_FALSE;
     }
 
@@ -3459,6 +3484,8 @@ void ZrLibrary_AotRuntime_FreeProjectState(SZrState *state, SZrLibrary_Project *
         global->aotModuleLoaderUserData == runtimeState) {
         ZrCore_GlobalState_SetAotModuleLoader(global, ZR_NULL, ZR_NULL);
     }
+    for (TZrSize i = 0; i < runtimeState->planCount; ++i) free(runtimeState->plan[i].key);
+    free(runtimeState->plan);
     aot_runtime_reallocate(global, runtimeState, sizeof(*runtimeState), 0);
     project->aotRuntime = ZR_NULL;
 }
@@ -3545,6 +3572,8 @@ SZrObjectModule *ZrLibrary_AotRuntime_ModuleLoader(SZrState *state, SZrString *m
     return record->module;
 }
 
+#include "module_plan.inc"
+
 /* 项目入口与递归模块导入共用 prepare_record，随后经 TryRun 把生成 thunk 的异常转成 VM 状态。 */
 TZrBool ZrLibrary_AotRuntime_ExecuteEntry(SZrState *state,
                                           EZrAotBackendKind backendKind,
@@ -3562,6 +3591,11 @@ TZrBool ZrLibrary_AotRuntime_ExecuteEntry(SZrState *state,
     project = aot_runtime_get_project(state->global);
     runtimeState = aot_runtime_get_state_from_global(state->global);
     if (project == ZR_NULL || project->entry == ZR_NULL || runtimeState == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    if (runtimeState->plan != ZR_NULL) {
+        aot_runtime_fail(state, runtimeState, "planned globals require named module imports");
         return ZR_FALSE;
     }
 

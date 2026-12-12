@@ -1704,14 +1704,15 @@ cleanup:
     return success;
 }
 
-TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *project,
+TZrBool ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(const SZrCliProjectContext *project,
                                               SZrState *state,
                                               SZrFunction *function,
                                               const TZrChar *moduleName,
                                               const TZrChar *sourceHash,
                                               const TZrChar *zroHash,
                                               const TZrChar *zroPath,
-                                              const TZrChar *aotCPath) {
+                                              const TZrChar *aotCPath,
+                                              TZrBool *usedFallback) {
     SZrAotWriterOptions options;
     TZrByte *embeddedBlob = ZR_NULL;
     TZrSize embeddedBlobLength = 0;
@@ -1722,6 +1723,7 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
     TZrBool canWriteAotC = ZR_TRUE;
     TZrBool success = ZR_FALSE;
 
+    *usedFallback = ZR_FALSE;
     ZrCli_Compiler_AotPreserveRoots_Init(&preserveRoots);
     if (project == ZR_NULL || state == ZR_NULL || function == ZR_NULL ||
         moduleName == ZR_NULL || zroPath == ZR_NULL || aotCPath == ZR_NULL || aotCPath[0] == '\0') {
@@ -1767,6 +1769,7 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
                 /* The compiler already published and hashed the bytecode for this module. */
                 success = zr_cli_remove_optional_file(aotCPath) &&
                           (!hasCompactedMetadataPath || zr_cli_remove_optional_file(compactedMetadataPath));
+                *usedFallback = success;
             }
         } else {
             (void)remove(aotCPath);
@@ -1776,4 +1779,17 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *projec
     ZrCli_Compiler_AotPreserveRoots_Free(&preserveRoots);
     free(embeddedBlob);
     return success;
+}
+
+TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *project,
+                                              SZrState *state,
+                                              SZrFunction *function,
+                                              const TZrChar *moduleName,
+                                              const TZrChar *sourceHash,
+                                              const TZrChar *zroHash,
+                                              const TZrChar *zroPath,
+                                              const TZrChar *aotCPath) {
+    TZrBool usedFallback;
+    return ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(project, state, function, moduleName,
+            sourceHash, zroHash, zroPath, aotCPath, &usedFallback);
 }
