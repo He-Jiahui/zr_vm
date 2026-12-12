@@ -46,6 +46,8 @@ test('native startup publishes its client while project discovery is still pendi
         assert.equal(host.requestClient(), host.clients[0]);
         assert.equal(host.clients[0].options.initializationOptions.zrSelectedProjectUri, remembered);
         assert.equal(host.clients[0].options.initializationOptions.zrDeferDiagnostics, true);
+        assert.ok(host.clients[0].options.synchronize.fileEvents.some(
+            watcher => watcher.pattern === '**/.zircon/zr-language/{interfaces.json,endpoint}'));
         assert.equal(typeof host.clients[0].options.middleware.provideDiagnostics, 'function');
         assert.equal(synchronized.length, 0);
         discovery.resolve();
