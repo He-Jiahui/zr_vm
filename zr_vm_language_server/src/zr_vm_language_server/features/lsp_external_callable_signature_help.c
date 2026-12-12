@@ -1,6 +1,8 @@
 #include "features/lsp_external_callable_signature_help.h"
 
 #include "semantic/lsp_external_callable_contract.h"
+#include "semantic/query/lsp_semantic_import_chain.h"
+#include "module/lsp_host_catalog.h"
 #include "semantic/query/lsp_semantic_query.h"
 #include "zr_vm_parser/semantic_query.h"
 
@@ -132,6 +134,108 @@ static TZrBool external_signature_append_parameters(
     return ZR_TRUE;
 }
 
+static TZrBool external_signature_build(
+        SZrState *state, SZrSemanticAnalyzer *analyzer, const SZrLspExternalCallableContract *contract,
+        SZrAstNodeArray *argumentNodes, TZrInt32 activeParameter, SZrLspSignatureHelp **result) {
+    TZrChar label[ZR_LSP_LONG_TEXT_BUFFER_LENGTH];
+    if (!ZrLanguageServer_LspExternalCallableContract_Format(
+                contract, label, sizeof(label)) ||
+        !ZrLanguageServer_LspSignatureHelp_PopulateFromLabel(
+                state,
+                analyzer,
+                label,
+                ZR_NULL,
+                ZR_NULL,
+                ZR_NULL,
+                activeParameter,
+                result) ||
+        *result == ZR_NULL ||
+        !external_signature_append_parameters(
+                state, analyzer, contract, argumentNodes, *result)) {
+        if (*result != ZR_NULL) {
+            ZrLanguageServer_LspSignatureHelp_Free(state, *result);
+            *result = ZR_NULL;
+        }
+        return ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
+void ZrLanguageServer_LspExternalCallableSignatureHelp_OpenCall(
+        SZrState *state, SZrLspContext *context, SZrString *uri, SZrAstNode *ast,
+        SZrAstNode *primary, TZrSize memberCount, TZrInt32 activeParameter,
+        SZrLspSignatureHelp **result) {
+    SZrLspProjectIndex *project = ZrLanguageServer_LspProject_GetOrCreateForUri(state, context, uri);
+    if (!project || !project->hostCatalog || !primary || primary->type != ZR_AST_PRIMARY_EXPRESSION ||
+        !primary->data.primaryExpression.members || !memberCount ||
+        memberCount > primary->data.primaryExpression.members->count) {
+        return;
+    }
+    SZrAstNode *receiver = primary->data.primaryExpression.property;
+    if (!receiver || receiver->type != ZR_AST_IDENTIFIER_LITERAL) {
+        return;
+    }
+    SZrArray bindings = {0};
+    ZrCore_Array_Init(state, &bindings, sizeof(SZrLspImportBinding *), ZR_LSP_SMALL_ARRAY_INITIAL_CAPACITY);
+    ZrLanguageServer_LspProject_CollectImportBindings(state, ast, &bindings);
+    SZrLspImportBinding *binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(
+            &bindings, receiver->data.identifier.name);
+    SZrSemanticAnalyzer *analyzer = ZR_NULL;
+    if (!binding || !binding->moduleName || !ZrLspHostCatalog_Find(
+                project->hostCatalog, ZrCore_String_GetNativeString(binding->moduleName))) {
+        goto cleanup;
+    }
+    analyzer = ZrLanguageServer_SemanticAnalyzer_New(state);
+    if (!analyzer || !ZrLanguageServer_SemanticAnalyzer_Analyze(state, analyzer, ast)) {
+        goto cleanup;
+    }
+    const SZrSemanticReferenceFact *decl = ZrParser_SemanticQuery_DefinitionOf(
+            analyzer->semanticContext, receiver->location, ZR_NULL);
+    /* A nested argument may lack a reference fact if the outer function is
+     * metadata-only. Require the exact local declaration, not a name match. */
+    SZrFileRange range;
+    if (decl) {
+        range = decl->range;
+    } else {
+        SZrSymbol *symbol = ZrLanguageServer_SymbolTable_LookupAtPosition(
+                analyzer->symbolTable, receiver->data.identifier.name, receiver->location);
+        if (!symbol) {
+            goto cleanup;
+        }
+        range = symbol->selectionRange;
+    }
+    if (range.start.offset != binding->aliasLocation.start.offset ||
+        range.end.offset != binding->aliasLocation.end.offset) {
+        goto cleanup;
+    }
+    SZrString *module = binding->moduleName;
+    SZrLspResolvedMetadataMember resolved;
+    for (TZrSize i = 0; i < memberCount; ++i) {
+        SZrAstNode *member = primary->data.primaryExpression.members->nodes[i];
+        const ZrLibModuleDescriptor *descriptor = module ? ZrLspHostCatalog_Find(
+                project->hostCatalog, ZrCore_String_GetNativeString(module)) : ZR_NULL;
+        if (!descriptor || !member || member->type != ZR_AST_MEMBER_EXPRESSION ||
+            member->data.memberExpression.computed || !member->data.memberExpression.property ||
+            member->data.memberExpression.property->type != ZR_AST_IDENTIFIER_LITERAL ||
+            !ZrLanguageServer_LspSemanticImportChain_ResolveLinkedMember(
+                    state, context, analyzer, project, module,
+                    member->data.memberExpression.property->data.identifier.name, &resolved, &module) ||
+            resolved.module.nativeDescriptor != descriptor) {
+            goto cleanup;
+        }
+    }
+    SZrLspExternalCallableContract contract;
+    if (resolved.memberKind == ZR_LSP_METADATA_MEMBER_FUNCTION &&
+        ZrLanguageServer_LspExternalCallableContract_FromResolvedMember(&resolved, &contract)) {
+        external_signature_build(state, analyzer, &contract, ZR_NULL, activeParameter, result);
+    }
+cleanup:
+    if (analyzer) {
+        ZrLanguageServer_SemanticAnalyzer_Free(state, analyzer);
+    }
+    ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
+}
+
 /* 外部签名视图只接受原生 builtin / descriptor plugin 的确定元数据身份。
  * UNAVAILABLE 阻止上层回退到 AST 或名称猜测；NOT_EXTERNAL 才允许尝试其他来源。 */
 EZrLspExternalCallableSignatureStatus
@@ -148,7 +252,6 @@ ZrLanguageServer_LspExternalCallableSignatureHelp_Resolve(
     SZrLspRange lspRange;
     SZrLspExternalCallableContract contract;
     SZrParserSemanticCallQuery callQuery;
-    TZrChar label[ZR_LSP_LONG_TEXT_BUFFER_LENGTH];
     EZrLspExternalCallableSignatureStatus status =
             ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_NOT_EXTERNAL;
 
@@ -208,24 +311,7 @@ ZrLanguageServer_LspExternalCallableSignatureHelp_Resolve(
         goto cleanup;
     }
 
-    if (!ZrLanguageServer_LspExternalCallableContract_Format(
-                &contract, label, sizeof(label)) ||
-        !ZrLanguageServer_LspSignatureHelp_PopulateFromLabel(
-                state,
-                analyzer,
-                label,
-                ZR_NULL,
-                ZR_NULL,
-                ZR_NULL,
-                activeParameter,
-                result) ||
-        *result == ZR_NULL ||
-        !external_signature_append_parameters(
-                state, analyzer, &contract, argumentNodes, *result)) {
-        if (*result != ZR_NULL) {
-            ZrLanguageServer_LspSignatureHelp_Free(state, *result);
-            *result = ZR_NULL;
-        }
+    if (!external_signature_build(state, analyzer, &contract, argumentNodes, activeParameter, result)) {
         goto cleanup;
     }
     status = ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_RESOLVED;

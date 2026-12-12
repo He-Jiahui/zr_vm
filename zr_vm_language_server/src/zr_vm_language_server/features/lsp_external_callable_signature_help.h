@@ -26,4 +26,10 @@ ZrLanguageServer_LspExternalCallableSignatureHelp_Resolve(
         TZrInt32 activeParameter,
         SZrLspSignatureHelp **result);
 
+/* Resolve a host call against the temporary AST of the current prefix. */
+void ZrLanguageServer_LspExternalCallableSignatureHelp_OpenCall(
+        SZrState *state, SZrLspContext *context, SZrString *uri, SZrAstNode *ast,
+        SZrAstNode *primary, TZrSize memberCount, TZrInt32 activeParameter,
+        SZrLspSignatureHelp **result);
+
 #endif

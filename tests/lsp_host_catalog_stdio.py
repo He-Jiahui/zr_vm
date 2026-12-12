@@ -60,7 +60,7 @@ def packet(method, params=None, request_id=None):
 
 
 def refresh_probe(root, nested, directory):
-    # One unsaved component, no didChange, close or project reload between queries.
+    # Edit one unsaved component, then refresh the catalog without further edits.
     text = '''let zircon = import("zircon");
 let math = import("zircon.math");
 class SampleComponent:zircon.Component {
@@ -137,13 +137,81 @@ class LocalMath {
             shadowed = signature_at(document, 8, "11")
             assert shadowed["signatures"][0]["label"] == "fn saved_probe(value: int): int", shadowed
 
+        def partial_calls():
+            versions = count(1)
+
+            def query(position):
+                return send("textDocument/signatureHelp", {"textDocument": doc, "position": position}, next(ids))
+
+            def edit(call, expected, *, parameter="", imports='let math = import("zircon.math");'):
+                marked = (f'let zircon = import("zircon");\n{imports}\n'
+                          'class SampleComponent:zircon.Component {\n'
+                          f'    fn update({parameter}) {{\n        {call}\n    }}\n}}\n')
+                prefix, suffix = marked.split("|")
+                source = prefix + suffix
+                version = next(versions)
+                if version == 1:
+                    send("textDocument/didOpen", {"textDocument": dict(
+                        doc, text=source, languageId="zr", version=version)})
+                else:
+                    send("textDocument/didChange", {"textDocument": dict(doc, version=version),
+                                                    "contentChanges": [{"text": source}]})
+                position = {"line": prefix.count("\n"),
+                            "character": len(prefix.rsplit("\n", 1)[1].encode("utf-16-le")) // 2}
+                response = query(position)
+                if expected is None:
+                    assert not response, (call, response)
+                    return
+                assert response and response["activeParameter"] == expected, (call, response)
+                (item,) = response["signatures"]
+                assert item["label"] == "live_probe(left: Integer, right: Integer): Integer", item
+                key = ("left", "right")[expected]
+                assert f"live_probe {key} parameter" in item["parameters"][expected]["documentation"]["value"], item
+                return position
+
+            # First open has no valid previous tree. Then edit a complete call back to a prefix.
+            edit("zircon.math.live_probe(|", 0)
+            edit("math.live_probe(1,|", 1)
+            edit("math.live_probe(1, 2|);", 1)
+            edit("math.live_probe(1, |", 1)
+            edit("math.live_probe(1, |);", 1)
+            edit("math.live_probe(1 /* , ) */ |", 0)
+            edit('math.live_probe("🐾,)" ,\n        |', 1)
+            edit("math.live_probe(1, /* , | */", None)
+            edit('math.live_probe("a,b|c"', None)
+            edit("math.live_probe(zircon.math.live_probe(1, |", 1)
+            edit("math.live_probe(zircon.math.live_probe(1, 2)|", 0)
+            edit("math.live_probe(1, 2)|;", None)
+            edit("math.live_probe(1, 2);|", None)
+            edit("math.live_probe(1, |", None, parameter="math: LocalMath")
+            edit("math.live_probe(1, |", None, imports='let math = import("zircon.unknown");')
+            edit("math.live_probe(|", None, imports="")
+            edit("math.missing(|", None)
+            edit("zircon.math.live_probe(math.live_probe(|", None, parameter="math: LocalMath")
+            edit("let math = 1; math.live_probe(|", None)
+            edit("math.live_probe(1 /* , */ ,|);", 1)
+            edit("math.live_probe(1, 2); math.missing(|", None)
+            # Keep the incomplete buffer unchanged while the active host disappears and returns.
+            caret = edit("math.live_probe(1, |", 1)
+            endpoint = directory / "endpoint"
+            address = endpoint.read_bytes()
+            endpoint.unlink()
+            changed(endpoint, 3)
+            assert not query(caret)
+            endpoint.write_bytes(address)
+            changed(endpoint, 1)
+            assert query(caret)["activeParameter"] == 1
+            send("textDocument/didChange", {"textDocument": dict(doc, version=next(versions)),
+                                            "contentChanges": [{"text": text}]})
+            print("partial calls: cold open, edits, nested calls, dismissal and import identity passed")
+
         timer = threading.Timer(30, proc.kill)
         timer.start()
         ids = count(1)
         try:
             send("initialize", {"rootUri": root.as_uri(), "capabilities": {}}, next(ids))
             send("initialized", {})
-            send("textDocument/didOpen", {"textDocument": dict(doc, text=text, languageId="zr", version=1)})
+            partial_calls()
             check("live_probe")
             # Another ZE project in the workspace has its own publication boundary.
             other = root / "other"
