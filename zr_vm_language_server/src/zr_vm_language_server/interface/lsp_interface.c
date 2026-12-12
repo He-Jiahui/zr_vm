@@ -7,7 +7,6 @@
 #include "features/lsp_virtual_documents.h"
 #include "metadata/lsp_native_declaration_projection.h"
 #include "metadata/lsp_virtual_document_identity.h"
-#include "module/lsp_host_catalog.h"
 #include "project/lsp_project_internal.h"
 #include "zr_vm_parser/strict_no_gc.h"
 #include "project/lsp_workspace.h"
@@ -2139,8 +2138,7 @@ TZrBool ZrLanguageServer_Lsp_GetHover(SZrState *state,
         if (!ZrLanguageServer_LspVirtualDocumentIdentity_Parse(state, uri, &identity)) {
             return ZR_FALSE;
         }
-        if (strncmp(ZrCore_String_GetNativeString(identity.originUri), ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX,
-                    sizeof(ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX) - 1U) == 0) {
+        if (ZrLanguageServer_LspVirtualDocumentIdentity_IsHost(&identity)) {
             SZrLspSemanticQuery query;
             ZrLanguageServer_LspSemanticQuery_Init(&query);
             TZrBool built = ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
@@ -2688,6 +2686,9 @@ TZrBool ZrLanguageServer_Lsp_GetDocumentOutline(
     if (placements) {
         ZrCore_Array_Init(state, placements, sizeof(SZrLspDocumentSymbolPlacement), ZR_LSP_ARRAY_INITIAL_CAPACITY);
     }
+    if (ZrLanguageServer_LspVirtualDocuments_IsDeclarationUri(uri)) {
+        return ZrLanguageServer_LspHostSymbols_Outline(state, context, uri, result, placements);
+    }
     analyzer = ZrLanguageServer_Lsp_GetOrCreateAnalyzer(state, context, uri);
     if (analyzer == ZR_NULL || analyzer->symbolTable == ZR_NULL) {
         return ZR_FALSE;
@@ -2776,7 +2777,8 @@ TZrBool ZrLanguageServer_Lsp_GetWorkspaceSymbols(SZrState *state,
 
     /* 已索引项目是工作区搜索的主数据源；后面的 URI 映射仅提供打开文件的补集。 */
     ZrLanguageServer_Lsp_ProjectAppendWorkspaceSymbols(state, context, query, result);
-    if (ZrLanguageServer_LspContext_IsRequestCancellationRequested(context)) {
+    if (ZrLanguageServer_LspContext_IsRequestCancellationRequested(context) ||
+        !ZrLanguageServer_LspHostSymbols_Search(state, context, query, result)) {
         return ZR_FALSE;
     }
 

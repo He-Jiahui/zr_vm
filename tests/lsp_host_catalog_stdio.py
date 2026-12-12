@@ -61,7 +61,7 @@ def packet(method, params=None, request_id=None):
     return f"Content-Length: {len(data)}\r\n\r\n".encode() + data
 
 
-def refresh_probe(root, nested, directory):
+def refresh_probe(root, nested, directory, hierarchical=False):
     # Edit one unsaved component, then refresh the catalog without further edits.
     text = '''let zircon = import("zircon");
 let math = import("zircon.math");
@@ -116,6 +116,13 @@ class LocalMath {
         def declaration(uri):
             return send("zr/nativeDeclarationDocument", {"uri": uri}, next(ids))
 
+        def host_symbols(query):
+            symbols = send("workspace/symbol", {"query": query}, next(ids))
+            return [item for item in symbols if item["location"]["uri"].startswith("zr-decompiled:")]
+
+        def outline(uri):
+            return send("textDocument/documentSymbol", {"textDocument": {"uri": uri}}, next(ids))
+
         def with_identity(uri, **changes):
             identity = json.loads(unquote(urlsplit(uri).query))
             wire = json.dumps(dict(identity, **changes), separators=(",", ":"), ensure_ascii=False)
@@ -166,6 +173,30 @@ class LocalMath {
             row = content.splitlines()[start["line"]]
             assert start["line"] == end["line"] and row[start["character"]:end["character"]] == member, location
             assert f"pub fn {member}(left: {value_type}, right: {value_type}): {value_type}" in row, row
+            symbols = outline(uri)
+            matches = [item for item in host_symbols(member.upper()) if item["location"]["uri"] == uri]
+            assert len(matches) == 1 and matches[0]["location"] == location, matches
+            assert matches[0]["containerName"] == "zircon.math"
+            if hierarchical:
+                (module,) = symbols
+                assert (module["kind"], module["name"]) == (2, "zircon.math"), module
+                rows = content.splitlines()
+                assert module["range"] == {"start": {"line": 0, "character": 0},
+                                           "end": {"line": len(rows) - 1, "character": 1}}, module
+                function, value = module["children"]
+                assert (function["kind"], function["name"]) == (12, member), function
+                assert function["selectionRange"] == location["range"]
+                assert function["range"] == {"start": dict(start, character=row.index("pub")),
+                                             "end": dict(end, character=len(row))}, function
+                assert (value["kind"], value["name"]) == (5, "SampleValue"), value
+                type_row = value["selectionRange"]["start"]["line"]
+                assert rows[type_row].strip() == "pub class SampleValue {", rows
+                assert value["range"]["end"] == {"line": type_row + 1, "character": len(rows[type_row + 1])}
+            else:
+                assert [(item["kind"], item["name"]) for item in symbols] == [
+                    (2, "zircon.math"), (12, member), (5, "SampleValue")], symbols
+                assert all(item["location"]["uri"] == uri for item in symbols)
+                assert matches == [symbols[1]] and symbols[2]["containerName"] == "zircon.math"
             # No didOpen or source overlay for the generated document. Hover
             # must match the name cell, not the closed caret used by definition.
             for offset in (0, len(member) // 2, len(member) - 1):
@@ -295,8 +326,28 @@ class LocalMath {
         timer.start()
         ids = count(1)
         try:
-            send("initialize", {"rootUri": root.as_uri(), "capabilities": {}}, next(ids))
+            capabilities = {"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": hierarchical}}}
+            send("initialize", {"rootUri": root.as_uri(), "capabilities": capabilities}, next(ids))
             send("initialized", {})
+            if hierarchical:
+                send("textDocument/didOpen", {"textDocument": dict(doc, text=text, languageId="zr", version=1)})
+                live_uri = check_definition(doc, 4, "live_probe", "Integer")
+                (category,) = host_symbols("math")
+                assert category["name"] == "zircon.math" and category["location"]["uri"] == live_uri
+                (root_module,) = [s for s in host_symbols("zircon") if s["name"] == "zircon"]
+                (tree,) = outline(root_module["location"]["uri"])
+                assert tree["selectionRange"] == root_module["location"]["range"]
+                assert [(s["kind"], s["name"]) for s in tree["children"]] == [(2, "math")], tree
+                assert not host_symbols("left"), "parameters are not exported symbols"
+                (value,) = host_symbols("samplevalue")
+                assert virtual_hover(value["location"])["range"] == value["location"]["range"]
+                assert len(host_symbols("")) == 4, "only one result per published module, type and function"
+                send("shutdown", None, next(ids))
+                send("exit")
+                proc.stdin.close()
+                assert proc.wait() == 0
+                print("host symbols: hierarchical module, category link, type and function extents passed")
+                return
             partial_calls()
             live_uri = check("live_probe")
             assert declaration(live_uri.split("?")[0]) is None
@@ -328,6 +379,7 @@ class LocalMath {
                 with_identity(live_uri, project=(root / "missing.zrp").as_uri()),
             ):
                 assert virtual_hover(dict(live, uri=invalid)) is None, invalid
+                assert not outline(invalid), invalid
             local_hits = [occurrence(doc, text, line, "live_probe") for line in (4, 8)]
             expect_references(live, local_hits)
             for method, extra in [("prepareRename", {}), ("rename", {"newName": "rewritten"})]:
@@ -357,6 +409,8 @@ class LocalMath {
             send("textDocument/didOpen", {"textDocument": dict(other_doc, text=text, languageId="zr", version=1)})
             other_uri = check("live_probe", other_doc)
             assert other_uri != live_uri
+            hits = host_symbols("live_probe")
+            assert sorted(item["location"]["uri"] for item in hits) == sorted([live_uri, other_uri]), hits
             # A component outside the entry graph, an open-only buffer, and a
             # nested project with the same catalog but a different owner.
             component = '''let zircon = import("zircon");
@@ -407,6 +461,8 @@ class OtherComponent:zircon.Component {
             assert declaration(live_uri) is None
             assert not references(live, True)
             assert virtual_hover(live) is None
+            assert not outline(live_uri)
+            assert [item["location"]["uri"] for item in host_symbols("live_probe")] == [other_uri]
             (saved_target,) = definition(doc, 5, "saved_probe")
             # The method parameter named math at line 11 shadows the import.
             expect_references(saved_target, [occurrence(doc, text, 5, "saved_probe")])
@@ -416,7 +472,7 @@ class OtherComponent:zircon.Component {
             assert swapped != saved_uri and virtual_hover(dict(saved_target, uri=swapped)) is None
             check("live_probe", other_doc)
             changed(other_saved, 2)
-            check("saved_probe", other_doc)
+            other_saved_uri = check("saved_probe", other_doc)
             saved = directory / "interfaces.json"
             saved.write_bytes(catalog("saved_probe", "Float"))
             changed(saved, 2)
@@ -424,6 +480,8 @@ class OtherComponent:zircon.Component {
             assert float_uri != saved_uri and declaration(saved_uri) is None
             assert not references(saved_target, True)
             assert virtual_hover(saved_target) is None
+            assert not outline(saved_uri)
+            assert saved_uri not in [item["location"]["uri"] for item in host_symbols("saved_probe")]
             (float_target,) = definition(doc, 5, "saved_probe")
             expect_references(float_target, [occurrence(doc, text, 5, "saved_probe")])
             saved.write_text('{"schema_version":1,"modules":[]}')
@@ -432,6 +490,9 @@ class OtherComponent:zircon.Component {
             assert declaration(float_uri) is None
             assert not references(float_target, True)
             assert virtual_hover(float_target) is None
+            assert not outline(float_uri)
+            assert [item["location"]["uri"] for item in host_symbols("saved_probe")] == [other_saved_uri]
+            print("host symbols: flat declaration ranges, per-project search, refresh and removal passed")
             print("host declaration hover: exact names, refreshed signatures, stale and disabled URI checks passed")
             print("host references: scoped disk and overlay calls, shadowing, read-only and stale checks passed")
             print("host definition: stale, disabled and unscoped documents rejected; nested projects isolated")
@@ -542,6 +603,7 @@ if __name__ == "__main__":
             (d / "endpoint").write_text("127.0.0.1:" + str(srv.server_address[1]))
             probe(root, "live_probe")
             probe(nested, "live_probe", True)
+            refresh_probe(root, nested, d, hierarchical=True)
             refresh_probe(root, nested, d)
             srv.shutdown()
         probe(root, "saved_probe")

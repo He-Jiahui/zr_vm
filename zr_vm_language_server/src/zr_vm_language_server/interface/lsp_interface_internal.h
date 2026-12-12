@@ -129,6 +129,12 @@ typedef struct SZrLspDocumentSymbolPlacement {
     TZrSize parent;
 } SZrLspDocumentSymbolPlacement;
 
+/* Host symbols borrow the current project catalog only for this request. */
+TZrBool ZrLanguageServer_LspHostSymbols_Outline(
+        SZrState *state, SZrLspContext *context, SZrString *uri, SZrArray *result, SZrArray *placements);
+TZrBool ZrLanguageServer_LspHostSymbols_Search(
+        SZrState *state, SZrLspContext *context, SZrString *query, SZrArray *result);
+
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_GetDocumentOutline(
         SZrState *state, SZrLspContext *context, SZrString *uri, SZrArray *result, SZrArray *placements);
 
