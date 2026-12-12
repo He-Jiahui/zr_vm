@@ -1004,6 +1004,52 @@ static void test_completion_and_signature_use_ownership_intrinsic_fact(SZrState 
     TEST_PASS(timer, summary);
 }
 
+static void test_signature_before_unrelated_parse_error(SZrState *state) {
+    const TZrChar *summary = "LSP Local Signature Before Unrelated Parse Error On First Open";
+    const TZrChar *uriText = "file:///signature_before_parse_error.zr";
+    const TZrChar *content =
+        "fn pick(value: int): void { }\n"
+        "fn run(): void {\n"
+        "    pick(1 + 2);\n"
+        "    unfinished\n"
+        "}\n";
+    SZrTestTimer timer;
+    SZrLspPosition position;
+    SZrLspSignatureHelp *help = ZR_NULL;
+    const TZrChar *failure = ZR_NULL;
+
+    TEST_START(summary);
+    SZrLspContext *context = ZrLanguageServer_LspContext_New(state);
+    SZrString *uri = ZrCore_String_Create(state, (TZrNativeString)uriText, strlen(uriText));
+    if (!context || !uri || !ZrLanguageServer_Lsp_UpdateDocument(state, context, uri, content, strlen(content), 1) ||
+        !find_position_for_substring(content, "1 + 2", 0, 2, &position)) {
+        failure = "Failed to prepare the first-open document";
+    } else {
+        SZrFileVersion *version = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
+        if (!version || !version->ast || version->usesFallbackAst || !version->parserDiagnostics.length) {
+            failure = "Expected a current AST and a missing-semicolon diagnostic";
+        } else if (!ZrLanguageServer_Lsp_GetSignatureHelp(state, context, uri, position, &help) || !help) {
+            failure = "Lost the complete local call before the diagnostic";
+        } else {
+            const TZrChar *doc = signature_parameter_documentation(help, 0);
+            if (help->activeParameter != 0 || !doc || !strstr(doc, "constant 3")) {
+                failure = "Expected the current call's argument fact on parameter zero";
+            }
+        }
+    }
+    if (help) {
+        ZrLanguageServer_LspSignatureHelp_Free(state, help);
+    }
+    if (context) {
+        ZrLanguageServer_LspContext_Free(state, context);
+    }
+    if (failure) {
+        TEST_FAIL(timer, summary, failure);
+    } else {
+        TEST_PASS(timer, summary);
+    }
+}
+
 static const TZrChar *inlay_hint_edit_text(SZrLspInlayHint *hint) {
     SZrLspTextEdit **editPtr;
 
@@ -1444,6 +1490,7 @@ int main(void) {
     test_completion_detail_uses_initializer_ownership_fact(state);
     test_signature_help_parameter_docs_use_argument_semantic_facts(state);
     test_completion_and_signature_use_ownership_intrinsic_fact(state);
+    test_signature_before_unrelated_parse_error(state);
     test_inlay_hint_enumerates_canonical_declarations_without_symbol_table(state);
     test_inlay_hint_generic_inferred_return_uses_source_parameter_name(state);
     test_inlay_hint_nested_generic_inferred_return_uses_source_parameter_name(state);
