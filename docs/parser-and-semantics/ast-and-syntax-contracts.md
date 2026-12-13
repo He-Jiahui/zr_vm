@@ -111,6 +111,13 @@ the container. An unattached computed key, key/value pair, or grouped expression
 must also be freed when parsing its enclosing construct fails. Successfully
 returned partial objects retain their attached properties under normal AST ownership.
 
+An operator sequence can create a deep tree without consuming the parser's
+nesting budget. `ZrParser_Ast_Free` releases connected binary and logical
+expressions in left/right/parent order, using the consumed edges for traversal.
+It allocates no cleanup stack and releases each node's ownership reference once.
+Other child kinds retain their existing destructors. `parser_recovery_ownership`
+checks the live allocation count for left-deep, right-deep and branching trees.
+
 ### 指针容器与节点所有权
 
 `SZrAstNodeArray` 拥有指针缓冲区，不拥有其中节点的深释放职责；New/Add/Free 使用同一 global 的分配器。扩容复制节点指针并释放旧缓冲，所以元素槽地址会失效，节点本身没有复制或移动。

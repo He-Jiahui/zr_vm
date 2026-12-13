@@ -3,6 +3,10 @@
 #include "interface/lsp_interface_internal.h"
 
 #include "zr_vm_library/file.h"
+#include "module/lsp_host_catalog.h"
+#include "zr_vm_parser/semantic_query.h"
+#include "zr_vm_parser/parser.h"
+#include "semantic/query/lsp_semantic_query.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -203,6 +207,27 @@ static TZrBool semantic_import_chain_append_location(SZrState *state,
     return ZR_TRUE;
 }
 
+TZrBool ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(
+        SZrSemanticAnalyzer *analyzer, SZrAstNode *receiver, const SZrLspImportBinding *binding) {
+    const SZrSemanticReferenceFact *decl = ZrParser_SemanticQuery_DefinitionOf(
+            analyzer->semanticContext, receiver->location, ZR_NULL);
+    /* A nested argument may lack a reference fact if the outer function is
+     * metadata-only. Require the exact local declaration, not a name match. */
+    SZrFileRange range;
+    if (decl) {
+        range = decl->range;
+    } else {
+        SZrSymbol *symbol = ZrLanguageServer_SymbolTable_LookupAtPosition(
+                analyzer->symbolTable, receiver->data.identifier.name, receiver->location);
+        if (!symbol) {
+            return ZR_FALSE;
+        }
+        range = symbol->selectionRange;
+    }
+    return range.start.offset == binding->aliasLocation.start.offset &&
+           range.end.offset == binding->aliasLocation.end.offset;
+}
+
 /** @brief 从导入别名起逐段解析静态成员链，并在光标命中处停下供语义查询消费。
  *  @note 计算属性与非成员节点终止链；函数调用节点被略过，不负责表达式值的动态类型。 */
 static TZrBool semantic_import_chain_resolve_primary_expression(SZrState *state,
@@ -234,6 +259,12 @@ static TZrBool semantic_import_chain_resolve_primary_expression(SZrState *state,
 
     binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(bindings, receiverNode->data.identifier.name);
     if (binding == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    if (projectIndex && binding->moduleName &&
+        ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(binding->moduleName)) &&
+        !ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(analyzer, receiverNode, binding)) {
         return ZR_FALSE;
     }
 
@@ -304,10 +335,11 @@ static TZrBool semantic_import_chain_append_primary_expression_matches(SZrState 
                                                                        SZrSemanticAnalyzer *analyzer,
                                                                        SZrLspProjectIndex *projectIndex,
                                                                        SZrArray *bindings,
-                                                                       SZrAstNode *node,
+                                                                       const SZrAstNode *node,
                                                                        SZrString *uri,
                                                                        SZrString *targetModuleName,
                                                                        SZrString *targetMemberName,
+                                                                       const ZrLibModuleDescriptor *host,
                                                                        SZrArray *result) {
     SZrAstNode *receiverNode;
     SZrLspImportBinding *binding;
@@ -328,7 +360,11 @@ static TZrBool semantic_import_chain_append_primary_expression_matches(SZrState 
     }
 
     binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(bindings, receiverNode->data.identifier.name);
-    if (binding == ZR_NULL) {
+    if (!binding || !binding->moduleName) {
+        return ZR_FALSE;
+    }
+    if (host && (!ZrLspHostCatalog_Find(projectIndex->hostCatalog, ZrCore_String_GetNativeString(binding->moduleName)) ||
+                 !ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(analyzer, receiverNode, binding))) {
         return ZR_FALSE;
     }
 
@@ -343,7 +379,7 @@ static TZrBool semantic_import_chain_append_primary_expression_matches(SZrState 
             continue;
         }
 
-        if (memberNode->type == ZR_AST_FUNCTION_CALL) {
+        if (!host && memberNode->type == ZR_AST_FUNCTION_CALL) {
             continue;
         }
 
@@ -366,7 +402,8 @@ static TZrBool semantic_import_chain_append_primary_expression_matches(SZrState 
             break;
         }
 
-        if (ZrLanguageServer_Lsp_StringsEqual(currentModuleName, targetModuleName) &&
+        if ((!host || resolvedMember.module.nativeDescriptor == host) &&
+            ZrLanguageServer_Lsp_StringsEqual(currentModuleName, targetModuleName) &&
             ZrLanguageServer_Lsp_StringsEqual(memberName, targetMemberName) &&
             semantic_import_chain_append_location(state,
                                                   provider,
@@ -493,6 +530,10 @@ static TZrBool semantic_import_chain_resolve_recursive(SZrState *state,
                                                            node->data.structMetaFunction.body,
                                                            queryRange,
                                                            outHit);
+        case ZR_AST_CLASS_DECLARATION:
+            return semantic_import_chain_resolve_in_node_array(state, provider, analyzer, projectIndex,
+                                                               bindings, node->data.classDeclaration.members,
+                                                               queryRange, outHit);
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_resolve_recursive(state,
                                                            provider,
@@ -1040,6 +1081,7 @@ static TZrBool semantic_import_chain_append_recursive(SZrState *state,
                                                                        uri,
                                                                        targetModuleName,
                                                                        targetMemberName,
+                                                                       ZR_NULL,
                                                                        result) ||
                appended;
 
@@ -1099,6 +1141,10 @@ static TZrBool semantic_import_chain_append_recursive(SZrState *state,
                                                           targetModuleName,
                                                           targetMemberName,
                                                           result) || appended;
+        case ZR_AST_CLASS_DECLARATION:
+            return semantic_import_chain_append_in_node_array(state, provider, analyzer, projectIndex,
+                                                              bindings, node->data.classDeclaration.members,
+                                                              uri, targetModuleName, targetMemberName, result) || appended;
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_append_recursive(state,
                                                           provider,
@@ -2002,6 +2048,58 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_ResolveAtRange(SZrState *state,
                                                    analyzer->ast,
                                                    queryRange,
                                                    outHit);
+}
+
+typedef struct SZrHostReferenceScan {
+    SZrLspMetadataProvider provider;
+    SZrState *state;
+    SZrLspProjectIndex *project;
+    SZrString *module;
+    SZrString *member;
+    const ZrLibModuleDescriptor *host;
+    SZrArray *result;
+    SZrString *uri;
+    SZrSemanticAnalyzer *analyzer;
+    SZrArray bindings;
+} SZrHostReferenceScan;
+
+/* Finding a reference must not short-circuit siblings or nested arguments. */
+static TZrBool semantic_import_chain_visit_host(const SZrAstNode *node, void *userData) {
+    SZrHostReferenceScan *scan = userData;
+    if (node->type == ZR_AST_PRIMARY_EXPRESSION) {
+        semantic_import_chain_append_primary_expression_matches(
+                scan->state, &scan->provider, scan->analyzer, scan->project, &scan->bindings,
+                node, scan->uri, scan->module, scan->member, scan->host, scan->result);
+    }
+    return !ZrLanguageServer_LspContext_IsRequestCancellationRequested(scan->provider.context);
+}
+
+TZrBool ZrLanguageServer_LspSemanticImportChain_AppendHostReferences(
+        SZrState *state, SZrLspContext *context, SZrLspProjectIndex *project,
+        SZrString *module, SZrString *member, const ZrLibModuleDescriptor *host, SZrArray *result) {
+    SZrHostReferenceScan scan = {.state = state, .project = project, .module = module,
+                                 .member = member, .host = host, .result = result};
+    SZrArray uris = {0};
+    TZrBool ok = ZrLanguageServer_LspProject_CollectOwnedSourceUris(state, context, project, &uris);
+    ZrLanguageServer_LspMetadataProvider_Init(&scan.provider, state, context);
+    for (TZrSize i = 0; ok && i < uris.length; ++i) {
+        scan.uri = *(SZrString **)ZrCore_Array_Get(&uris, i);
+        if (!ZrLanguageServer_LspSemanticQuery_TryGetAnalyzerForUri(state, context, scan.uri, &scan.analyzer) ||
+            !scan.analyzer || !scan.analyzer->ast || !scan.analyzer->semanticContext) {
+            continue;
+        }
+        SZrFileVersion *version = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, scan.uri);
+        /* Error recovery can attach a shadowed receiver to the outer import. */
+        if (!version || version->usesFallbackAst || version->parserDiagnostics.length) {
+            continue;
+        }
+        ZrCore_Array_Init(state, &scan.bindings, sizeof(SZrLspImportBinding *), ZR_LSP_SMALL_ARRAY_INITIAL_CAPACITY);
+        ZrLanguageServer_LspProject_CollectImportBindings(state, scan.analyzer->ast, &scan.bindings);
+        ok = ZrParser_Ast_Visit(scan.analyzer->ast, semantic_import_chain_visit_host, &scan);
+        ZrLanguageServer_LspProject_FreeImportBindings(state, &scan.bindings);
+    }
+    ZrCore_Array_Free(state, &uris);
+    return ok && result->length > 0;
 }
 
 /** @brief 从项目源文件收集某模块成员的语义导入链引用，必要时先建立目标 URI 的 analyzer。

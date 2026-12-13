@@ -42,7 +42,7 @@ function loadExtensionHost(host, options = {}) {
         workspace: {
             isTrusted: options.isTrusted ?? true,
             getConfiguration: () => configuration,
-            createFileSystemWatcher: () => resource('watcher'),
+            createFileSystemWatcher: (pattern) => Object.assign(resource('watcher'), { pattern }),
             onDidChangeConfiguration: () => resource('configuration-listener'),
         },
         window: {

@@ -1,3 +1,7 @@
+#if defined(__linux__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* lstat in strict C11 mode */
+#endif
+
 #include "module/lsp_host_catalog.h"
 #include "interface/lsp_interface_internal.h"
 #include "project/lsp_project_internal.h"
@@ -29,6 +33,7 @@
 #include <windows.h>
 #else
 #include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 #define ZR_LSP_PROJECT_HEX_DIGIT_INVALID ((TZrInt32)-1)
@@ -2214,6 +2219,76 @@ static TZrBool project_collect_loaded_source_uris(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Host declarations are shared by every component in this source root, including
+ * files outside the entry graph. Do not descend into linked or nested projects. */
+static TZrBool project_source_is_link(const TZrChar *path) {
+#ifdef ZR_VM_PLATFORM_IS_WIN
+    return (GetFileAttributesA(path) & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+    struct stat info;
+    return lstat(path, &info) != 0 || S_ISLNK(info.st_mode);
+#endif
+}
+
+static TZrBool project_owns_source(SZrState *state, SZrLspContext *context,
+                                    SZrLspProjectIndex *project, SZrString *uri) {
+    TZrChar path[ZR_LIBRARY_MAX_PATH_LENGTH];
+    TZrBool ambiguous;
+    return discover_project_path_with_context(state, context, uri, path, sizeof(path), &ambiguous) &&
+           !ambiguous && ZrLanguageServer_LspUri_Equivalent(
+                   project->projectFileUri, ZrLanguageServer_LspUri_FromNativePath(state, path));
+}
+
+static TZrBool project_collect_disk_sources(SZrState *state, SZrLspContext *context,
+                                             TZrNativeString directory, SZrArray *uris) {
+    SZrLibrary_File_List entries = {0};
+    TZrBool ok = ZR_TRUE;
+    if (!ZrLibrary_File_ListDirectory(directory, ZR_FALSE, &entries)) {
+        return ZR_TRUE; /* An unsaved component may not yet have a directory. */
+    }
+    for (TZrSize i = 0; i < entries.count && ok; ++i) {
+        SZrLibrary_File_ListEntry *entry = &entries.entries[i];
+        if (ZrLanguageServer_LspContext_IsRequestCancellationRequested(context)) {
+            ok = ZR_FALSE;
+            break;
+        }
+        if (project_source_is_link(entry->path)) {
+            continue;
+        }
+        if (entry->existence == ZR_LIBRARY_FILE_IS_DIRECTORY) {
+            if (!directory_count_project_files(entry->path, ZR_NULL, 0)) {
+                ok = project_collect_disk_sources(state, context, entry->path, uris);
+            }
+        } else if (entry->existence == ZR_LIBRARY_FILE_IS_FILE) {
+            SZrString *uri = ZrLanguageServer_LspUri_FromNativePath(state, entry->path);
+            if (uri && string_ends_with(uri, ".zr") && !project_uri_array_contains(uris, uri)) {
+                ZrCore_Array_Push(state, uris, &uri);
+            }
+        }
+    }
+    ZrLibrary_File_List_Free(&entries);
+    return ok;
+}
+
+TZrBool ZrLanguageServer_LspProject_CollectOwnedSourceUris(
+        SZrState *state, SZrLspContext *context, SZrLspProjectIndex *project, SZrArray *uris) {
+    if (!project_collect_loaded_source_uris(state, context, project, uris)) {
+        return ZR_FALSE;
+    }
+    /* Snapshot overlays before analyzing any disk files (which mutates the parser map). */
+    TZrSize count = 0;
+    for (TZrSize i = 0; i < uris->length; ++i) {
+        SZrString *uri = *(SZrString **)ZrCore_Array_Get(uris, i);
+        SZrFileVersion *version = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
+        if (version && version->isOpenDocument && project_owns_source(state, context, project, uri)) {
+            *(SZrString **)ZrCore_Array_Get(uris, count++) = uri;
+        }
+    }
+    uris->length = count;
+    TZrNativeString root = (TZrNativeString)get_string_text(project->sourceRootPath);
+    return root && !project_source_is_link(root) && project_collect_disk_sources(state, context, root, uris);
+}
+
 /* 维护源码 URI、模块键和 FFI 分类以供导航及反向依赖查询；已有记录原位更新，
  * 公共契约哈希随后由 project_register_loaded_document 刷新。 */
 static TZrBool project_register_source_record(SZrState *state,
@@ -2362,14 +2437,20 @@ static TZrBool project_ensure_module_loaded(SZrState *state,
         }
     }
 
-    if (!project_resolve_source_path(projectIndex, get_string_text(moduleName), resolvedPath, sizeof(resolvedPath)) ||
-        ZrLibrary_File_Exist(resolvedPath) != ZR_LIBRARY_FILE_IS_FILE) {
-        lsp_project_trace("[lsp_project] ensure no-source module=%s\n", get_string_text(moduleName));
+    if (!project_resolve_source_path(projectIndex, get_string_text(moduleName), resolvedPath, sizeof(resolvedPath))) {
+        return ZR_FALSE;
+    }
+    moduleUri = ZrLanguageServer_LspUri_FromNativePath(state, resolvedPath);
+    if (moduleUri == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    moduleUri = ZrLanguageServer_LspUri_FromNativePath(state, resolvedPath);
-    if (moduleUri == ZR_NULL) {
+    /* The entry component can be open before its first save. Only an active
+     * overlay for the resolved URI can stand in for a missing source file. */
+    fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, moduleUri);
+    if ((!fileVersion || !fileVersion->isOpenDocument) &&
+        ZrLibrary_File_Exist(resolvedPath) != ZR_LIBRARY_FILE_IS_FILE) {
+        lsp_project_trace("[lsp_project] ensure no-source module=%s\n", get_string_text(moduleName));
         return ZR_FALSE;
     }
 
@@ -2383,7 +2464,6 @@ static TZrBool project_ensure_module_loaded(SZrState *state,
     }
     ZrCore_Array_Push(state, &projectIndex->activeModuleLoads, &moduleName);
 
-    fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, moduleUri);
     if (fileVersion == ZR_NULL) {
         sourceCode = ZrLibrary_File_ReadAll(state->global, resolvedPath);
         if (sourceCode == ZR_NULL) {

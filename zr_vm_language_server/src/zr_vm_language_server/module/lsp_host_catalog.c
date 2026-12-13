@@ -4,6 +4,8 @@
 #include <ws2tcpip.h>
 #endif
 #include "module/lsp_host_catalog.h"
+#include "zr_vm_core/artifact_schema.h"
+#include "project/lsp_workspace.h"
 #include "cJSON/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +19,7 @@
 #endif
 #define LIMIT (1024u * 1024u)
 struct ZrLspHostCatalog {
+    char origin[48];
     cJSON *json;
     size_t count;
     ZrLibModuleDescriptor *modules;
@@ -124,6 +127,14 @@ void ZrLspHostCatalog_Free(ZrLspHostCatalog *c) {
     cJSON_Delete(c->json);
     free(c);
 }
+const char *ZrLspHostCatalog_Origin(const ZrLspHostCatalog *catalog) {
+    return catalog ? catalog->origin : NULL;
+}
+const ZrLibModuleDescriptor *ZrLspHostCatalog_At(const ZrLspHostCatalog *c, TZrSize index) {
+    if (!c || index >= c->count || (c->count == 1 && !c->modules->functionCount && !c->modules->typeCount))
+        return NULL;
+    return c->modules + index;
+}
 const ZrLibModuleDescriptor *ZrLspHostCatalog_Find(const ZrLspHostCatalog *c, const char *name) {
     if (c && name)
         for (size_t i = 0; i < c->count; i++)
@@ -188,7 +199,7 @@ static int project_module(ZrLibModuleDescriptor *m, const cJSON *o) {
 }
 /* A ZR assembly can be nested under a ZE project. Only a project marker
  * authorizes consulting an ancestor's catalog. Never cross that boundary. */
-static char *read_catalog(const char *root) {
+static char *read_catalog(const char *root, const char *changedRoot, int *matched) {
     char directory[4096], path[4096];
     if (!root || !*root || strlen(root) > sizeof(directory) - 48)
         return NULL;
@@ -202,6 +213,13 @@ static char *read_catalog(const char *root) {
         if (marker)
             fclose(marker);
         if (assembly || project) {
+            /* The caller already checked that root is under changedRoot. A local
+             * catalog shadows its parent, even on an unrelated parent event. */
+            if (changedRoot && ZrLanguageServer_LspWorkspace_IsPathWithinRoot(changedRoot, directory) &&
+                ZrLanguageServer_LspWorkspace_IsPathWithinRoot(directory, changedRoot))
+                *matched = 1;
+            if (project && changedRoot && !*matched)
+                return NULL;
             snprintf(path, sizeof(path), "%s/.zircon/zr-language/endpoint", directory);
             char *bytes = from_service(path);
             if (!bytes) {
@@ -223,10 +241,12 @@ static char *read_catalog(const char *root) {
     return NULL;
 }
 
-ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
-    char *bytes = read_catalog(root);
+static ZrLspHostCatalog *parse_catalog(char *bytes) {
     if (!bytes)
         return NULL;
+    /* Live and saved publications need the same content identity. The project
+     * URI and provider generation are carried separately by the LSP. */
+    TZrUInt64 revision = ZrCore_Artifact_HashBytes((const TZrByte *)bytes, strlen(bytes));
     cJSON *json = cJSON_Parse(bytes);
     free(bytes);
     cJSON *rows = field(json, "modules"), *v = field(json, "schema_version");
@@ -239,6 +259,8 @@ ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
         cJSON_Delete(json);
         return NULL;
     }
+    snprintf(c->origin, sizeof(c->origin), ZR_LSP_HOST_CATALOG_ORIGIN_PREFIX "%016llx",
+             (unsigned long long)revision);
     c->json = json;
     size_t n = (size_t)cJSON_GetArraySize(rows);
     c->modules = calloc(n + 1, sizeof(*c->modules));
@@ -277,4 +299,20 @@ ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
 fail:
     ZrLspHostCatalog_Free(c);
     return NULL;
+}
+
+ZrLspHostCatalog *ZrLspHostCatalog_Open(const char *root) {
+    return parse_catalog(read_catalog(root, NULL, NULL));
+}
+
+void ZrLspHostCatalog_Refresh(ZrLspHostCatalog **slot, const char *root, const char *changedRoot) {
+    int matched = 0;
+    char *bytes = read_catalog(root, changedRoot, &matched);
+    if (!matched) {
+        free(bytes);
+        return;
+    }
+    ZrLspHostCatalog *previous = *slot;
+    *slot = parse_catalog(bytes);
+    ZrLspHostCatalog_Free(previous);
 }

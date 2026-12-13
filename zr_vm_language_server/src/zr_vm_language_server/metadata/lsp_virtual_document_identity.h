@@ -4,7 +4,7 @@
 #include "module/lsp_module_metadata.h"
 
 /**
- * 虚拟 URI 的项目作用域、物理来源及 provider 代数。
+ * 虚拟 URI 的项目作用域、插件来源或宿主清单版本及 provider 代数。
  * 字符串由 VM GC 持有；解析结果不持有外部 descriptor。
  */
 typedef struct SZrLspVirtualDocumentIdentity {
@@ -25,6 +25,8 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_Parse
         SZrState *state, SZrString *uri, SZrLspVirtualDocumentIdentity *outIdentity);
 /** @brief 快速识别带查询身份的声明 URI；它不是完整格式或权限校验。 */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsScoped(SZrString *uri);
+/* Routing only. ResolveNativeDescriptor still validates the claimed identity. */
+TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_IsHost(const SZrLspVirtualDocumentIdentity *identity);
 /** @brief 为项目原生插件建立代数绑定的虚拟 URI；内建模块沿用已有声明 URI。 */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeUri(
         SZrState *state, SZrLspContext *context, SZrLspProjectIndex *projectIndex,
@@ -38,7 +40,7 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveBinaryUri(
         SZrString *moduleName, SZrString **outUri);
 /**
  * @brief 校验项目、代数及物理来源后借出原生插件 descriptor。
- * @note 此入口只接受原生 descriptor 插件，不用于读取二进制 .zro 的文本。
+ * @note 接收原生插件或项目当前发布的只读宿主描述，不用于读取二进制 .zro 的文本。
  */
 TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeDescriptor(
         SZrState *state, SZrLspContext *context, SZrString *uri,

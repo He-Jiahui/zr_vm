@@ -15,6 +15,9 @@ typedef struct SZrLspVirtualRecord {
     const TZrChar *name;
     const TZrChar *targetModuleName;
     SZrFileRange range;
+    /* Rendered declaration extent, separate from the navigable name. */
+    TZrSize declarationStart;
+    TZrSize declarationEnd;
 } SZrLspVirtualRecord;
 
 /**

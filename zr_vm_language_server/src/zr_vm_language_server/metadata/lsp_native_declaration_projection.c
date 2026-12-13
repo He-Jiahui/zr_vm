@@ -188,6 +188,15 @@ static void virtual_builder_record_name(SZrLspVirtualBuilder *builder,
     ZrCore_Array_Push(builder->state, &builder->records, &record);
 }
 
+/* Save indices, not pointers: emitting a type body can grow the record array. */
+static void virtual_builder_set_extent(SZrLspVirtualBuilder *builder, TZrSize index, TZrSize start) {
+    SZrLspVirtualRecord *record = ZrCore_Array_Get(&builder->records, index);
+    if (record) {
+        record->declarationStart = start;
+        record->declarationEnd = builder->offset;
+    }
+}
+
 static void virtual_builder_append_identifier_line(SZrLspVirtualBuilder *builder,
                                                    const TZrChar *prefix,
                                                    EZrLspVirtualDeclarationKind kind,
@@ -196,9 +205,12 @@ static void virtual_builder_append_identifier_line(SZrLspVirtualBuilder *builder
                                                    const TZrChar *name,
                                                    const TZrChar *suffix,
                                                    const TZrChar *targetModuleName) {
+    TZrSize index = builder->records.length;
+    TZrSize start = builder->offset;
     virtual_builder_append_text(builder, prefix);
     virtual_builder_record_name(builder, kind, declarationIdentity, ownerTypeDescriptor, name, targetModuleName);
     virtual_builder_append_text(builder, suffix);
+    virtual_builder_set_extent(builder, index, start);
 }
 
 /* 泛型信息只影响展示文本，不能更改可导航名字的记录边界。 */
@@ -598,6 +610,8 @@ static void virtual_documents_append_type_declaration(SZrLspVirtualBuilder *buil
                                                 typeDescriptor->genericParameterCount,
                                                 genericParameters,
                                                 sizeof(genericParameters));
+    TZrSize typeIndex = builder->records.length;
+    TZrSize start = builder->offset;
     snprintf(prefix, sizeof(prefix), "    pub %s ", virtual_documents_type_keyword(typeDescriptor->prototypeType));
     virtual_builder_append_identifier_line(builder,
                                            prefix,
@@ -626,6 +640,7 @@ static void virtual_documents_append_type_declaration(SZrLspVirtualBuilder *buil
         }
     }
     virtual_builder_append_text(builder, "    }\n");
+    virtual_builder_set_extent(builder, typeIndex, start);
 }
 
 /* 文本服务与声明定位共用此投影，避免展示内容和范围计算各自维护一份模板。 */
@@ -655,6 +670,7 @@ TZrBool ZrLanguageServer_LspNativeDeclarationProjection_Build(SZrState *state,
         virtual_documents_append_type_declaration(&builder, &descriptor->types[index]);
     }
     virtual_builder_append_text(&builder, "}\n");
+    virtual_builder_set_extent(&builder, 0, 0);
     ZrCore_Array_Push(state, &builder.text, &terminator);
 
     if (outText != ZR_NULL) {

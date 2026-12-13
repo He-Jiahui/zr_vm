@@ -245,6 +245,7 @@ async function startClient(
     // 监听器和输出通道属于本次启动；重启要释放旧订阅后才创建新的一组。
     const fileEvents = session.own(vscode.workspace.createFileSystemWatcher('**/*.{zr,zrp,zro,dll,so,dylib}'));
     const lintConfigurationEvents = session.own(vscode.workspace.createFileSystemWatcher('**/{zrtool,lint.plugin}.json'));
+    const hostCatalogEvents = session.own(vscode.workspace.createFileSystemWatcher('**/.zircon/zr-language/{interfaces.json,endpoint}'));
     const outputChannel = session.own(vscode.window.createOutputChannel('Zr Language Server'));
 
     // 握手只使用记忆中的选择，避免全工作区扫描耗尽服务端启动期限。
@@ -261,7 +262,7 @@ async function startClient(
         },
         synchronize: {
             configurationSection: CONFIG_SECTION,
-            fileEvents: [fileEvents, lintConfigurationEvents],
+            fileEvents: [fileEvents, lintConfigurationEvents, hostCatalogEvents],
         },
         middleware: {
             ...richHoverController?.createMiddleware(),

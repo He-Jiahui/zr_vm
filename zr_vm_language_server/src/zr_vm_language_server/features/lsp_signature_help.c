@@ -5,6 +5,7 @@
 #include "semantic/analyzer/semantic_analyzer_internal.h"
 
 #include "zr_vm_parser/semantic_query.h"
+#include "zr_vm_parser/parser.h"
 #include "type_inference/type_inference_internal.h"
 
 #include <stdarg.h>
@@ -171,6 +172,10 @@ static TZrBool signature_call_matches_position(SZrAstNode *callNode, SZrFileRang
         return ZR_FALSE;
     }
 
+    /* Parser ranges end one byte past ')'. At that caret the enclosing call wins. */
+    if (callNode->location.end.offset && position.start.offset >= callNode->location.end.offset) {
+        return ZR_FALSE;
+    }
     if (signature_range_contains_position(signature_call_context_range(callNode), position)) {
         return ZR_TRUE;
     }
@@ -736,8 +741,8 @@ static TZrBool signature_build_label_from_method(SZrState *state,
 }
 
 /* 普通函数调用把光标映射到当前实参，结果传给规范与外部 callable 投影。 */
-/* TODO: 光标越过最后一个完整实参时这里保留该索引，而构造器路径会前移一位；核查逗号后的签名高亮语义。 */
-static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFilePosition position) {
+static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFilePosition position,
+                                                const SZrFileVersionContentSnapshot *snapshot) {
     TZrInt32 activeIndex = 0;
 
     if (call == ZR_NULL || call->args == ZR_NULL || call->args->count == 0) {
@@ -757,6 +762,14 @@ static TZrInt32 signature_active_parameter_index(SZrFunctionCall *call, SZrFileP
 
         if (position.offset > argNode->location.end.offset) {
             activeIndex = (TZrInt32)index;
+            /* A comma trigger lands before the next argument's AST range. */
+            if ((index + 1 == call->args->count ||
+                 (call->args->nodes[index + 1] != ZR_NULL &&
+                  position.offset < call->args->nodes[index + 1]->location.start.offset)) &&
+                ZrLanguageServer_Lsp_HasArgumentSeparator(
+                    snapshot->content, snapshot->contentLength, argNode->location.end.offset, position.offset)) {
+                return activeIndex + 1;
+            }
         }
     }
 
@@ -2986,6 +2999,95 @@ static TZrBool signature_resolve_construct_help(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A last-good tree can describe a complete local call before the edit, but
+ * only if the byte delta is from that very tree. A second broken edit loses
+ * that guarantee. Never resolve changed or incomplete calls from old text. */
+static void signature_find_unchanged_local_call(SZrSemanticAnalyzer *analyzer,
+                                                 const SZrFileVersion *version,
+                                                 SZrFileRange cursor,
+                                                 SZrLspCallContext *result) {
+    if (!version->previousContentHasCurrentAst || !version->hasIncrementalInfo ||
+        !analyzer || !analyzer->ast || analyzer->ast != version->ast) {
+        return;
+    }
+    const TZrSize prefix = version->lastChangeInfo.newRange.start.offset;
+    if (cursor.start.offset >= prefix) {
+        return;
+    }
+    SZrLspCallContext previous = {0};
+    signature_find_call_context_in_node(analyzer->ast, cursor, &previous);
+    if (!previous.callNode || previous.callNode->location.end.offset <= cursor.start.offset ||
+        previous.callNode->location.end.offset > prefix ||
+        !signature_context_has_local_canonical_call(analyzer, &previous)) {
+        return;
+    }
+    const SZrAstNode *callee = signature_context_call_callee(&previous);
+    const SZrSemanticReferenceFact *declaration = callee ? ZrParser_SemanticQuery_DefinitionOf(
+            analyzer->semanticContext, callee->location, ZR_NULL) : ZR_NULL;
+    if (declaration && declaration->node && declaration->node->location.end.offset &&
+        declaration->node->location.end.offset <= prefix &&
+        ZrLanguageServer_Lsp_StringsEqual(declaration->node->location.source, cursor.source)) {
+        *result = previous;
+    }
+}
+
+/* Complete only the current prefix for a read-only query. Never publish a
+ * synthetic tree, or apply the previous version's offsets to the new text. */
+static SZrAstNode *signature_parse_open_call(SZrState *state, SZrString *uri,
+                                            const TZrChar *text, TZrSize length) {
+    TZrChar closing[64];
+    TZrSize depth = 0;
+    SZrLexState lexer;
+    ZrParser_Lexer_Init(&lexer, state, text, length, uri);
+    while (!lexer.hasSourceEvidenceError && lexer.t.token != ZR_TK_EOS &&
+           !lexer.t.hasLexError && depth < sizeof(closing)) {
+        EZrToken last = lexer.t.token;
+        if (last == ZR_TK_LPAREN || last == ZR_TK_LBRACE || last == ZR_TK_LBRACKET) {
+            closing[depth++] = last == ZR_TK_LPAREN ? ')' : last == ZR_TK_LBRACE ? '}' : ']';
+        } else if (last == ZR_TK_RPAREN || last == ZR_TK_RBRACE || last == ZR_TK_RBRACKET) {
+            if (!depth || lexer.tokenStartOffset >= length || closing[--depth] != text[lexer.tokenStartOffset]) {
+                break;
+            }
+        }
+        ZrParser_Lexer_Next(&lexer);
+    }
+    TZrBool open = !lexer.hasSourceEvidenceError && lexer.t.token == ZR_TK_EOS &&
+                   !lexer.t.hasLexError && depth && closing[depth - 1] == ')';
+    ZrParser_Lexer_Free(&lexer);
+    if (!open || length > (TZrSize)-1 - depth - 3) {
+        return ZR_NULL;
+    }
+
+    /* The parser accepts a trailing comma. No fabricated argument or type
+     * facts are needed. A newline separates the suffix from line comments. */
+    TZrSize capacity = length + depth + 3;
+    TZrChar *source = ZrCore_Memory_RawMalloc(state->global, capacity);
+    if (!source) {
+        return ZR_NULL;
+    }
+    memcpy(source, text, length);
+    source[length++] = '\n';
+    while (depth && closing[depth - 1] != '}') {
+        source[length++] = closing[--depth];
+    }
+    source[length++] = ';';
+    while (depth) {
+        source[length++] = closing[--depth];
+    }
+    source[length] = '\0';
+    SZrParserState parser;
+    ZrParser_State_Init(&parser, state, source, length, uri);
+    parser.suppressErrorOutput = ZR_TRUE;
+    SZrAstNode *ast = parser.hasError ? ZR_NULL : ZrParser_ParseWithState(&parser);
+    if (ast && parser.hasError) {
+        ZrParser_Ast_Free(state, ast);
+        ast = ZR_NULL;
+    }
+    ZrParser_State_Free(&parser);
+    ZrCore_Memory_RawFree(state->global, source, capacity);
+    return ast;
+}
+
 /* LSP/悬停入口：按当前文档快照定位最内层调用，优先规范语义事实，再查外部 callable，最后处理构造器。 */
 /* 成功且 result 非空时由调用方用 SignatureHelp_Free 释放；非代码光标可成功返回空结果。 */
 TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
@@ -2999,6 +3101,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
     SZrFilePosition filePosition;
     SZrFileRange fileRange;
     SZrLspCallContext callContext;
+    TZrInt32 activeParameter = 0;
 
     if (state == ZR_NULL || context == ZR_NULL || uri == ZR_NULL || result == ZR_NULL) {
         return ZR_FALSE;
@@ -3007,23 +3110,47 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
     *result = ZR_NULL;
     analyzer = ZrLanguageServer_Lsp_GetOrCreateAnalyzer(state, context, uri);
     fileVersion = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
-    if (analyzer == ZR_NULL || analyzer->ast == ZR_NULL || fileVersion == ZR_NULL) {
+    if (!fileVersion || !ZrLanguageServer_FileVersionContentSnapshot_Acquire(state, fileVersion, &snapshot)) {
         return ZR_FALSE;
     }
-
-    filePosition = ZrLanguageServer_Lsp_GetDocumentFilePosition(context, uri, position);
-    if (ZrLanguageServer_FileVersionContentSnapshot_Acquire(state, fileVersion, &snapshot) &&
-        !ZrLanguageServer_Lsp_IsCursorOffsetInCodeSpan(snapshot.content,
-                                                       snapshot.contentLength,
-                                                       filePosition.offset)) {
+    filePosition = ZrLanguageServer_LspPosition_ToFilePositionWithContent(
+            position, snapshot.content, snapshot.contentLength);
+    if (filePosition.offset > snapshot.contentLength || !ZrLanguageServer_Lsp_IsCursorOffsetInCodeSpan(
+                snapshot.content, snapshot.contentLength, filePosition.offset)) {
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return ZR_TRUE;
     }
-    ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
-
     fileRange = ZrParser_FileRange_Create(filePosition, filePosition, uri);
     memset(&callContext, 0, sizeof(callContext));
-    signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
+    /* A parse error elsewhere need not invalidate this call. */
+    if (snapshot.usesFallbackAst) {
+        signature_find_unchanged_local_call(analyzer, fileVersion, fileRange, &callContext);
+    } else if (analyzer && analyzer->ast) {
+        signature_find_call_context_in_node(analyzer->ast, fileRange, &callContext);
+    }
+    if (callContext.kind == ZR_LSP_CALL_CONTEXT_NONE &&
+        (snapshot.usesFallbackAst || !analyzer || !analyzer->ast || fileVersion->parserDiagnostics.length)) {
+        SZrAstNode *ast = signature_parse_open_call(state, uri, snapshot.content, filePosition.offset);
+        if (ast) {
+            signature_find_call_context_in_node(ast, fileRange, &callContext);
+            if (callContext.kind == ZR_LSP_CALL_CONTEXT_FUNCTION_CALL && callContext.callMemberIndex) {
+                activeParameter = signature_active_parameter_index(
+                        &callContext.callNode->data.functionCall, filePosition, &snapshot);
+                ZrLanguageServer_LspExternalCallableSignatureHelp_OpenCall(
+                        state, context, uri, ast, callContext.primaryNode, callContext.callMemberIndex,
+                        activeParameter, result);
+            }
+            ZrParser_Ast_Free(state, ast);
+        }
+        ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
+        return *result != ZR_NULL;
+    }
+    if (callContext.kind == ZR_LSP_CALL_CONTEXT_FUNCTION_CALL && callContext.callNode != ZR_NULL &&
+        callContext.callNode->type == ZR_AST_FUNCTION_CALL) {
+        activeParameter = signature_active_parameter_index(&callContext.callNode->data.functionCall,
+                                                          filePosition, &snapshot);
+    }
+    ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
     if (callContext.kind == ZR_LSP_CALL_CONTEXT_NONE) {
         return ZR_FALSE;
     }
@@ -3038,9 +3165,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                            analyzer,
                            fileRange,
                            callContext.argumentNodes,
-                           signature_active_parameter_index(
-                                   &callContext.callNode->data.functionCall,
-                                   filePosition),
+                           activeParameter,
                            result) &&
                    *result != ZR_NULL;
         }
@@ -3056,9 +3181,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                                   uri,
                                   calleeRange,
                                   callContext.argumentNodes,
-                                  signature_active_parameter_index(
-                                          &callContext.callNode->data.functionCall,
-                                          filePosition),
+                                  activeParameter,
                                   result)
                         : ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_NOT_EXTERNAL;
         if (externalStatus == ZR_LSP_EXTERNAL_CALLABLE_SIGNATURE_RESOLVED) {
@@ -3077,8 +3200,7 @@ TZrBool ZrLanguageServer_Lsp_GetSignatureHelp(SZrState *state,
                 analyzer,
                 fileRange,
                 callContext.argumentNodes,
-                signature_active_parameter_index(
-                        &callContext.callNode->data.functionCall, filePosition),
+                activeParameter,
                 result)) {
         return *result != ZR_NULL;
     }

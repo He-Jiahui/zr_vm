@@ -116,6 +116,53 @@ static void test_complete_constructs_release_children(void) {
     parse_source("fn pick(value: int): int { return value; } return [1, {a: 2}, (3 + 4)];", ZR_FALSE);
 }
 
+/* Build depth from short, parser-owned expressions. Swap edges so even the
+ * displaced leaves stay reachable and tearDown can account for every block. */
+static void build_deep_infix_tree(TZrBool leanRight) {
+    enum { pairs = 1024 };
+    static const char pair[] = "var x = 1 + 2;\nvar y = true || false;\n";
+    static char source[pairs * (sizeof(pair) - 1u) + 1u];
+    for (size_t i = 0; i < pairs; ++i) {
+        memcpy(source + i * (sizeof(pair) - 1u), pair, sizeof(pair) - 1u);
+    }
+    parse_source(source, ZR_FALSE);
+    SZrAstNodeArray *statements = g_ast->data.script.statements;
+    TEST_ASSERT_NOT_NULL(statements);
+    TEST_ASSERT_EQUAL_UINT64(2u * pairs, statements->count);
+    for (TZrSize i = 0; i < statements->count; ++i) {
+        SZrAstNode *decl = statements->nodes[i];
+        TEST_ASSERT_EQUAL_INT(ZR_AST_VARIABLE_DECLARATION, decl->type);
+        SZrAstNode *node = decl->data.variableDeclaration.value;
+        TEST_ASSERT_NOT_NULL(node);
+        TEST_ASSERT_EQUAL_INT(i % 2 ? ZR_AST_LOGICAL_EXPRESSION : ZR_AST_BINARY_EXPRESSION, node->type);
+        if (i == 0) {
+            continue;
+        }
+        SZrAstNode **edge;
+        if (node->type == ZR_AST_LOGICAL_EXPRESSION) {
+            edge = leanRight ? &node->data.logicalExpression.right : &node->data.logicalExpression.left;
+        } else {
+            edge = leanRight ? &node->data.binaryExpression.right : &node->data.binaryExpression.left;
+        }
+        SZrAstNode **previous = &statements->nodes[i - 1]->data.variableDeclaration.value;
+        SZrAstNode *leaf = *edge;
+        *edge = *previous;
+        *previous = leaf;
+    }
+}
+
+static void test_release_left_deep_infix_tree(void) {
+    build_deep_infix_tree(ZR_FALSE);
+}
+
+static void test_release_right_deep_infix_tree(void) {
+    build_deep_infix_tree(ZR_TRUE);
+}
+
+static void test_release_branching_infix_tree(void) {
+    parse_source("return (foo(1) + 2 == 3 && bar(4) > 0) || (5 < 6 && baz(7) != 8);", ZR_FALSE);
+}
+
 // 数组结束符缺失后，先前接收的元素仍须在测试结束时全部释放。
 static void test_array_missing_close_releases_elements(void) {
     parse_source("return [1, 2", ZR_TRUE);
@@ -340,6 +387,9 @@ static void test_prior_error_does_not_accept_partial_call_arguments(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_complete_constructs_release_children);
+    RUN_TEST(test_release_left_deep_infix_tree);
+    RUN_TEST(test_release_right_deep_infix_tree);
+    RUN_TEST(test_release_branching_infix_tree);
     RUN_TEST(test_array_missing_close_releases_elements);
     RUN_TEST(test_array_missing_separator_releases_elements);
     RUN_TEST(test_array_invalid_later_element_releases_previous_elements);

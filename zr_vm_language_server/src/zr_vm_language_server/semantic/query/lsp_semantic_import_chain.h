@@ -14,6 +14,11 @@ typedef struct SZrLspSemanticImportChainHit {
     SZrLspResolvedMetadataMember resolvedMember;
 } SZrLspSemanticImportChainHit;
 
+/* Host descriptors lack compiler-issued identities. Verify the receiver's
+ * lexical declaration before projecting read-only catalog information. */
+TZrBool ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(
+        SZrSemanticAnalyzer *analyzer, SZrAstNode *receiver, const SZrLspImportBinding *binding);
+
 /** @brief 从模块成员元数据取得再导出目标；面向需要逐段追踪导入链的调用方。
  *  @pre state、context、analyzer、moduleName、memberName 与 outResolvedMember 有效。
  *  @note outNextModuleName 可为空；成员不是模块时，成功解析也会把它置空。当前仓内无运行时调用方。 */
@@ -59,5 +64,10 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_AppendMatchingLocationsForUri(SZ
                                                                               SZrString *moduleName,
                                                                               SZrString *memberName,
                                                                               SZrArray *result);
+
+/** @brief Reverse lookup for current, read-only host declarations without compiler reference facts. */
+TZrBool ZrLanguageServer_LspSemanticImportChain_AppendHostReferences(
+        SZrState *state, SZrLspContext *context, SZrLspProjectIndex *project,
+        SZrString *module, SZrString *member, const ZrLibModuleDescriptor *host, SZrArray *result);
 
 #endif

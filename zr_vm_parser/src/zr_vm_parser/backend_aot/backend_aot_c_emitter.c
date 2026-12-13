@@ -1245,7 +1245,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotCFileWithOptions(SZrState *state,
      * 含注释终止序列或换行会截断描述行并改变生成 C；CLI 的模块名也走此入口。
      * 用带引号、换行及注释终止序列的模块名做生成/编译回归。 */
     fprintf(file, "/* ZR AOT C Backend */\n");
-    fprintf(file, "/* zr.aot.unsupported=%d */\n", (int)report.policy);
+    fprintf(file, "/* zr.aot.unsupported=%d full=%u */\n", (int)report.policy, requireFullAot ? 1u : 0u);
     fprintf(file, "/* SemIR overlay + generated exec thunks. */\n");
     fprintf(file, "/* descriptor.moduleName = %s */\n", moduleName);
     fprintf(file, "/* descriptor.inputKind = %u */\n", (unsigned)inputKind);

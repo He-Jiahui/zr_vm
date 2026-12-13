@@ -1451,6 +1451,44 @@ static void test_container_map_runtime_repeated_index_access_invalidates_hot_loo
     TEST_DIVIDER();
 }
 
+static void test_container_map_runtime_invalidates_hot_lookup_after_tail_removal(void) {
+    SZrTestTimer timer = {0};
+    const char *summary = "Container Runtime - Map Tail Removal Invalidates Cached Entry";
+    SZrState *state;
+    SZrFunction *entryFunction;
+    TZrInt64 result = 0;
+    const char *source =
+            "let container = import(\"zr.container\");\n"
+            "var map = new container.Map<string, int>();\n"
+            "let key = \"tail\";\n"
+            "map[\"first\"] = 3;\n"
+            "map[key] = 7;\n"
+            "if (map[key] != 7 || !map.remove(key)) { return 1; }\n"
+            "if (map.containsKey(key)) { return 2; }\n"
+            "if (map[key] != null) { return 3; }\n"
+            "if (map.remove(key) || map.count != 1) { return 4; }\n"
+            "if (map[\"first\"] != 3) { return 5; }\n"
+            "map[key] = 11;\n"
+            "if (map.count != 2 || map[key] != 11) { return 6; }\n"
+            "if (!map.remove(key) || map[key] != null) { return 7; }\n"
+            "if (!map.remove(\"first\") || map.containsKey(\"first\")) { return 8; }\n"
+            "return map.count;\n";
+
+    TEST_START(summary);
+    timer.startTime = clock();
+    state = ZrContainerTests_CreateState();
+    TEST_ASSERT_NOT_NULL(state);
+    entryFunction = compile_test_script(state, "container_map_cache_remove_tail.zr", source);
+    TEST_ASSERT_NOT_NULL(entryFunction);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, entryFunction, &result));
+    TEST_ASSERT_EQUAL_INT64(0, result);
+    ZrCore_Function_Free(state, entryFunction);
+    ZrContainerTests_DestroyState(state);
+    timer.endTime = clock();
+    TEST_PASS_CUSTOM(timer, summary);
+    TEST_DIVIDER();
+}
+
 /* 多键拼接循环反复查改，覆盖临时字符串键的哈希与生存期。 */
 static void test_container_map_runtime_four_key_concat_cycle_preserves_values(void) {
     SZrTestTimer timer = {0};
@@ -2703,6 +2741,7 @@ int main(void) {
     RUN_TEST(test_container_map_runtime_iterator_aggregates_pairs_without_order_assumptions);
     RUN_TEST(test_container_map_runtime_repeated_index_access_primes_entries_and_pair_field_caches);
     RUN_TEST(test_container_map_runtime_repeated_index_access_invalidates_hot_lookup_after_entry_growth);
+    RUN_TEST(test_container_map_runtime_invalidates_hot_lookup_after_tail_removal);
     RUN_TEST(test_container_map_runtime_four_key_concat_cycle_preserves_values);
     RUN_TEST(test_container_map_runtime_stable_concat_keys_avoid_entry_slot_validation_on_hot_lookup);
     RUN_TEST(test_container_map_runtime_clear_reuses_entries_storage);

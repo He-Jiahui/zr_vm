@@ -187,6 +187,7 @@ set(_zr_vm_layout_consumers_7
         zr_vm_cli_aot_writer_options_test
         zr_vm_cli_executable
         zr_vm_cli_import_basic_fixture_test
+        zr_vm_cli_import_collector_depth_test
         zr_vm_cli_project_incremental_test
         zr_vm_cli_zrm_fixture_test
 )

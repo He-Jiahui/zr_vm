@@ -5,6 +5,7 @@
 #include "project/lsp_workspace.h"
 
 #include "interface/lsp_interface_internal.h"
+#include "module/lsp_host_catalog.h"
 #include "project/lsp_project_internal.h"
 #include "zr_vm_language_server/lsp_uri.h"
 
@@ -535,6 +536,37 @@ TZrBool ZrLanguageServer_LspWorkspace_RemoveFolder(SZrState *state,
         return ZR_TRUE;
     }
 
+    return ZR_FALSE;
+}
+
+/* A single ZE publication can affect several nested ZR assemblies. Reopen
+ * only from their own trusted project roots, never directly from a watch URI. */
+TZrBool ZrLanguageServer_LspWorkspace_RefreshHostCatalogs(SZrLspContext *context, SZrString *uri) {
+    static const char *const suffixes[] = {
+        "/.zircon/zr-language/interfaces.json", "/.zircon/zr-language/endpoint"
+    };
+    TZrChar nativePath[ZR_LIBRARY_MAX_PATH_LENGTH], owner[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (!context || !context->workspace || !uri ||
+        !ZrLanguageServer_LspUri_FileToNativePath(uri, nativePath, sizeof(nativePath)))
+        return ZR_FALSE;
+    workspace_normalize_path(nativePath, owner, sizeof(owner));
+    size_t length = strlen(owner);
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(*suffixes); ++i) {
+        size_t suffix = strlen(suffixes[i]);
+        if (length <= suffix || strcmp(owner + length - suffix, suffixes[i]) != 0)
+            continue;
+        if (!workspace_contains_native_path(context->workspace, nativePath))
+            return ZR_FALSE;
+        owner[length - suffix] = '\0';
+        for (TZrSize n = 0; n < context->projectIndexes.length; ++n) {
+            SZrLspProjectIndex **slot = (SZrLspProjectIndex **)ZrCore_Array_Get(&context->projectIndexes, n);
+            SZrLspProjectIndex *project = slot ? *slot : ZR_NULL;
+            const char *root = project ? workspace_string_text(project->projectRootPath) : ZR_NULL;
+            if (root && workspace_path_is_within_root(root, owner))
+                ZrLspHostCatalog_Refresh(&project->hostCatalog, root, owner);
+        }
+        return ZR_TRUE;
+    }
     return ZR_FALSE;
 }
 

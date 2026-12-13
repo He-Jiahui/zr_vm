@@ -60,7 +60,7 @@ ZR_LANGUAGE_SERVER_API void ZrLanguageServer_LspSemanticQuery_Init(SZrLspSemanti
 /** @brief 结束查询视图的使用并清零字段；不销毁由 state、analyzer 或 provider 管理的对象。 */
 ZR_LANGUAGE_SERVER_API void ZrLanguageServer_LspSemanticQuery_Free(SZrState *state,
                                                                    SZrLspSemanticQuery *query);
-/** @brief 将 LSP 光标解析为带来源身份的语义目标，供 hover/definition/references/rename 等复用。
+/** @brief 将 LSP 光标解析为带来源身份的语义目标，供 hover/references/rename 等复用。
  *  @pre query 可写；uri 在本次请求中有效；返回成功后仍须在请求结束前调用 Free。
  *  @return 命中可信的本地符号、导入成员或外部元数据目标时为真；失败时 query 可能已含借用字段。 */
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(
@@ -69,8 +69,13 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveAtPositi
     SZrString *uri,
     SZrLspPosition position,
     SZrLspSemanticQuery *query);
-/** @brief hover 专用解析：以光标所在字符格（start 后一字符）为查询位置，parser 按半开范围命中覆盖该字符的事实。
- *  @note definition/references/rename 等 caret 请求仍用 ResolveAtPosition 的零宽位置（闭区间，`foo|` 命中 foo）。 */
+/* Definition uses caret semantics but may open a read-only host declaration.
+ * References and rename still require canonical identities. */
+TZrBool ZrLanguageServer_LspSemanticQuery_ResolveDefinitionAtPosition(
+        SZrState *state, SZrLspContext *context, SZrString *uri,
+        SZrLspPosition position, SZrLspSemanticQuery *query);
+/** @brief 悬停和调用签名的只读查询：按半开范围命中指定字符，允许项目发布的接口描述。
+ *  @note references/rename 等 caret 请求仍用 ResolveAtPosition 的零宽位置（闭区间，`foo|` 命中 foo）。 */
 ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_ResolveHoverAtPosition(
     SZrState *state,
     SZrLspContext *context,

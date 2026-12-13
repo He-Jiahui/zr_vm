@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "interface/lsp_interface_internal.h"
 #include "semantic/query/lsp_local_semantic_query.h"
 #include "zr_vm_common/zr_common_conf.h"
 #include "zr_vm_core/callback.h"
@@ -325,6 +326,46 @@ static TZrBool test_signature_help_preserves_call_payload_after_incomplete_edit(
     return passed;
 }
 
+static TZrBool test_signature_help_rejects_changed_last_good_call(SZrState *state) {
+    const TZrChar *uriText = "file:///signature_changed_last_good.zr";
+    const TZrChar *valid = "fn pick(value:int):int { return value; }\nfn run():int { return pick(42); }\n";
+    const TZrChar *edits[] = {
+        /* The cursor precedes the change but the rest of its argument does not. */
+        "fn pick(value:int):int { return value; }\nfn run():int { return pick(43);\n",
+        /* A new callee at the same offset must not inherit pick's signature. */
+        "fn pick(value:int):int { return value; }\nfn run():int { return skip(42);\n",
+        /* This delta alone is after the call, but the previous text already used fallback. */
+        "fn pick(value:int):int { return value; }\nfn run():int { return skip(42);\n\n",
+    };
+    SZrLspContext *context = ZrLanguageServer_LspContext_New(state);
+    SZrString *uri = ZrCore_String_Create(state, (TZrNativeString)uriText, strlen(uriText));
+    SZrLspPosition position;
+    TZrBool passed = context && uri && find_position_for_substring(valid, "42", 0, &position);
+    TZrSize version = 0;
+    for (TZrSize i = 0; passed && i < sizeof(edits) / sizeof(edits[0]); ++i) {
+        if (i < 2 && !ZrLanguageServer_Lsp_UpdateDocument(state, context, uri, valid, strlen(valid), ++version)) {
+            passed = ZR_FALSE;
+            break;
+        }
+        SZrLspSignatureHelp *help = ZR_NULL;
+        passed = ZrLanguageServer_Lsp_UpdateDocument(state, context, uri, edits[i], strlen(edits[i]), ++version);
+        SZrFileVersion *file = ZrLanguageServer_Lsp_GetDocumentFileVersion(context, uri);
+        passed = passed && file && file->usesFallbackAst;
+        if (passed) {
+            ZrLanguageServer_Lsp_GetSignatureHelp(state, context, uri, position, &help);
+            passed = help == ZR_NULL;
+        }
+        if (!passed) {
+            printf("FAIL: unexpected last-good signature or missing fallback at edit %u\n", (unsigned)i);
+        }
+        ZrLanguageServer_LspSignatureHelp_Free(state, help);
+    }
+    if (context) {
+        ZrLanguageServer_LspContext_Free(state, context);
+    }
+    return passed;
+}
+
 /* 校验成员访问事实保留成员名和范围，且不会被误标为函数调用。 */
 static TZrBool test_local_expression_query_returns_member_payload(SZrState *state) {
     const TZrChar *uriText = "file:///local_member_expression_payload.zr";
@@ -421,6 +462,10 @@ int main(void) {
         passed = test_signature_help_preserves_call_payload_after_incomplete_edit(state);
         printf("%s: LSP Signature Help Preserves Call Payload After Incomplete Edit\n",
                passed ? "PASS" : "FAIL");
+    }
+    if (passed) {
+        passed = test_signature_help_rejects_changed_last_good_call(state);
+        printf("%s: LSP Signature Help Rejects Changed Last-Good Calls\n", passed ? "PASS" : "FAIL");
     }
     if (passed) {
         passed = test_local_expression_query_returns_member_payload(state);
