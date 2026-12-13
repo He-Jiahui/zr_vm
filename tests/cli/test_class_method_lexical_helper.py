@@ -1,5 +1,6 @@
 """Exercise method capture both before and after the project cache is populated."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -27,7 +28,14 @@ def invoke(root, *args, mode=None):
     command = [str(CLI), *args, 'repro.zrp']
     if mode:
         command.extend(['--execution-mode', mode])
-    return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30)
+    env = os.environ.copy()
+    if '--compile' in args:
+        # Expose stale inline method references when teardown scans class prototypes.
+        if sys.platform == 'darwin':
+            env.setdefault('MallocScribble', '1')
+        elif sys.platform.startswith('linux'):
+            env.setdefault('MALLOC_PERTURB_', '165')
+    return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30, env=env)
 
 
 def check_phases(root, label, expected, phases):
@@ -35,7 +43,7 @@ def check_phases(root, label, expected, phases):
         if phase == 'binary':
             build = invoke(root, '--compile')
             if build.returncode:
-                raise AssertionError(f'{label}/compile: {build.stdout}\n{build.stderr}')
+                raise AssertionError(f'{label}/compile: {build.returncode}\n{build.stdout}\n{build.stderr}')
             (root / 'src').rename(root / 'hidden')
         run = invoke(root, mode='binary' if phase == 'binary' else None)
         if run.returncode or run.stdout.strip().splitlines()[-1:] != [str(expected)]:

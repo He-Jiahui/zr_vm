@@ -2,6 +2,7 @@
 #define ZR_TESTS_CALL_BINDING_AOT_MODULE_CASES_H
 
 #include "harness/module_fixture_support.h"
+#include "zr_vm_core/gc.h"
 
 #if defined(ZR_PLATFORM_UNIX)
 /* 供 sourceLoader 回调借用；每个用例在编译 provider 前重设，回调不得跨用例保留。 */
@@ -66,7 +67,9 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
             ZR_VM_TESTS_BUILD_LIB_DIR, libraryPath);
     TEST_ASSERT_EQUAL_INT(0, run_command_expect_success(command));
     free(blob);
-    ZrCore_Function_Free(state, function);
+    /* The compiler VM keeps class prototypes across module writes. */
+    ZrCore_Function_ReleaseHostRoot(state, function);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
 }
 #endif
 

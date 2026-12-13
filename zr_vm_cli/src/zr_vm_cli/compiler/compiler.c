@@ -1243,7 +1243,8 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
         }
     }
     if (function != ZR_NULL) {
-        ZrCore_Function_Free(state, function);
+        /* Class prototypes can still refer to inline methods during VM teardown. */
+        ZrCore_Function_ReleaseHostRoot(state, function);
     }
     if (comptimeCache.outputSnapshot != ZR_NULL) {
         ZrParser_ComptimeCache_FreeSnapshot(
