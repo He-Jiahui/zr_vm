@@ -97,6 +97,49 @@ return x * 100000 + y * 100 + z;''')
 check_same_name_imports(False)
 check_same_name_imports(True)
 
+
+def check_recreated_receiver():
+    with TemporaryDirectory(dir=Path.cwd()) as tmp:
+        root = Path(tmp)
+        (root / 'src').mkdir()
+        (root / 'bin').mkdir()
+        (root / 'repro.zrp').write_text(json.dumps(dict(name='receiver', source='src', entry='main', binary='bin')))
+        (root / 'src/zircon.zr').write_text('pub class Component {}')
+        (root / 'src/counter.zr').write_text('''let zircon = import("zircon");
+let step = 7;
+fn advance(value: int): int { return value + step; }
+pub class Counter : zircon.Component {
+    var value: int = 0;
+    pub fn update(): int {
+        this.value = advance(this.value);
+        return this.value;
+    }
+}''')
+        (root / 'src/main.zr').write_text('''let counter = import("counter");
+let containers = import("zr.container");
+let step = 100;
+fn advance(value: int): int { return value + step; }
+var live = new containers.Map<string, object>();
+fn tick(key: string): int {
+    var item = live[key];
+    if (item == null) {
+        item = new counter.Counter();
+        live[key] = item;
+    }
+    return item.update();
+}
+if (tick("first") != 7) { return -1; }
+if (tick("last") != 7) { return -2; }
+if (tick("last") != 14) { return -3; }
+if (!live.remove("last")) { return -4; }
+if (live.containsKey("last")) { return -5; }
+if (tick("last") != 7) { return -6; }
+return tick("first");''')
+        check_phases(root, 'recreated imported receiver', 14, ('cold', 'cached', 'binary'))
+
+
+check_recreated_receiver()
+
 # Swarm-style methods qualify a type with a module alias and shadow another
 # alias locally. Neither use requires the declaration frame at runtime.
 with TemporaryDirectory(dir=Path.cwd()) as tmp:
