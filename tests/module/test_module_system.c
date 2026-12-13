@@ -7007,7 +7007,10 @@ static void test_source_module_class_boxed_construction_preserves_field_access(v
         entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
         TEST_ASSERT_NOT_NULL(entryFunction);
         TEST_ASSERT_TRUE(function_contains_opcode(entryFunction, ZR_INSTRUCTION_ENUM(CREATE_OBJECT)));
-        TEST_ASSERT_TRUE(function_contains_to_object_type_name(entryFunction, "Box"));
+        // The provider identity survives aliasing and disambiguates same-named exports.
+        TEST_ASSERT_TRUE(function_contains_to_object_type_name(entryFunction, "source_class_runtime.Box"));
+        TEST_ASSERT_FALSE(function_contains_to_object_type_name(entryFunction, "sample.Box"));
+        TEST_ASSERT_FALSE(function_contains_to_object_type_name(entryFunction, "Box"));
         TEST_ASSERT_TRUE(function_contains_get_member_name(entryFunction, "__constructor"));
         TEST_ASSERT_TRUE(function_contains_opcode(entryFunction, ZR_INSTRUCTION_ENUM(FUNCTION_CALL)) ||
                          function_contains_opcode(entryFunction, ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL)));
