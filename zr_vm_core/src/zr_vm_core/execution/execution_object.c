@@ -226,8 +226,12 @@ static void parse_type_name(SZrState *state, SZrString *fullTypeName, SZrString 
         return;
     }
     
-    // 查找 '.' 分隔符
-    const TZrChar *dotPos = (const TZrChar *)memchr(typeNameStr, '.', nameLen);
+    /* Dots before the last segment belong to the module; dots inside type
+     * arguments do not qualify the outer type. */
+    const TZrChar *dotPos = ZR_NULL;
+    for (TZrSize i = 0; i < nameLen && typeNameStr[i] != '<'; ++i) {
+        if (typeNameStr[i] == '.') dotPos = typeNameStr + i;
+    }
     if (dotPos == ZR_NULL) {
         // 没有模块路径，类型名就是完整名称
         if (moduleName != ZR_NULL) *moduleName = ZR_NULL;

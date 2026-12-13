@@ -1257,6 +1257,10 @@ void collect_identifiers_from_array(SZrCompilerState *cs, SZrAstNodeArray *nodes
 
 void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrArray *identifierNames) ;
 
+void compiler_analyze_callable_captures(SZrCompilerState *cs, SZrAstNode *body,
+        SZrFunctionLocalVariable *locals, TZrSize localCount, const SZrCompilerArraySnapshot *localIds,
+        SZrFunctionClosureVariable *captures, TZrSize captureCount, const SZrCompilerArraySnapshot *captureIds,
+        const SZrCompilerCallableTypeScope *types, const SZrCompilerSemanticIrIsolation *ir);
 void ZrParser_ExternalVariables_Analyze(SZrCompilerState *cs, SZrAstNode *node, SZrCompilerState *parentCompiler) ;
 
 void compress_instructions(SZrCompilerState *cs) ;

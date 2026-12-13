@@ -372,32 +372,10 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     if (oldFunction != ZR_NULL && lambda->block != ZR_NULL) {
-        SZrCompilerState parentCompilerSnapshot = {0};
-        parentCompilerSnapshot.localVars.head = (TZrByte *)savedParentLocalVars;
-        parentCompilerSnapshot.localVars.elementSize = sizeof(SZrFunctionLocalVariable);
-        parentCompilerSnapshot.localVars.length = oldLocalVarLength;
-        parentCompilerSnapshot.localVars.capacity = oldLocalVarLength;
-        parentCompilerSnapshot.localVars.isValid = ZR_TRUE;
-        parentCompilerSnapshot.localBindingIdentities.head = savedParentLocalBindingIdentities.data;
-        parentCompilerSnapshot.localBindingIdentities.elementSize = savedParentLocalBindingIdentities.elementSize;
-        parentCompilerSnapshot.localBindingIdentities.length = savedParentLocalBindingIdentities.length;
-        parentCompilerSnapshot.localBindingIdentities.capacity = savedParentLocalBindingIdentities.length;
-        parentCompilerSnapshot.localBindingIdentities.isValid = ZR_TRUE;
-        parentCompilerSnapshot.closureVars.head = (TZrByte *)savedParentClosureVars;
-        parentCompilerSnapshot.closureVars.elementSize = sizeof(SZrFunctionClosureVariable);
-        parentCompilerSnapshot.closureVars.length = oldClosureVarLength;
-        parentCompilerSnapshot.closureVars.capacity = oldClosureVarLength;
-        parentCompilerSnapshot.closureVars.isValid = ZR_TRUE;
-        parentCompilerSnapshot.closureBindingIdentities.head = savedParentClosureBindingIdentities.data;
-        parentCompilerSnapshot.closureBindingIdentities.elementSize = savedParentClosureBindingIdentities.elementSize;
-        parentCompilerSnapshot.closureBindingIdentities.length = savedParentClosureBindingIdentities.length;
-        parentCompilerSnapshot.closureBindingIdentities.capacity = savedParentClosureBindingIdentities.length;
-        parentCompilerSnapshot.closureBindingIdentities.isValid = ZR_TRUE;
-        parentCompilerSnapshot.typeEnv = callableTypeScope.parent;
-        parentCompilerSnapshot.preSemanticIr = semanticIrIsolation.function;
-        parentCompilerSnapshot.preSemanticIrSlots = semanticIrIsolation.slots;
-        parentCompilerSnapshot.preSemanticIrInitialized = semanticIrIsolation.initialized;
-        ZrParser_ExternalVariables_Analyze(cs, lambda->block, &parentCompilerSnapshot);
+        compiler_analyze_callable_captures(cs, lambda->block,
+                savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,
+                savedParentClosureVars, oldClosureVarLength, &savedParentClosureBindingIdentities,
+                &callableTypeScope, &semanticIrIsolation);
     }
     
     // 检查是否有可变参数

@@ -1092,7 +1092,14 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
     }
 
     destSlot = allocate_stack_slot(cs);
-    ZrCore_Value_InitAsRawObject(cs->state, &typeNameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(typeName));
+    SZrString *runtimeName = typeName;
+    if (prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS && prototypeInfo != ZR_NULL &&
+        prototypeInfo->importModuleName != ZR_NULL) {
+        SZrString *qualified = compile_expression_build_qualified_module_member_type_name(
+                cs, prototypeInfo->importModuleName, typeName);
+        if (qualified != ZR_NULL) runtimeName = qualified;
+    }
+    ZrCore_Value_InitAsRawObject(cs->state, &typeNameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(runtimeName));
     typeNameValue.type = ZR_VALUE_TYPE_STRING;
     typeNameConstantIndex = add_constant(cs, &typeNameValue);
 

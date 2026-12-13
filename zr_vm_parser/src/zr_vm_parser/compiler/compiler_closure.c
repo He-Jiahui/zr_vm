@@ -622,3 +622,30 @@ void ZrParser_ExternalVariables_Analyze(SZrCompilerState *cs, SZrAstNode *node, 
 // 指令优化函数（占位实现，后续用于压缩和优化指令）
 
 // 压缩指令（消除冗余指令、合并指令等）
+
+/* The child has reused the compiler's local arrays. Read the lexical parent through
+ * its saved slots and hygiene identities, never through the child's new frame. */
+static SZrArray borrowed_capture_view(void *data, TZrSize length, TZrSize elementSize) {
+    SZrArray view = {0};
+    view.head = data;
+    view.length = view.capacity = length;
+    view.elementSize = elementSize;
+    view.isValid = ZR_TRUE;
+    return view;
+}
+
+void compiler_analyze_callable_captures(SZrCompilerState *cs, SZrAstNode *body,
+        SZrFunctionLocalVariable *locals, TZrSize localCount, const SZrCompilerArraySnapshot *localIds,
+        SZrFunctionClosureVariable *captures, TZrSize captureCount, const SZrCompilerArraySnapshot *captureIds,
+        const SZrCompilerCallableTypeScope *types, const SZrCompilerSemanticIrIsolation *ir) {
+    SZrCompilerState parent = {0};
+    parent.localVars = borrowed_capture_view(locals, localCount, sizeof(*locals));
+    parent.localBindingIdentities = borrowed_capture_view(localIds->data, localIds->length, localIds->elementSize);
+    parent.closureVars = borrowed_capture_view(captures, captureCount, sizeof(*captures));
+    parent.closureBindingIdentities = borrowed_capture_view(captureIds->data, captureIds->length, captureIds->elementSize);
+    parent.typeEnv = types->parent;
+    parent.preSemanticIr = ir->function;
+    parent.preSemanticIrSlots = ir->slots;
+    parent.preSemanticIrInitialized = ir->initialized;
+    ZrParser_ExternalVariables_Analyze(cs, body, &parent);
+}

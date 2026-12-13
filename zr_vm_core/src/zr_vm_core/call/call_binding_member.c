@@ -8,6 +8,34 @@
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
+#include "object/object_internal.h"
+
+/* The link target identifies the method body, not its lexical environment.
+ * Only accept the closure installed on the selected declaration owner. */
+static SZrRawObject *captured_method_callable(SZrState *state, SZrObjectPrototype *owner,
+        TZrUInt32 descriptorIndex, SZrFunction *method) {
+    const SZrMemberDescriptor *descriptor;
+    const SZrTypeValue *value;
+    SZrClosure *closure;
+    if (owner == ZR_NULL || owner->memberDescriptors == ZR_NULL ||
+        descriptorIndex >= owner->memberDescriptorCount) return ZR_NULL;
+    descriptor = &owner->memberDescriptors[descriptorIndex];
+    if (descriptor->methodFunction != method || descriptor->name == ZR_NULL) return ZR_NULL;
+    value = object_get_own_string_value_by_name_cached_unchecked(state, &owner->super, descriptor->name);
+    if (value == ZR_NULL || value->type != ZR_VALUE_TYPE_CLOSURE ||
+        value->value.object == ZR_NULL || value->value.object->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
+        value->value.object->isNative != value->isNative) return ZR_NULL;
+    if (value->isNative) {
+        SZrClosureNative *native = ZR_CAST_NATIVE_CLOSURE(state, value->value.object);
+        if (method->metadataCodeRegistration == ZR_NULL || native->aotShimFunction != method ||
+            native->nativeFunction == ZR_NULL || native->closureValueCount != method->closureValueLength)
+            return ZR_NULL;
+        return value->value.object;
+    }
+    closure = ZR_CAST_VM_CLOSURE(state, value->value.object);
+    if (closure->function != method || closure->closureValueCount != method->closureValueLength) return ZR_NULL;
+    return value->value.object;
+}
 
 /* 将运行期失配转为可定位的绑定错误，并丢弃不再可靠的目标见证。 */
 static TZrBool member_fail(SZrFunctionCallSiteCacheEntry *entry,
@@ -48,8 +76,12 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
         return member_fail(entry, diagnostic, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
     }
     if (entry->binding.contract.ownerTypeToken != 0u) {
+        SZrObjectPrototype *methodOwner;
+        TZrUInt32 descriptorIndex;
         guard = &entry->picSlots[0];
         owner = guard->cachedOwnerPrototype;
+        methodOwner = owner;
+        descriptorIndex = guard->cachedDescriptorIndex;
         /* 反射附加和静态字段写入改变 memberVersion；可调用描述符及继承关系改变 layoutGeneration。 */
         if (owner == ZR_NULL || owner->shapeId != guard->cachedOwnerShapeId ||
             (entry->binding.target.ownerLayoutGeneration != 0u &&
@@ -84,8 +116,9 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                         if (dispatch->implementationLayoutGeneration !=
                             dispatch->implementationPrototype->layoutGeneration)
                             return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
-                        target = dispatch->implementationPrototype->memberDescriptors[
-                                dispatch->descriptorIndex].methodFunction;
+                        methodOwner = dispatch->implementationPrototype;
+                        descriptorIndex = dispatch->descriptorIndex;
+                        target = methodOwner->memberDescriptors[descriptorIndex].methodFunction;
                         break;
                     }
                     receiverPrototype = receiverPrototype->superPrototype;
@@ -97,7 +130,11 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                         const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[index];
                         if (descriptor->virtualSlotIndex != entry->binding.contract.dispatchSlot) continue;
                         target = descriptor->methodFunction;
-                        if (target != ZR_NULL) break;
+                        if (target != ZR_NULL) {
+                            methodOwner = prototype;
+                            descriptorIndex = index;
+                            break;
+                        }
                     }
                     prototype = prototype->superPrototype;
                 }
@@ -117,6 +154,10 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                 entry->picSlots[0].cachedFunction = target;
             ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function),
                     ZR_CAST_RAW_OBJECT_AS_SUPER(target));
+        }
+        if (entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_VM &&
+            entry->binding.target.vm.function->closureValueLength != 0u) {
+            targetObject = captured_method_callable(state, methodOwner, descriptorIndex, entry->binding.target.vm.function);
         }
     }
     if (targetObject == ZR_NULL) {
@@ -162,6 +203,16 @@ TZrBool ZrCore_CallBinding_TryPrepareKnownCall(SZrState *state, SZrFunction *fun
         if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration,
                                         diagnostic) == ZR_CALL_BINDING_OK &&
             targetObject != ZR_NULL) {
+            if (entry->binding.contract.ownerTypeToken != 0u &&
+                entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_VM &&
+                entry->binding.target.vm.function->closureValueLength != 0u) {
+                if (entry->picSlotCount == 0u)
+                    return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
+                targetObject = captured_method_callable(state, entry->picSlots[0].cachedOwnerPrototype,
+                        entry->picSlots[0].cachedDescriptorIndex, entry->binding.target.vm.function);
+                if (targetObject == ZR_NULL)
+                    return member_fail(entry, diagnostic, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
+            }
             ZrCore_Value_InitAsRawObject(state, callable, targetObject);
             ++entry->runtimeHitCount;
             return ZR_TRUE;

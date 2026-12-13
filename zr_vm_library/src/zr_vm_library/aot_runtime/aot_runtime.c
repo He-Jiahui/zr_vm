@@ -22,6 +22,7 @@
 #include "zr_vm_core/execution.h"
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/function_identity.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/global.h"
@@ -1298,27 +1299,7 @@ static TZrUInt32 aot_runtime_count_function_graph_capacity(SZrState *state, cons
     return count;
 }
 
-/* TODO: 函数表用名称、参数数目、指令长度和源码行范围去重；需确认不同函数不会
- * 恰好共享这些属性，否则生成函数索引可能指向错误的元数据函数。 */
-static TZrBool aot_runtime_functions_equivalent(const SZrFunction *left, const SZrFunction *right) {
-    TZrBool sameFunctionName;
-
-    if (left == ZR_NULL || right == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    sameFunctionName = left->functionName == right->functionName ||
-                       (left->functionName == ZR_NULL && right->functionName == ZR_NULL) ||
-                       (left->functionName != ZR_NULL && right->functionName != ZR_NULL &&
-                        ZrCore_String_Equal(left->functionName, right->functionName));
-
-    return sameFunctionName &&
-           left->parameterCount == right->parameterCount &&
-           left->instructionsLength == right->instructionsLength &&
-           left->lineInSourceStart == right->lineInSourceStart &&
-           left->lineInSourceEnd == right->lineInSourceEnd;
-}
-
+/* Use the emitter's definition identity throughout flattening, rebinding and lookup. */
 static TZrBool aot_runtime_function_table_contains(SZrFunction *const *functions,
                                                    TZrUInt32 count,
                                                    const SZrFunction *function) {
@@ -1327,7 +1308,7 @@ static TZrBool aot_runtime_function_table_contains(SZrFunction *const *functions
     }
 
     for (TZrUInt32 index = 0; index < count; index++) {
-        if (functions[index] == function || aot_runtime_functions_equivalent(functions[index], function)) {
+        if (functions[index] == function || ZrCore_Function_HasSameDefinition(functions[index], function)) {
             return ZR_TRUE;
         }
     }
@@ -1461,7 +1442,7 @@ static void aot_runtime_rebind_function_table_constants(SZrState *state,
 
                 if (candidate == ZR_NULL ||
                     (candidate != constantFunction &&
-                     !aot_runtime_functions_equivalent(candidate, constantFunction))) {
+                     !ZrCore_Function_HasSameDefinition(candidate, constantFunction))) {
                     continue;
                 }
                 if (constant->type == ZR_VALUE_TYPE_FUNCTION) {
@@ -1723,7 +1704,7 @@ static TZrUInt32 aot_runtime_find_function_index_in_record(const SZrLibraryAotLo
 
     for (TZrUInt32 index = 0; index < record->functionCount; index++) {
         const SZrFunction *candidate = record->functionTable[index];
-        if (candidate == function || (isVmFunction && aot_runtime_functions_equivalent(candidate, function))) {
+        if (candidate == function || (isVmFunction && ZrCore_Function_HasSameDefinition(candidate, function))) {
             return index;
         }
     }
@@ -1735,6 +1716,16 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
                                                                        const SZrFunction *function) {
     if (runtimeState == ZR_NULL || function == ZR_NULL) {
         return ZR_NULL;
+    }
+
+    /* Two modules can have __entry functions with identical line ranges and
+     * instruction counts. Prefer the actual owner over a structural match. */
+    for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
+        SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+        if (record->functionTable == ZR_NULL) continue;
+        for (TZrUInt32 index = 0; index < record->functionCount; ++index) {
+            if (record->functionTable[index] == function) return record;
+        }
     }
 
     for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
@@ -7995,6 +7986,41 @@ TZrBool ZrLibrary_AotRuntime_SetMemberNewOwnerNoWriteBarrier(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Core dispatch selects the receiver's implementation, not necessarily the
+ * declaration linked at import time. Resolve the thunk from that same body. */
+static TZrBool aot_runtime_bind_dispatched_member(SZrState *state, SZrLibraryAotRuntimeState *runtimeState,
+        const SZrFunction *caller, SZrFunctionCallSiteCacheEntry *entry, const SZrTypeValue *callable) {
+    SZrCallBindingTarget *target = &entry->binding.target;
+    if (target->targetKind != ZR_CALL_BINDING_TARGET_VM || target->vm.function == ZR_NULL) return ZR_FALSE;
+    SZrFunction *method = target->vm.function;
+    /* A VM-only implementation has no native registration to rebind. */
+    if (method->metadataCodeRegistration == ZR_NULL) return !callable->isNative;
+    if (entry->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_VM_MODULE && !callable->isNative)
+        return ZR_TRUE;
+    SZrLibraryAotLoadedModule *record = aot_runtime_find_record_for_function(runtimeState, method);
+    const SZrAotCodeRegistration *registration = record != ZR_NULL ? record->codeRegistration : ZR_NULL;
+    TZrUInt32 index = aot_runtime_find_function_index_in_record(record, method);
+    if (registration == ZR_NULL || registration != method->metadataCodeRegistration ||
+        index >= registration->functionCount || index >= registration->methodInfoCount ||
+        registration->functionPointers == ZR_NULL || registration->functionPointers[index] == ZR_NULL ||
+        registration->methodInfos == ZR_NULL || registration->methodInfos[index] == ZR_NULL ||
+        registration->methodInfos[index]->functionIndex != index || registration->methodInfos[index]->invoker == ZR_NULL)
+        return ZR_FALSE;
+    if (callable->isNative && (callable->type != ZR_VALUE_TYPE_CLOSURE ||
+        ZR_CAST_NATIVE_CLOSURE(state, callable->value.object)->nativeFunction !=
+                (FZrNativeFunction)registration->functionPointers[index])) return ZR_FALSE;
+    /* Local deferred rows retain the VM metadata witness for their slot. */
+    if (entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_VM_MODULE) {
+        target->targetKind = ZR_CALL_BINDING_TARGET_AOT;
+        target->aot.thunk = registration->functionPointers[index];
+        target->aot.methodInfo = registration->methodInfos[index];
+        target->aot.invoker = registration->methodInfos[index]->invoker;
+        target->callableObject = callable->value.object;
+        ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(caller), target->callableObject);
+    }
+    return ZR_TRUE;
+}
+
 /** @brief 按成员缓存契约选择读取路径。
  * @note 已绑定缓存准备可调用目标而非读取普通字段，失配返回失败且不降级；无绑定缓存先试物理内联成员，再以符号访问对象。
  */
@@ -8021,6 +8047,17 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
                 &stableReceiver, ZrCore_Stack_GetValue(destinationPointer), &state->lastCallBindingError)) {
             aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: bound target failed (%s)",
                     ZrCore_CallBinding_StatusName(state->lastCallBindingError.status));
+            return ZR_FALSE;
+        }
+        SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[cacheIndex];
+        if ((entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL ||
+             entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE) &&
+            !aot_runtime_bind_dispatched_member(state, runtimeState, function, entry,
+                                                ZrCore_Stack_GetValue(destinationPointer))) {
+            ZrCore_CallBinding_Invalidate(&entry->binding);
+            state->lastCallBindingError.status = ZR_CALL_BINDING_TARGET_KIND_MISMATCH;
+            state->lastCallBindingError.instructionIndex = entry->instructionIndex;
+            aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: implementation thunk mismatch");
             return ZR_FALSE;
         }
         aot_runtime_store_member_result_inline(

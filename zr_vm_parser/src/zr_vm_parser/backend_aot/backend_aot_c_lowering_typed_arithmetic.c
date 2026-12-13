@@ -95,7 +95,23 @@ void backend_aot_write_c_signed_fault_check(FILE *file,
     }
 }
 
-/* 局部值已分配不代表可读；仅在两侧均于本指令前写入后使用标量路径。 */
+/* A mixed expression may have one unmaterialized scalar and one frame operand. */
+static void backend_aot_write_c_signed_operand(FILE *file, const SZrAotExecIrFunction *functionIr,
+        const char *side, TZrUInt32 slot, TZrUInt32 instructionIndex) {
+    if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, slot) &&
+        backend_aot_c_scalar_locals_i64_written_before(functionIr, slot, instructionIndex)) {
+        fprintf(file, "        TZrInt64 zr_aot_%s_scalar = zr_aot_s%u;\n", side, (unsigned)slot);
+    } else {
+        fprintf(file,
+                "        const SZrTypeValue *zr_aot_%s = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
+                "        if (zr_aot_%s == ZR_NULL || !ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_%s->type)) {\n"
+                "            ZR_AOT_C_FAIL();\n"
+                "        }\n"
+                "        TZrInt64 zr_aot_%s_scalar = zr_aot_%s->value.nativeObject.nativeInt64;\n",
+                side, (unsigned)slot, side, side, side, side);
+    }
+}
+
 static TZrBool backend_aot_c_direct_signed_binary_can_use_scalar_operands(
         const SZrAotExecIrFunction *functionIr,
         TZrUInt32 leftSlot,
@@ -184,22 +200,13 @@ static void backend_aot_write_c_direct_signed_binary(FILE *file,
             "    {\n"
             "        /* zr_aot_arith_exec_signed */\n"
             "        SZrTypeValue *zr_aot_destination = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
-            "        const SZrTypeValue *zr_aot_left = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
-            "        const SZrTypeValue *zr_aot_right = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
-            "        TZrInt64 zr_aot_left_scalar;\n"
-            "        TZrInt64 zr_aot_right_scalar;\n"
             "        TZrInt64 zr_aot_result;\n"
-            "        if (zr_aot_destination == ZR_NULL || zr_aot_left == ZR_NULL || zr_aot_right == ZR_NULL) {\n"
+            "        if (zr_aot_destination == ZR_NULL) {\n"
             "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
-            "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_left->type) || !ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_right->type)) {\n"
-            "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
-            "        zr_aot_left_scalar = zr_aot_left->value.nativeObject.nativeInt64;\n"
-            "        zr_aot_right_scalar = zr_aot_right->value.nativeObject.nativeInt64;\n",
-            (unsigned)destinationSlot,
-            (unsigned)leftSlot,
-            (unsigned)rightSlot);
+            "        }\n",
+            (unsigned)destinationSlot);
+    backend_aot_write_c_signed_operand(file, functionIr, "left", leftSlot, execInstructionIndex);
+    backend_aot_write_c_signed_operand(file, functionIr, "right", rightSlot, execInstructionIndex);
     backend_aot_write_c_direct_integer_zero_guard(file, "zr_aot_right_scalar", zeroGuard);
     backend_aot_write_c_signed_fault_check(file, expressionText, "zr_aot_left_scalar", "zr_aot_right_scalar");
     fprintf(file,

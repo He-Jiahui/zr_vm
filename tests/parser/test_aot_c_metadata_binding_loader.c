@@ -960,6 +960,16 @@ int main(void) {
     RUN_TEST(test_aot_imported_module_function_uses_provider_thunk);
     RUN_TEST(test_aot_imported_static_method_uses_provider_thunk);
     RUN_TEST(test_aot_imported_function_preserves_module_capture);
+    RUN_TEST(test_aot_imported_instance_method_preserves_module_capture);
+    RUN_TEST(test_aot_imported_static_method_preserves_module_capture);
+    RUN_TEST(test_aot_imported_shared_counter_mixes_scalar_and_frame);
+    RUN_TEST(test_aot_imported_plain_reads_mix_scalar_and_frame);
+    RUN_TEST(test_aot_local_virtual_distinct_thunks);
+    RUN_TEST(test_aot_local_interface_distinct_thunks);
+    RUN_TEST(test_aot_imported_virtual_uses_override_capture);
+    RUN_TEST(test_aot_imported_interface_uses_implementation_capture);
+    RUN_TEST(test_aot_imported_virtual_alternates_receivers);
+    RUN_TEST(test_aot_imported_interface_alternates_receivers);
     RUN_TEST(test_aot_llvm_imports_provider_without_internal_bindings);
     RUN_TEST(test_aot_c_native_provider_module_row_executes);
     RUN_TEST(test_aot_llvm_native_provider_module_row_executes);

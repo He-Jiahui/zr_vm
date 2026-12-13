@@ -1435,9 +1435,25 @@ void type_inference_publish_property_contracts(
     }
 }
 
-TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
+/* Keep the export spelling on the module. A second provider must not reuse
+ * the first provider's prototype, even if it is still an empty stub. */
+static SZrString *import_prototype_key(SZrCompilerState *cs, SZrString *moduleName, SZrString *name,
+                                       EZrObjectPrototypeType type) {
+    SZrTypePrototypeInfo *existing;
+    SZrString *prefix;
+    if (type != ZR_OBJECT_PROTOTYPE_TYPE_CLASS || moduleName == ZR_NULL || name == ZR_NULL) return name;
+    existing = find_registered_type_prototype_inference_exact_only(cs, name);
+    if (existing == ZR_NULL || existing->importModuleName == ZR_NULL ||
+        ZrCore_String_Equal(existing->importModuleName, moduleName)) return name;
+    prefix = ZrCore_String_ConcatStringAndNative(cs->state, moduleName, ".", 1u, ZR_TRUE);
+    return prefix != ZR_NULL ? ZrCore_String_ConcatPair(cs->state, prefix, name) : ZR_NULL;
+}
+
+static TZrBool register_runtime_prototypes(
         SZrCompilerState *cs,
-        const SZrFunction *function) {
+        const SZrFunction *function,
+        SZrString *moduleName,
+        SZrTypePrototypeInfo *modulePrototype) {
     const TZrByte *currentPos;
     TZrSize remainingDataSize;
     TZrUInt32 prototypeCount;
@@ -1481,7 +1497,9 @@ TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
             return ZR_FALSE;
         }
 
-        prototypeName = function_constant_string(cs->state, function, protoInfo->nameStringIndex);
+        SZrString *exportName = function_constant_string(cs->state, function, protoInfo->nameStringIndex);
+        prototypeName = import_prototype_key(cs, moduleName, exportName, (EZrObjectPrototypeType)protoInfo->type);
+        if (exportName != ZR_NULL && prototypeName == ZR_NULL) return ZR_FALSE;
         existingPrototype = prototypeName != ZR_NULL
                                     ? find_registered_type_prototype_inference_exact_only(
                                               cs,
@@ -1519,6 +1537,7 @@ TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
                         (EZrObjectPrototypeType)protoInfo->type);
             }
             typePrototype.accessModifier = (EZrAccessModifier)protoInfo->accessModifier;
+            if (moduleName != ZR_NULL) typePrototype.importModuleName = moduleName;
             typePrototype.protocolMask = protoInfo->protocolMask;
             typePrototype.modifierFlags = protoInfo->modifierFlags;
             typePrototype.nextVirtualSlotIndex = protoInfo->nextVirtualSlotIndex;
@@ -1636,6 +1655,13 @@ TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
                                     cs->state,
                                     function,
                                     compiledMember->baseDefinitionOwnerTypeNameStringIndex);
+                    if (prototypeName != exportName) {
+                        if (memberInfo.ownerTypeName != ZR_NULL && ZrCore_String_Equal(memberInfo.ownerTypeName, exportName))
+                            memberInfo.ownerTypeName = prototypeName;
+                        if (memberInfo.baseDefinitionOwnerTypeName != ZR_NULL &&
+                            ZrCore_String_Equal(memberInfo.baseDefinitionOwnerTypeName, exportName))
+                            memberInfo.baseDefinitionOwnerTypeName = prototypeName;
+                    }
                     memberInfo.baseDefinitionName = function_constant_string(
                             cs->state,
                             function,
@@ -1676,6 +1702,10 @@ TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
             type_inference_publish_property_contracts(cs, &typePrototype);
 
             register_imported_type_name(cs, prototypeName);
+            if (modulePrototype != ZR_NULL && typePrototype.type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE) {
+                import_add_field_member(cs->state, modulePrototype, exportName, prototypeName, ZR_TRUE,
+                                        ZR_MODULE_EXPORT_KIND_TYPE, ZR_MODULE_EXPORT_READY_DECLARATION);
+            }
             if (mergeImportedPlaceholder) {
                 *existingPrototype = typePrototype;
             } else {
@@ -1693,11 +1723,14 @@ TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(
     return ZR_TRUE;
 }
 
+TZrBool ZrParser_TypeInference_RegisterRuntimePrototypes(SZrCompilerState *cs, const SZrFunction *function) {
+    return register_runtime_prototypes(cs, function, ZR_NULL, ZR_NULL);
+}
+
 static TZrBool register_runtime_import_metadata(SZrCompilerState *cs,
                                                 SZrString *moduleName,
                                                 const SZrFunction *function) {
     SZrTypePrototypeInfo modulePrototype;
-    TZrSize initialTypeCount;
 
     if (cs == ZR_NULL || moduleName == ZR_NULL || function == ZR_NULL) {
         return ZR_FALSE;
@@ -1707,8 +1740,7 @@ static TZrBool register_runtime_import_metadata(SZrCompilerState *cs,
     modulePrototype.importModuleName = moduleName;
     import_metadata_apply_default_builtin_root(cs->state, &modulePrototype, ZR_OBJECT_PROTOTYPE_TYPE_MODULE);
     import_metadata_apply_default_builtin_root(cs->state, &modulePrototype, ZR_OBJECT_PROTOTYPE_TYPE_MODULE);
-    initialTypeCount = cs->typePrototypes.length;
-    if (!ZrParser_TypeInference_RegisterRuntimePrototypes(cs, function)) {
+    if (!register_runtime_prototypes(cs, function, moduleName, &modulePrototype)) {
         return ZR_FALSE;
     }
 
@@ -1737,20 +1769,6 @@ static TZrBool register_runtime_import_metadata(SZrCompilerState *cs,
         }
     }
 
-    for (TZrSize index = initialTypeCount; index < cs->typePrototypes.length; index++) {
-        SZrTypePrototypeInfo *info = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
-        if (info != ZR_NULL && info->name != ZR_NULL && info->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE) {
-            info->importModuleName = moduleName;
-            import_add_field_member(cs->state,
-                                    &modulePrototype,
-                                    info->name,
-                                    info->name,
-                                    ZR_TRUE,
-                                    ZR_MODULE_EXPORT_KIND_TYPE,
-                                    ZR_MODULE_EXPORT_READY_DECLARATION);
-        }
-    }
-
     register_imported_type_name(cs, moduleName);
     ZrCore_Array_Push(cs->state, &cs->typePrototypes, &modulePrototype);
     return ZR_TRUE;
@@ -1772,15 +1790,17 @@ static void import_metadata_update_summary_module_signature_hash(SZrCompilerStat
     }
 }
 
-static void register_io_type_prototype_stub(SZrCompilerState *cs,
-                                            SZrTypePrototypeInfo *modulePrototype,
-                                            SZrString *moduleName,
-                                            SZrString *typeName,
-                                            EZrObjectPrototypeType type) {
+static void register_import_type_prototype_stub(SZrCompilerState *cs,
+                                                SZrTypePrototypeInfo *modulePrototype,
+                                                SZrString *moduleName,
+                                                SZrString *exportName,
+                                                EZrObjectPrototypeType type) {
     SZrTypePrototypeInfo typePrototype;
+    SZrString *typeName;
 
-    if (cs == ZR_NULL || modulePrototype == ZR_NULL || moduleName == ZR_NULL || typeName == ZR_NULL ||
-        find_compiler_type_prototype_inference(cs, typeName) != ZR_NULL) {
+    if (cs == ZR_NULL || modulePrototype == ZR_NULL || moduleName == ZR_NULL || exportName == ZR_NULL) return;
+    typeName = import_prototype_key(cs, moduleName, exportName, type);
+    if (typeName == ZR_NULL || find_registered_type_prototype_inference_exact_only(cs, typeName) != ZR_NULL) {
         return;
     }
 
@@ -1791,7 +1811,7 @@ static void register_io_type_prototype_stub(SZrCompilerState *cs,
     ZrCore_Array_Push(cs->state, &cs->typePrototypes, &typePrototype);
     import_add_field_member(cs->state,
                             modulePrototype,
-                            typeName,
+                            exportName,
                             typeName,
                             ZR_TRUE,
                             ZR_MODULE_EXPORT_KIND_TYPE,
@@ -1837,54 +1857,20 @@ static TZrBool register_binary_import_metadata(SZrCompilerState *cs,
 
     if (function->classes != ZR_NULL) {
         for (TZrSize index = 0; index < function->classesLength; index++) {
-            register_io_type_prototype_stub(cs,
-                                            &modulePrototype,
-                                            moduleName,
-                                            function->classes[index].name,
-                                            ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+            register_import_type_prototype_stub(cs, &modulePrototype, moduleName,
+                                                function->classes[index].name, ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
         }
     }
     if (function->structs != ZR_NULL) {
         for (TZrSize index = 0; index < function->structsLength; index++) {
-            register_io_type_prototype_stub(cs,
-                                            &modulePrototype,
-                                            moduleName,
-                                            function->structs[index].name,
-                                            ZR_OBJECT_PROTOTYPE_TYPE_STRUCT);
+            register_import_type_prototype_stub(cs, &modulePrototype, moduleName,
+                                                function->structs[index].name, ZR_OBJECT_PROTOTYPE_TYPE_STRUCT);
         }
     }
 
     register_imported_type_name(cs, moduleName);
     ZrCore_Array_Push(cs->state, &cs->typePrototypes, &modulePrototype);
     return ZR_TRUE;
-}
-
-static void register_summary_type_prototype_stub(SZrCompilerState *cs,
-                                                 SZrTypePrototypeInfo *modulePrototype,
-                                                 const SZrModuleInitExportInfo *exportInfo) {
-    SZrTypePrototypeInfo typePrototype;
-
-    if (cs == ZR_NULL || modulePrototype == ZR_NULL || exportInfo == ZR_NULL || exportInfo->name == ZR_NULL ||
-        find_compiler_type_prototype_inference(cs, exportInfo->name) != ZR_NULL) {
-        return;
-    }
-
-    import_type_prototype_init(cs->state,
-                               &typePrototype,
-                               exportInfo->name,
-                               (EZrObjectPrototypeType)exportInfo->prototypeType);
-    import_metadata_apply_default_builtin_root(cs->state,
-                                               &typePrototype,
-                                               (EZrObjectPrototypeType)exportInfo->prototypeType);
-    register_imported_type_name(cs, exportInfo->name);
-    ZrCore_Array_Push(cs->state, &cs->typePrototypes, &typePrototype);
-    import_add_field_member(cs->state,
-                            modulePrototype,
-                            exportInfo->name,
-                            exportInfo->name,
-                            ZR_TRUE,
-                            ZR_MODULE_EXPORT_KIND_TYPE,
-                            ZR_MODULE_EXPORT_READY_DECLARATION);
 }
 
 static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
@@ -1967,7 +1953,8 @@ static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
             }
             ZrCore_Array_Push(cs->state, &modulePrototype.members, &memberInfo);
         } else if (exportInfo->exportKind == ZR_MODULE_EXPORT_KIND_TYPE) {
-            register_summary_type_prototype_stub(cs, &modulePrototype, exportInfo);
+            register_import_type_prototype_stub(cs, &modulePrototype, moduleName, exportInfo->name,
+                                                (EZrObjectPrototypeType)exportInfo->prototypeType);
         } else {
             import_add_field_member_with_metadata(cs->state,
                                                   &modulePrototype,
@@ -2101,10 +2088,9 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
                 if (runtimeFunction == ZR_NULL) {
                     result = ZR_FALSE;
                 } else {
-                    result = ZrParser_TypeInference_RegisterRuntimePrototypes(
-                            cs,
-                            runtimeFunction);
-                    ZrCore_Function_Free(cs->state, runtimeFunction);
+                    result = register_runtime_prototypes(cs, runtimeFunction, moduleName, ZR_NULL);
+                    /* Registered prototype metadata can still reference an embedded method. */
+                    ZrCore_Function_ReleaseHostRoot(cs->state, runtimeFunction);
                 }
             }
             import_metadata_trace("ensure import compile info register binary result=%d", (int)result);
@@ -2159,7 +2145,8 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         import_metadata_trace("ensure import compile info register runtime result=%d func=%p",
                               (int)result,
                               (void *)compiledFunction);
-        ZrCore_Function_Free(cs->state, compiledFunction);
+        /* Registered prototype metadata can still reference an embedded method. */
+        ZrCore_Function_ReleaseHostRoot(cs->state, compiledFunction);
         goto cleanup;
     }
 

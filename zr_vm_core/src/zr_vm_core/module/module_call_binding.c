@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "module/module_internal.h"
+#include "object/object_internal.h"
 #include "call/call_binding_site.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/function_identity.h"
@@ -286,6 +287,35 @@ static TZrBool imported_aot_target(SZrImportedBindingContext *context,
         registration->methodInfos[selected]->functionIndex != selected ||
         registration->methodInfos[selected]->invoker == ZR_NULL)
         return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
+    /* A method constant identifies the code, not the initialized captures.
+     * Keep the provider's installed closure before overwriting the VM target. */
+    if (candidate->contract.ownerTypeToken != 0u &&
+        candidate->contract.bindingKind == ZR_CALL_BINDING_DIRECT &&
+        candidate->contract.operation == ZR_CALL_BINDING_OPERATION_CALL &&
+        candidate->target.vm.function->closureValueLength != 0u) {
+        const SZrFunctionCallSitePicSlot *guard = &entry->picSlots[0];
+        SZrObjectPrototype *owner = guard->cachedOwnerPrototype;
+        const SZrMemberDescriptor *descriptor;
+        const SZrTypeValue *value;
+        SZrClosureNative *closure;
+        if (entry->picSlotCount == 0u || owner == ZR_NULL || owner->memberDescriptors == ZR_NULL ||
+            guard->cachedDescriptorIndex >= owner->memberDescriptorCount)
+            return imported_fail(context, entry, ZR_CALL_BINDING_LAYOUT_MISMATCH);
+        descriptor = &owner->memberDescriptors[guard->cachedDescriptorIndex];
+        if (descriptor->name == ZR_NULL || descriptor->methodFunction != candidate->target.vm.function)
+            return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
+        value = object_get_own_string_value_by_name_cached_unchecked(context->state, &owner->super, descriptor->name);
+        if (value == ZR_NULL || value->type != ZR_VALUE_TYPE_CLOSURE || !value->isNative ||
+            value->value.object == ZR_NULL || value->value.object->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
+            !value->value.object->isNative)
+            return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
+        closure = ZR_CAST_NATIVE_CLOSURE(context->state, value->value.object);
+        if (closure->aotShimFunction != candidate->target.vm.function ||
+            closure->nativeFunction != (FZrNativeFunction)registration->functionPointers[selected] ||
+            closure->closureValueCount != candidate->target.vm.function->closureValueLength)
+            return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
+        candidate->target.callableObject = value->value.object;
+    }
     candidate->target.targetKind = ZR_CALL_BINDING_TARGET_AOT;
     candidate->target.aot.thunk = registration->functionPointers[selected];
     candidate->target.aot.methodInfo = registration->methodInfos[selected];

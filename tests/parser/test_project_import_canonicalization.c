@@ -2029,6 +2029,8 @@ static void test_project_compile_records_using_import_guard_dependencies(void) {
     SZrFunction *function;
     const SZrFunctionCallableSummary *runSummary;
     SZrString *sourceName;
+    TZrUInt32 ordinarySignatures = 0u;
+    TZrUInt32 constantSignatures = 0u;
     static const TZrChar *source =
             "pub fn run(): i32 {\n"
             "    using (var helper = import(\".helper.math\")) {\n"
@@ -2067,9 +2069,31 @@ static void test_project_compile_records_using_import_guard_dependencies(void) {
     TEST_ASSERT_EQUAL_UINT32(1u,
                              (TZrUInt32)count_metadata_records_with_table(function,
                                                                            ZR_METADATA_TABLE_MEMBER_REF));
-    TEST_ASSERT_EQUAL_UINT32(5u,
-                             (TZrUInt32)count_metadata_records_with_table(function,
-                                                                           ZR_METADATA_TABLE_SIGNATURE));
+    /* run 的常量身份另有一对 MemberDef/Signature，不属于导出和导入的五条签名。 */
+    for (TZrUInt32 index = 0; index < function->metadataTokenRecordLength; ++index) {
+        const SZrMetadataTokenRecord *signature = &function->metadataTokenRecords[index];
+        const SZrMetadataTokenRecord *definition;
+        if (ZR_METADATA_TOKEN_TABLE(signature->token) != ZR_METADATA_TABLE_SIGNATURE) {
+            continue;
+        }
+        if (signature->reserved0 == 0u) {
+            ++ordinarySignatures;
+            continue;
+        }
+        TEST_ASSERT_EQUAL_UINT32(ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT, signature->reserved0);
+        definition = find_metadata_token_record(function->metadataTokenRecords,
+                                                function->metadataTokenRecordLength,
+                                                signature->relatedToken);
+        TEST_ASSERT_NOT_NULL(definition);
+        TEST_ASSERT_EQUAL_UINT32(ZR_METADATA_TABLE_MEMBER_DEF, ZR_METADATA_TOKEN_TABLE(definition->token));
+        TEST_ASSERT_EQUAL_UINT32(signature->token, definition->relatedToken);
+        TEST_ASSERT_EQUAL_UINT32(signature->reserved0, definition->reserved0);
+        TEST_ASSERT_EQUAL_UINT32(signature->ownerIndex, definition->ownerIndex);
+        TEST_ASSERT_TRUE(signature->signatureHash != 0u && signature->signatureHash == definition->signatureHash);
+        ++constantSignatures;
+    }
+    TEST_ASSERT_EQUAL_UINT32(5u, ordinarySignatures);
+    TEST_ASSERT_EQUAL_UINT32(1u, constantSignatures);
     TEST_ASSERT_TRUE(function_has_table_signature_blob_node(function,
                                                             ZR_METADATA_TABLE_MODULE,
                                                             ZR_METADATA_SIGNATURE_NODE_MODULE));
@@ -3161,6 +3185,16 @@ static void test_required_import_runtime_reports_descriptor_plugin_load_error(vo
     TEST_ASSERT_NOT_NULL(strstr(diagnostic, "zrvm_native_acme_bad"));
     TEST_ASSERT_NOT_NULL(strstr(lastError, "failed to load native plugin"));
     TEST_ASSERT_NOT_NULL(strstr(lastError, "zrvm_native_acme_bad"));
+
+    /* 下一次普通未命中不得继承上一次插件加载失败的诊断。 */
+    moduleName = ZrCore_String_CreateFromNative(state, "feature/app/missing");
+    TEST_ASSERT_NOT_NULL(moduleName);
+    TEST_ASSERT_NULL(ZrCore_Module_ImportByPath(state, moduleName));
+    diagnostic = ZrCore_GlobalState_GetModuleLoadDiagnostic(global);
+    TEST_ASSERT_NOT_NULL(diagnostic);
+    TEST_ASSERT_NOT_NULL(strstr(diagnostic, "loader=project-source"));
+    TEST_ASSERT_NOT_NULL(strstr(diagnostic, "feature/app/missing"));
+    TEST_ASSERT_NULL(strstr(diagnostic, "acme.bad"));
 
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
 }

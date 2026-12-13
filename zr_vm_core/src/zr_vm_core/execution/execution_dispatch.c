@@ -1570,6 +1570,11 @@ static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_known_vm_member_fast(
                     ZrCore_CallBinding_StatusName(state->lastCallBindingError.status),
                     state->lastCallBindingError.targetMetadataToken, state->lastCallBindingError.instructionIndex);
         }
+        if (callableValue->type == ZR_VALUE_TYPE_CLOSURE) {
+            return execution_pre_call_known_vm_with_argument_source_fast(state, stackPointer, callableValue,
+                    cachedArgumentCount, resultCount, returnDestination, argumentSourceFrameBase,
+                    argumentSourceStartSlot, profileRuntime, ZR_FALSE);
+        }
         resolvedFunction = ZR_CAST(SZrFunction *, callableValue->value.object);
         return execution_pre_call_prepared_resolved_vm_with_argument_source_fast(state,
                 stackPointer, resolvedFunction, cachedArgumentCount, resultCount, returnDestination,

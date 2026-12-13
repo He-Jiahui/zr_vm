@@ -383,6 +383,25 @@ static void test_interface_binding_uses_contract_slot(void) {
             "var box: Readable = new Box(); return box.read();", 37);
 }
 
+static void test_interface_dispatch_preserves_each_implementation_capture(void) {
+    SZrFunction *function = compile_source(
+            "let first = 17; let second = 25; "
+            "interface Readable { fn read(): int; } "
+            "class First : Readable { pub fn read(): int { return first; } } "
+            "class Second : Readable { pub fn read(): int { return second; } } "
+            "fn readValue(value: Readable): int { return value.read(); } "
+            "return readValue(new First()) * 10000 + readValue(new Second()) * 100 + readValue(new First());");
+    const SZrFunctionCallSiteCacheEntry *entry;
+    TZrInt64 result = 0;
+    TEST_ASSERT_NOT_NULL(function);
+    entry = find_binding(function);
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_INTERFACE, entry->binding.contract.bindingKind);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(172517, result);
+    TEST_ASSERT_EQUAL_UINT64(3u, entry->runtimeHitCount);
+}
+
 /* 同一虚调用点面对两种接收者仍须按覆盖实现分派。 */
 static void test_virtual_parameter_dispatches_multiple_receiver_types(void) {
     assert_bound_result(
@@ -524,6 +543,7 @@ int main(void) {
     RUN_TEST(test_property_getter_and_setter_have_binding_contracts);
     RUN_TEST(test_virtual_binding_uses_receiver_override);
     RUN_TEST(test_interface_binding_uses_contract_slot);
+    RUN_TEST(test_interface_dispatch_preserves_each_implementation_capture);
     RUN_TEST(test_virtual_parameter_dispatches_multiple_receiver_types);
     RUN_TEST(test_two_interfaces_with_equal_slots_remain_distinct);
     RUN_TEST(test_meta_call_consumes_bound_target_with_and_without_arguments);
