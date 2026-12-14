@@ -992,6 +992,23 @@ const char* wasm_ZrLspUpdateDocument(void* context, const char* uri, int uriLen,
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
 #endif
+/* A negative length clears the configuration. Empty JSON is an error, not removal. */
+const char* wasm_ZrLspSetLintConfig(void* context, const char* uri, int uriLen, const char* json, int size) {
+    if (!g_wasm_state || !context || !uri || uriLen <= 0 || !json || size < -1) {
+        return ZrLanguageServer_Wasm_ErrorResponse(ZR_LSP_JSON_RPC_INVALID_PARAMS_CODE, "Invalid lint config");
+    }
+    SZrString *key = cstr_to_string(g_wasm_state, uri, uriLen);
+    SZrFileVersion *file = key ? ZrLanguageServer_IncrementalParser_GetFileVersion(
+            ((SZrLspContext*)context)->parser, key) : nullptr;
+    if (!file) return ZrLanguageServer_Wasm_ErrorResponse(ZR_LSP_JSON_RPC_INVALID_PARAMS_CODE, "Unknown document");
+    file->hasClientLintConfig = size >= 0 ? ZR_TRUE : ZR_FALSE;
+    file->clientLintError = size >= 0 ? ZrLint_ParseConfig(json, (TZrSize)size, &file->clientLintConfig) : nullptr;
+    return ZrLanguageServer_Wasm_SuccessResponse(cJSON_CreateTrue());
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
 /* didClose 对同 URI 的请求排队后执行，移除 parser 与语义分析状态。 */
 const char* wasm_ZrLspCloseDocument(void* context, const char* uri, int uriLen) {
     if (g_wasm_state == ZR_NULL || context == ZR_NULL || uri == ZR_NULL) {

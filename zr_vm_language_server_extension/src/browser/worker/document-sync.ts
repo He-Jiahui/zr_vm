@@ -31,6 +31,20 @@ export class DocumentSyncStore {
 
     constructor(private readonly backend: Backend) {}
 
+    openUris(): string[] { return [...this.documents.keys()]; }
+
+    // Configuration changes invalidate in-flight queries without changing the text version.
+    configure(uri: string, apply: () => Promise<void>): Promise<boolean> {
+        const state = this.documents.get(uri);
+        if (!state) { return Promise.resolve(false); }
+        state.revision++;
+        return this.enqueue(uri, async () => {
+            if (this.documents.get(uri) !== state || !state.synchronized) { return false; }
+            await apply();
+            return this.documents.get(uri) === state;
+        });
+    }
+
     /** didOpen 只接纳一个有效初始快照；重复打开不能覆盖已同步文本。 */
     open(uri: string, text: unknown, version: unknown): Promise<boolean> {
         if (this.documents.has(uri) || !validText(text) || !unsignedInteger(version)) {

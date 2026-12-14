@@ -22,7 +22,7 @@ typedef enum EZrCliMode {
     ZR_CLI_MODE_TEST = 11,
     ZR_CLI_MODE_EXPLAIN_OPTIMIZE = 12,
     ZR_CLI_MODE_LINT_PROJECT = 13,
-    ZR_CLI_MODE_NEW, ZR_CLI_MODE_FMT, ZR_CLI_MODE_CHECK, ZR_CLI_MODE_CACHE_CLEAN
+    ZR_CLI_MODE_NEW, ZR_CLI_MODE_FMT, ZR_CLI_MODE_CHECK, ZR_CLI_MODE_CACHE_CLEAN, ZR_CLI_MODE_LINT_SOURCE
 } EZrCliMode;
 
 /** @brief 迁移报告的输出协议，由 migrate syntax 专用参数选择。 */
@@ -46,6 +46,8 @@ typedef struct SZrCliCommand {
     EZrCliExecutionMode executionMode;
     const TZrChar *projectPath;
     const TZrChar *helpVerb;
+    const TZrChar *lintConfig;
+    TZrBool lintFix;
     const TZrChar *inlineCode;
     const TZrChar *inlineModeAlias;
     const TZrChar *moduleName;

@@ -8,6 +8,7 @@
 #include "zr_vm_parser/formatter.h"
 #ifdef _WIN32
 #include <direct.h>
+#include <windows.h>
 #define make_directory(p) _mkdir(p)
 #else
 #define make_directory(p) mkdir(p, 0777)
@@ -72,15 +73,52 @@ invalid:
     fprintf(stderr,"expected a dotted module name outside the reserved zr namespace\nsee `zr help new`\n"); return 2;
 }
 
-int ZrCli_FormatFile(const char *path) {
+typedef struct LintOutput {
+    const char *path;
+    const char *text;
+    size_t cursor, line, column;
+    int found;
+} LintOutput;
+
+static void report_issue(void *user, const char *code, const char *message, TZrSize start, TZrSize end,
+                         const char *replacement, TZrSize length) {
+    LintOutput *out = user;
+    (void)end; (void)replacement; (void)length;
+    /* A line-length finding may precede the indentation finding for that line. */
+    while (out->cursor > start) { --out->cursor; --out->column; }
+    while (out->cursor < start) {
+        if (out->text[out->cursor++] == '\n') { ++out->line; out->column = 1; }
+        else ++out->column;
+    }
+    fprintf(stderr, "%s:%zu:%zu: warning[%s]: %s\n", out->path, out->line, out->column, code, message);
+    out->found = 1;
+}
+
+static int lint_file(const char *path, const SZrLintConfig *override, int fix, int formatOnly) {
     char *source = NULL;
-    size_t n = strlen(path);
     TZrSize length = 0, outputLength = 0;
-    if (n < 3 || strcmp(path + n - 3, ".zr")) { fprintf(stderr, "expected a .zr file\nsee `zr help fmt`\n"); return 2; }
+    char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
+    SZrLintConfig config;
+    if (override) {
+        config = *override;
+    } else {
+        const char *error = ZrLint_LoadConfig(path, NULL, &config, resolved);
+        if (error) {
+            fprintf(stderr, "%s: %s\n", *resolved ? resolved : path, error);
+            return 1;
+        }
+        if (formatOnly && !*resolved) {
+            config.insertFinalNewline = ZR_FALSE;
+            config.spaceAroundAssignment = ZR_FALSE;
+            config.spaceAfterComma = ZR_FALSE;
+        }
+    }
     if (!ZrCli_Project_ReadTextFile(path, &source, &length)) { fprintf(stderr, "cannot read %s\n", path); return 1; }
-    char *formatted = ZrParser_FormatSegment(source, length, 0, length, (SZrFormatOptions){4, ZR_TRUE}, &outputLength);
+    LintOutput out = {path, source, 0, 1, 1, 0};
+    char *formatted = !memchr(source, 0, length) ? ZrParser_LintSegment(source, length, 0, length, config,
+            &outputLength, fix ? NULL : report_issue, &out) : NULL;
     int ok = formatted != NULL;
-    if (ok && (outputLength != length || memcmp(source, formatted, length) != 0)) {
+    if (ok && fix && (outputLength != length || memcmp(source, formatted, length) != 0)) {
         ZrAtomicFile out;
 #ifndef _WIN32
         struct stat original;
@@ -92,6 +130,79 @@ int ZrCli_FormatFile(const char *path) {
 #endif
         ok = file && ZrAtomicFile_Finish(&out, ok && fwrite(formatted, 1, outputLength, file) == outputLength);
     }
+    if (ok && fix && !formatOnly && config.maxLineLength) {
+        out.text = formatted;
+        TZrSize ignored;
+        char *checked = ZrParser_LintSegment(formatted, outputLength, 0, outputLength, config,
+                                              &ignored, report_issue, &out);
+        ok = checked != NULL;
+        free(checked);
+    }
     if (!ok) fprintf(stderr, "could not format %s\n", path);
-    free(source); free(formatted); return ok ? 0 : 1;
+    free(source); free(formatted); return ok && !out.found ? 0 : 1;
+}
+
+static int is_source(const char *path) {
+    const char *suffix = strrchr(path, '.');
+    return suffix && !strcmp(suffix, ".zr");
+}
+
+int ZrCli_FormatFile(const char *path) {
+    if (!is_source(path)) { fprintf(stderr, "expected a .zr file\nsee `zr help fmt`\n"); return 2; }
+    return lint_file(path, NULL, 1, 1);
+}
+
+static int is_link(const char *path) {
+#ifdef _WIN32
+    return (GetFileAttributesA(path) & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+    struct stat info;
+    return lstat(path, &info) != 0 || S_ISLNK(info.st_mode);
+#endif
+}
+
+static int lint_directory(const char *path, const SZrLintConfig *override, int fix) {
+    SZrLibrary_File_List list = {0};
+    if (!ZrLibrary_File_ListDirectory((char *)path, ZR_FALSE, &list)) {
+        fprintf(stderr, "cannot list %s\n", path);
+        return 1;
+    }
+    int failed = 0;
+    for (size_t i = 0; i < list.count; ++i) {
+        SZrLibrary_File_ListEntry *entry = &list.entries[i];
+        if (is_link(entry->path)) continue;
+        if (entry->existence == ZR_LIBRARY_FILE_IS_DIRECTORY) {
+            const char *name = entry->path + strlen(entry->path);
+            while (name > entry->path && name[-1] != '/' && name[-1] != '\\') --name;
+            if (*name == '.' || !strcmp(name, "node_modules") || !strcmp(name, "build") || !strcmp(name, "bin")) continue;
+            failed |= lint_directory(entry->path, override, fix);
+        } else if (entry->existence == ZR_LIBRARY_FILE_IS_FILE && is_source(entry->path)) {
+            failed |= lint_file(entry->path, override, fix, 0);
+        }
+    }
+    ZrLibrary_File_List_Free(&list);
+    return failed;
+}
+
+int ZrCli_Lint(const char *path, const char *configPath, int fix) {
+    EZrLibrary_File_Exist kind = ZrLibrary_File_Exist((char *)path);
+    if (kind == ZR_LIBRARY_FILE_NOT_EXIST || is_link(path)) {
+        fprintf(stderr, "missing or linked lint input: %s\n", path);
+        return 1;
+    }
+    SZrLintConfig config;
+    if (configPath) {
+        char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
+        const char *error = ZrLint_LoadConfig(path, configPath, &config, resolved);
+        if (error) {
+            fprintf(stderr, "%s: %s\n", configPath, error);
+            return 1;
+        }
+    }
+    if (kind == ZR_LIBRARY_FILE_IS_DIRECTORY) return lint_directory(path, configPath ? &config : NULL, fix);
+    if (kind != ZR_LIBRARY_FILE_IS_FILE || !is_source(path)) {
+        fprintf(stderr, "expected a .zr file or directory\nsee `zr help lint`\n");
+        return 2;
+    }
+    return lint_file(path, configPath ? &config : NULL, fix, 0);
 }

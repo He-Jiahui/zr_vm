@@ -330,6 +330,8 @@ SZrFileVersion *ZrLanguageServer_FileVersion_New(SZrState *state,
     }
 
     fileVersion->uri = uri;
+    fileVersion->hasClientLintConfig = ZR_FALSE;
+    fileVersion->clientLintError = NULL;
     fileVersion->version = version;
     fileVersion->isOpenDocument = ZR_FALSE;
     fileVersion->textBlock = content_block_new(state, content, contentLength, 1);

@@ -12,7 +12,8 @@ type DocumentSelectorEntry = {
 
 /** 仅按 URI 路径判定项目文件，以便虚拟文档与磁盘文档遵守同一语言切换条件。 */
 function isZrpDocument(document: vscode.TextDocument): boolean {
-    return document.uri.path.toLowerCase().endsWith(ZRP_EXTENSION);
+    const path = document.uri.path.toLowerCase();
+    return path.endsWith(ZRP_EXTENSION) || path.endsWith('.zrlint');
 }
 
 /** 保留 zr-project 的激活入口，再将已打开的项目文档交给内置 JSON 编辑能力。 */

@@ -19,6 +19,7 @@ import { registerZrStructureViews, ZrStructureController } from './structure';
 import { registerVirtualDocumentSupport } from './virtualDocuments';
 import { createDocumentSelector, registerZrpJsonSupport } from './zrpSupport';
 import { registerWorkspaceProjectDiscoveryInvalidation } from './workspaceProjects';
+import { readWebLintConfig } from './webLintConfig';
 
 // 两个宿主监听同一语言服务配置树；Web 的不支持项由本入口作明确选择。
 const CONFIG_SECTION = 'zr.languageServer';
@@ -174,7 +175,9 @@ async function startClient(context: vscode.ExtensionContext, requestedByUser: bo
     const clientOptions: LanguageClientOptions = {
         documentSelector: createDocumentSelector() as LanguageClientOptions['documentSelector'],
         outputChannel,
+        synchronize: { fileEvents: session.own(vscode.workspace.createFileSystemWatcher('**/.zrlint')) },
         initializationOptions: {
+            zrLintConfiguration: true,
             serverBaseUrl: vscode.Uri.joinPath(context.extensionUri, 'out', 'web').toString(),
         },
         middleware: richHoverController?.createMiddleware(),
@@ -189,6 +192,7 @@ async function startClient(context: vscode.ExtensionContext, requestedByUser: bo
         worker,
     );
     lifecycle.attachClient(nextClient);
+    session.own(nextClient.onRequest('zr/lintConfig', readWebLintConfig));
     await session.startClient(nextClient);
     await nextClient.setTrace(resolveTrace(config.get<string>('trace.server', 'off')));
     session.assertActive();

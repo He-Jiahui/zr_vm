@@ -169,10 +169,12 @@ async function removeUnusedImports(): Promise<void> {
     });
 }
 
-/** 供桌面和 Web 激活入口注册两项清理命令；返回的句柄随扩展上下文一同释放。 */
+/** Register source actions for both desktop and web. */
 export function registerOrganizeImportsCommand(): vscode.Disposable {
     return vscode.Disposable.from(
         vscode.commands.registerCommand(ORGANIZE_IMPORTS_COMMAND, organizeActiveDocumentImports),
         vscode.commands.registerCommand(REMOVE_UNUSED_IMPORTS_COMMAND, removeUnusedImports),
+        vscode.commands.registerCommand('zr.fixAllLint', () =>
+            vscode.commands.executeCommand('editor.action.codeAction', { kind: 'source.fixAll.zr', apply: 'first' })),
     );
 }

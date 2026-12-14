@@ -178,6 +178,7 @@ static int handle_single_workspace_file_change(SZrStdioServer *server, SZrString
 int handle_did_change_watched_files(SZrStdioServer *server, const cJSON *params) {
     const cJSON *changes;
     int handledAny = 0;
+    int lintChanged = 0;
 
     if (server == ZR_NULL || params == NULL) {
         return 0;
@@ -217,10 +218,23 @@ int handle_did_change_watched_files(SZrStdioServer *server, const cJSON *params)
             continue;
         }
 
+        if (workspace_file_string_ends_with(uri, "/.zrlint")) {
+            if (changeType <= 3 && ZrLanguageServer_LspWorkspace_CanProcessFileEvent(server->context, uri)) {
+                lintChanged = 1;
+            }
+            continue;
+        }
         handledAny = handle_single_workspace_file_change(server, uri, changeType) || handledAny;
     }
-
-    return handledAny;
+    if (lintChanged && !server->deferDiagnostics) {
+        for (size_t i = 0; i < server->uriCache.count; ++i) {
+            SZrString *uri = server->uriCache.items[i].value;
+            if (!workspace_file_string_ends_with(uri, ".zr")) continue;
+            SZrFileVersion *file = ZrLanguageServer_IncrementalParser_GetFileVersion(server->context->parser, uri);
+            if (file && file->isOpenDocument) publish_diagnostics(server, uri);
+        }
+    }
+    return handledAny || lintChanged;
 }
 
 /* 客户端文件操作的 URI 先进入服务器缓存，再复用 watcher 的工作区归属与更新路径。 */

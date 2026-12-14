@@ -104,6 +104,12 @@ export class ZrWasmBridge {
         );
     }
 
+    async setLintConfig(uri: string, json: string | null): Promise<WasmResponse<boolean>> {
+        return this.invoke<boolean>('wasm_ZrLspSetLintConfig',
+            ['number', 'string', 'number', 'string', 'number'],
+            [await this.context(), uri, byteLength(uri), json ?? '', json === null ? -1 : byteLength(json)]);
+    }
+
     /** 与同 URI 的更新排队后从 C 上下文移除文档；关闭通知立即由上层撤销快照。 */
     async closeDocument(uri: string): Promise<WasmResponse<Record<string, boolean>>> {
         return this.invoke<Record<string, boolean>>(

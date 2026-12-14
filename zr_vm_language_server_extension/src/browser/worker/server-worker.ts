@@ -65,6 +65,7 @@ const semanticTokenLegend: SemanticTokensLegend = {
 // 既有文档请求，否则 ZrWasmBridge.context() 可能重新创建已释放的 C 上下文。
 let shutdownRequested = false;
 let serverBaseUrl = '';
+let clientLintConfig = false;
 
 // 宿主保留 worker 顶层异常信息，供无法沿请求通道返回的失败排查。
 self.addEventListener('error', (event) => {
@@ -77,6 +78,7 @@ self.addEventListener('unhandledrejection', (event) => {
 
 // 客户端先交付与扩展 out/web 对应的资源基址，再发布 WASM 实际可响应的能力。
 connection.onInitialize(async (params: InitializeParams): Promise<InitializeResult> => {
+    clientLintConfig = params.initializationOptions?.zrLintConfiguration === true;
     if (typeof params.initializationOptions?.serverBaseUrl === 'string') {
         serverBaseUrl = params.initializationOptions.serverBaseUrl;
     } else {
@@ -103,7 +105,7 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
             documentFormattingProvider: true,
             documentRangeFormattingProvider: true,
             codeActionProvider: {
-                codeActionKinds: ['quickfix', 'source.organizeImports', 'source.removeUnused'],
+                codeActionKinds: ['quickfix', 'source.organizeImports', 'source.removeUnused', 'source.fixAll.zr'],
                 resolveProvider: false,
             },
             foldingRangeProvider: true,
@@ -146,9 +148,25 @@ connection.onNotification('exit', () => {
     self.close();
 });
 
+function configureLint(uri: string): Promise<boolean> {
+    return documents.configure(uri, async () => {
+        const json = await connection.sendRequest<string | null>('zr/lintConfig', { uri });
+        responseData(await bridge.setLintConfig(uri, json), false);
+    });
+}
+
+connection.onDidChangeWatchedFiles(async ({ changes }) => {
+    if (!clientLintConfig || !changes.some(event => event.uri.endsWith('/.zrlint'))) { return; }
+    await Promise.all(documents.openUris().filter(uri => uri.endsWith('.zr')).map(async uri => {
+        if (await configureLint(uri)) { await publishDiagnostics(uri); }
+    }));
+});
+
 // 通知先进入按 URI 排队的快照层；只有后端接纳的版本才发布新诊断。
 connection.onDidOpenTextDocument(async ({ textDocument }) => {
-    if (await documents.open(textDocument.uri, textDocument.text, textDocument.version)) {
+    const opening = documents.open(textDocument.uri, textDocument.text, textDocument.version);
+    const configured = clientLintConfig && textDocument.uri.endsWith('.zr') ? configureLint(textDocument.uri) : true;
+    if (await opening && await configured) {
         await publishDiagnostics(textDocument.uri);
     }
 });

@@ -31,7 +31,7 @@ function expectedCapabilities(inlineCompletion, rangesFormatting) {
             full: { delta: true }, range: true,
         },
         codeActionProvider: {
-            codeActionKinds: ['quickfix', 'source.organizeImports', 'source.removeUnused'], resolveProvider: true,
+            codeActionKinds: ['quickfix', 'source.organizeImports', 'source.removeUnused', 'source.fixAll.zr'], resolveProvider: true,
         },
         documentFormattingProvider: true,
         documentRangeFormattingProvider: rangesFormatting ? { rangesSupport: true } : true,

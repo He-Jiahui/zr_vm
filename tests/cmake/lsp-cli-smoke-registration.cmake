@@ -19,6 +19,12 @@ if (TARGET zr_vm_language_server_stdio AND ZR_VM_NODE_EXECUTABLE)
                     $<TARGET_FILE:zr_vm_language_server_stdio>
                     ${CMAKE_CURRENT_BINARY_DIR})
     if (TARGET zr_vm_cli_executable)
+        add_test(NAME zr_lint_cli_stdio
+                COMMAND ${ZR_VM_NODE_EXECUTABLE}
+                        ${CMAKE_SOURCE_DIR}/tests/language_server/stdio_lint.js
+                        $<TARGET_FILE:zr_vm_language_server_stdio>
+                        $<TARGET_FILE:zr_vm_cli_executable> ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(zr_lint_cli_stdio PROPERTIES TIMEOUT 45)
         add_test(
                 NAME language_server_stdio_smoke
                 COMMAND ${ZR_VM_NODE_EXECUTABLE}

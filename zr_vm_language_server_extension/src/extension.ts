@@ -58,6 +58,13 @@ class ZrLanguageClient extends LanguageClient {
             'workspace/didChangeWorkspaceFolders', 'workspace/didChangeConfiguration',
             'workspace/didCreateFiles', 'workspace/didRenameFiles', 'workspace/didDeleteFiles'].includes(method)) {
             this.diagnosticWorkers.notify(method, params);
+            if (method === 'workspace/didChangeWatchedFiles' &&
+                params?.changes?.some((event: { uri: string }) => event.uri.endsWith('/.zrlint'))) {
+                const source = vscode.workspace.textDocuments.find(document => document.languageId === 'zr');
+                if (source) {
+                    this.getFeature('textDocument/diagnostic')?.getProvider(source)?.onDidChangeDiagnosticsEmitter.fire();
+                }
+            }
         }
         return super.sendNotification(type, params);
     }
@@ -244,7 +251,7 @@ async function startClient(
 
     // 监听器和输出通道属于本次启动；重启要释放旧订阅后才创建新的一组。
     const fileEvents = session.own(vscode.workspace.createFileSystemWatcher('**/*.{zr,zrp,zro,dll,so,dylib}'));
-    const lintConfigurationEvents = session.own(vscode.workspace.createFileSystemWatcher('**/{zrtool,lint.plugin}.json'));
+    const lintConfigurationEvents = session.own(vscode.workspace.createFileSystemWatcher('**/{.zrlint,zrtool.json,lint.plugin.json}'));
     const hostCatalogEvents = session.own(vscode.workspace.createFileSystemWatcher('**/.zircon/zr-language/{interfaces.json,endpoint}'));
     const outputChannel = session.own(vscode.window.createOutputChannel('Zr Language Server'));
 

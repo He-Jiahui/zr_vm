@@ -11,7 +11,7 @@ static TZrBool lsp_text_builder_reserve(SZrLspTextBuilder *builder, TZrSize extr
         return ZR_FALSE;
     }
 
-    /* TODO: required 和倍增容量未检查 TZrSize 溢出；核对可接受的文档上界与分配器上限。 */
+    if (extra >= (TZrSize)-1 - builder->length) return ZR_FALSE;
     required = builder->length + extra + 1;
     if (required <= builder->capacity) {
         return ZR_TRUE;
@@ -19,6 +19,7 @@ static TZrBool lsp_text_builder_reserve(SZrLspTextBuilder *builder, TZrSize extr
 
     nextCapacity = builder->capacity > 0 ? builder->capacity : 128;
     while (nextCapacity < required) {
+        if (nextCapacity > (TZrSize)-1 / 2) return ZR_FALSE;
         nextCapacity *= 2;
     }
 
@@ -425,6 +426,15 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
                                           TZrSize endOffset,
                                           SZrFormatOptions options,
                                           TZrSize *outLength) {
+    SZrLintConfig config = {.tabSize = options.tabSize, .insertSpaces = options.insertSpaces,
+                           .trimTrailingWhitespace = ZR_TRUE};
+    return ZrParser_LintSegment(content, contentLength, startOffset, endOffset, config, outLength, NULL, NULL);
+}
+
+TZrChar *ZrParser_LintSegment(const TZrChar *content, TZrSize contentLength,
+                             TZrSize startOffset, TZrSize endOffset, SZrLintConfig config,
+                             TZrSize *outLength, FZrLintReport report, void *user) {
+    SZrFormatOptions options = {config.tabSize, config.insertSpaces};
     SZrLspTextBuilder builder = {0};
     TZrSize cursor;
     TZrInt32 indent;
@@ -466,12 +476,23 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
             }
         }
 
+        if (report && config.maxLineLength > 0) {
+            TZrSize columns = 0;
+            for (TZrSize at = lineStart; at < lineEnd; ++at) {
+                if (((unsigned char)content[at] & 0xc0) == 0x80) continue;
+                if (++columns > (TZrSize)config.maxLineLength) {
+                    report(user, "zrlint.maxLineLength", "Line exceeds maxLineLength", at, lineEnd, NULL, 0);
+                    break;
+                }
+            }
+        }
         trimStart = lineStart;
         trimEnd = lineEnd;
         /* 行首已在多行模板文本或块注释内部：整行是字面内容，原样保留（不剪空白、不加缩进、
          * 不做行首 `}` 降级），只推进扫描状态，让行内闭合的模板或插值继续影响后续行。
          * 置 trimEnd = trimStart 使下方代码行路径跳过本行。 */
-        if (scanState.mode == ZR_LSP_EDITOR_SCAN_TEMPLATE_STRING ||
+        if (scanState.mode == ZR_LSP_EDITOR_SCAN_STRING || scanState.mode == ZR_LSP_EDITOR_SCAN_CHAR ||
+            scanState.mode == ZR_LSP_EDITOR_SCAN_TEMPLATE_STRING ||
             scanState.mode == ZR_LSP_EDITOR_SCAN_BLOCK_COMMENT) {
             SZrLspIndentScanData literalData;
 
@@ -498,7 +519,13 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
             trimEnd--;
         }
 
-        if (trimStart < trimEnd) {
+        if (trimStart == lineEnd && lineEnd > lineStart) {
+            if (!config.trimTrailingWhitespace) {
+                if (!lsp_text_builder_append_range(&builder, content + lineStart, lineEnd - lineStart)) goto fail;
+            } else if (report) {
+                report(user, "zrlint.trailingWhitespace", "Remove trailing whitespace", lineStart, lineEnd, "", 0);
+            }
+        } else if (trimStart < trimEnd) {
             TZrSize scanStart = trimStart;
             SZrLspIndentScanData data;
 
@@ -518,30 +545,50 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
                 }
             }
 
-            if (!lsp_text_builder_append_indent(&builder, indent, options) ||
-                !lsp_text_builder_append_range(&builder, content + trimStart, trimEnd - trimStart)) {
-                free(builder.data);
-                return ZR_NULL;
+            TZrSize prefix = builder.length;
+            /* Bound expansion for deeply nested, incomplete editor buffers. */
+            if (indent > 4096 || (prefix > 1024 * 1024 && prefix / 64 > contentLength) ||
+                !lsp_text_builder_append_indent(&builder, indent, options)) goto fail;
+            TZrSize width = builder.length - prefix;
+            const char *spaces = width ? builder.data + prefix : "";
+            if (report && (width != trimStart - lineStart || memcmp(content + lineStart, spaces, width))) {
+                report(user, "zrlint.indentation", "Fix indentation", lineStart, trimStart, spaces, width);
             }
-
-            /* 扫到行尾而非 trimEnd：代码态空白不产生事件；若本行在模板文本中结束，
-             * 被剪掉的尾随空白是模板值的一部分，须原样补回。 */
+            /* Scan to the physical end so literal whitespace survives. Only add spaces
+             * at code tokens, never between the bytes of a compound operator. */
             data.indent = &indent;
-            if (!lsp_editor_scan_structural_chars(content,
-                                                  contentLength,
-                                                  scanStart,
-                                                  lineEnd,
-                                                  &scanState,
-                                                  lsp_editor_indent_scan_callback,
-                                                  &data)) {
-                free(builder.data);
-                return ZR_NULL;
+            TZrSize copied = trimStart;
+            for (TZrSize p = scanStart; p < lineEnd;) {
+                if (scanState.mode == ZR_LSP_EDITOR_SCAN_CODE && !scanState.interpolationDepth && p < trimEnd) {
+                    char before = p > trimStart ? content[p - 1] : ' ';
+                    char after = p + 1 < trimEnd ? content[p + 1] : ' ';
+                    TZrBool comma = config.spaceAfterComma && content[p] == ',' && !strchr(" \t)]}", after);
+                    TZrBool equals = config.spaceAroundAssignment && content[p] == '=' &&
+                                     !strchr("+-*/%!=<>", before) && after != '=' && after != '>';
+                    TZrBool left = equals && before != ' ' && before != '\t';
+                    TZrBool right = comma || (equals && after != ' ' && after != '\t');
+                    if (left || right) {
+                        const char *edit = comma ? ", " : left ? (right ? " = " : " =") : "= ";
+                        if (!lsp_text_builder_append_range(&builder, content + copied, p - copied) ||
+                            !lsp_text_builder_append_range(&builder, edit, strlen(edit))) goto fail;
+                        if (report) report(user, comma ? "zrlint.spaceAfterComma" : "zrlint.spaceAroundAssignment",
+                                           comma ? "Add space after comma" : "Add space around assignment",
+                                           p, p + 1, edit, strlen(edit));
+                        copied = p + 1;
+                    }
+                }
+                if (!lsp_editor_scan_consume(content, lineEnd, &p, &scanState,
+                                             lsp_editor_indent_scan_callback, &data, NULL)) goto fail;
             }
-            if (scanState.mode == ZR_LSP_EDITOR_SCAN_TEMPLATE_STRING &&
-                trimEnd < lineEnd &&
-                !lsp_text_builder_append_range(&builder, content + trimEnd, lineEnd - trimEnd)) {
-                free(builder.data);
-                return ZR_NULL;
+            if (!lsp_text_builder_append_range(&builder, content + copied, trimEnd - copied)) goto fail;
+            if (trimEnd < lineEnd) {
+                if (!config.trimTrailingWhitespace || scanState.mode == ZR_LSP_EDITOR_SCAN_TEMPLATE_STRING ||
+                    scanState.mode == ZR_LSP_EDITOR_SCAN_BLOCK_COMMENT || scanState.mode == ZR_LSP_EDITOR_SCAN_STRING ||
+                    scanState.mode == ZR_LSP_EDITOR_SCAN_CHAR) {
+                    if (!lsp_text_builder_append_range(&builder, content + trimEnd, lineEnd - trimEnd)) goto fail;
+                } else if (report) {
+                    report(user, "zrlint.trailingWhitespace", "Remove trailing whitespace", trimEnd, lineEnd, "", 0);
+                }
             }
         }
 
@@ -550,14 +597,21 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
             free(builder.data);
             return ZR_NULL;
         }
-          if (newlineLength > 0 &&
-              (scanState.mode == ZR_LSP_EDITOR_SCAN_LINE_COMMENT ||
-               scanState.mode == ZR_LSP_EDITOR_SCAN_STRING ||
-               scanState.mode == ZR_LSP_EDITOR_SCAN_CHAR)) {
-            scanState.mode = ZR_LSP_EDITOR_SCAN_CODE;
-            scanState.escaped = ZR_FALSE;
+        if (newlineLength > 0) {
+            /* Consume the newline too: an escaped LF continues a quoted literal. */
+            if (!lsp_editor_scan_structural_chars(content, contentLength, newlineStart,
+                    newlineStart + newlineLength, &scanState, NULL, NULL)) goto fail;
         }
         cursor = lineEnd + newlineLength;
+    }
+
+    if (config.insertFinalNewline && endOffset == contentLength && builder.length &&
+        builder.data[builder.length - 1] != '\n' && scanState.mode != ZR_LSP_EDITOR_SCAN_TEMPLATE_STRING &&
+        scanState.mode != ZR_LSP_EDITOR_SCAN_STRING && scanState.mode != ZR_LSP_EDITOR_SCAN_CHAR) {
+        const char *first = memchr(content, '\n', contentLength);
+        const char *eol = first && first > content && first[-1] == '\r' ? "\r\n" : "\n";
+        if (!lsp_text_builder_append_range(&builder, eol, strlen(eol))) goto fail;
+        if (report) report(user, "zrlint.finalNewline", "Insert final newline", endOffset, endOffset, eol, strlen(eol));
     }
 
     if (builder.data == ZR_NULL) {
@@ -570,4 +624,7 @@ TZrChar *ZrParser_FormatSegment(const TZrChar *content,
 
     *outLength = builder.length;
     return builder.data;
+fail:
+    free(builder.data);
+    return NULL;
 }

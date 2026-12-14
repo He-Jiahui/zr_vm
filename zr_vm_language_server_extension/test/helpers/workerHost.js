@@ -8,13 +8,14 @@ const ts = require('typescript');
  * 在隔离 VM 中装载真实 worker 注册代码，注入可控 WASM 响应并暴露 LSP handlers。
  * 此宿主验证协议路由与快照时序，不运行 Emscripten 或真实浏览器消息传输。
  */
-function loadWorker(bridgeResponses = {}) {
+function loadWorker(bridgeResponses = {}, sendRequest) {
     const handlers = new Map();
     const requests = new Map();
     const bridgeCalls = [];
     const diagnostics = [];
     // 分开记录 typed handler 与原始 method 注册，以检验能力宣告和实际路由一致。
     const connection = {
+        sendRequest,
         onRequest: (method, handler) => requests.set(method, handler),
         onNotification: () => {},
         listen() {},
@@ -23,7 +24,7 @@ function loadWorker(bridgeResponses = {}) {
     };
     for (const event of [
         'onInitialize', 'onInitialized', 'onShutdown',
-        'onDidOpenTextDocument', 'onDidChangeTextDocument',
+        'onDidOpenTextDocument', 'onDidChangeTextDocument', 'onDidChangeWatchedFiles',
         'onDidCloseTextDocument', 'onDidSaveTextDocument',
         'onCompletion', 'onHover', 'onDefinition', 'onReferences',
         'onDocumentSymbol', 'onWorkspaceSymbol', 'onDocumentHighlight',

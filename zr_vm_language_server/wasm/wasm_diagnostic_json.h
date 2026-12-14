@@ -1,6 +1,11 @@
 #ifndef ZR_VM_LANGUAGE_SERVER_WASM_DIAGNOSTIC_JSON_H
 #define ZR_VM_LANGUAGE_SERVER_WASM_DIAGNOSTIC_JSON_H
 
+// Load libc++ before the C headers temporarily remap the class keyword.
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+
 struct cJSON;
 struct SZrArray;
 struct SZrState;

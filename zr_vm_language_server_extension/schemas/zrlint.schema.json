@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Zr lint and formatting",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "tabSize": {
+      "description": "Spaces per block indentation level.",
+      "type": "integer", "minimum": 1, "maximum": 32, "default": 4
+    },
+    "insertSpaces": {
+      "description": "Indent with spaces instead of tabs.",
+      "type": "boolean", "default": true
+    },
+    "trimTrailingWhitespace": {
+      "description": "Remove trailing spaces and tabs outside literal content.",
+      "type": "boolean", "default": true
+    },
+    "insertFinalNewline": {
+      "description": "End nonempty files with a newline.",
+      "type": "boolean", "default": true
+    },
+    "spaceAfterComma": {
+      "description": "Add missing spaces after commas between items on the same line.",
+      "type": "boolean", "default": true
+    },
+    "spaceAroundAssignment": {
+      "description": "Add missing spaces around the standalone assignment operator (=).",
+      "type": "boolean", "default": true
+    },
+    "maxLineLength": {
+      "description": "Report lines exceeding this many Unicode code points. Zero disables the check.",
+      "type": "integer", "minimum": 0, "maximum": 10000, "default": 0
+    }
+  }
+}

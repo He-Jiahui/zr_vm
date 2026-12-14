@@ -725,6 +725,28 @@ static TZrBool lsp_code_action_range_selects(
             candidate.start.line <= requested.end.line);
 }
 
+/* Use a single formatter edit, even when the diagnostics display limit was reached. */
+static TZrBool append_lint_fix_all(SZrState *state, SZrLspContext *context, SZrString *uri, SZrArray *result) {
+    SZrArray edits = {0};
+    if (!ZrLanguageServer_Lsp_GetFormatting(state, context, uri, NULL, &edits) || !edits.length) {
+        ZrLanguageServer_Lsp_FreeTextEdits(state, &edits);
+        return ZR_TRUE;
+    }
+    SZrLspCodeAction *action = ZrCore_Memory_RawMalloc(state->global, sizeof(*action));
+    if (action) {
+        const char *title = "Fix all Zr lint issues";
+        const char *kind = ZR_LSP_CODE_ACTION_KIND_FIX_LINT;
+        action->title = lsp_editor_create_string(state, title, strlen(title));
+        action->kind = lsp_editor_create_string(state, kind, strlen(kind));
+        action->isPreferred = ZR_FALSE;
+        action->edits = edits;
+        if (action->title && action->kind && ZrCore_Array_TryPush(state, result, &action)) return ZR_TRUE;
+        ZrCore_Memory_RawFree(state->global, action, sizeof(*action));
+    }
+    ZrLanguageServer_Lsp_FreeTextEdits(state, &edits);
+    return ZR_FALSE;
+}
+
 /* 从当前诊断重新挑出机器可应用修复；不信任客户端随请求携带的旧诊断副本。
  * 中途失败保留已追加动作，由 GetCodeActions 调用方统一释放。
  */
@@ -736,6 +758,7 @@ static TZrBool lsp_editor_append_diagnostic_fix_actions(
         SZrArray *result) {
     SZrArray diagnostics = {0};
     TZrBool ok = ZR_TRUE;
+    TZrBool fixLint = ZR_FALSE;
 
     if (state == ZR_NULL || context == ZR_NULL || uri == ZR_NULL ||
         result == ZR_NULL) {
@@ -763,6 +786,10 @@ static TZrBool lsp_editor_append_diagnostic_fix_actions(
             continue;
         }
 
+        if ((*diagnosticPtr)->fixes.length && (*diagnosticPtr)->code &&
+            !strncmp(ZrCore_String_GetNativeString((*diagnosticPtr)->code), "zrlint.", 7)) {
+            fixLint = ZR_TRUE;
+        }
         for (TZrSize fixIndex = 0U;
              ok && fixIndex < (*diagnosticPtr)->fixes.length;
              fixIndex++) {
@@ -828,7 +855,7 @@ static TZrBool lsp_editor_append_diagnostic_fix_actions(
     }
 
     ZrLanguageServer_Lsp_FreeDiagnostics(state, &diagnostics);
-    return ok;
+    return ok && (!fixLint || append_lint_fix_all(state, context, uri, result));
 }
 
 /* 只有实际删除编辑才暴露 source.removeUnused；无差异时释放空动作。 */

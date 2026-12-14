@@ -145,6 +145,7 @@ doc_type: module-detail
 - 无参数
 - `<project.zrp>`
 - `--compile <project.zrp>`
+- `lint [--check|--fix] [--config file.zrlint] [file.zr|directory]`：按 [`.zrlint` 配置](zr-lint.md)检查源码风格，默认只读，`--fix` 应用格式化修改。
 - `lint <project.zrp>`（也可用 `--lint`）：检查 [StrictNoGC](strict-no-gc.md) 项目及其传递依赖，不执行项目或生成构建产物。
 - `-e <code>`
 - `-c <code>`

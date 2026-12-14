@@ -1,6 +1,7 @@
 #ifndef ZR_PARSER_FORMATTER_H
 #define ZR_PARSER_FORMATTER_H
 #include "zr_vm_parser/conf.h"
+#include "zr_vm_library/lint_config.h"
 /** 编辑提案的临时 C 缓冲：格式化与导入整理共用；调用方在转换为 VM 字符串后 free(data)。 */
 typedef struct SZrLspTextBuilder {
     TZrChar *data;
@@ -82,6 +83,12 @@ ZR_PARSER_API TZrBool lsp_editor_offset_is_code(const TZrChar *content,
                                   TZrSize offset);
 
 typedef struct SZrFormatOptions { TZrInt32 tabSize; TZrBool insertSpaces; } SZrFormatOptions;
+/* Borrowed byte ranges in the input. NULL replacement means report only. */
+typedef void (*FZrLintReport)(void *user, const char *code, const char *message,
+                              TZrSize start, TZrSize end, const char *replacement, TZrSize length);
+ZR_PARSER_API TZrChar *ZrParser_LintSegment(const TZrChar *content, TZrSize contentLength,
+        TZrSize startOffset, TZrSize endOffset, SZrLintConfig config, TZrSize *outLength,
+        FZrLintReport report, void *user);
 /* Caller frees the returned buffer. Limits apply to byte offsets, not UTF-16 positions. */
 ZR_PARSER_API TZrChar *ZrParser_FormatSegment(const TZrChar *content, TZrSize contentLength,
         TZrSize startOffset, TZrSize endOffset, SZrFormatOptions options, TZrSize *outLength);

@@ -53,6 +53,9 @@ void* wasm_ZrLspContextNew(void);
 /** @brief worker 退出时释放上下文；所有依赖该上下文的调用必须先结束。 */
 void wasm_ZrLspContextFree(void* context);
 
+/** Supply .zrlint UTF-8 bytes for an open document; size -1 clears the config. */
+const char* wasm_ZrLspSetLintConfig(void* context, const char* uri, int uriLen, const char* json, int size);
+
 /** @brief 提交完整文档快照并由 native LSP 更新增量解析状态。
  * @pre uriLen/contentLen 是对应缓冲区的 UTF-8 字节长度，version 应严格递增。
  * @return JSON 封装字符串，由调用方通过 wasm_free 释放；null 表示封装也分配失败。

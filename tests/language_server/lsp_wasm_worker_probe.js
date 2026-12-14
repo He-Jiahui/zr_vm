@@ -31,6 +31,7 @@ const REQUESTS = [
 const EVENTS = {
     onInitialize: 'initialize', onInitialized: 'initialized', onShutdown: 'shutdown',
     onDidOpenTextDocument: 'textDocument/didOpen', onDidChangeTextDocument: 'textDocument/didChange',
+    onDidChangeWatchedFiles: 'workspace/didChangeWatchedFiles',
     onDidCloseTextDocument: 'textDocument/didClose', onDidSaveTextDocument: 'textDocument/didSave',
     onCompletion: 'textDocument/completion', onHover: 'textDocument/hover',
     onDefinition: 'textDocument/definition', onReferences: 'textDocument/references',
@@ -138,7 +139,7 @@ async function probeWorker(workerSource, bridgeSource, runtimeExports, workerDir
     }
     execute(workerSource, 'server-worker.ts', requireWorkerModule);
     assert.deepEqual([...handlers.keys()].sort(),
-        REQUESTS.map(row => row[0]).concat(CONTROLS, DOCUMENTS).sort(), 'worker route set mismatch');
+        REQUESTS.map(row => row[0]).concat(CONTROLS, DOCUMENTS, 'workspace/didChangeWatchedFiles').sort(), 'worker route set mismatch');
     /** 调用已注册方法并同时核对 WASM 导出路径和指针归还。 */
     async function invoke(method, params, expectedExports) {
         const start = calls.length;

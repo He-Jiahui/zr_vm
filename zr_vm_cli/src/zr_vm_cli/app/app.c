@@ -63,6 +63,9 @@ static int resolve_project_input(const char *path, char *resolved, size_t capaci
 }
 
 static const char *const verbs[][2] = {
+    {"lint", "zr lint [--check|--fix] [--config file.zrlint] [file.zr|directory]\n"
+             "zr lint <project.zrp>  (StrictNoGC)\n"
+             "Check style without writing by default. --fix applies safe formatting changes."},
     {"run", "zr run <file.zr|directory|project.zrp> [-- args...]"},
     {"build", "zr build [project] [--emit-aot-c|--emit-zrm]"},
     {"add", "zr add <path|git-url[@rev]>"}, {"install", "zr install"},
@@ -132,6 +135,7 @@ int ZrCli_App_Run(int argc, char **argv) {
         case ZR_CLI_MODE_CACHE_CLEAN: return ZrCli_CacheClean(command.projectPath);
         case ZR_CLI_MODE_NEW: return command.nativePlugin ? ZrCli_NewPlugin(command.projectPath) : ZrCli_NewProject(command.projectPath);
         case ZR_CLI_MODE_FMT: return ZrCli_FormatFile(command.projectPath);
+        case ZR_CLI_MODE_LINT_SOURCE: return ZrCli_Lint(command.projectPath, command.lintConfig, command.lintFix);
         case ZR_CLI_MODE_CHECK: return ZrCli_Compiler_CheckProject(command.projectPath);
         case ZR_CLI_MODE_HELP:
             if (command.helpVerb) {

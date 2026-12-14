@@ -30,7 +30,8 @@ TZrBool add_advanced_editor_capabilities(SZrStdioServer *server,
     const char *actionKinds[] = {
             ZR_LSP_CODE_ACTION_KIND_QUICK_FIX,
             ZR_LSP_CODE_ACTION_KIND_SOURCE_ORGANIZE_IMPORTS,
-            ZR_LSP_CODE_ACTION_KIND_SOURCE_REMOVE_UNUSED
+            ZR_LSP_CODE_ACTION_KIND_SOURCE_REMOVE_UNUSED,
+            ZR_LSP_CODE_ACTION_KIND_FIX_LINT
     };
     const char *onTypeTriggers[] = {";"};
     cJSON *codeActionProvider;

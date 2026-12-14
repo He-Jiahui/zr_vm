@@ -117,6 +117,7 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_Lsp_TryResolveReceiverProjectMem
 /** 无文档快照时的诊断投影；调用方需接受位置精度限制。 */
 void ZrLanguageServer_Lsp_AppendDiagnostic(SZrState *state, SZrArray *result, SZrDiagnostic *diag);
 /** 为当前文档使用内容感知的 UTF-16 范围，并保留结构化修复。 */
+void lsp_append_lint_diagnostics(SZrState *state, SZrFileVersion *file, SZrArray *result);
 void ZrLanguageServer_Lsp_AppendDiagnosticForDocument(SZrState *state,
                                                       SZrLspContext *context,
                                                       SZrString *uri,

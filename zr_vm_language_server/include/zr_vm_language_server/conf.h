@@ -403,6 +403,7 @@
 #define ZR_LSP_CODE_ACTION_KIND_REFACTOR_REWRITE "refactor.rewrite"
 #define ZR_LSP_CODE_ACTION_KIND_SOURCE_ORGANIZE_IMPORTS "source.organizeImports"
 #define ZR_LSP_CODE_ACTION_KIND_SOURCE_REMOVE_UNUSED "source.removeUnused"
+#define ZR_LSP_CODE_ACTION_KIND_FIX_LINT "source.fixAll.zr"
 #define ZR_LSP_COMMAND_RUN_CURRENT_PROJECT "zr.runCurrentProject"
 #define ZR_LSP_FOLDING_RANGE_KIND_REGION "region"
 #define ZR_LSP_FOLDING_RANGE_KIND_IMPORTS "imports"

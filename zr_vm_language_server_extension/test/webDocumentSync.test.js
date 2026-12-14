@@ -18,6 +18,23 @@ const close = (host) => host.handlers.get('onDidCloseTextDocument')({ textDocume
 const modified = (promise) => assert.rejects(promise, (error) => error.code === -32801);
 const updates = (host) => host.bridgeCalls.filter(([method]) => method === 'updateDocument');
 
+test('Web synchronizes lint config before diagnostics and clears it without replacing the overlay', async () => {
+    let config = '{"tabSize":2}';
+    const host = loadWorker({ setLintConfig: true }, async (method, params) => {
+        assert.equal(method, 'zr/lintConfig');
+        assert.equal(params.uri, uri);
+        return config;
+    });
+    await host.handlers.get('onInitialize')({ initializationOptions: { serverBaseUrl: 'https://example.invalid/', zrLintConfiguration: true } });
+    await open(host);
+    assert.deepEqual(host.bridgeCalls.slice(-3).map(call => call[0]), ['updateDocument', 'setLintConfig', 'getDiagnosticReport']);
+    assert.deepEqual(host.bridgeCalls.at(-2), ['setLintConfig', uri, config]);
+    config = null;
+    await host.handlers.get('onDidChangeWatchedFiles')({ changes: [{ uri: 'file:///workspace/.zrlint', type: 3 }] });
+    assert.deepEqual(host.bridgeCalls.at(-2), ['setLintConfig', uri, null]);
+    assert.equal(updates(host).length, 1);
+});
+
 // 一次通知中的任何非法编辑都不能把部分文本送进 WASM；失同步后须全文重建。
 test('Web rejects invalid edits atomically and only a single full replacement recovers', async () => {
     const host = loadWorker({ getHover: { contents: 'ok' } });

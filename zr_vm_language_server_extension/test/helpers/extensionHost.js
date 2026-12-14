@@ -80,6 +80,11 @@ function loadExtensionHost(host, options = {}) {
             }
         }
         async setTrace() {}
+        onRequest(method, handler) {
+            this.requests ??= new Map();
+            this.requests.set(method, handler);
+            return { dispose: () => this.requests.delete(method) };
+        }
         async sendNotification() {}
         // 故意允许进程和 reader/writer 在退役后才取得，检验 native 宿主的获取点清理。
         async createMessageTransports() {
@@ -152,6 +157,7 @@ function loadExtensionHost(host, options = {}) {
         './structure': { registerZrStructureViews: controller },
         './virtualDocuments': { registerVirtualDocumentSupport: () => resource('virtual-documents') },
         './zrpSupport': { createDocumentSelector: () => [], registerZrpJsonSupport: () => resource('zrp-support') },
+        './webLintConfig': { readWebLintConfig: async () => null },
         './selectedProjectSync': {
             sendZrSelectedProjectToLanguageServer: async (_context, client, signal) => {
                 if (options.projectDiscovery) { await options.projectDiscovery; }

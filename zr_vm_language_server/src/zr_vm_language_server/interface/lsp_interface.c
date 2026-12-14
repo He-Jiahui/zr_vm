@@ -1873,6 +1873,7 @@ TZrBool ZrLanguageServer_Lsp_GetDiagnostics(SZrState *state,
 
     projectIndex = ZrLanguageServer_Lsp_ProjectEnsureProjectForUri(state, context, uri);
 
+    lsp_append_lint_diagnostics(state, fileVersion, result);
     for (TZrSize i = 0; i < fileVersion->parserDiagnostics.length; i++) {
         SZrDiagnostic **diagPtr = (SZrDiagnostic **)ZrCore_Array_Get(&fileVersion->parserDiagnostics, i);
         if (diagPtr != ZR_NULL && *diagPtr != ZR_NULL) {

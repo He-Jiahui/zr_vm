@@ -61,6 +61,20 @@ static void test_document_update_snapshot_contract(void *context) {
     expect_true(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "success")),
                 "a stale version must not acknowledge uncommitted replacement text");
     cJSON_Delete(json);
+    json = take_response(wasm_ZrLspSetLintConfig(context, uri, sizeof(uri) - 1, "{}", 2));
+    expect_true(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "success")), "accept lint settings");
+    cJSON_Delete(json);
+    const char *result = wasm_ZrLspGetDiagnosticReport(context, uri, sizeof(uri) - 1);
+    expect_true(result && strstr(result, "zrlint.finalNewline"), "lint synchronized source");
+    cJSON_free((void *)result);
+    result = wasm_ZrLspGetFormatting(context, uri, sizeof(uri) - 1, 2, 1);
+    expect_true(result && strstr(result, "var value: int = 1;\\n"), "format with lint settings");
+    cJSON_free((void *)result);
+    json = take_response(wasm_ZrLspSetLintConfig(context, uri, sizeof(uri) - 1, "", -1));
+    cJSON_Delete(json);
+    result = wasm_ZrLspGetDiagnosticReport(context, uri, sizeof(uri) - 1);
+    expect_true(result && !strstr(result, "zrlint."), "clear lint settings");
+    cJSON_free((void *)result);
     json = take_response(wasm_ZrLspCloseDocument(context, uri, sizeof(uri) - 1));
     cJSON_Delete(json);
 }

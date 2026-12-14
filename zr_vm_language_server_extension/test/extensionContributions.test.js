@@ -33,6 +33,19 @@ test('import cleanup commands are exposed through activation, commands, and edit
         entry.when === 'editorLangId == zr'));
 });
 
+test('lint files use a bundled JSON schema and the editor exposes the fix-all action', () => {
+    const { contributes } = readPackageJson();
+    const language = contributes.languages.find(entry => entry.id === 'zr-lint');
+    assert.ok(language.extensions.includes('.zrlint') && language.filenames.includes('.zrlint'));
+    const mapping = contributes.jsonValidation.find(entry => entry.fileMatch === '**/*.zrlint');
+    const schema = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', mapping.url), 'utf8'));
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual(Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, value.default])),
+        { tabSize: 4, insertSpaces: true, trimTrailingWhitespace: true, insertFinalNewline: true,
+            spaceAfterComma: true, spaceAroundAssignment: true, maxLineLength: 0 });
+    assert.ok(contributes.commands.some(entry => entry.command === 'zr.fixAllLint'));
+});
+
 test('native tools require workspace trust and executable settings stay restricted', () => {
     const manifest = readPackageJson();
     assert.equal(manifest.capabilities?.untrustedWorkspaces?.supported, false);

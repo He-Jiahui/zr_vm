@@ -6,6 +6,7 @@
 #define ZR_VM_LANGUAGE_SERVER_INCREMENTAL_PARSER_H
 
 #include "zr_vm_language_server/conf.h"
+#include "zr_vm_library/lint_config.h"
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/parser.h"
 #include "zr_vm_core/state.h"
@@ -91,6 +92,10 @@ typedef struct SZrFileVersion {
     EZrIncrementalParseMode lastParseMode; // actual parse path used for the current AST
     SZrArray parserDiagnostics;      // 语法诊断信息（SZrDiagnostic*）
     TZrBool previousContentHasCurrentAst; // 最近一次更新前，AST 已是上一份文本的无错解析结果
+    /* Virtual filesystems supply settings with the document, not a native path. */
+    TZrBool hasClientLintConfig;
+    SZrLintConfig clientLintConfig;
+    const char *clientLintError;
 } SZrFileVersion;
 
 /** @brief 为解析、导航和语义请求固定一次文本内容读取。

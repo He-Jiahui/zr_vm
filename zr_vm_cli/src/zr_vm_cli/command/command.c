@@ -157,7 +157,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  %s\n"
             "  %s <project.zrp> [run-options] [-- <args...>]\n"
             "  %s --compile <project.zrp> [compile-options] [--run [run-options]] [-- <args...>]\n"
-            "  %s lint <project.zrp>\n"
+            "  %s lint [--check|--fix] [--config file.zrlint] [file.zr|directory] | lint <project.zrp>\n"
             "  %s --dump-zrp-metadata <file>\n"
             "  %s --diff-zrp-metadata <before> <after>\n"
             "  %s --check-zrp-metadata-version <file>\n"
@@ -174,6 +174,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  no arguments                      Start the REPL.\n"
             "  <project.zrp>                    Run the project entry from the .zrp file.\n"
             "  --compile <project.zrp>          Compile reachable project-local modules.\n"
+            "  lint [--fix] [file.zr|directory] Check style or apply fixes using .zrlint settings.\n"
             "  lint, --lint <project.zrp>       Check StrictNoGC source without writing or running a build.\n"
             "  --dump-zrp-metadata <file>       Print zrp metadata section bytes and counts.\n"
             "  --diff-zrp-metadata <a> <b>      Print zrp metadata section byte/count deltas.\n"
@@ -252,7 +253,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  %s\n"
              "  %s <project.zrp> [run-options] [-- <args...>]\n"
              "  %s --compile <project.zrp> [compile-options] [--run [run-options]] [-- <args...>]\n"
-             "  %s lint <project.zrp>\n"
+             "  %s lint [--check|--fix] [--config file.zrlint] [file.zr|directory] | lint <project.zrp>\n"
              "  %s --dump-zrp-metadata <file>\n"
              "  %s --diff-zrp-metadata <before> <after>\n"
              "  %s --check-zrp-metadata-version <file>\n"
@@ -269,6 +270,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  no arguments                      Start the REPL.\n"
              "  <project.zrp>                    Run the project entry from the .zrp file.\n"
              "  --compile <project.zrp>          Compile reachable project-local modules.\n"
+             "  lint [--fix] [file.zr|directory] Check style or apply fixes using .zrlint settings.\n"
              "  lint, --lint <project.zrp>       Check StrictNoGC source without writing or running a build.\n"
              "  --dump-zrp-metadata <file>       Print zrp metadata section bytes and counts.\n"
              "  --diff-zrp-metadata <a> <b>      Print zrp metadata section byte/count deltas.\n"
@@ -408,6 +410,42 @@ TZrBool ZrCli_Command_Parse(int argc,
         if (!strcmp(verb, "new") && argc == 4 && !strcmp(argv[2], "--native-plugin") && argv[3][0] != '-') {
             outCommand->nativePlugin = ZR_TRUE; outCommand->mode = ZR_CLI_MODE_NEW;
             outCommand->projectPath = argv[3]; return ZR_TRUE;
+        }
+        if (!strcmp(verb, "lint")) {
+            const char *path = NULL;
+            TZrBool check = ZR_FALSE;
+            for (int i = 2; i < argc; ++i) {
+                const char *arg = argv[i];
+                if (!strcmp(arg, "--config") && !outCommand->lintConfig && i + 1 < argc && argv[i+1][0] != '-') {
+                    outCommand->lintConfig = argv[++i];
+                } else if (!strcmp(arg, "--fix") && !check && !outCommand->lintFix) {
+                    outCommand->lintFix = ZR_TRUE;
+                } else if (!strcmp(arg, "--check") && !check && !outCommand->lintFix) {
+                    check = ZR_TRUE;
+                } else if (!strcmp(arg, "--require-strict-no-gc")) {
+                    outCommand->requireStrictNoGc = ZR_TRUE;
+                } else if (!strcmp(arg, "--help") && argc == 3) {
+                    outCommand->mode = ZR_CLI_MODE_HELP;
+                    outCommand->helpVerb = verb;
+                    return ZR_TRUE;
+                } else if (*arg && *arg != '-' && !path) {
+                    path = arg;
+                } else {
+                    zr_cli_write_error(errorBuffer, errorBufferSize,
+                        "invalid lint argument '%s'; lint cannot be combined with run or build options", arg);
+                    return ZR_FALSE;
+                }
+            }
+            outCommand->projectPath = path ? path : ".";
+            const char *suffix = strrchr(outCommand->projectPath, '.');
+            TZrBool strict = suffix && !strcmp(suffix, ".zrp");
+            if ((strict && (outCommand->lintFix || outCommand->lintConfig || check)) ||
+                (!strict && outCommand->requireStrictNoGc)) {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "source lint and StrictNoGC options cannot be combined");
+                return ZR_FALSE;
+            }
+            outCommand->mode = strict ? ZR_CLI_MODE_LINT_PROJECT : ZR_CLI_MODE_LINT_SOURCE;
+            return ZR_TRUE;
         }
         if (!strcmp(verb, "new") || !strcmp(verb, "fmt") || !strcmp(verb, "check")) {
             if (argc > 3 || (argc < 3 && strcmp(verb, "check")) || (argc == 3 && argv[2][0] == '-')) {

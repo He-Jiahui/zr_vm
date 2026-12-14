@@ -1,6 +1,8 @@
 #include "features/lsp_editor_features_internal.h"
 #include "semantic/query/lsp_semantic_implementation_query.h"
 #include "zr_vm_parser/legacy_migration.h"
+#include "zr_vm_language_server/lsp_uri.h"
+#include "interface/lsp_interface_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -189,6 +191,90 @@ static TZrSize lsp_editor_trim_trailing_lone_cr(const TZrChar *content,
     return endOffset;
 }
 
+/* No config preserves the caller's FormattingOptions and keeps diagnostics opt-in. */
+static const char *lint_settings(SZrFileVersion *file, SZrLintConfig *config, TZrBool *found) {
+    *found = ZR_FALSE;
+    if (!file) return NULL;
+    if (file->hasClientLintConfig) {
+        *found = ZR_TRUE;
+        if (!file->clientLintError) *config = file->clientLintConfig;
+        return file->clientLintError;
+    }
+    char path[ZR_LIBRARY_MAX_PATH_LENGTH], resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (!ZrLanguageServer_LspUri_FileToNativePath(file->uri, path, sizeof(path))) return NULL;
+    const char *suffix = strrchr(path, '.');
+    if (!suffix || strcmp(suffix, ".zr")) return NULL;
+    SZrLintConfig settings;
+    const char *error = ZrLint_LoadConfig(path, NULL, &settings, resolved);
+    if (!error && *resolved) {
+        *found = ZR_TRUE;
+        *config = settings;
+    }
+    return error;
+}
+
+typedef struct LintTarget {
+    SZrState *state;
+    SZrArray *result;
+    SZrLspLineIndex lines;
+    SZrFileVersionContentSnapshot snapshot;
+    TZrSize count;
+} LintTarget;
+
+static void append_lint_issue(void *user, const char *code, const char *message, TZrSize start,
+                              TZrSize end, const char *replacement, TZrSize length) {
+    LintTarget *target = user;
+    SZrState *state = target->state;
+    if (target->count++ >= 500) return;
+    SZrLspDiagnostic *issue = ZrCore_Memory_RawMalloc(state->global, sizeof(*issue));
+    if (!issue) return;
+    memset(issue, 0, sizeof(*issue));
+    issue->severity = !strcmp(code, "zrlint.config") ? 1 : 2;
+    issue->code = lsp_editor_create_string(state, code, strlen(code));
+    issue->message = lsp_editor_create_string(state, message, strlen(message));
+    SZrFileVersionContentSnapshot *s = &target->snapshot;
+    issue->range.start = ZrLanguageServer_LspLineIndex_ByteOffsetToUtf16Position(&target->lines, s->content, s->contentLength, start);
+    issue->range.end = ZrLanguageServer_LspLineIndex_ByteOffsetToUtf16Position(&target->lines, s->content, s->contentLength, end);
+    if (replacement && ZrCore_Array_TryInit(state, &issue->fixes, sizeof(SZrLspDiagnosticFix), 1)) {
+        SZrLspDiagnosticFix fix = {issue->message, issue->range, lsp_editor_create_string(state, replacement, length),
+                                   ZR_DIAGNOSTIC_FIX_MACHINE_APPLICABLE};
+        if (fix.editText) ZrCore_Array_TryPush(state, &issue->fixes, &fix);
+    }
+    if (!issue->message || !issue->code || !ZrCore_Array_TryPush(state, target->result, &issue)) {
+        if (issue->fixes.isValid) ZrCore_Array_Free(state, &issue->fixes);
+        ZrCore_Memory_RawFree(state->global, issue, sizeof(*issue));
+    }
+}
+
+void lsp_append_lint_diagnostics(SZrState *state, SZrFileVersion *file, SZrArray *result) {
+    SZrLintConfig config;
+    TZrBool found;
+    const char *error = lint_settings(file, &config, &found);
+    if (!found && !error) return;
+    LintTarget target = {.state = state, .result = result};
+    SZrFileVersionContentSnapshot *s = &target.snapshot;
+    if (!ZrLanguageServer_FileVersionContentSnapshot_Acquire(state, file, s)) return;
+    if (error) {
+        append_lint_issue(&target, "zrlint.config", error, 0, 0, NULL, 0);
+    } else {
+        TZrSize length;
+        ZrLanguageServer_LspLineIndex_Build(state, &target.lines, s->content, s->contentLength);
+        free(ZrParser_LintSegment(s->content, s->contentLength, 0, s->contentLength, config,
+                                  &length, append_lint_issue, &target));
+        ZrLanguageServer_LspLineIndex_Free(state, &target.lines);
+    }
+    ZrLanguageServer_FileVersionContentSnapshot_Free(state, s);
+}
+
+static char *format_snapshot(SZrLspContext *context, SZrFileVersionContentSnapshot *snapshot,
+                             TZrSize start, TZrSize end, SZrLspFormattingOptions options, TZrSize *length) {
+    SZrLintConfig config = {.tabSize = options.tabSize, .insertSpaces = options.insertSpaces,
+                           .trimTrailingWhitespace = ZR_TRUE};
+    TZrBool found;
+    if (lint_settings(lsp_editor_get_file_version(context, snapshot->uri), &config, &found)) return NULL;
+    return ZrParser_LintSegment(snapshot->content, snapshot->contentLength, start, end, config, length, NULL, NULL);
+}
+
 /**
  * @brief 供 stdio、WASM 和测试请求全文格式化；未检出旧语法迁移项且文本有差异时追加单个编辑。
  * @note result 可为已初始化数组；无修改时成功返回空增量，调用方须用 FreeTextEdits 清理。
@@ -235,12 +321,7 @@ TZrBool ZrLanguageServer_Lsp_GetFormatting(SZrState *state,
 
     resolvedOptions = lsp_editor_formatting_options_or_default(options);
     formatEnd = lsp_editor_trim_trailing_lone_cr(snapshot.content, 0, snapshot.contentLength);
-    formatted = ZrParser_FormatSegment(snapshot.content,
-                                          snapshot.contentLength,
-                                          0,
-                                          formatEnd,
-                                          (SZrFormatOptions){resolvedOptions.tabSize, resolvedOptions.insertSpaces},
-                                          &formattedLength);
+    formatted = format_snapshot(context, &snapshot, 0, formatEnd, resolvedOptions, &formattedLength);
     if (formatted == ZR_NULL) {
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return ZR_FALSE;
@@ -329,12 +410,7 @@ TZrBool ZrLanguageServer_Lsp_GetRangeFormatting(SZrState *state,
     }
 
     resolvedOptions = lsp_editor_formatting_options_or_default(options);
-    formatted = ZrParser_FormatSegment(snapshot.content,
-                                          snapshot.contentLength,
-                                          startOffset,
-                                          endOffset,
-                                          (SZrFormatOptions){resolvedOptions.tabSize, resolvedOptions.insertSpaces},
-                                          &formattedLength);
+    formatted = format_snapshot(context, &snapshot, startOffset, endOffset, resolvedOptions, &formattedLength);
     if (formatted == ZR_NULL) {
         ZrLanguageServer_FileVersionContentSnapshot_Free(state, &snapshot);
         return ZR_FALSE;
