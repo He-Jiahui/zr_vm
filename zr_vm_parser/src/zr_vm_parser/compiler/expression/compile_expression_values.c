@@ -640,7 +640,7 @@ void compile_object_literal(SZrCompilerState *cs, SZrAstNode *node) {
     TZrInstruction createObjectInst = create_instruction_0(ZR_INSTRUCTION_ENUM(CREATE_OBJECT), (TZrUInt16)destSlot);
     emit_instruction(cs, createObjectInst);
     
-    // 2. 编译每个键值对并设置到对象中
+    // Keys and values still have a pending store, even when the literal is returned.
     if (objectLiteral->properties != ZR_NULL) {
         for (TZrSize i = 0; i < objectLiteral->properties->count; i++) {
             SZrAstNode *kvNode = objectLiteral->properties->nodes[i];
@@ -667,7 +667,7 @@ void compile_object_literal(SZrCompilerState *cs, SZrAstNode *node) {
                         emit_instruction(cs, getKeyInst);
                         
                         // 编译值
-                        ZrParser_Expression_Compile(cs, kv->value);
+                        compile_expression_non_tail(cs, kv->value);
                         TZrUInt32 valueSlot = cs->lastExpressionSlot;
                         if (cs->hasError || valueSlot == ZR_PARSER_SLOT_NONE) {
                             ZrParser_Compiler_Error(cs, "Object literal property did not produce a value", kvNode->location);
@@ -686,7 +686,7 @@ void compile_object_literal(SZrCompilerState *cs, SZrAstNode *node) {
                     }
                 } else {
                     // 键是表达式（字符串字面量或计算键）
-                    ZrParser_Expression_Compile(cs, kv->key);
+                    compile_expression_non_tail(cs, kv->key);
                     TZrUInt32 keySlot = cs->lastExpressionSlot;
                     if (cs->hasError || keySlot == ZR_PARSER_SLOT_NONE) {
                         ZrParser_Compiler_Error(cs, "Object literal key did not produce a value", kvNode->location);
@@ -694,7 +694,7 @@ void compile_object_literal(SZrCompilerState *cs, SZrAstNode *node) {
                     }
                     
                     // 编译值
-                    ZrParser_Expression_Compile(cs, kv->value);
+                    compile_expression_non_tail(cs, kv->value);
                     TZrUInt32 valueSlot = cs->lastExpressionSlot;
                     if (cs->hasError || valueSlot == ZR_PARSER_SLOT_NONE) {
                         ZrParser_Compiler_Error(cs, "Object literal property did not produce a value", kvNode->location);

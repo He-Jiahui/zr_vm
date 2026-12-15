@@ -29,6 +29,12 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND UNIX AND NOT 
 endif()
 
 if (TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static)
+    zr_vm_add_unity_test_target(zr_vm_gradual_comparisons_test
+        ${CMAKE_SOURCE_DIR}/tests/library/test_gradual_comparisons.c)
+    target_include_directories(zr_vm_gradual_comparisons_test PRIVATE ${CMAKE_SOURCE_DIR})
+    zr_vm_link_parser_core_plus_library(zr_vm_gradual_comparisons_test)
+    add_test(NAME gradual_aot_comparisons COMMAND zr_vm_gradual_comparisons_test)
+    set_tests_properties(gradual_aot_comparisons PROPERTIES LABELS "aot" TIMEOUT 30)
     zr_vm_add_unity_test_target(zr_vm_binary_loader_rejection_test
         ${CMAKE_SOURCE_DIR}/tests/parser/test_binary_loader_rejection.c)
     target_include_directories(zr_vm_binary_loader_rejection_test PRIVATE ${CMAKE_SOURCE_DIR}/tests)
@@ -66,6 +72,18 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
+    foreach(case cast_call literal member_call number_compare nested resize)
+        foreach(mode interp binary)
+            add_test(NAME gradual_${case}_${mode} COMMAND ${CMAKE_COMMAND}
+                "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+                "-DSOURCE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/parser/gradual/${case}.zr"
+                "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gradual_${case}_${mode}"
+                "-DEXECUTION_MODE=${mode}" "-DEXPECTED_RESULT=PASS:${case}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_inline_struct_regression.cmake")
+            set_tests_properties(gradual_${case}_${mode} PROPERTIES TIMEOUT 90)
+        endforeach()
+    endforeach()
+
     add_test(NAME project_typing_contract COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
              "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_project_typing.cmake")
     set_tests_properties(project_typing_contract PROPERTIES FIXTURES_SETUP typing_contract)

@@ -2050,14 +2050,13 @@ static TZrBool compiler_semantic_ir_emit_ownership(
     return compiler_semantic_ir_emit(cs, &spec);
 }
 
-static TZrBool compiler_semantic_ir_has_untyped_local_legacy_fallback(
+static TZrBool compiler_semantic_ir_is_untyped_source_local(
         const SZrCompilerState *cs, TZrUInt32 stackSlot) {
     TZrSize index;
     if (cs == ZR_NULL ||
         (cs->currentFunctionNode == ZR_NULL &&
          (cs->scriptAst == ZR_NULL || cs->scriptAst->type != ZR_AST_SCRIPT)) ||
-        cs->preSemanticIrCfgActive || cs->typeEnv == ZR_NULL ||
-        !cs->localVars.isValid) return ZR_FALSE;
+        cs->typeEnv == ZR_NULL || !cs->localVars.isValid) return ZR_FALSE;
     for (index = cs->localVars.length; index > 0U; --index) {
         const SZrFunctionLocalVariable *local =
                 (const SZrFunctionLocalVariable *)ZrCore_Array_Get(
@@ -2104,8 +2103,15 @@ TZrBool compiler_semantic_ir_lower_load(SZrCompilerState *cs,
         return ZR_TRUE;
     }
     if (compiler_semantic_ir_find_slot(cs, stackSlot) == ZR_NULL &&
-        compiler_semantic_ir_has_untyped_local_legacy_fallback(cs, stackSlot)) {
-        /* No canonical type means no SemanticIR slot; retain the legacy read. */
+        compiler_semantic_ir_is_untyped_source_local(cs, stackSlot)) {
+        /* A call can start a CFG before its result is assigned to a dynamic
+         * receiver. Discard incomplete control flow before the legacy read:
+         * there is no canonical Place for this binding. */
+        if (cs->preSemanticIrCfgActive && !compiler_semantic_cfg_abandon(cs)) {
+            return ZR_FALSE;
+        }
+        cs->preSemanticIrCfgStartupBlocked = ZR_TRUE;
+        compiler_semantic_ir_forget_unrecorded_result(cs, resultSlot, ZR_NULL);
         emit_instruction(
                 cs,
                 create_instruction_1(
@@ -2394,21 +2400,10 @@ TZrBool compiler_semantic_ir_lower_store(SZrCompilerState *cs,
         return compiler_property_reference_store(cs, stackSlot, valueSlot, sourceRange);
     }
     if ((cs != ZR_NULL && cs->preSemanticIrCfgTerminated) ||
-        (compiler_semantic_ir_find_slot(cs, stackSlot) == ZR_NULL &&
-         compiler_semantic_ir_has_untyped_local_legacy_fallback(cs, stackSlot))) {
+        (cs != ZR_NULL && !cs->preSemanticIrCfgActive &&
+         compiler_semantic_ir_find_slot(cs, stackSlot) == ZR_NULL &&
+         compiler_semantic_ir_is_untyped_source_local(cs, stackSlot))) {
         /* Match lower_load: an untyped local has no canonical place to store. */
-        emit_instruction(
-                cs,
-                create_instruction_1(
-                        ZR_INSTRUCTION_ENUM(SET_STACK),
-                        (TZrUInt16)stackSlot,
-                        (TZrInt32)valueSlot));
-        return ZR_TRUE;
-    }
-    if (cs != ZR_NULL && cs->preSemanticIrInitialized &&
-        valueSlot != ZR_PARSER_SLOT_NONE &&
-        compiler_semantic_ir_find_slot(cs, stackSlot) == ZR_NULL &&
-        compiler_semantic_ir_has_untyped_local_legacy_fallback(cs, stackSlot)) {
         emit_instruction(
                 cs,
                 create_instruction_1(

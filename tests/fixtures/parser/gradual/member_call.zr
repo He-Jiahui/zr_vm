@@ -1,0 +1,18 @@
+fn larger(a: float, b: float): float { return a > b ? a : b; }
+fn change(c: object, p: object, dt: float) {
+    var elapsed = dt - p.delay;
+    p.delay = larger(0.0, -elapsed);
+}
+fn combine(a: float, b: float, c: float): float { return a + b - c; }
+fn update(p: object) {
+    p.delay = combine(8.0, 4.0, 2.0);
+    p.next = larger(<float>p.delay, 7.0);
+}
+var v = {delay: 0.5};
+change({}, v, 0.3);
+if (v.delay < 0.199 || v.delay > 0.201) { throw "negated argument"; }
+change({}, v, 0.3);
+if (v.delay != 0.0) { throw "zero delay"; }
+update(v);
+if (v.delay != 10.0 || v.next != 10.0) { throw "several arguments"; }
+println("PASS:member_call");

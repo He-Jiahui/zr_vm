@@ -6,6 +6,7 @@
 #include "object/object_write_internal.h"
 #include "object/object_super_array_internal.h"
 #include "gc/gc_domain_internal.h"
+#include "gc/gc_temporary_roots.h"
 
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
@@ -1445,6 +1446,77 @@ static TZrBool object_get_index_length(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A dynamic member access may arrive as a string index. Resolve the built-in
+ * property before falling back to a dictionary entry in the element map. */
+static TZrBool object_is_array_length_key(SZrState *state, const SZrObject *object,
+                                          SZrObjectPrototype *prototype, const SZrTypeValue *key) {
+    const SZrMemberDescriptor *descriptor;
+    if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || key->type != ZR_VALUE_TYPE_STRING ||
+        key->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    descriptor = ZrCore_ObjectPrototype_FindMemberDescriptor(
+            prototype, ZR_CAST_STRING(state, key->value.object), ZR_TRUE);
+    return (TZrBool)(descriptor != ZR_NULL && descriptor->contractRole == ZR_MEMBER_CONTRACT_ROLE_INDEX_LENGTH);
+}
+
+static void object_truncate_array(SZrState *state, SZrObject *array, TZrSize length) {
+    SZrTypeValue key;
+    while (array->nodeMap.elementCount > length) {
+        SZrHashKeyValuePair *pair;
+        SZrTypeValue removed;
+        TZrBool locked = ZrCore_GcDomain_MutationBegin(state);
+        ZrCore_Value_InitAsInt(state, &key, (TZrInt64)(array->nodeMap.elementCount - 1u));
+        pair = ZrCore_HashSet_Find(state, &array->nodeMap, &key);
+        if (pair == ZR_NULL) {
+            ZrCore_GcDomain_MutationEnd(state, locked);
+            ZrCore_Debug_RunError(state, "Array storage is not contiguous");
+        }
+        /* HashSet_Remove unlinks the pair without dropping the stored value. */
+        removed = pair->value;
+        ZrCore_Value_ResetAsNull(&pair->value);
+        ZrCore_HashSet_Remove(state, &array->nodeMap, &key);
+        object_bump_member_version(array);
+        ZrCore_GcDomain_MutationEnd(state, locked);
+        ZrCore_Ownership_ReleaseValue(state, &removed);
+    }
+}
+
+static TZrBool object_set_array_length(SZrState *state, SZrObject *array, const SZrTypeValue *value) {
+    TZrSize oldLength = ZrCore_Object_SuperArrayLength(array);
+    TZrSize rootDepth = state->temporaryRootLength;
+    TZrSize length;
+    SZrTypeValue key;
+    SZrTypeValue empty;
+
+    if (!ZR_VALUE_IS_TYPE_INT(value->type) || value->value.nativeObject.nativeUInt64 > INT32_MAX) {
+        ZrCore_Debug_RunError(state, "Array length must be a non-negative integer within the VM length limit");
+    }
+    length = (TZrSize)value->value.nativeObject.nativeUInt64;
+    if (length == oldLength) {
+        return ZR_TRUE;
+    }
+    if (!ZrCore_Gc_TemporaryRootPush(state, &array->super)) {
+        return ZR_FALSE;
+    }
+    if (!ZrCore_Object_SuperArrayMaterializeGeneric(state, array)) {
+        ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
+        return ZR_FALSE;
+    }
+    object_truncate_array(state, array, length);
+    ZrCore_Value_ResetAsNull(&empty);
+    for (TZrSize index = oldLength; index < length; ++index) {
+        ZrCore_Value_InitAsInt(state, &key, (TZrInt64)index);
+        if (!ZrCore_Object_TrySetValue(state, array, &key, &empty)) {
+            object_truncate_array(state, array, oldLength);
+            ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
+            return ZR_FALSE;
+        }
+    }
+    array->superArrayStorageGeneration++;
+    ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
+    return ZR_TRUE;
+}
 
 SZrObject *ZrCore_Object_New(SZrState *state, SZrObjectPrototype *prototype) {
     SZrRawObject *rawObject = ZrCore_RawObject_New(state, ZR_VALUE_TYPE_OBJECT, sizeof(SZrObject), ZR_FALSE);
@@ -2791,6 +2863,11 @@ static TZrBool object_set_member_with_key_unchecked_core(struct SZrState *state,
                                                           &ignoredResult);
         }
 
+        if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY &&
+            descriptor->contractRole == ZR_MEMBER_CONTRACT_ROLE_INDEX_LENGTH) {
+            return object_set_array_length(state, object, value);
+        }
+
         if (descriptor->kind == ZR_MEMBER_DESCRIPTOR_KIND_FIELD ||
             descriptor->kind == ZR_MEMBER_DESCRIPTOR_KIND_STATIC_MEMBER) {
             if (!descriptor->isWritable) {
@@ -2907,6 +2984,11 @@ static TZrBool object_set_member_cached_descriptor_unchecked_core(struct SZrStat
                                                       value,
                                                       1,
                                                       &ignoredResult);
+    }
+
+    if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY &&
+        descriptor->contractRole == ZR_MEMBER_CONTRACT_ROLE_INDEX_LENGTH) {
+        return object_set_array_length(state, object, value);
     }
 
     if (descriptor->kind == ZR_MEMBER_DESCRIPTOR_KIND_FIELD ||
@@ -3041,6 +3123,10 @@ static TZrBool object_try_set_member_with_key_fast_unchecked_core(struct SZrStat
     isPrototypeReceiver = object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE ? ZR_TRUE : ZR_FALSE;
 
     if (descriptor != ZR_NULL) {
+        if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY &&
+            descriptor->contractRole == ZR_MEMBER_CONTRACT_ROLE_INDEX_LENGTH) {
+            return ZR_FALSE; /* Resizing needs the protected slow path. */
+        }
         if (descriptor->kind == ZR_MEMBER_DESCRIPTOR_KIND_PROPERTY && descriptor->setterFunction != ZR_NULL) {
             return ZR_FALSE;
         }
@@ -3619,6 +3705,10 @@ static ZR_FORCE_INLINE TZrBool object_get_by_index_unchecked_core(SZrState *stat
         return ZR_FALSE;
     }
 
+    /* Compound assignments use indexed reads for dynamic member names. */
+    if (object_is_array_length_key(state, object, prototype, key)) {
+        return object_get_index_length(state, receiver, result);
+    }
     resolvedValue = object_get_own_value_unchecked(state, object, key);
     if (resolvedValue == ZR_NULL) {
         if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY && ZR_VALUE_IS_TYPE_INT(key->type)) {
@@ -3874,6 +3964,9 @@ static ZR_FORCE_INLINE TZrBool object_set_by_index_unchecked_core(SZrState *stat
         return ZR_FALSE;
     }
 
+    if (object_is_array_length_key(state, object, prototype, key)) {
+        return object_set_array_length(state, object, value);
+    }
     return ZrCore_Object_TrySetValueWithStorageOptions(
             state, object, key, value, stackOperandsGuaranteed, stackOperandsGuaranteed, stackOperandsGuaranteed,
             skipWriteBarrier);

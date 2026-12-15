@@ -315,6 +315,9 @@ void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrAr
             collect_identifiers_from_array(cs, primary->members, identifierNames);
             break;
         }
+        case ZR_AST_TYPE_CAST_EXPRESSION:
+            collect_identifiers_from_node(cs, node->data.typeCastExpression.expression, identifierNames);
+            break;
         case ZR_AST_TYPE_QUERY_EXPRESSION: {
             SZrTypeQueryExpression *typeQuery = &node->data.typeQueryExpression;
             if (typeQuery->operand != ZR_NULL) {

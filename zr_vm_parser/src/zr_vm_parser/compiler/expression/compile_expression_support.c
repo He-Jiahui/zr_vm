@@ -1717,7 +1717,7 @@ EZrInstructionCode compiler_select_binary_equality_opcode(TZrBool isNotEqual,
                           : ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_STRING);
     }
 
-    if (binary_expression_type_is_float_like(leftType) || binary_expression_type_is_float_like(rightType)) {
+    if (binary_expression_type_is_float_like(leftType) && binary_expression_type_is_float_like(rightType)) {
         return isNotEqual ? ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_FLOAT)
                           : ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_FLOAT);
     }

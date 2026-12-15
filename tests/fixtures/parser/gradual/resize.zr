@@ -1,0 +1,16 @@
+var list = [];
+list.length += 1;
+list[0] = true;
+list.length *= 3;
+if (list.length != 3 || !list[0] || list[2] != null) { throw "grow"; }
+list.length -= 2;
+if (list.length != 1 || !list[0]) { throw "shrink"; }
+var state = {shot: {hit: list}};
+state.shot.hit.length += 2;
+if (list.length != 3 || list[1] != null) { throw "nested grow"; }
+state.shot.hit.length *= 0;
+if (list.length != 0) { throw "clear"; }
+var record = {length: 4};
+record.length += 2;
+if (record.length != 6) { throw "ordinary field"; }
+println("PASS:resize");
