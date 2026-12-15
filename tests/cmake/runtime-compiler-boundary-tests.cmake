@@ -66,6 +66,18 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
+    foreach(case cast_call)
+        foreach(mode interp binary)
+            add_test(NAME gradual_${case}_${mode} COMMAND ${CMAKE_COMMAND}
+                "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+                "-DSOURCE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/parser/gradual/${case}.zr"
+                "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gradual_${case}_${mode}"
+                "-DEXECUTION_MODE=${mode}" "-DEXPECTED_RESULT=PASS:${case}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_inline_struct_regression.cmake")
+            set_tests_properties(gradual_${case}_${mode} PROPERTIES TIMEOUT 90)
+        endforeach()
+    endforeach()
+
     add_test(NAME project_typing_contract COMMAND ${CMAKE_COMMAND} "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
              "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_project_typing.cmake")
     set_tests_properties(project_typing_contract PROPERTIES FIXTURES_SETUP typing_contract)

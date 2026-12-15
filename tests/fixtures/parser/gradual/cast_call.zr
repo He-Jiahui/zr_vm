@@ -1,0 +1,13 @@
+pub fn roll(p: object): float { return 1.0; }
+pub fn index(p: object) { return <int>(roll(p) * 2); }
+fn twice(n: float): float { return n * 2.0; }
+fn nested(p: object) { return <int>(twice(roll(p))); }
+class Dice {
+    pub fn score(): float { return 3.75; }
+}
+let dice = new Dice();
+fn method() { return <int>(dice.score()); }
+if (index({}) != 2) { throw "cast around arithmetic"; }
+if (nested({}) != 2) { throw "nested call"; }
+if (method() != 3) { throw "method call"; }
+println("PASS:cast_call");
