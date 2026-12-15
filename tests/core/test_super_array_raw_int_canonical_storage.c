@@ -353,8 +353,48 @@ static void test_four_lane_append_supports_mixed_raw_and_node_canonical_arrays(v
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void test_array_length_writes_resize_raw_items_and_clear_removed_values(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrObject *items = ZR_NULL;
+    SZrObject *receiver;
+    SZrTypeValue owner, array, length, value, result;
+    SZrString *name;
+    const SZrMemberDescriptor *descriptor;
+
+    TEST_ASSERT_NOT_NULL(state);
+    receiver = make_array_receiver(state, &items);
+    TEST_ASSERT_NOT_NULL(receiver);
+    ZrCore_Value_InitAsRawObject(state, &owner, &receiver->super);
+    ZrCore_Value_InitAsRawObject(state, &array, &items->super);
+    ZrCore_Value_ResetAsNull(&result);
+    ZrCore_Value_InitAsInt(state, &value, 42);
+    TEST_ASSERT_TRUE(ZrCore_Object_SuperArrayAddInt(state, &owner, &value, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL, items->superArrayStorageMode);
+
+    name = ZrCore_String_CreateFromNative(state, "length");
+    descriptor = ZrCore_ObjectPrototype_FindMemberDescriptor(items->prototype, name, ZR_FALSE);
+    TEST_ASSERT_NOT_NULL(descriptor);
+    ZrCore_Value_InitAsInt(state, &length, 2);
+    TEST_ASSERT_TRUE(ZrCore_Object_SetMember(state, &array, name, &length));
+    TEST_ASSERT_EQUAL_UINT64(2u, ZrCore_Object_SuperArrayLength(items));
+    ZrCore_Value_InitAsInt(state, &value, 0);
+    TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &array, &value, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result.value.nativeObject.nativeInt64);
+
+    ZrCore_Value_InitAsInt(state, &length, 0);
+    TEST_ASSERT_TRUE(ZrCore_Object_SetMemberCachedDescriptorUnchecked(
+            state, &array, items->prototype, (TZrUInt32)(descriptor - items->prototype->memberDescriptors), &length));
+    TEST_ASSERT_EQUAL_UINT64(0u, ZrCore_Object_SuperArrayLength(items));
+    ZrCore_Value_InitAsInt(state, &length, 1);
+    TEST_ASSERT_TRUE(ZrCore_Object_SetMember(state, &array, name, &length));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &array, &value, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, result.type);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_array_length_writes_resize_raw_items_and_clear_removed_values);
     RUN_TEST(test_raw_int_appends_do_not_allocate_node_pairs_until_generic_boundary);
     RUN_TEST(test_raw_int_materialization_rounds_capacity_for_non_power_of_two_length);
     RUN_TEST(test_generic_type_drift_keeps_node_storage_canonical);
