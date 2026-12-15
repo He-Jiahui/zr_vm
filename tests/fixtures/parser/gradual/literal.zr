@@ -1,0 +1,14 @@
+fn amount() { return 1.0; }
+fn make() { return {value: amount()}; }
+fn array() { return [amount(), amount()]; }
+fn nested() { return {first: {value: amount()}, last: amount()}; }
+fn key() { return "total"; }
+fn computed() { return {[key()]: amount()}; }
+var result = make();
+if (result.value != 1.0) { throw "returned record"; }
+let items = array();
+if (items.length != 2 || items[1] != 1.0) { throw "returned array"; }
+let pair = nested();
+if (pair.first.value != 1.0 || pair.last != 1.0) { throw "nested record"; }
+if (computed().total != 1.0) { throw "computed property"; }
+println("PASS:literal");
