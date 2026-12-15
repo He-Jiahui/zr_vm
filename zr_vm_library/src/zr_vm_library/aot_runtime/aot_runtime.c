@@ -38,6 +38,7 @@
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
+#include "zr_vm_core/numeric_compare.h"
 #include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_library/file.h"
 #include "zr_vm_library/common_state.h"
@@ -5136,7 +5137,7 @@ TZrBool ZrLibrary_AotRuntime_LogicalEqual(SZrState *state,
         return ZR_FALSE;
     }
 
-    equal = ZrCore_Value_Equal(state, leftValue, rightValue);
+    equal = ZrCore_Value_LogicalEqual(state, leftValue, rightValue);
     ZR_VALUE_FAST_SET(destinationValue, nativeBool, equal ? ZR_TRUE : ZR_FALSE, ZR_VALUE_TYPE_BOOL);
     return ZR_TRUE;
 }
@@ -6325,9 +6326,15 @@ static TZrBool aot_runtime_apply_float_compare_operation(SZrState *state,
         return ZR_FALSE;
     }
 
-    if (!aot_runtime_extract_numeric_double(leftValue, &leftNumber) ||
-        !aot_runtime_extract_numeric_double(rightValue, &rightNumber) ||
-        !aot_runtime_eval_binary_numeric_compare(operation, leftNumber, rightNumber, &resultValue)) {
+    if (ZR_VALUE_IS_TYPE_INT(leftValue->type) && ZR_VALUE_IS_TYPE_INT(rightValue->type)) {
+        leftNumber = ZrCore_NumericCompare_IntegerOrder(leftValue, rightValue);
+        rightNumber = 0;
+    } else if (!aot_runtime_extract_numeric_double(leftValue, &leftNumber) ||
+               !aot_runtime_extract_numeric_double(rightValue, &rightNumber)) {
+        ZrCore_Debug_RunError(state, "%s requires numeric operands", instructionName);
+        return ZR_FALSE;
+    }
+    if (!aot_runtime_eval_binary_numeric_compare(operation, leftNumber, rightNumber, &resultValue)) {
         ZrCore_Debug_RunError(state, "%s requires numeric operands", instructionName);
         return ZR_FALSE;
     }

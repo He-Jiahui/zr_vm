@@ -1,0 +1,18 @@
+fn ready(p: object) { return p.stun <= 0; }
+fn check(p: object) {
+    if (!(p.stun == 0) || !(0 == p.stun)) { throw "zero equality"; }
+    if (p.stun != 0.0 || 0.0 != p.stun) { throw "float equality"; }
+    if (p.stun < 0 || 0 < p.stun) { throw "strict ordering"; }
+    if (!(p.stun >= 0) || !(0 >= p.stun)) { throw "inclusive ordering"; }
+}
+fn fraction(p: object) {
+    if (!(p.stun < 0) || !(0 > p.stun)) { throw "fraction"; }
+    if (p.stun >= 0 || 0 <= p.stun || p.stun == 0) { throw "truncated fraction"; }
+}
+fn precise(p: object) { return p.n > 9007199254740992; }
+if (!ready({stun: 0.0}) || ready({stun: 0.5})) { throw "ready"; }
+check({stun: 0.0});
+check({stun: 0});
+fraction({stun: -0.5});
+if (!precise({n: 9007199254740993})) { throw "rounded integer"; }
+println("PASS:number_compare");

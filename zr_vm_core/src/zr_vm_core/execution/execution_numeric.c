@@ -3,6 +3,7 @@
 //
 
 #include "execution/execution_internal.h"
+#include "zr_vm_core/numeric_compare.h"
 
 static ZR_FORCE_INLINE SZrTypeValue *execution_stack_get_value_no_profile(TZrStackValuePointer stackPointer) {
     return stackPointer != ZR_NULL ? ZrCore_Stack_GetValueNoProfile(stackPointer) : ZR_NULL;
@@ -302,10 +303,17 @@ static TZrBool execution_apply_binary_numeric_compare(EZrExecutionNumericCompare
     TZrFloat64 rightValue;
     TZrBool resultValue;
 
-    if (destination == ZR_NULL ||
-        !execution_extract_numeric_double(opA, &leftValue) ||
-        !execution_extract_numeric_double(opB, &rightValue) ||
-        !execution_eval_binary_numeric_compare(operation, leftValue, rightValue, &resultValue)) {
+    if (destination == ZR_NULL || opA == ZR_NULL || opB == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (ZR_VALUE_IS_TYPE_INT(opA->type) && ZR_VALUE_IS_TYPE_INT(opB->type)) {
+        leftValue = ZrCore_NumericCompare_IntegerOrder(opA, opB);
+        rightValue = 0;
+    } else if (!execution_extract_numeric_double(opA, &leftValue) ||
+               !execution_extract_numeric_double(opB, &rightValue)) {
+        return ZR_FALSE;
+    }
+    if (!execution_eval_binary_numeric_compare(operation, leftValue, rightValue, &resultValue)) {
         return ZR_FALSE;
     }
 

@@ -18,6 +18,7 @@
 #include "gc/gc_temporary_roots.h"
 
 #include "zr_vm_core/closure.h"
+#include "zr_vm_core/numeric_compare.h"
 #include "zr_vm_core/execution_budget.h"
 #include "runtime/execution_context.h"
 #include "zr_vm_core/gc_domain.h"
@@ -8131,14 +8132,14 @@ LZrFastInstruction_LOGICAL_LESS_FLOAT:
             ZR_INSTRUCTION_LABEL(LOGICAL_EQUAL) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                TZrBool result = ZrCore_Value_Equal(state, opA, opB);
+                TZrBool result = ZrCore_Value_LogicalEqual(state, opA, opB);
                 ZR_VALUE_FAST_SET(destination, nativeBool, result, ZR_VALUE_TYPE_BOOL);
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(LOGICAL_NOT_EQUAL) {
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 opB = FRAME_VALUE_SLOT(B1(instruction));
-                TZrBool result = !ZrCore_Value_Equal(state, opA, opB);
+                TZrBool result = !ZrCore_Value_LogicalEqual(state, opA, opB);
                 ZR_VALUE_FAST_SET(destination, nativeBool, result, ZR_VALUE_TYPE_BOOL);
             }
             DONE(1);

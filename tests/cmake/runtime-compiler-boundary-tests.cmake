@@ -29,6 +29,12 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND UNIX AND NOT 
 endif()
 
 if (TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static)
+    zr_vm_add_unity_test_target(zr_vm_gradual_comparisons_test
+        ${CMAKE_SOURCE_DIR}/tests/library/test_gradual_comparisons.c)
+    target_include_directories(zr_vm_gradual_comparisons_test PRIVATE ${CMAKE_SOURCE_DIR})
+    zr_vm_link_parser_core_plus_library(zr_vm_gradual_comparisons_test)
+    add_test(NAME gradual_aot_comparisons COMMAND zr_vm_gradual_comparisons_test)
+    set_tests_properties(gradual_aot_comparisons PROPERTIES LABELS "aot" TIMEOUT 30)
     zr_vm_add_unity_test_target(zr_vm_binary_loader_rejection_test
         ${CMAKE_SOURCE_DIR}/tests/parser/test_binary_loader_rejection.c)
     target_include_directories(zr_vm_binary_loader_rejection_test PRIVATE ${CMAKE_SOURCE_DIR}/tests)
@@ -66,7 +72,7 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
-    foreach(case cast_call literal member_call)
+    foreach(case cast_call literal member_call number_compare)
         foreach(mode interp binary)
             add_test(NAME gradual_${case}_${mode} COMMAND ${CMAKE_COMMAND}
                 "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"

@@ -144,60 +144,29 @@ static void compile_binary_expression_emit(
         opcode = compiler_select_binary_equality_opcode(ZR_FALSE, hasTypeInfo, effectiveLeftType, effectiveRightType);
     } else if (strcmp(op, "!=") == 0) {
         opcode = compiler_select_binary_equality_opcode(ZR_TRUE, hasTypeInfo, effectiveLeftType, effectiveRightType);
-    } else if (strcmp(op, "<") == 0) {
-        // 根据操作数类型选择比较指令
-        // 对于比较操作，使用 leftType 或 rightType 来判断操作数类型（它们应该相同或兼容）
-        if (hasTypeInfo) {
-            // 优先检查是否有浮点数类型
-            if (leftType->baseType == ZR_VALUE_TYPE_FLOAT || leftType->baseType == ZR_VALUE_TYPE_DOUBLE ||
-                rightType->baseType == ZR_VALUE_TYPE_FLOAT || rightType->baseType == ZR_VALUE_TYPE_DOUBLE) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT);
-            } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(leftType->baseType) || ZR_VALUE_IS_TYPE_UNSIGNED_INT(rightType->baseType)) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED);
-            } else {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED);
-            }
+    } else if (isComparisonOp) {
+        /* Only specialize proven integers. The numeric comparison handlers
+         * accept runtime integer and floating-point tags in either order. */
+        TZrBool integers = (TZrBool)(hasTypeInfo && ZR_VALUE_IS_TYPE_INT(effectiveLeftType) &&
+                                     ZR_VALUE_IS_TYPE_INT(effectiveRightType));
+        TZrBool useUnsigned = (TZrBool)(ZR_VALUE_IS_TYPE_UNSIGNED_INT(effectiveLeftType) ||
+                                       ZR_VALUE_IS_TYPE_UNSIGNED_INT(effectiveRightType));
+        if (strcmp(op, "<") == 0) {
+            opcode = !integers ? ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT)
+                     : useUnsigned ? ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED)
+                                   : ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED);
+        } else if (strcmp(op, ">") == 0) {
+            opcode = !integers ? ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT)
+                     : useUnsigned ? ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED)
+                                   : ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED);
+        } else if (strcmp(op, "<=") == 0) {
+            opcode = !integers ? ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT)
+                     : useUnsigned ? ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED)
+                                   : ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED);
         } else {
-            opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED);  // 默认使用有符号整数比较
-        }
-    } else if (strcmp(op, ">") == 0) {
-        if (hasTypeInfo) {
-            if (leftType->baseType == ZR_VALUE_TYPE_FLOAT || leftType->baseType == ZR_VALUE_TYPE_DOUBLE ||
-                rightType->baseType == ZR_VALUE_TYPE_FLOAT || rightType->baseType == ZR_VALUE_TYPE_DOUBLE) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT);
-            } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(leftType->baseType) || ZR_VALUE_IS_TYPE_UNSIGNED_INT(rightType->baseType)) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED);
-            } else {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED);
-            }
-        } else {
-            opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED);
-        }
-    } else if (strcmp(op, "<=") == 0) {
-        if (hasTypeInfo) {
-            if (leftType->baseType == ZR_VALUE_TYPE_FLOAT || leftType->baseType == ZR_VALUE_TYPE_DOUBLE ||
-                rightType->baseType == ZR_VALUE_TYPE_FLOAT || rightType->baseType == ZR_VALUE_TYPE_DOUBLE) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT);
-            } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(leftType->baseType) || ZR_VALUE_IS_TYPE_UNSIGNED_INT(rightType->baseType)) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED);
-            } else {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED);
-            }
-        } else {
-            opcode = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED);
-        }
-    } else if (strcmp(op, ">=") == 0) {
-        if (hasTypeInfo) {
-            if (leftType->baseType == ZR_VALUE_TYPE_FLOAT || leftType->baseType == ZR_VALUE_TYPE_DOUBLE ||
-                rightType->baseType == ZR_VALUE_TYPE_FLOAT || rightType->baseType == ZR_VALUE_TYPE_DOUBLE) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT);
-            } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(leftType->baseType) || ZR_VALUE_IS_TYPE_UNSIGNED_INT(rightType->baseType)) {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED);
-            } else {
-                opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED);
-            }
-        } else {
-            opcode = ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED);
+            opcode = !integers ? ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT)
+                     : useUnsigned ? ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED)
+                                   : ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED);
         }
     } else if (strcmp(op, "&&") == 0) {
         opcode = ZR_INSTRUCTION_ENUM(LOGICAL_AND);
