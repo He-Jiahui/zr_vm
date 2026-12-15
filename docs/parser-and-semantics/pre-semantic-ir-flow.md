@@ -209,16 +209,15 @@ partial facts.
 
 Every compiler state owns an independent pre-execution semantic function and a private stack-slot bridge. A declared local with a canonical type is registered with the `TypeId` and `SymbolId` already assigned by the semantic context. Parameters, foreach bindings, and compiler-generated locals are materialized on first semantic use so existing compilation paths do not lose Place identity.
 
-A top-level local can retain its source `SymbolId` while lacking a canonical
-`TypeId`, for example when an unannotated declaration receives a dynamic
-OBJECT result. Such a local has no valid SemanticIR Place type, so the bridge
-does not invent a type identity or materialize a partial local. While the
-source CFG is inactive, a read uses legacy `GET_STACK`; the reference fact
-keeps the original symbol and invalid type identity, and the startup barrier
-keeps the analysis-only CFG from claiming complete lowering. Once a source CFG
-is active, this fallback is unavailable: an untyped read cannot be appended as
-if it were a complete SemanticIR load. Explicitly typed locals continue through
-the normal Place and `LOAD` path.
+A local or parameter can retain its source `SymbolId` while lacking a
+canonical `TypeId`, for example when it holds a dynamic `object`. Without a
+canonical Place the bridge uses legacy `GET_STACK` and forgets any previous
+result in that temporary. If a call has already started the source CFG, the
+compiler must successfully abandon that graph before emitting the legacy read.
+The startup barrier keeps the remaining analysis-only instructions from being
+promoted to executable SSA. The original symbol and invalid type identity stay
+on the reference fact. A legacy store still requires an inactive graph. Typed
+locals continue through the normal Place and `LOAD` path.
 
 For the current lowering surface, local initialization, identifier load, local store, and ownership operations emit semantic instructions first. The bridge then selects `GET_STACK`, `SET_STACK`, or the exact `OWN_*` ExecBC opcode from that emitted semantic instruction; AST callers no longer make a second load/store/move/borrow decision. A readonly view is declared as `var view: ref readonly T = ref owner`, a mutable view as `var view: ref T = ref owner`, GC return as `intoGc(owner)`, and deterministic release as `drop(owner)`. The other ownership transitions are `share(owner)`, `degrade(shared)`, and `wake(weak)`. Percent directives and removed ownership member-call forms stop before this bridge and only produce migration errors. Internal shared/mutable loan facts and region opcodes remain semantic implementation details, not source spellings. Unsupported ownership kinds fail instead of falling through to construction. Script compilation validates the complete pre-execution function before final function assembly, optimization sidecars, and quickening.
 

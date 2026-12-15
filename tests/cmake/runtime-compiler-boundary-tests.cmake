@@ -66,7 +66,7 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
-    foreach(case cast_call literal)
+    foreach(case cast_call literal member_call)
         foreach(mode interp binary)
             add_test(NAME gradual_${case}_${mode} COMMAND ${CMAKE_COMMAND}
                 "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
