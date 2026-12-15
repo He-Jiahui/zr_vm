@@ -1446,7 +1446,7 @@ static TZrBool object_get_index_length(SZrState *state,
     return ZR_TRUE;
 }
 
-/* A dynamic member store may arrive as a string index. Resolve the built-in
+/* A dynamic member access may arrive as a string index. Resolve the built-in
  * property before falling back to a dictionary entry in the element map. */
 static TZrBool object_is_array_length_key(SZrState *state, const SZrObject *object,
                                           SZrObjectPrototype *prototype, const SZrTypeValue *key) {
@@ -3705,6 +3705,10 @@ static ZR_FORCE_INLINE TZrBool object_get_by_index_unchecked_core(SZrState *stat
         return ZR_FALSE;
     }
 
+    /* Compound assignments use indexed reads for dynamic member names. */
+    if (object_is_array_length_key(state, object, prototype, key)) {
+        return object_get_index_length(state, receiver, result);
+    }
     resolvedValue = object_get_own_value_unchecked(state, object, key);
     if (resolvedValue == ZR_NULL) {
         if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY && ZR_VALUE_IS_TYPE_INT(key->type)) {
