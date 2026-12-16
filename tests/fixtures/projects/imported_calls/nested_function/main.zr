@@ -1,0 +1,4 @@
+let lib = import("lib");
+println(lib.product(5));
+println(lib.captured(5));
+return "done";

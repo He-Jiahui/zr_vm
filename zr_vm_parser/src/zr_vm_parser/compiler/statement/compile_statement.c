@@ -2873,7 +2873,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
         }
 
         // 如果是脚本级变量且可见性为 pub 或 pro，记录到导出列表
-        if (cs->isScriptLevel && decl->accessModifier != ZR_ACCESS_PRIVATE) {
+        if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL && decl->accessModifier != ZR_ACCESS_PRIVATE) {
             SZrExportedVariable exportedVar;
             exportedVar.name = varName;
             exportedVar.stackSlot = varIndex;
