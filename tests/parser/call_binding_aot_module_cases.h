@@ -20,7 +20,8 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
         const char *module, const char *source, EZrAotBackendKind backend) {
     TZrChar sourcePath[ZR_TESTS_PATH_MAX], binaryPath[ZR_TESTS_PATH_MAX];
     TZrChar generatedPath[ZR_TESTS_PATH_MAX], libraryPath[ZR_TESTS_PATH_MAX];
-    TZrChar hash[ZR_STABLE_HASH_HEX_BUFFER_LENGTH], libraryName[128], sourceName[128];
+    TZrChar sourceHash[ZR_STABLE_HASH_HEX_BUFFER_LENGTH], zroHash[ZR_STABLE_HASH_HEX_BUFFER_LENGTH];
+    TZrChar libraryName[128], sourceName[128];
     TZrBytePtr blob = ZR_NULL;
     TZrSize blobLength = 0u;
     SZrBinaryWriterOptions binaryOptions = {0};
@@ -42,13 +43,15 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
     write_text_file_or_fail(sourcePath, source);
     function = compile_source(state, source, sourceName);
     TEST_ASSERT_NOT_NULL(function);
+    hash_file_or_fail(sourcePath, sourceHash, sizeof(sourceHash));
     binaryOptions.moduleName = module;
+    binaryOptions.moduleHash = sourceHash;
     TEST_ASSERT_TRUE(ZrParser_Writer_WriteBinaryFileWithOptions(state, function, binaryPath, &binaryOptions));
-    hash_file_or_fail(binaryPath, hash, sizeof(hash));
+    hash_file_or_fail(binaryPath, zroHash, sizeof(zroHash));
     TEST_ASSERT_TRUE(ZrTests_ReadFileBytes(binaryPath, &blob, &blobLength));
     options.moduleName = module;
     options.inputKind = ZR_AOT_INPUT_KIND_BINARY;
-    options.inputHash = hash;
+    options.inputHash = zroHash;
     options.embeddedModuleBlob = blob;
     options.embeddedModuleBlobLength = blobLength;
     options.requireExecutableLowering = ZR_TRUE;
@@ -164,6 +167,22 @@ static void test_aot_c_imported_capture_with_later_loop(void) {
 
 static void test_aot_llvm_imported_capture_with_later_loop(void) {
     check_imported_capture_with_later_loop("aot_llvm_binding_capture_with_later_loop", ZR_AOT_BACKEND_KIND_LLVM);
+}
+
+/* 带源码哈希的嵌套函数在常量池和子函数表中应共用一个 thunk。 */
+static void check_imported_nested_function(const char *suite, EZrAotBackendKind backend) {
+    assert_aot_module_binding_backend(suite,
+            "pub fn answer(n: int): int { fn inner(): int { return n + 2; } return inner(); }",
+            "let v = import(\"provider\"); return v.answer(40);",
+            backend, 42, 1u);
+}
+
+static void test_aot_c_imported_nested_function(void) {
+    check_imported_nested_function("aot_c_binding_nested_function", ZR_AOT_BACKEND_KIND_C);
+}
+
+static void test_aot_llvm_imported_nested_function(void) {
+    check_imported_nested_function("aot_llvm_binding_nested_function", ZR_AOT_BACKEND_KIND_LLVM);
 }
 
 static void check_imported_null_argument(const char *suite, EZrAotBackendKind backend) {
