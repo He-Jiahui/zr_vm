@@ -13,7 +13,7 @@
 
 /* Generated shared libraries link the same instrumented static runtime. */
 /* AOT C 冒烟测试直接调用宿主链接器；库顺序和平台依赖须与 CMake 构建保持一致。 */
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_PLATFORM_UNIX) || defined(ZR_PLATFORM_DARWIN)
 #if defined(__APPLE__)
 #define ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS                                                        \
     ZR_VM_TESTS_C_FLAGS " -lzr_vm_library -lzr_vm_core -lzr_c_json -lzr_miniz -lzr_tiny_dir "      \

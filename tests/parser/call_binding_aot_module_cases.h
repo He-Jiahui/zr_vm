@@ -4,7 +4,17 @@
 #include "harness/module_fixture_support.h"
 #include "zr_vm_core/gc.h"
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_PLATFORM_UNIX) || defined(ZR_PLATFORM_DARWIN)
+#if defined(ZR_PLATFORM_DARWIN)
+#define ZR_BINDING_LIBRARY_EXTENSION ".dylib"
+#define ZR_BINDING_PLATFORM_FLAG "-DZR_PLATFORM_DARWIN"
+#define ZR_BINDING_LINK_FLAGS ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
+#else
+#define ZR_BINDING_LIBRARY_EXTENSION ".so"
+#define ZR_BINDING_PLATFORM_FLAG "-DZR_PLATFORM_UNIX"
+#define ZR_BINDING_LINK_FLAGS "-Wl,--no-undefined " ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
+#endif
+
 /* 供 sourceLoader 回调借用；每个用例在编译 provider 前重设，回调不得跨用例保留。 */
 static ZrTestsFixtureSource binding_aot_provider;
 
@@ -38,7 +48,7 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
             backend == ZR_AOT_BACKEND_KIND_C ? ".c" : ".ll", generatedPath, sizeof(generatedPath)));
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(suite,
             backend == ZR_AOT_BACKEND_KIND_C ? "runtime_project/bin/aot_c/lib" : "runtime_project/bin/aot_llvm/lib", libraryName,
-            ".so", libraryPath, sizeof(libraryPath)));
+            ZR_BINDING_LIBRARY_EXTENSION, libraryPath, sizeof(libraryPath)));
     write_text_file_or_fail(sourcePath, source);
     function = compile_source(state, source, sourceName);
     TEST_ASSERT_NOT_NULL(function);
@@ -56,10 +66,9 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
             ? ZrParser_Writer_WriteAotCFileWithOptions(state, function, generatedPath, &options)
             : ZrParser_Writer_WriteAotLlvmFileWithOptions(state, function, generatedPath, &options));
     snprintf(command, sizeof(command),
-            "\"%s\" %s -fPIC -shared -DZR_PLATFORM_UNIX -DZR_DEBUG "
+            "\"%s\" %s -fPIC -shared " ZR_BINDING_PLATFORM_FLAG " -DZR_DEBUG "
             "-I\"%s/zr_vm_common/include\" -I\"%s/zr_vm_core/include\" -I\"%s/zr_vm_library/include\" "
-            "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-            ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS "-o \"%s\"",
+            "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" " ZR_BINDING_LINK_FLAGS "-o \"%s\"",
             backend == ZR_AOT_BACKEND_KIND_C ? ZR_VM_TESTS_C_COMPILER : "clang",
             backend == ZR_AOT_BACKEND_KIND_C ? "-std=c11" : ZR_VM_TESTS_LLVM_POINTER_FLAGS,
             ZR_VM_TESTS_REPO_ROOT, ZR_VM_TESTS_REPO_ROOT,
@@ -77,7 +86,7 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
 /* BUG: 创建 state/project 后断言失败会跳过局部清理；包含方 tearDown 为空，VM 与项目资源遗留到进程退出。 */
 static void assert_aot_module_binding_backend(const char *suite, const char *providerSource,
         const char *consumerSource, EZrAotBackendKind backend, TZrInt64 expected, TZrUInt32 expectedImports) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_PLATFORM_UNIX) && !defined(ZR_PLATFORM_DARWIN)
     (void)suite; (void)providerSource; (void)consumerSource; (void)backend;
     (void)expected; (void)expectedImports;
     TEST_IGNORE_MESSAGE("AOT module binding execution uses the Unix shared-library loader");
@@ -148,6 +157,23 @@ static void assert_aot_module_binding(const char *suite, const char *providerSou
 static void test_aot_llvm_imports_provider_without_internal_bindings(void) {
     assert_aot_module_binding_backend("aot_llvm_binding_module_function", "pub fn answer(): int { return 42; }",
             "var provider = import(\"provider\"); return provider.answer();", ZR_AOT_BACKEND_KIND_LLVM, 42, 1u);
+}
+
+static void check_imported_capture_with_later_loop(const char *suite, EZrAotBackendKind backend) {
+    assert_aot_module_binding_backend(suite,
+            "pub fn f0(): int { return 40; } pub fn f1(): int { return 41; } "
+            "pub fn f2(): int { return 42; } pub fn f3(): int { return f2(); } "
+            "fn g(): int { for (var i = 0; i < 3; i += 1) { var x = i; } return 0; }",
+            "let v = import(\"provider\"); return v.f3();",
+            backend, 42, 1u);
+}
+
+static void test_aot_c_imported_capture_with_later_loop(void) {
+    check_imported_capture_with_later_loop("aot_c_binding_capture_with_later_loop", ZR_AOT_BACKEND_KIND_C);
+}
+
+static void test_aot_llvm_imported_capture_with_later_loop(void) {
+    check_imported_capture_with_later_loop("aot_llvm_binding_capture_with_later_loop", ZR_AOT_BACKEND_KIND_LLVM);
 }
 
 /* 普通导出函数经 C AOT 模块导入后应绑定到 provider thunk。 */

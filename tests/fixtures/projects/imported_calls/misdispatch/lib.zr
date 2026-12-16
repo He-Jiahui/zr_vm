@@ -1,0 +1,10 @@
+pub fn f0() { return "f0"; }
+pub fn f1() { return "f1"; }
+pub fn f2() { return "f2"; }
+pub fn f3() { return f2(); }
+
+// Never called. Its loop-body `var` is what makes f3's call to f2 run f1.
+fn g() {
+    for (var i = 0; i < 3; i += 1) { var x = i; }
+    return 0;
+}

@@ -833,8 +833,12 @@ static void optimizer_mark_local_slots(const SZrCompilerState *cs, TZrUInt8 *loc
         }
     }
 
-    optimizer_mark_exported_slots_from_list(&cs->pubVariables, localSlots, slotCount);
-    optimizer_mark_exported_slots_from_list(&cs->proVariables, localSlots, slotCount);
+    /* Export lists stay on the shared compiler state while compiling child
+     * bodies. Their slots belong only to the script entry frame. */
+    if (cs->currentFunctionNode == ZR_NULL) {
+        optimizer_mark_exported_slots_from_list(&cs->pubVariables, localSlots, slotCount);
+        optimizer_mark_exported_slots_from_list(&cs->proVariables, localSlots, slotCount);
+    }
 }
 
 static TZrBool optimizer_is_dead_null_clear(SZrCompilerState *cs,
@@ -1610,6 +1614,15 @@ static TZrBool optimizer_can_dense_compact_slots(const SZrFunction *function,
     return ZR_TRUE;
 }
 
+static void optimizer_remap_exported_slots(SZrArray *exports, const TZrUInt16 *slotMap, TZrSize slotCount) {
+    for (TZrSize index = 0; index < exports->length; index++) {
+        SZrExportedVariable *exported = (SZrExportedVariable *)ZrCore_Array_Get(exports, index);
+        if (exported != ZR_NULL && exported->stackSlot < slotCount) {
+            exported->stackSlot = slotMap[exported->stackSlot];
+        }
+    }
+}
+
 static void optimizer_remap_compiler_metadata_slots(SZrCompilerState *cs,
                                                     const TZrUInt16 *slotMap,
                                                     TZrSize slotCount) {
@@ -1651,18 +1664,9 @@ static void optimizer_remap_compiler_metadata_slots(SZrCompilerState *cs,
         }
     }
 
-    for (index = 0; index < cs->pubVariables.length; index++) {
-        SZrExportedVariable *exported = (SZrExportedVariable *)ZrCore_Array_Get(&cs->pubVariables, index);
-        if (exported != ZR_NULL && exported->stackSlot < slotCount) {
-            exported->stackSlot = slotMap[exported->stackSlot];
-        }
-    }
-
-    for (index = 0; index < cs->proVariables.length; index++) {
-        SZrExportedVariable *exported = (SZrExportedVariable *)ZrCore_Array_Get(&cs->proVariables, index);
-        if (exported != ZR_NULL && exported->stackSlot < slotCount) {
-            exported->stackSlot = slotMap[exported->stackSlot];
-        }
+    if (cs->currentFunctionNode == ZR_NULL) {
+        optimizer_remap_exported_slots(&cs->pubVariables, slotMap, slotCount);
+        optimizer_remap_exported_slots(&cs->proVariables, slotMap, slotCount);
     }
 
     for (index = 0; index < cs->childFunctions.length; index++) {
