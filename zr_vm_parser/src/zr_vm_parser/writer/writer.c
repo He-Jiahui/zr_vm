@@ -697,6 +697,7 @@ static TZrBool write_value_payload(FILE *file,
                                    SZrState *state,
                                    const SZrTypeValue *value,
                                    TZrBool allowCallablePayload,
+                                   const SZrBinaryWriterOptions *options,
                                    TZrUInt64 *outHelperId) {
     if (file == ZR_NULL || state == ZR_NULL || value == ZR_NULL) {
         return ZR_FALSE;
@@ -776,7 +777,8 @@ static TZrBool write_value_payload(FILE *file,
             }
             fwrite(&hasFunctionValue, sizeof(TZrBool), 1, file);
             if (hasFunctionValue) {
-                if (!write_io_function_internal(state, file, functionValue, ZR_NULL, ZR_NULL)) {
+                /* 同一子函数的常量副本和内联副本必须写入相同的源码标识与哈希。 */
+                if (!write_io_function_internal(state, file, functionValue, ZR_NULL, options)) {
                     return ZR_FALSE;
                 }
             }
@@ -812,10 +814,11 @@ static TZrBool write_embedded_value(FILE *file, SZrState *state, const SZrTypeVa
 
     type = (TZrUInt32)value->type;
     fwrite(&type, sizeof(TZrUInt32), 1, file);
-    return write_value_payload(file, state, value, ZR_FALSE, ZR_NULL);
+    return write_value_payload(file, state, value, ZR_FALSE, ZR_NULL, ZR_NULL);
 }
 
-static TZrBool write_function_constant(FILE *file, SZrState *state, SZrTypeValue *constant) {
+static TZrBool write_function_constant(FILE *file, SZrState *state, SZrTypeValue *constant,
+                                       const SZrBinaryWriterOptions *options) {
     TZrUInt32 type;
     TZrUInt64 helperId = 0;
     TZrUInt64 endLineConst = 0;
@@ -826,7 +829,7 @@ static TZrBool write_function_constant(FILE *file, SZrState *state, SZrTypeValue
 
     type = (TZrUInt32)constant->type;
     fwrite(&type, sizeof(TZrUInt32), 1, file);
-    if (!write_value_payload(file, state, constant, ZR_TRUE, &helperId)) {
+    if (!write_value_payload(file, state, constant, ZR_TRUE, options, &helperId)) {
         return ZR_FALSE;
     }
 
@@ -1218,7 +1221,8 @@ static void write_function_top_level_callable_bindings(FILE *file, SZrState *sta
 static TZrBool write_function_metadata_parameters(FILE *file,
                                                   SZrState *state,
                                                   SZrFunctionMetadataParameter *parameters,
-                                                  TZrUInt32 parameterCount) {
+                                                  TZrUInt32 parameterCount,
+                                                  const SZrBinaryWriterOptions *options) {
     TZrUInt64 count = parameterCount;
 
     fwrite(&count, sizeof(TZrUInt64), 1, file);
@@ -1230,13 +1234,13 @@ static TZrBool write_function_metadata_parameters(FILE *file,
         write_function_typed_type_ref(file, state, &parameters[index].type);
         fwrite(&hasDefaultValue, sizeof(TZrUInt8), 1, file);
         if (hasDefaultValue) {
-            if (!write_function_constant(file, state, &parameters[index].defaultValue)) {
+            if (!write_function_constant(file, state, &parameters[index].defaultValue, options)) {
                 return ZR_FALSE;
             }
         }
         fwrite(&hasDecoratorMetadata, sizeof(TZrUInt8), 1, file);
         if (hasDecoratorMetadata) {
-            if (!write_function_constant(file, state, &parameters[index].decoratorMetadataValue)) {
+            if (!write_function_constant(file, state, &parameters[index].decoratorMetadataValue, options)) {
                 return ZR_FALSE;
             }
         }
@@ -1249,15 +1253,17 @@ static TZrBool write_function_metadata_parameters(FILE *file,
     return ZR_TRUE;
 }
 
-static TZrBool write_function_parameter_metadata(FILE *file, SZrState *state, SZrFunction *function) {
+static TZrBool write_function_parameter_metadata(FILE *file, SZrState *state, SZrFunction *function,
+                                                 const SZrBinaryWriterOptions *options) {
     if (function == ZR_NULL) {
-        return write_function_metadata_parameters(file, state, ZR_NULL, 0);
+        return write_function_metadata_parameters(file, state, ZR_NULL, 0, options);
     }
 
     return write_function_metadata_parameters(file,
                                               state,
                                               function->parameterMetadata,
-                                              function->parameterMetadataCount);
+                                              function->parameterMetadataCount,
+                                              options);
 }
 
 static void write_function_callable_return_metadata(FILE *file, SZrState *state, SZrFunction *function) {
@@ -1272,7 +1278,8 @@ static void write_function_callable_return_metadata(FILE *file, SZrState *state,
     write_function_typed_type_ref(file, state, &function->callableReturnType);
 }
 
-static TZrBool write_function_compile_time_metadata(FILE *file, SZrState *state, SZrFunction *function) {
+static TZrBool write_function_compile_time_metadata(FILE *file, SZrState *state, SZrFunction *function,
+                                                    const SZrBinaryWriterOptions *options) {
     TZrUInt64 variableCount = function != ZR_NULL ? function->compileTimeVariableInfoLength : 0;
     TZrUInt64 functionCount = function != ZR_NULL ? function->compileTimeFunctionInfoLength : 0;
 
@@ -1300,7 +1307,7 @@ static TZrBool write_function_compile_time_metadata(FILE *file, SZrState *state,
         SZrFunctionCompileTimeFunctionInfo *info = &function->compileTimeFunctionInfos[index];
         write_string_with_length(state, file, info->name);
         write_function_typed_type_ref(file, state, &info->returnType);
-        if (!write_function_metadata_parameters(file, state, info->parameters, info->parameterCount)) {
+        if (!write_function_metadata_parameters(file, state, info->parameters, info->parameterCount, options)) {
             return ZR_FALSE;
         }
         fwrite(&info->lineInSourceStart, sizeof(TZrUInt32), 1, file);
@@ -1333,13 +1340,14 @@ static void write_function_escape_metadata(FILE *file, SZrState *state, SZrFunct
     }
 }
 
-static TZrBool write_function_decorator_metadata(FILE *file, SZrState *state, SZrFunction *function) {
+static TZrBool write_function_decorator_metadata(FILE *file, SZrState *state, SZrFunction *function,
+                                                 const SZrBinaryWriterOptions *options) {
     TZrUInt8 hasDecoratorMetadata = (function != ZR_NULL && function->hasDecoratorMetadata) ? ZR_TRUE : ZR_FALSE;
     TZrUInt64 decoratorCount = function != ZR_NULL ? function->decoratorCount : 0;
 
     fwrite(&hasDecoratorMetadata, sizeof(TZrUInt8), 1, file);
     if (hasDecoratorMetadata) {
-        if (!write_function_constant(file, state, &function->decoratorMetadataValue)) {
+        if (!write_function_constant(file, state, &function->decoratorMetadataValue, options)) {
             return ZR_FALSE;
         }
     }
@@ -1810,7 +1818,7 @@ static TZrBool write_io_function_internal(SZrState *state,
         TZrUInt64 constantsLength = function->constantValueLength;
         fwrite(&constantsLength, sizeof(TZrUInt64), 1, file);
         for (TZrUInt64 i = 0; i < constantsLength; i++) {
-            if (!write_function_constant(file, state, &function->constantValueList[i])) {
+            if (!write_function_constant(file, state, &function->constantValueList[i], options)) {
                 return ZR_FALSE;
             }
         }
@@ -1841,16 +1849,16 @@ static TZrBool write_io_function_internal(SZrState *state,
     write_function_module_entry_effects(file, state, function);
     write_function_exported_callable_summaries(file, state, function);
     write_function_top_level_callable_bindings(file, state, function);
-    if (!write_function_parameter_metadata(file, state, function)) {
+    if (!write_function_parameter_metadata(file, state, function, options)) {
         return ZR_FALSE;
     }
     write_function_callable_return_metadata(file, state, function);
-    if (!write_function_compile_time_metadata(file, state, function)) {
+    if (!write_function_compile_time_metadata(file, state, function, options)) {
         return ZR_FALSE;
     }
     write_function_escape_metadata(file, state, function);
     write_function_test_manifest(file, function);
-    if (!write_function_decorator_metadata(file, state, function)) {
+    if (!write_function_decorator_metadata(file, state, function, options)) {
         return ZR_FALSE;
     }
     write_function_member_entries(file, state, function);
