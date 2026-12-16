@@ -754,77 +754,35 @@ static TZrBool module_init_find_export(const SZrParserModuleInitSummary *summary
     return ZR_FALSE;
 }
 
-static TZrBool module_init_call_arguments_to_types(SZrParserInitAnalysisContext *context,
-                                                   const SZrFunctionCall *call,
-                                                   SZrArray *outTypes) {
-    TZrSize argCount;
-
-    if (outTypes != ZR_NULL) {
-        ZrCore_Array_Construct(outTypes);
-    }
-    if (context == ZR_NULL || context->cs == ZR_NULL || call == ZR_NULL || outTypes == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    argCount = call->args != ZR_NULL ? call->args->count : 0;
-    if (argCount == 0) {
-        return ZR_TRUE;
-    }
-
-    ZrCore_Array_Init(context->cs->state, outTypes, sizeof(SZrInferredType), argCount);
-    for (TZrSize index = 0; index < argCount; index++) {
-        SZrAstNode *argument = call->args->nodes[index];
-        SZrInferredType argumentType;
-
-        if (argument == ZR_NULL) {
-            free_inferred_type_array(context->cs->state, outTypes);
-            ZrCore_Array_Construct(outTypes);
-            return ZR_FALSE;
-        }
-
-        ZrParser_InferredType_Init(context->cs->state, &argumentType, ZR_VALUE_TYPE_OBJECT);
-        if (!ZrParser_ExpressionType_Infer(context->cs, argument, &argumentType)) {
-            ZrParser_InferredType_Free(context->cs->state, &argumentType);
-            free_inferred_type_array(context->cs->state, outTypes);
-            ZrCore_Array_Construct(outTypes);
-            return ZR_FALSE;
-        }
-        ZrCore_Array_Push(context->cs->state, outTypes, &argumentType);
-    }
-
-    return ZR_TRUE;
-}
-
 static TZrInt32 module_init_score_export_call_candidate(SZrParserInitAnalysisContext *context,
                                                         const SZrModuleInitExportInfo *exportInfo,
-                                                        const SZrArray *argumentTypes) {
+                                                        const SZrFunctionCall *call) {
+    const TZrSize argCount = call->args != ZR_NULL ? call->args->count : 0;
     TZrInt32 score = 0;
 
-    if (context == ZR_NULL || exportInfo == ZR_NULL || argumentTypes == ZR_NULL ||
-        exportInfo->exportKind != ZR_MODULE_EXPORT_KIND_FUNCTION ||
-        exportInfo->parameterCount != argumentTypes->length) {
+    if (exportInfo->exportKind != ZR_MODULE_EXPORT_KIND_FUNCTION ||
+        exportInfo->parameterCount != argCount ||
+        (argCount > 0 && exportInfo->parameterTypes == ZR_NULL)) {
         return -1;
     }
 
-    for (TZrSize index = 0; index < argumentTypes->length; index++) {
+    /* Re-inferring here would check nested calls after the caller's scope has
+     * closed. Use the type recorded in that scope. An import prescan without
+     * exact facts falls back to the existing symbol-based effect. */
+    for (TZrSize index = 0; index < argCount; index++) {
         SZrInferredType parameterType;
-        SZrInferredType *argumentType;
-
-        if (exportInfo->parameterTypes == ZR_NULL || index >= exportInfo->parameterCount) {
-            return -1;
-        }
-
-        argumentType = (SZrInferredType *)ZrCore_Array_Get((SZrArray *)argumentTypes, index);
-        if (argumentType == ZR_NULL) {
+        const SZrSemanticExpressionFact *argument = ZrParser_SemanticFacts_FindExpressionByNode(
+                context->cs->semanticContext, call->args->nodes[index]);
+        if (argument == ZR_NULL || argument->exactness != ZR_SEMANTIC_FACT_EXACT) {
             return -1;
         }
 
         module_init_typed_type_ref_to_inferred(context->cs, &exportInfo->parameterTypes[index], &parameterType);
-        if (ZrParser_InferredType_Equal(argumentType, &parameterType)) {
+        if (ZrParser_InferredType_Equal(&argument->inferredType, &parameterType)) {
             ZrParser_InferredType_Free(context->cs->state, &parameterType);
             continue;
         }
-        if (!ZrParser_InferredType_IsCompatible(argumentType, &parameterType)) {
+        if (!ZrParser_InferredType_IsCompatible(&argument->inferredType, &parameterType)) {
             ZrParser_InferredType_Free(context->cs->state, &parameterType);
             return -1;
         }
@@ -841,7 +799,6 @@ static const SZrModuleInitExportInfo *module_init_find_export_for_call(SZrParser
                                                                        SZrString *symbolName,
                                                                        const SZrFunctionCall *call) {
     const SZrParserModuleInitSummary *summary;
-    SZrArray argumentTypes;
     const SZrModuleInitExportInfo *best = ZR_NULL;
     TZrInt32 bestScore = -1;
     TZrBool hasTie = ZR_FALSE;
@@ -851,14 +808,9 @@ static const SZrModuleInitExportInfo *module_init_find_export_for_call(SZrParser
         return ZR_NULL;
     }
 
-    if (!module_init_call_arguments_to_types(context, call, &argumentTypes)) {
-        return ZR_NULL;
-    }
-
     (void)module_init_ensure_summary_analyzed(context->cs, moduleName);
     summary = ZrParser_ModuleInitAnalysis_FindSummary(context->cs->state->global, moduleName);
     if (summary == ZR_NULL || !summary->exports.isValid) {
-        free_inferred_type_array(context->cs->state, &argumentTypes);
         return ZR_NULL;
     }
 
@@ -873,7 +825,7 @@ static const SZrModuleInitExportInfo *module_init_find_export_for_call(SZrParser
             continue;
         }
 
-        score = module_init_score_export_call_candidate(context, candidate, &argumentTypes);
+        score = module_init_score_export_call_candidate(context, candidate, call);
         if (score < 0) {
             continue;
         }
@@ -887,7 +839,6 @@ static const SZrModuleInitExportInfo *module_init_find_export_for_call(SZrParser
         }
     }
 
-    free_inferred_type_array(context->cs->state, &argumentTypes);
     return hasTie ? ZR_NULL : best;
 }
 

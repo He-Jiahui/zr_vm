@@ -8766,6 +8766,7 @@ static void test_type_inference_cyclic_import_local_import_outside_entry_path_pa
 // 主测试函数
 #include "test_type_inference_dynamic_return.inc"
 #include "test_type_inference_extern_visibility_cases.h"
+#include "test_type_inference_nested_calls.inc"
 
 int main(void) {
     printf("\n");
@@ -8876,6 +8877,13 @@ int main(void) {
     RUN_TEST(test_type_inference_source_import_function_member_preserves_metadata_signature_identity);
     RUN_TEST(test_type_inference_source_import_keeps_same_name_signature_candidates);
     RUN_TEST(test_type_inference_source_import_function_call_rejects_argument_mismatch);
+    RUN_TEST(test_nested_native_call_uses_parameter_type);
+    RUN_TEST(test_nested_native_call_uses_inferred_local_type);
+    RUN_TEST(test_nested_source_call_uses_local_type);
+    RUN_TEST(test_nested_source_call_uses_parameter_type);
+    RUN_TEST(test_nested_call_effect_selects_float_overload);
+    RUN_TEST(test_direct_native_call_rejects_string_for_int);
+    RUN_TEST(test_nested_native_call_rejects_string_for_int);
     RUN_TEST(test_type_inference_source_import_member_chain_uses_returned_prototype_type);
     RUN_TEST(test_type_inference_cyclic_import_entry_value_read_rejects_same_scc);
     RUN_TEST(test_type_inference_cyclic_import_unsafe_imported_call_rejects_same_scc);
