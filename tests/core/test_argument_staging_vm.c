@@ -90,6 +90,17 @@ int main(void) {
     REQUIRE(call != ZR_NULL);
     REQUIRE(((SZrTypeValue *)destinationPlace.address)->value.nativeObject.nativeInt64 == 137);
     REQUIRE(call->functionBase.valuePointer[1].value.value.nativeObject.nativeInt64 == 137);
+    /* Reusing a result slot for null leaves the old scalar in the dense mirror. */
+    state->callInfoList = previous;
+    state->stackTop.valuePointer = callBase + 2;
+    ZrCore_Value_ResetAsNull(sourcePlace.address);
+    ZrCore_Value_InitAsInt(state, &callerFrameBase[3].value, 137);
+    ZrCore_Value_ResetAsNull(&callBase[1].value);
+    call = ZrCore_Function_PreCallKnownVmValueWithArgumentSource(state, callBase,
+            &callBase[0].value, 1, ZR_NULL, callerFrameBase, 3);
+    REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
+    REQUIRE(((SZrTypeValue *)destinationPlace.address)->type == ZR_VALUE_TYPE_NULL);
+    REQUIRE(callBase[1].value.type == ZR_VALUE_TYPE_NULL);
     /* An ordinary receiver is already rooted by the source frame. Reusing
      * the exact entry must preserve both mirrors without generic staging. */
     SZrObject *receiver = ZrCore_Object_New(state, ZR_NULL);

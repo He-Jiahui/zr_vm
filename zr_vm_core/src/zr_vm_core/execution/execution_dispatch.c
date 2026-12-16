@@ -920,6 +920,34 @@ static ZR_FORCE_INLINE TZrBool execution_frame_slot_is_borrowed_receiver_argumen
                               ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT));
 }
 
+static ZR_FORCE_INLINE void execution_snapshot_frame_call_values(
+        SZrState *state, SZrFunction *function, TZrStackValuePointer frameBase,
+        TZrUInt32 functionSlot, TZrSize valueCount, SZrTypeValue *snapshot) {
+    for (TZrSize offset = 0u; offset < valueCount; offset++) {
+        TZrUInt32 logicalSlot = functionSlot + (TZrUInt32)offset;
+        SZrTypeValue *denseSource = ZrCore_Stack_GetValueNoProfile(frameBase + logicalSlot);
+        SZrTypeValue *layoutSource = execution_inline_frame_get_value_slot(state, function, frameBase, logicalSlot);
+
+        ZrCore_Value_ResetAsNullNoProfile(&snapshot[offset]);
+        if (execution_frame_slot_is_borrowed_receiver_argument(
+                    function, logicalSlot)) {
+            continue;
+        }
+        /* A callable may have been installed directly in the dense window.
+         * For arguments, get_value_slot already falls back to dense storage
+         * when there is no VALUE layout. A packed null is a real argument. */
+        if (offset == 0u && !execution_call_window_value_is_callable(layoutSource) &&
+            execution_call_window_value_is_callable(denseSource)) {
+            snapshot[offset] = *denseSource;
+        } else if (layoutSource != denseSource || !ZR_VALUE_IS_TYPE_NULL(layoutSource->type) ||
+                   !execution_inline_frame_try_materialize_stack_slot_value(
+                           state, function, frameBase, logicalSlot, &snapshot[offset])) {
+            snapshot[offset] = *layoutSource;
+        }
+        execution_sanitize_non_owning_value_no_profile(&snapshot[offset]);
+    }
+}
+
 static ZR_FORCE_INLINE void execution_stage_frame_layout_call_values(SZrState *state,
                                                                      SZrFunction *function,
                                                                      TZrStackValuePointer frameBase,
@@ -942,37 +970,7 @@ static ZR_FORCE_INLINE void execution_stage_frame_layout_call_values(SZrState *s
         }
     }
 
-    for (TZrSize offset = 0u; offset < valueCount; offset++) {
-        TZrUInt32 logicalSlot = functionSlot + (TZrUInt32)offset;
-        SZrTypeValue *physicalSource = ZrCore_Stack_GetValueNoProfile(frameBase + logicalSlot);
-        SZrTypeValue *layoutSource = execution_inline_frame_get_value_slot(state, function, frameBase, logicalSlot);
-
-        ZrCore_Value_ResetAsNullNoProfile(&snapshot[offset]);
-        if (execution_frame_slot_is_borrowed_receiver_argument(
-                    function, logicalSlot)) {
-            continue;
-        }
-        if (offset == 0u && execution_call_window_value_is_callable(layoutSource)) {
-            snapshot[offset] = *layoutSource;
-        } else if (offset == 0u && execution_call_window_value_is_callable(physicalSource)) {
-            snapshot[offset] = *physicalSource;
-        } else if (layoutSource != ZR_NULL && !ZR_VALUE_IS_TYPE_NULL(layoutSource->type)) {
-            snapshot[offset] = *layoutSource;
-        } else if (physicalSource != ZR_NULL && !ZR_VALUE_IS_TYPE_NULL(physicalSource->type)) {
-            snapshot[offset] = *physicalSource;
-        } else if (!execution_inline_frame_try_materialize_stack_slot_value(state,
-                                                                            function,
-                                                                            frameBase,
-                                                                            logicalSlot,
-                                                                            &snapshot[offset])) {
-            if (layoutSource != ZR_NULL) {
-                snapshot[offset] = *layoutSource;
-            } else if (physicalSource != ZR_NULL) {
-                snapshot[offset] = *physicalSource;
-            }
-        }
-        execution_sanitize_non_owning_value_no_profile(&snapshot[offset]);
-    }
+    execution_snapshot_frame_call_values(state, function, frameBase, functionSlot, valueCount, snapshot);
 
     for (TZrSize offset = 0u; offset < valueCount; offset++) {
         TZrUInt32 logicalSlot = functionSlot + (TZrUInt32)offset;
@@ -1058,37 +1056,7 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_
         }
     }
 
-    for (TZrSize offset = 0u; offset < valueCount; offset++) {
-        TZrUInt32 logicalSlot = functionSlot + (TZrUInt32)offset;
-        SZrTypeValue *physicalSource = ZrCore_Stack_GetValueNoProfile(frameBase + logicalSlot);
-        SZrTypeValue *layoutSource = execution_inline_frame_get_value_slot(state, function, frameBase, logicalSlot);
-
-        ZrCore_Value_ResetAsNullNoProfile(&snapshot[offset]);
-        if (execution_frame_slot_is_borrowed_receiver_argument(
-                    function, logicalSlot)) {
-            continue;
-        }
-        if (offset == 0u && execution_call_window_value_is_callable(layoutSource)) {
-            snapshot[offset] = *layoutSource;
-        } else if (offset == 0u && execution_call_window_value_is_callable(physicalSource)) {
-            snapshot[offset] = *physicalSource;
-        } else if (layoutSource != ZR_NULL && !ZR_VALUE_IS_TYPE_NULL(layoutSource->type)) {
-            snapshot[offset] = *layoutSource;
-        } else if (physicalSource != ZR_NULL && !ZR_VALUE_IS_TYPE_NULL(physicalSource->type)) {
-            snapshot[offset] = *physicalSource;
-        } else if (!execution_inline_frame_try_materialize_stack_slot_value(state,
-                                                                            function,
-                                                                            frameBase,
-                                                                            logicalSlot,
-                                                                            &snapshot[offset])) {
-            if (layoutSource != ZR_NULL) {
-                snapshot[offset] = *layoutSource;
-            } else if (physicalSource != ZR_NULL) {
-                snapshot[offset] = *physicalSource;
-            }
-        }
-        execution_sanitize_non_owning_value_no_profile(&snapshot[offset]);
-    }
+    execution_snapshot_frame_call_values(state, function, frameBase, functionSlot, valueCount, snapshot);
 
     ZrCore_Function_StackAnchorInit(state, frameBase, &frameBaseAnchor);
     callWindowBase = ZrCore_Function_GetCallInfoFrameStorageTop(state, callInfo);

@@ -1,0 +1,5 @@
+pub fn g() { return "9"; }
+pub fn f(a,b) {
+    println(a);   // expected null
+    return 0;
+}

@@ -45,4 +45,37 @@ if(CASE STREQUAL "misdispatch")
         check_project(between_${target} "${functions}${loop}${caller}" "${driver}" "f${target}")
         check_project(first_${target} "${loop}${functions}${caller}" "${driver}" "f${target}")
     endforeach()
+elseif(CASE STREQUAL "nullarg")
+    if(TYPING STREQUAL "strict")
+        string(REPLACE "f(a,b)" "f(a: object, b: object)" lib "${lib}")
+    endif()
+    check_project(original "${lib}" "${main}" "9\nnull")
+    string(REPLACE "println(v.g());" "var n = null;\nprintln(v.g());" variable "${main}")
+    string(REPLACE "v.f(null," "v.f(n," variable "${variable}")
+    check_project(variable "${lib}" "${variable}" "9\nnull")
+    foreach(value 1 true 1.5 null)
+        string(REPLACE "\"\"" "${value}" driver "${main}")
+        check_project(then_${value} "${lib}" "${driver}" "9\nnull")
+    endforeach()
+    set(triple [=[
+pub fn g() { return "9"; }
+pub fn f(a: object, b: object, c: object) {
+    println(a);
+    println(b);
+    println(c);
+    return 0;
+}
+]=])
+    set(prefix "let v = import(\"lib\"); println(v.g());\n")
+    check_project(first "${triple}" "${prefix}v.f(null, \"x\", 3); return \"done\";" "9\nnull\nx\n3")
+    # One nested call leaves results in the later argument slots too.
+    set(prefix [=[
+let v = import("lib");
+fn identity(x: string): string { return x; }
+println(identity(v.g()));
+]=])
+    string(REPLACE "println(a)" "println(b)" pair "${lib}")
+    check_project(second "${pair}" "${prefix}v.f(\"x\", null); return \"done\";" "9\nnull")
+    check_project(middle "${triple}" "${prefix}v.f(1, null, \"x\"); return \"done\";" "9\n1\nnull\nx")
+    check_project(last "${triple}" "${prefix}v.f(1, \"x\", null); return \"done\";" "9\n1\nx\nnull")
 endif()

@@ -279,8 +279,8 @@ EZrExecutionTransferStatus ZrCore_Function_StageValueFrameParametersWithWorkspac
                 goto selected_done;
             }
             direct = (TZrBool)(direct && sourceDirect);
-            value = (const SZrTypeValue *)sourcePlace.address;
-            if (ZR_VALUE_IS_TYPE_NULL(value->type) && !ZR_VALUE_IS_TYPE_NULL(dense->type)) value = dense;
+            value = function_value_argument_source(
+                    state, sourceBase, (const SZrTypeValue *)sourcePlace.address, dense);
         }
         row = stages + rows;
         row->destination = (SZrTypeValue *)destinationPlace.address;

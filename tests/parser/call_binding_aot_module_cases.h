@@ -176,6 +176,23 @@ static void test_aot_llvm_imported_capture_with_later_loop(void) {
     check_imported_capture_with_later_loop("aot_llvm_binding_capture_with_later_loop", ZR_AOT_BACKEND_KIND_LLVM);
 }
 
+static void check_imported_null_argument(const char *suite, EZrAotBackendKind backend) {
+    assert_aot_module_binding_backend(suite,
+            "pub fn g(): string { return \"9\"; } "
+            "pub fn f(a: object, b: string): int { if (a == null) { return 42; } return 0; }",
+            "let v = import(\"provider\"); fn consume(x: string): string { return x; } "
+            "consume(v.g()); return v.f(null, \"\");",
+            backend, 42, 2u);
+}
+
+static void test_aot_c_imported_null_argument(void) {
+    check_imported_null_argument("aot_c_binding_null_argument", ZR_AOT_BACKEND_KIND_C);
+}
+
+static void test_aot_llvm_imported_null_argument(void) {
+    check_imported_null_argument("aot_llvm_binding_null_argument", ZR_AOT_BACKEND_KIND_LLVM);
+}
+
 /* 普通导出函数经 C AOT 模块导入后应绑定到 provider thunk。 */
 static void test_aot_imported_module_function_uses_provider_thunk(void) {
     assert_aot_module_binding("aot_binding_module_function", "pub fn answer(): int { return 42; }",

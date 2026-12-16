@@ -5,6 +5,24 @@
 #include "zr_vm_core/execution_call_transfer.h"
 #include <stdint.h>
 
+/* Bytecode writes the active layout slot. Its dense mirror can still hold
+ * an earlier call result. Standalone copies and dense host frames retain
+ * the fallback for arguments supplied only through the dense stack. */
+static ZR_FORCE_INLINE const SZrTypeValue *function_value_argument_source(
+        const SZrState *state, TZrStackValuePointer sourceBase,
+        const SZrTypeValue *packed, const SZrTypeValue *dense) {
+    if (!ZR_VALUE_IS_TYPE_NULL(packed->type) || dense == ZR_NULL) {
+        return packed;
+    }
+    const SZrCallInfo *call = state->callInfoList;
+    if (call != ZR_NULL && call->hasArgumentSourceFrame &&
+        call->argumentSourceFrameBase.valuePointer == sourceBase &&
+        ZrCore_CallInfo_HasActiveFrameLayout(call->previous)) {
+        return packed;
+    }
+    return ZR_VALUE_IS_TYPE_NULL(dense->type) ? packed : dense;
+}
+
 static TZrUInt32 function_frame_parameter_index_for_stack_slot(const SZrFunction *function,
                                                               TZrUInt32 stackSlot) {
     TZrUInt32 parameterIndex = 0u;
