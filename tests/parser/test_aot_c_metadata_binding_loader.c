@@ -959,6 +959,8 @@ int main(void) {
     RUN_TEST(test_aot_llvm_meta_call_consumes_binding);
     RUN_TEST(test_aot_c_imported_capture_with_later_loop);
     RUN_TEST(test_aot_llvm_imported_capture_with_later_loop);
+    RUN_TEST(test_aot_c_imported_nested_function);
+    RUN_TEST(test_aot_llvm_imported_nested_function);
     RUN_TEST(test_aot_c_imported_null_argument);
     RUN_TEST(test_aot_llvm_imported_null_argument);
     RUN_TEST(test_aot_imported_module_function_uses_provider_thunk);
