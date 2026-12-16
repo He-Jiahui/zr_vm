@@ -4810,14 +4810,7 @@ static TZrBool compiler_quickening_super_array_items_cache_access_receiver(const
     return ZR_TRUE;
 }
 
-static TZrBool compiler_quickening_super_array_items_cache_instruction_may_escape(const TZrInstruction *instruction) {
-    EZrInstructionCode opcode;
-
-    if (instruction == ZR_NULL) {
-        return ZR_TRUE;
-    }
-
-    opcode = (EZrInstructionCode)instruction->instruction.operationCode;
+static TZrBool compiler_quickening_is_call_opcode(EZrInstructionCode opcode) {
     switch (opcode) {
         case ZR_INSTRUCTION_ENUM(FUNCTION_CALL):
         case ZR_INSTRUCTION_ENUM(FUNCTION_CALL_SPREAD):
@@ -4848,6 +4841,51 @@ static TZrBool compiler_quickening_super_array_items_cache_instruction_may_escap
         case ZR_INSTRUCTION_ENUM(SUPER_DYN_TAIL_CALL_CACHED):
         case ZR_INSTRUCTION_ENUM(SUPER_META_CALL_CACHED):
         case ZR_INSTRUCTION_ENUM(SUPER_META_TAIL_CALL_CACHED):
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
+/* A ref argument or an open capture lets the callee change the original local. */
+static TZrBool compiler_quickening_instruction_may_change_source(const SZrFunction *function,
+                                                                  const TZrInstruction *instruction,
+                                                                  TZrUInt32 slot) {
+    EZrInstructionCode opcode = (EZrInstructionCode)instruction->instruction.operationCode;
+
+    if (compiler_quickening_instruction_writes_slot(instruction, slot) ||
+        (opcode == ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL) &&
+         (TZrUInt32)instruction->instruction.operand.operand2[0] == slot) ||
+        (opcode == ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_MEMBER) &&
+         instruction->instruction.operand.operand1[0] == slot)) {
+        return ZR_TRUE;
+    }
+    if (compiler_quickening_is_call_opcode(opcode)) {
+        for (TZrUInt32 i = 0; i < function->childFunctionLength; ++i) {
+            const SZrFunction *child = &function->childFunctionList[i];
+            for (TZrUInt32 j = 0; j < child->closureValueLength; ++j) {
+                const SZrFunctionClosureVariable *capture = &child->closureValueList[j];
+                if (capture->inStack && capture->index == slot) {
+                    return ZR_TRUE;
+                }
+            }
+        }
+    }
+    return ZR_FALSE;
+}
+
+static TZrBool compiler_quickening_super_array_items_cache_instruction_may_escape(const TZrInstruction *instruction) {
+    EZrInstructionCode opcode;
+
+    if (instruction == ZR_NULL) {
+        return ZR_TRUE;
+    }
+
+    opcode = (EZrInstructionCode)instruction->instruction.operationCode;
+    if (compiler_quickening_is_call_opcode(opcode)) {
+        return ZR_TRUE;
+    }
+    switch (opcode) {
         case ZR_INSTRUCTION_ENUM(SET_MEMBER):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
         case ZR_INSTRUCTION_ENUM(META_SET):
@@ -5743,7 +5781,8 @@ static TZrBool compiler_quickening_try_fold_dead_super_array_add_setup(SZrFuncti
     }
     for (scan = receiverLoadIndex + 1u; scan < instructionIndex; scan++) {
         if (compiler_quickening_instruction_may_read_slot(&function->instructionsList[scan], receiverSourceSlot) ||
-            compiler_quickening_instruction_writes_slot(&function->instructionsList[scan], receiverSourceSlot)) {
+            compiler_quickening_instruction_may_change_source(
+                    function, &function->instructionsList[scan], receiverSourceSlot)) {
             return ZR_FALSE;
         }
     }
@@ -6138,18 +6177,35 @@ static TZrBool compiler_quickening_instruction_may_read_slot(const TZrInstructio
                 (TZrUInt32)instruction->instruction.operand.operand2[0] == slot) {
                 return ZR_TRUE;
             }
-            return ZR_FALSE;
+            /* An unknown or indirect write cannot prove the old value dead. */
+            return compiler_quickening_instruction_writes_slot(instruction, slot);
     }
 }
 
 static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction *instruction, TZrUInt32 slot) {
     EZrInstructionCode opcode;
 
-    if (instruction == ZR_NULL) {
+    if (instruction == ZR_NULL || slot == ZR_INSTRUCTION_USE_RET_FLAG) {
         return ZR_FALSE;
     }
 
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
+    if (compiler_quickening_is_call_opcode(opcode)) {
+        TZrUInt32 result = instruction->instruction.operandExtra;
+        if (opcode == ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8)) {
+            return slot == result || slot == result + 1u || slot == result + 2u;
+        }
+        /* Generic calls release shared and weak arguments in the caller's frame. */
+        if (opcode == ZR_INSTRUCTION_ENUM(FUNCTION_CALL) || opcode == ZR_INSTRUCTION_ENUM(DYN_CALL) ||
+            opcode == ZR_INSTRUCTION_ENUM(FUNCTION_CALL_SPREAD)) {
+            TZrUInt32 base = instruction->instruction.operand.operand1[0];
+            TZrUInt32 count = instruction->instruction.operand.operand1[1] +
+                              (opcode == ZR_INSTRUCTION_ENUM(FUNCTION_CALL_SPREAD) ? 1u : 0u);
+            return slot == result || (slot > base && slot <= base + count);
+        }
+        return slot == result;
+    }
+
     switch (opcode) {
         case ZR_INSTRUCTION_ENUM(GET_STACK):
         case ZR_INSTRUCTION_ENUM(SET_STACK):
@@ -6187,12 +6243,84 @@ static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction 
             return instruction->instruction.operandExtra == slot ||
                    instruction->instruction.operand.operand0[1] == slot ||
                    instruction->instruction.operand.operand0[2] == slot;
+        case ZR_INSTRUCTION_ENUM(OWN_UNIQUE):
+        case ZR_INSTRUCTION_ENUM(OWN_LOAN):
+        case ZR_INSTRUCTION_ENUM(OWN_VIEW_MUT):
+        case ZR_INSTRUCTION_ENUM(OWN_RETURN_LOAN):
+        case ZR_INSTRUCTION_ENUM(OWN_SHARE):
+        case ZR_INSTRUCTION_ENUM(OWN_DETACH):
+        case ZR_INSTRUCTION_ENUM(OWN_INTO_GC_BOX):
+        case ZR_INSTRUCTION_ENUM(OWN_RETURN_TO_GC):
+        case ZR_INSTRUCTION_ENUM(OWN_DROP):
+            /* Moving or releasing ownership can clear the source as well. */
+            return instruction->instruction.operandExtra == slot ||
+                   instruction->instruction.operand.operand1[0] == slot;
+        case ZR_INSTRUCTION_ENUM(OWN_BORROW):
+        case ZR_INSTRUCTION_ENUM(OWN_VIEW_SHARED):
+        case ZR_INSTRUCTION_ENUM(OWN_DEGRADE):
+        case ZR_INSTRUCTION_ENUM(OWN_WAKE):
+        case ZR_INSTRUCTION_ENUM(BIND_INLINE_ARRAY_ELEMENT_PLACE):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT):
+        case ZR_INSTRUCTION_ENUM(POW):
+        case ZR_INSTRUCTION_ENUM(POW_SIGNED):
+        case ZR_INSTRUCTION_ENUM(POW_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(POW_FLOAT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT_INT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT_INT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_BOOL):
+        case ZR_INSTRUCTION_ENUM(BITWISE_NOT):
+        case ZR_INSTRUCTION_ENUM(META_GET):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_GET_CACHED):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_GET_STATIC_CACHED):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_MEMBER):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_INDEX):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_LOAD):
+        case ZR_INSTRUCTION_ENUM(DYN_ITER_INIT):
+        case ZR_INSTRUCTION_ENUM(DYN_ITER_MOVE_NEXT):
+        case ZR_INSTRUCTION_ENUM(SUPER_ITER_MOVE_NEXT_JUMP_IF_FALSE):
+        case ZR_INSTRUCTION_ENUM(SUPER_DYN_ITER_MOVE_NEXT_JUMP_IF_FALSE):
+        case ZR_INSTRUCTION_ENUM(ASYNC_START):
+        case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+        case ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED):
+        case ZR_INSTRUCTION_ENUM(MARK_CLOSE_PROXY):
+        case ZR_INSTRUCTION_ENUM(CATCH):
         case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
         case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
         case ZR_INSTRUCTION_ENUM(CREATE_INLINE_ARRAY):
         case ZR_INSTRUCTION_ENUM(GET_MEMBER):
         case ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT):
             return instruction->instruction.operandExtra == slot;
+        case ZR_INSTRUCTION_ENUM(NOP):
+        case ZR_INSTRUCTION_ENUM(SET_CONSTANT):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT_ITEMS):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT4):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT4_CONST):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_FILL_INT4_CONST):
+        case ZR_INSTRUCTION_ENUM(META_SET):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_CACHED):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_STATIC_CACHED):
+        case ZR_INSTRUCTION_ENUM(JUMP):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_GREATER_SIGNED):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_LESS_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_NOT_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_GREATER_EQUAL_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_GREATER_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_NOT_EQUAL_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_NULL):
+        case ZR_INSTRUCTION_ENUM(REQUIRE_NON_NULL):
+        case ZR_INSTRUCTION_ENUM(TRY):
+        case ZR_INSTRUCTION_ENUM(END_TRY):
+        case ZR_INSTRUCTION_ENUM(THROW):
+        case ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN):
+        case ZR_INSTRUCTION_ENUM(SET_PENDING_BREAK):
+        case ZR_INSTRUCTION_ENUM(SET_PENDING_CONTINUE):
+        case ZR_INSTRUCTION_ENUM(FUNCTION_RETURN):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT_NULL):
@@ -6313,8 +6441,12 @@ static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction 
         case ZR_INSTRUCTION_ENUM(ITER_CURRENT):
         case ZR_INSTRUCTION_ENUM(TYPEOF):
             return instruction->instruction.operandExtra == slot;
+        /* The target is held in a reference, cleanup record or pending return. */
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
+        case ZR_INSTRUCTION_ENUM(CLOSE_SCOPE):
+        case ZR_INSTRUCTION_ENUM(END_FINALLY):
         default:
-            return ZR_FALSE;
+            return ZR_TRUE;
     }
 }
 
@@ -7385,7 +7517,7 @@ static TZrBool compiler_quickening_try_forward_get_stack_copy_reads(SZrFunction 
     for (scan = instructionIndex + 1; scan <= blockEndIndex; scan++) {
         TZrInstruction *instruction = &function->instructionsList[scan];
         TZrBool readsTemp = compiler_quickening_instruction_may_read_slot(instruction, tempSlot);
-        TZrBool writesSource = compiler_quickening_instruction_writes_slot(instruction, sourceSlot);
+        TZrBool writesSource = compiler_quickening_instruction_may_change_source(function, instruction, sourceSlot);
         TZrBool writesTemp = compiler_quickening_instruction_writes_slot(instruction, tempSlot);
         TZrBool replacedThis = ZR_FALSE;
 
@@ -8628,7 +8760,7 @@ static TZrBool compiler_quickening_try_fuse_dead_stack_add_signed(
     }
 
     for (scan = (TZrUInt32)(loadInstruction - function->instructionsList) + 1u; scan < instructionIndex; scan++) {
-        if (compiler_quickening_instruction_writes_slot(&function->instructionsList[scan], sourceSlot)) {
+        if (compiler_quickening_instruction_may_change_source(function, &function->instructionsList[scan], sourceSlot)) {
             return ZR_FALSE;
         }
     }
