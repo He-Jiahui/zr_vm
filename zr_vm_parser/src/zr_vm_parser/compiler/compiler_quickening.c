@@ -6187,6 +6187,9 @@ static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction 
             return instruction->instruction.operandExtra == slot ||
                    instruction->instruction.operand.operand0[1] == slot ||
                    instruction->instruction.operand.operand0[2] == slot;
+        case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
+        case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
+        case ZR_INSTRUCTION_ENUM(CREATE_INLINE_ARRAY):
         case ZR_INSTRUCTION_ENUM(GET_MEMBER):
         case ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT):
             return instruction->instruction.operandExtra == slot;

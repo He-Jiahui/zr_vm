@@ -1,0 +1,8 @@
+pub fn name(r: object) { return r.name; }
+pub fn count(r: object) { return r.items.length; }
+pub fn enabled(r: object, key: string) { return r.flags[key]; }
+
+// Both literals reuse the temporary that held the preceding copy of label.
+pub fn make(label: string) {
+    return {name: label, items: [], alias: label, flags: {}};
+}
