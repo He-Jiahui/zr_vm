@@ -101,6 +101,26 @@ int main(void) {
     REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
     REQUIRE(((SZrTypeValue *)destinationPlace.address)->type == ZR_VALUE_TYPE_NULL);
     REQUIRE(callBase[1].value.type == ZR_VALUE_TYPE_NULL);
+    /* Both generated entry paths can supply the argument only in the dense slot. */
+    const EZrCallStatus generatedCallers[] = {
+        ZR_CALL_STATUS_NATIVE_CALL | ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT,
+        ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT,
+    };
+    for (unsigned i = 0; i < sizeof(generatedCallers) / sizeof(generatedCallers[0]); ++i) {
+        state->callInfoList = previous;
+        state->stackTop.valuePointer = callBase + 2;
+        previous->callStatus = generatedCallers[i];
+        ZrCore_Value_ResetAsNull(&callBase[1].value);
+        ZrCore_Value_ResetAsNull(destinationPlace.address);
+        call = ZrCore_Function_PreCallKnownVmValueWithArgumentSource(state, callBase,
+                &callBase[0].value, 1, ZR_NULL, callerFrameBase, 3);
+        REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
+        REQUIRE(((SZrTypeValue *)destinationPlace.address)->type == ZR_VALUE_TYPE_INT64);
+        REQUIRE(((SZrTypeValue *)destinationPlace.address)->value.nativeObject.nativeInt64 == 137);
+        REQUIRE(callBase[1].value.type == ZR_VALUE_TYPE_INT64);
+        REQUIRE(callBase[1].value.value.nativeObject.nativeInt64 == 137);
+    }
+    previous->callStatus = ZR_CALL_STATUS_NONE;
     /* An ordinary receiver is already rooted by the source frame. Reusing
      * the exact entry must preserve both mirrors without generic staging. */
     SZrObject *receiver = ZrCore_Object_New(state, ZR_NULL);

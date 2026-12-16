@@ -5,9 +5,8 @@
 #include "zr_vm_core/execution_call_transfer.h"
 #include <stdint.h>
 
-/* Bytecode writes the active layout slot. Its dense mirror can still hold
- * an earlier call result. Standalone copies and dense host frames retain
- * the fallback for arguments supplied only through the dense stack. */
+/* Only bytecode makes a packed null authoritative. Generated calls can
+ * use VM frames while writing the argument only to the dense slot. */
 static ZR_FORCE_INLINE const SZrTypeValue *function_value_argument_source(
         const SZrState *state, TZrStackValuePointer sourceBase,
         const SZrTypeValue *packed, const SZrTypeValue *dense) {
@@ -17,7 +16,8 @@ static ZR_FORCE_INLINE const SZrTypeValue *function_value_argument_source(
     const SZrCallInfo *call = state->callInfoList;
     if (call != ZR_NULL && call->hasArgumentSourceFrame &&
         call->argumentSourceFrameBase.valuePointer == sourceBase &&
-        ZrCore_CallInfo_HasActiveFrameLayout(call->previous)) {
+        call->previous != ZR_NULL && ZR_CALL_INFO_IS_VM(call->previous) &&
+        !(call->previous->callStatus & ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT)) {
         return packed;
     }
     return ZR_VALUE_IS_TYPE_NULL(dense->type) ? packed : dense;

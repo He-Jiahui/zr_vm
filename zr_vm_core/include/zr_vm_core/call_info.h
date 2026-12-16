@@ -36,7 +36,7 @@ enum EZrCallStatus {
     ZR_CALL_STATUS_CALL_INFO_TRANSFER = 1 << 8,
     /** @brief 旧关闭调用状态位；当前返回快路径排除，未见生产置位。 */
     ZR_CALL_STATUS_CLOSE_CALL = 1 << 9,
-    /** @brief A generated native entry has initialized its physical frame layout. */
+    /** @brief Generated code is using an initialized layout on a native or direct-call VM frame. */
     ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT = 1 << 10,
 };
 
