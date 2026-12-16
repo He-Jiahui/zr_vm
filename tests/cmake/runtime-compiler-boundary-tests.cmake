@@ -72,6 +72,21 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
+    foreach(case misdispatch nullarg)
+        foreach(typing gradual strict)
+            foreach(mode interp binary)
+                set(test_name imported_calls_${case}_${typing}_${mode})
+                add_test(NAME ${test_name} COMMAND ${CMAKE_COMMAND}
+                    "-DCLI_EXE=$<TARGET_FILE:zr_vm_cli_executable>"
+                    "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/projects/imported_calls/${case}"
+                    "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test_name}"
+                    "-DCASE=${case}" "-DTYPING=${typing}" "-DEXECUTION_MODE=${mode}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_imported_calls.cmake")
+                set_tests_properties(${test_name} PROPERTIES TIMEOUT 120)
+            endforeach()
+        endforeach()
+    endforeach()
+
     foreach(case cast_call literal member_call number_compare nested resize)
         foreach(mode interp binary)
             add_test(NAME gradual_${case}_${mode} COMMAND ${CMAKE_COMMAND}

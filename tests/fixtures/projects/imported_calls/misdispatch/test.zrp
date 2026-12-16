@@ -1,0 +1,1 @@
+{"name": "repro", "source": ".", "binary": "bin", "entry": "main", "typing": "gradual"}

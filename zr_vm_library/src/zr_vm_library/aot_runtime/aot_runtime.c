@@ -3869,8 +3869,8 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
             ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(slotBase + slot));
         }
         ZrCore_Function_InitializeFrameLayoutStorage(state, functionBase, metadataFunction, 0u);
-        callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
     }
+    callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
 
     if (callInfo->functionTop.valuePointer < frameTop) {
         callInfo->functionTop.valuePointer = frameTop;

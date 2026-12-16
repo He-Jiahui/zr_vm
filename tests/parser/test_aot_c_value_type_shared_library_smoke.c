@@ -5,12 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(ZR_PLATFORM_UNIX)
+#include "harness/aot_c_link_support.h"
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 #include <dlfcn.h>
 #endif
 
 #include "harness/path_support.h"
-#include "harness/aot_c_link_support.h"
 #include "harness/runtime_support.h"
 #include "container_test_common.h"
 #include "zr_vm_common/zr_aot_abi.h"
@@ -44,7 +44,7 @@ void setUp(void) {}
 
 void tearDown(void) {}
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 static int run_command_expect_success(const char *command) {
     int result;
 
@@ -188,8 +188,11 @@ static void install_aot_member_receiver(SZrState *state) {
             ZrCore_String_Create(state, "__aotMemberReceiver", 19u), &value));
 }
 
-static void run_aot_c_value_type_smoke(const char *source, TZrBool classFieldRead, TZrBool propertyReference) {
-#if !defined(ZR_PLATFORM_UNIX)
+/* 每个用例独立加载，避免断言失败后复用尚未卸载的动态库。 */
+static void run_aot_c_value_type_smoke(const char *group, const char *source,
+                                      TZrBool classFieldRead, TZrBool propertyReference) {
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
+    ZR_UNUSED_PARAMETER(group);
     ZR_UNUSED_PARAMETER(source);
     ZR_UNUSED_PARAMETER(classFieldRead);
     ZR_UNUSED_PARAMETER(propertyReference);
@@ -224,34 +227,34 @@ static void run_aot_c_value_type_smoke(const char *source, TZrBool classFieldRea
     function = compile_source(state, source, "main.zr");
     TEST_ASSERT_NOT_NULL(function);
 
-    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group,
                                                        "string_field_project",
                                                        "runtime_value_type_string_field_smoke",
                                                        ".zrp",
                                                        projectPath,
                                                        sizeof(projectPath)));
-    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group,
                                                        "string_field_project/src",
                                                        "main",
                                                        ".zr",
                                                        sourcePath,
                                                        sizeof(sourcePath)));
-    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group,
                                                        "string_field_project/bin",
                                                        "main",
                                                        ".zro",
                                                        zroPath,
                                                        sizeof(zroPath)));
-    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group,
                                                        "string_field_project/bin/aot_c/src",
                                                        "main",
                                                        ".c",
                                                        generatedCPath,
                                                        sizeof(generatedCPath)));
-    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group,
                                                        "string_field_project/bin/aot_c/lib",
                                                        "zrvm_aot_main",
-                                                       ".so",
+                                                       ZR_TESTS_AOT_LIBRARY_EXTENSION,
                                                        sharedLibraryPath,
                                                        sizeof(sharedLibraryPath)));
 
@@ -306,14 +309,12 @@ static void run_aot_c_value_type_smoke(const char *source, TZrBool classFieldRea
 
     snprintf(command,
              sizeof(command),
-             "\"%s\" -std=c11 -g -O0 -fPIC -shared -DZR_PLATFORM_UNIX -DZR_DEBUG "
+             "\"%s\" -std=c11 -g -O0 -fPIC -shared " ZR_TESTS_AOT_PLATFORM_FLAG " -DZR_DEBUG "
              "-I\"%s/zr_vm_common/include\" "
              "-I\"%s/zr_vm_core/include\" "
              "-I\"%s/zr_vm_library/include\" "
              "\"%s\" "
-             "-L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-             ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-             "-lzr_xx_hash -lzr_utf8proc -lm "
+             "-L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS
              "-o \"%s\"",
              ZR_VM_TESTS_C_COMPILER,
              ZR_VM_TESTS_REPO_ROOT,
@@ -382,7 +383,7 @@ static void test_aot_c_generated_shared_library_executes_string_field_value_type
             "    return returned.text;\n"
             "}\n"
             "return \"bad\";";
-    run_aot_c_value_type_smoke(source, ZR_FALSE, ZR_FALSE);
+    run_aot_c_value_type_smoke("aot_c_value_type_shared_library", source, ZR_FALSE, ZR_FALSE);
 }
 
 static void test_aot_c_generated_shared_library_copies_class_struct_member_into_inline_destination(void) {
@@ -390,7 +391,7 @@ static void test_aot_c_generated_shared_library_copies_class_struct_member_into_
             "struct Point { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
             "class Box { pub var point: Point; }\n"
             "var box = new Box(); zr.__aotMemberReceiver(box); var copy = box.point; return copy.x;";
-    run_aot_c_value_type_smoke(source, ZR_TRUE, ZR_FALSE);
+    run_aot_c_value_type_smoke("aot_c_class_struct_member", source, ZR_TRUE, ZR_FALSE);
 }
 
 static void test_aot_c_generated_ref_struct_load_store_preserves_inline_payload(void) {
@@ -398,7 +399,7 @@ static void test_aot_c_generated_ref_struct_load_store_preserves_inline_payload(
             "struct Box { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
             "fn replace(b: ref Box): void { b = init Box(41); b.x += 1; }\n"
             "var box = init Box(1); replace(ref box); return box.x;";
-    run_aot_c_value_type_smoke(source, ZR_FALSE, ZR_TRUE);
+    run_aot_c_value_type_smoke("aot_c_ref_struct", source, ZR_FALSE, ZR_TRUE);
 }
 
 static void test_aot_c_generated_union_type_layout_token_uses_local_type_def(void) {
@@ -482,7 +483,7 @@ static void test_aot_c_generated_type_layout_gc_descriptors_are_ref_exact_and_sk
     SZrAotWriterOptions options;
     TZrChar refGeneratedCPath[ZR_TESTS_PATH_MAX];
     TZrChar podGeneratedCPath[ZR_TESTS_PATH_MAX];
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TZrChar refSharedLibraryPath[ZR_TESTS_PATH_MAX];
 #endif
     char *refGeneratedCText;
@@ -506,11 +507,11 @@ static void test_aot_c_generated_type_layout_gc_descriptors_are_ref_exact_and_sk
                                                        ".c",
                                                        podGeneratedCPath,
                                                        sizeof(podGeneratedCPath)));
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("aot_c_value_type_shared_library",
                                                        "gc_descriptor/lib",
                                                        "libref_struct",
-                                                       ".so",
+                                                       ZR_TESTS_AOT_LIBRARY_EXTENSION,
                                                        refSharedLibraryPath,
                                                        sizeof(refSharedLibraryPath)));
 #endif
@@ -563,7 +564,7 @@ static void test_aot_c_generated_type_layout_gc_descriptors_are_ref_exact_and_sk
     TEST_ASSERT_NULL(strstr(refGeneratedCText, "zr_aot_gc_descriptor_offsets_failed"));
     free(refGeneratedCText);
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     {
         char command[4096];
         void *library;
@@ -579,14 +580,12 @@ static void test_aot_c_generated_type_layout_gc_descriptors_are_ref_exact_and_sk
 
         snprintf(command,
                  sizeof(command),
-                 "\"%s\" -std=c11 -fPIC -shared -DZR_PLATFORM_UNIX -DZR_DEBUG "
+                 "\"%s\" -std=c11 -fPIC -shared " ZR_TESTS_AOT_PLATFORM_FLAG " -DZR_DEBUG "
                  "-I\"%s/zr_vm_common/include\" "
                  "-I\"%s/zr_vm_core/include\" "
                  "-I\"%s/zr_vm_library/include\" "
                  "\"%s\" "
-                 "-L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-                 ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-                 "-lzr_xx_hash -lzr_utf8proc -lm "
+                 "-L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS
                  "-o \"%s\"",
                  ZR_VM_TESTS_C_COMPILER,
                  ZR_VM_TESTS_REPO_ROOT,
@@ -777,7 +776,7 @@ static void test_aot_c_generated_union_type_layout_emits_ownership_offsets_for_o
 
 /* 对同一 span 场景比较 VM 与 artifact 的可观察结果，补足静态生成文本断言无法证明的执行语义。 */
 static void test_aot_c_span_artifact_executes_equivalently_to_vm(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT C Span shared-library smoke currently validates the Unix toolchain path");
 #else
     const char *source =
@@ -853,7 +852,7 @@ static void test_aot_c_span_artifact_executes_equivalently_to_vm(void) {
             "aot_c_value_type_shared_library",
             "span_project/bin/aot_c/lib",
             "zrvm_aot_main",
-            ".so",
+            ZR_TESTS_AOT_LIBRARY_EXTENSION,
             sharedLibraryPath,
             sizeof(sharedLibraryPath)));
 
@@ -887,14 +886,12 @@ static void test_aot_c_span_artifact_executes_equivalently_to_vm(void) {
 
     snprintf(command,
              sizeof(command),
-             "\"%s\" -std=c11 -g -O0 -fPIC -shared -DZR_PLATFORM_UNIX -DZR_DEBUG "
+             "\"%s\" -std=c11 -g -O0 -fPIC -shared " ZR_TESTS_AOT_PLATFORM_FLAG " -DZR_DEBUG "
              "-I\"%s/zr_vm_common/include\" "
              "-I\"%s/zr_vm_core/include\" "
              "-I\"%s/zr_vm_library/include\" "
              "\"%s\" "
-             "-L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-             ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-             "-lzr_xx_hash -lzr_utf8proc -lm "
+             "-L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS
              "-o \"%s\"",
              ZR_VM_TESTS_C_COMPILER,
              ZR_VM_TESTS_REPO_ROOT,

@@ -5,6 +5,24 @@
 #include "zr_vm_core/execution_call_transfer.h"
 #include <stdint.h>
 
+/* Only bytecode makes a packed null authoritative. Generated calls can
+ * use VM frames while writing the argument only to the dense slot. */
+static ZR_FORCE_INLINE const SZrTypeValue *function_value_argument_source(
+        const SZrState *state, TZrStackValuePointer sourceBase,
+        const SZrTypeValue *packed, const SZrTypeValue *dense) {
+    if (!ZR_VALUE_IS_TYPE_NULL(packed->type) || dense == ZR_NULL) {
+        return packed;
+    }
+    const SZrCallInfo *call = state->callInfoList;
+    if (call != ZR_NULL && call->hasArgumentSourceFrame &&
+        call->argumentSourceFrameBase.valuePointer == sourceBase &&
+        call->previous != ZR_NULL && ZR_CALL_INFO_IS_VM(call->previous) &&
+        !(call->previous->callStatus & ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT)) {
+        return packed;
+    }
+    return ZR_VALUE_IS_TYPE_NULL(dense->type) ? packed : dense;
+}
+
 static TZrUInt32 function_frame_parameter_index_for_stack_slot(const SZrFunction *function,
                                                               TZrUInt32 stackSlot) {
     TZrUInt32 parameterIndex = 0u;

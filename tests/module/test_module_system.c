@@ -1603,6 +1603,33 @@ static void test_visibility_modifiers_parsing(void) {
 
 // ==================== 3. 模块导出收集（pub 和 pro 分开存储）====================
 
+/* A child may compact its locals without moving the module's exported slots. */
+static void test_child_local_remap_preserves_module_exports(void) {
+    const char *source =
+            "pub fn f0() { return 0; } pub fn f1() { return 1; } "
+            "pub fn f2() { return 2; } pub fn f3() { return f2(); } "
+            "fn loop() { for (var i = 0; i < 3; i += 1) { var x = i; } return 0; }";
+    SZrState *state = create_test_state();
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *entry = ZrParser_Source_Compile(state, source, strlen(source), ZR_STRING_LITERAL(state, "lib.zr"));
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(4u, entry->exportedVariableLength);
+    for (TZrUInt32 i = 0; i < entry->exportedVariableLength; ++i) {
+        const SZrFunctionExportedVariable *exported = &entry->exportedVariables[i];
+        TZrUInt32 j;
+        for (j = 0; j < entry->localVariableLength; ++j) {
+            const SZrFunctionLocalVariable *local = &entry->localVariableList[j];
+            if (ZrCore_String_Equal(local->name, exported->name)) {
+                TEST_ASSERT_EQUAL_UINT32(local->stackSlot, exported->stackSlot);
+                break;
+            }
+        }
+        TEST_ASSERT_LESS_THAN_UINT32(entry->localVariableLength, j);
+    }
+    ZrCore_Function_Free(state, entry);
+    destroy_test_state(state);
+}
+
 static void test_module_export_collection(void) {
     SZrTestTimer timer;
     const char *testSummary = "Module Export Collection";
@@ -8241,6 +8268,7 @@ int main(void) {
 
     // 3. 模块导出收集
     RUN_TEST(test_module_export_collection);
+    RUN_TEST(test_child_local_remap_preserves_module_exports);
     RUN_TEST(test_system_gc_collect_rejects_embedded_nul_kind);
 
     // 4. 模块缓存机制

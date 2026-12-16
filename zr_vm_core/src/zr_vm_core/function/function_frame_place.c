@@ -1879,12 +1879,8 @@ static TZrBool function_copy_value_frame_parameters_legacy(struct SZrState *stat
                 return ZR_FALSE;
             }
             direct = (TZrBool)(direct && sourceDirect);
-            sourceValue = (const SZrTypeValue *)sourcePlace.address;
-            if (ZR_VALUE_IS_TYPE_NULL(sourceValue->type) &&
-                denseSourceValue != ZR_NULL &&
-                !ZR_VALUE_IS_TYPE_NULL(denseSourceValue->type)) {
-                sourceValue = denseSourceValue;
-            }
+            sourceValue = function_value_argument_source(
+                    state, sourceFrameBase, (const SZrTypeValue *)sourcePlace.address, denseSourceValue);
         }
 
         if (sourceValue == ZR_NULL) {

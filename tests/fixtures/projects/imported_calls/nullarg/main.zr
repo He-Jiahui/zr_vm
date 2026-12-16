@@ -1,0 +1,4 @@
+let v = import("lib");
+println(v.g());
+v.f(null,"");
+return "done";

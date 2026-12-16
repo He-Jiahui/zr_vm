@@ -1,13 +1,13 @@
 #include "unity.h"
 #include "zr_vm_common/zr_common_conf.h"
+#include "harness/aot_c_link_support.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 #include "harness/path_support.h"
-#include "harness/aot_c_link_support.h"
 #include "harness/runtime_support.h"
 #include "zr_vm_common/zr_hash_conf.h"
 #include "zr_vm_core/function.h"
@@ -44,7 +44,7 @@ void setUp(void) {}
 /* Unity 每例收尾钩子；当前不执行自动资源回收。 */
 void tearDown(void) {}
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 /* 覆盖弱接收者存活、失效、可选调用与异常参数求值。 */
 static const char *receiver_guard_source(void) {
     return "resource class Service {\n"
@@ -407,7 +407,7 @@ static void execute_source_backend(const char *source,
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(artifactName,
                                                        libraryDirectory,
                                                        "zrvm_aot_main",
-                                                       ".so",
+                                                       ZR_TESTS_AOT_LIBRARY_EXTENSION,
                                                        sharedLibraryPath,
                                                        sizeof(sharedLibraryPath)));
 
@@ -441,13 +441,11 @@ static void execute_source_backend(const char *source,
                                                                  &aotOptions));
         snprintf(command,
                  sizeof(command),
-                 "\"%s\" -std=c11 -fPIC -shared -DZR_PLATFORM_UNIX -DZR_DEBUG "
+                 "\"%s\" -std=c11 -fPIC -shared " ZR_TESTS_AOT_PLATFORM_FLAG " -DZR_DEBUG "
                  "-I\"%s/zr_vm_common/include\" "
                  "-I\"%s/zr_vm_core/include\" "
                  "-I\"%s/zr_vm_library/include\" "
-                 "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-                 ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-                 "-lzr_xx_hash -lzr_utf8proc -lm -o \"%s\"",
+                 "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS "-o \"%s\"",
                  ZR_VM_TESTS_C_COMPILER,
                  ZR_VM_TESTS_REPO_ROOT,
                  ZR_VM_TESTS_REPO_ROOT,
@@ -464,9 +462,7 @@ static void execute_source_backend(const char *source,
         snprintf(command,
                  sizeof(command),
                  "\"%s\" " ZR_VM_TESTS_LLVM_POINTER_FLAGS " -fPIC -shared \"%s\" "
-                 "-L\"%s\" -Wl,-rpath,\"%s\" -Wl,--no-undefined "
-                 ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-                 "-lzr_xx_hash -lzr_utf8proc -lm -o \"%s\"",
+                 "-L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS "-o \"%s\"",
                  ZR_VM_TESTS_LLVM_COMPILER,
                  generatedPath,
                  ZR_VM_TESTS_BUILD_LIB_DIR,
@@ -510,7 +506,7 @@ static void execute_source_backend(const char *source,
 
 /* C AOT 验证弱接收者 optional 与直接调用的求值边界。 */
 static void test_aot_c_receiver_guards_execute_optional_and_direct_contracts(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT receiver-guard shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(receiver_guard_source(),
@@ -525,7 +521,7 @@ static void test_aot_c_receiver_guards_execute_optional_and_direct_contracts(voi
 
 /* LLVM AOT 复核同一弱接收者脚本。 */
 static void test_aot_llvm_receiver_guards_execute_optional_and_direct_contracts(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT receiver-guard shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(receiver_guard_source(),
@@ -540,7 +536,7 @@ static void test_aot_llvm_receiver_guards_execute_optional_and_direct_contracts(
 
 /* C AOT 验证所有权 intrinsic 的运行结果。 */
 static void test_aot_c_ownership_intrinsics_execute_all_operations(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT ownership-intrinsic shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(ownership_intrinsics_source(),
@@ -555,7 +551,7 @@ static void test_aot_c_ownership_intrinsics_execute_all_operations(void) {
 
 /* LLVM AOT 复核所有权 intrinsic 的运行结果。 */
 static void test_aot_llvm_ownership_intrinsics_execute_all_operations(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT ownership-intrinsic shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(ownership_intrinsics_source(),
@@ -570,7 +566,7 @@ static void test_aot_llvm_ownership_intrinsics_execute_all_operations(void) {
 
 /* C AOT 验证同名普通成员经可选分派执行。 */
 static void test_aot_c_optional_intrinsic_named_members_use_normal_dispatch(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT intrinsic-named member smoke validates the Unix toolchain path");
 #else
     execute_source_backend(intrinsic_named_members_source(),
@@ -585,7 +581,7 @@ static void test_aot_c_optional_intrinsic_named_members_use_normal_dispatch(void
 
 /* LLVM AOT 复核同名普通成员的可选分派。 */
 static void test_aot_llvm_optional_intrinsic_named_members_use_normal_dispatch(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT intrinsic-named member smoke validates the Unix toolchain path");
 #else
     execute_source_backend(intrinsic_named_members_source(),
@@ -600,7 +596,7 @@ static void test_aot_llvm_optional_intrinsic_named_members_use_normal_dispatch(v
 
 /* C AOT 对照共享的 VM 清理预期值验证突发退出。 */
 static void test_aot_c_ownership_abrupt_cleanup_matches_vm(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT abrupt-cleanup shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(ownership_abrupt_parity_source(),
@@ -615,7 +611,7 @@ static void test_aot_c_ownership_abrupt_cleanup_matches_vm(void) {
 
 /* LLVM AOT 对照相同的 VM 清理预期值验证突发退出。 */
 static void test_aot_llvm_ownership_abrupt_cleanup_matches_vm(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT abrupt-cleanup shared-library smoke validates the Unix toolchain path");
 #else
     execute_source_backend(ownership_abrupt_parity_source(),
@@ -630,7 +626,7 @@ static void test_aot_llvm_ownership_abrupt_cleanup_matches_vm(void) {
 
 /* C AOT 验证混合槽覆盖，并检查生成函数的复制源码片段。 */
 static void test_aot_c_scalar_stack_copy_honors_nonprimitive_overwrite(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT scalar stack-copy smoke validates the Unix toolchain path");
 #else
     TZrChar generatedPath[ZR_TESTS_PATH_MAX];
@@ -667,7 +663,7 @@ static void test_aot_c_scalar_stack_copy_honors_nonprimitive_overwrite(void) {
 
 /* LLVM AOT 复核混合槽覆盖的运行结果。 */
 static void test_aot_llvm_scalar_stack_copy_honors_nonprimitive_overwrite(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("AOT scalar stack-copy smoke validates the Unix toolchain path");
 #else
     execute_source_backend(scalar_stack_copy_overwrite_source(),
@@ -681,7 +677,7 @@ static void test_aot_llvm_scalar_stack_copy_honors_nonprimitive_overwrite(void) 
 }
 
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 /* The same non-tail, tail and spread sites alternate methods and plain fields.
  * Constants deliberately exercise AOT scalar-argument materialization. */
 static const char *optional_receiver_abi_source(void) {
@@ -709,7 +705,7 @@ static const char *optional_receiver_abi_source(void) {
 #endif
 
 static void test_aot_c_optional_receiver_abi(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(optional_receiver_abi_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -719,7 +715,7 @@ static void test_aot_c_optional_receiver_abi(void) {
 }
 
 static void test_aot_llvm_optional_receiver_abi(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(optional_receiver_abi_source(), 7, ZR_AOT_BACKEND_KIND_LLVM,
@@ -728,7 +724,7 @@ static void test_aot_llvm_optional_receiver_abi(void) {
 #endif
 }
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 /* f02: the callable argument reuses a temp made scalar by unrelated arithmetic. */
 static const char *cached_call_argument_liveness_source(void) {
     return "fn addFour(value: int): int { return value + 4; }\n"
@@ -778,7 +774,7 @@ static const char *container_element_spread_method_source(void) {
 #endif
 
 static void test_scalar_liveness_pins_match_interpreter(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Scalar-liveness pins share the Unix AOT harness");
 #else
     const char *sources[] = {
@@ -807,7 +803,7 @@ static void test_scalar_liveness_pins_match_interpreter(void) {
 }
 
 static void check_boxed_receiver_after_scalar(TZrBool llvm) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
 #else
     const char *source = read_text_file_or_fail(ZR_VM_TESTS_REPO_ROOT
@@ -830,7 +826,7 @@ static void check_boxed_receiver_after_scalar(TZrBool llvm) {
 }
 
 static void test_generated_signed_zero_modulo_runs_catch_and_finally(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
 #else
     const char *source = "fn probe(x: int, y: int): int { var n: int = 0; "
@@ -844,7 +840,7 @@ static void test_generated_signed_zero_modulo_runs_catch_and_finally(void) {
  * values. The expected results are literals: interpreter add and subtract
  * catchability is tracked separately from this ABI. */
 static void check_arithmetic_fault_resumes(TZrBool llvm) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library test requires the Unix toolchain");
 #else
     static const struct {
@@ -885,7 +881,7 @@ static void check_arithmetic_fault_resumes(TZrBool llvm) {
 }
 
 static void check_float_division_contract(TZrBool llvm) {
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     const char *source = "fn dynamicDiv(x, y) { return x / y; } "
                          "fn typedDiv(x: float, y: float): float { return x / y; } "
                          "let positive = dynamicDiv(1.0, 0.0); let negative = dynamicDiv(-1.0, 0.0); "
@@ -917,7 +913,7 @@ static void test_aot_llvm_arithmetic_faults_resume_handlers(void) { check_arithm
 static void test_c_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_FALSE); }
 static void test_llvm_boxed_receiver_after_scalar_matches_interpreter(void) { check_boxed_receiver_after_scalar(ZR_TRUE); }
 
-#if defined(ZR_PLATFORM_UNIX)
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 /* bump() changes seen through the caller's live slot. The caller must not keep
  * reading an earlier scalar copy of it. */
 static const char *captured_scalar_source(void) {
@@ -930,7 +926,7 @@ static const char *captured_scalar_source(void) {
 #endif
 
 static void check_captured_scalar(TZrBool llvm) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("generated library checks require the Unix toolchain");
 #else
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -958,7 +954,7 @@ static void test_aot_llvm_captured_scalar_matches_interpreter(void) { check_capt
 
 /* T1 and r03 use typed v + const, whose LLVM lowering is outside U1. */
 static void test_aot_c_cached_call_preserves_receiver_independent_argument_liveness(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(cached_call_argument_liveness_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -968,7 +964,7 @@ static void test_aot_c_cached_call_preserves_receiver_independent_argument_liven
 }
 
 static void test_aot_c_container_element_method_stops_at_receiver_redefinition(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_method_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -978,7 +974,7 @@ static void test_aot_c_container_element_method_stops_at_receiver_redefinition(v
 }
 
 static void test_aot_llvm_container_element_method(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_method_source(), 7, ZR_AOT_BACKEND_KIND_LLVM,
@@ -988,7 +984,7 @@ static void test_aot_llvm_container_element_method(void) {
 }
 
 static void test_aot_c_container_element_zero_argument_method_stops_at_receiver_redefinition(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_zero_argument_method_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -998,7 +994,7 @@ static void test_aot_c_container_element_zero_argument_method_stops_at_receiver_
 }
 
 static void test_aot_llvm_container_element_zero_argument_method(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_zero_argument_method_source(), 7, ZR_AOT_BACKEND_KIND_LLVM,
@@ -1008,7 +1004,7 @@ static void test_aot_llvm_container_element_zero_argument_method(void) {
 }
 
 static void test_aot_c_container_element_callable_field_stops_at_receiver_redefinition(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_callable_field_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -1018,7 +1014,7 @@ static void test_aot_c_container_element_callable_field_stops_at_receiver_redefi
 }
 
 static void test_aot_c_container_element_object_argument_method_stops_at_receiver_redefinition(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_object_argument_method_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -1028,7 +1024,7 @@ static void test_aot_c_container_element_object_argument_method_stops_at_receive
 }
 
 static void test_aot_llvm_container_element_object_argument_method(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_object_argument_method_source(), 7, ZR_AOT_BACKEND_KIND_LLVM,
@@ -1038,7 +1034,7 @@ static void test_aot_llvm_container_element_object_argument_method(void) {
 }
 
 static void test_aot_c_container_element_spread_method_stops_at_receiver_redefinition(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_spread_method_source(), 7, ZR_AOT_BACKEND_KIND_C,
@@ -1048,7 +1044,7 @@ static void test_aot_c_container_element_spread_method_stops_at_receiver_redefin
 }
 
 static void test_aot_llvm_container_element_spread_method(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     execute_source_backend(container_element_spread_method_source(), 7, ZR_AOT_BACKEND_KIND_LLVM,
@@ -1060,7 +1056,7 @@ static void test_aot_llvm_container_element_spread_method(void) {
 
 /* 注册 C 与 LLVM 共享库的接收者守卫及所有权合同用例。 */
 static void test_live_aot_ref_field_writeback(void) {
-#if !defined(ZR_PLATFORM_UNIX)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     TEST_IGNORE_MESSAGE("Generated library execution uses the Unix dlopen toolchain");
 #else
     char *source = read_text_file_or_fail(ZR_VM_TESTS_REPO_ROOT "/tests/fixtures/parser/gd_h2_e4/x7_ref_struct_in_method_param.zr");

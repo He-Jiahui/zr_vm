@@ -1,0 +1,3 @@
+let v = import("lib");
+println(v.f3());   // expected f2
+return "done";
