@@ -1,0 +1,18 @@
+fn bump(x: ref int): int { x += 10; return 1; }
+fn replace(x: out int): int { x = 40; return 2; }
+
+// Each left operand must keep its value from before the call.
+pub fn sum(n: int): int {
+    var x = n;
+    return x + bump(ref x);
+}
+
+pub fn product(n: int): int {
+    var x = n;
+    return x * replace(out x);
+}
+
+pub fn difference(n: int): int {
+    var x = n;
+    return x - bump(ref x);
+}

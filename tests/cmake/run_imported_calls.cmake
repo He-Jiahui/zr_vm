@@ -58,6 +58,10 @@ pub fn call(x: int, y: int): int {
 }
 ]=])
     check_project(unused "${provider}" [=[let lib = import("lib"); println(lib.call(1, 2)); return "done";]=] "2")
+elseif(CASE STREQUAL "literal")
+    check_project(original "${lib}" "${main}" "sample\n0\nnull")
+elseif(CASE STREQUAL "mutation")
+    check_project(original "${lib}" "${main}" "6\nnull\n7\n10\n4\n6")
 elseif(CASE STREQUAL "nullarg")
     if(TYPING STREQUAL "strict")
         string(REPLACE "f(a,b)" "f(a: object, b: object)" lib "${lib}")
