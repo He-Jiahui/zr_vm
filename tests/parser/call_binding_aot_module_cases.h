@@ -4,17 +4,7 @@
 #include "harness/module_fixture_support.h"
 #include "zr_vm_core/gc.h"
 
-#if defined(ZR_PLATFORM_UNIX) || defined(ZR_PLATFORM_DARWIN)
-#if defined(ZR_PLATFORM_DARWIN)
-#define ZR_BINDING_LIBRARY_EXTENSION ".dylib"
-#define ZR_BINDING_PLATFORM_FLAG "-DZR_PLATFORM_DARWIN"
-#define ZR_BINDING_LINK_FLAGS ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-#else
-#define ZR_BINDING_LIBRARY_EXTENSION ".so"
-#define ZR_BINDING_PLATFORM_FLAG "-DZR_PLATFORM_UNIX"
-#define ZR_BINDING_LINK_FLAGS "-Wl,--no-undefined " ZR_TESTS_AOT_C_RUNTIME_LINK_FLAGS
-#endif
-
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 /* 供 sourceLoader 回调借用；每个用例在编译 provider 前重设，回调不得跨用例保留。 */
 static ZrTestsFixtureSource binding_aot_provider;
 
@@ -48,7 +38,7 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
             backend == ZR_AOT_BACKEND_KIND_C ? ".c" : ".ll", generatedPath, sizeof(generatedPath)));
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(suite,
             backend == ZR_AOT_BACKEND_KIND_C ? "runtime_project/bin/aot_c/lib" : "runtime_project/bin/aot_llvm/lib", libraryName,
-            ZR_BINDING_LIBRARY_EXTENSION, libraryPath, sizeof(libraryPath)));
+            ZR_TESTS_AOT_LIBRARY_EXTENSION, libraryPath, sizeof(libraryPath)));
     write_text_file_or_fail(sourcePath, source);
     function = compile_source(state, source, sourceName);
     TEST_ASSERT_NOT_NULL(function);
@@ -66,9 +56,9 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
             ? ZrParser_Writer_WriteAotCFileWithOptions(state, function, generatedPath, &options)
             : ZrParser_Writer_WriteAotLlvmFileWithOptions(state, function, generatedPath, &options));
     snprintf(command, sizeof(command),
-            "\"%s\" %s -fPIC -shared " ZR_BINDING_PLATFORM_FLAG " -DZR_DEBUG "
+            "\"%s\" %s -fPIC -shared " ZR_TESTS_AOT_PLATFORM_FLAG " -DZR_DEBUG "
             "-I\"%s/zr_vm_common/include\" -I\"%s/zr_vm_core/include\" -I\"%s/zr_vm_library/include\" "
-            "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" " ZR_BINDING_LINK_FLAGS "-o \"%s\"",
+            "\"%s\" -L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS "-o \"%s\"",
             backend == ZR_AOT_BACKEND_KIND_C ? ZR_VM_TESTS_C_COMPILER : "clang",
             backend == ZR_AOT_BACKEND_KIND_C ? "-std=c11" : ZR_VM_TESTS_LLVM_POINTER_FLAGS,
             ZR_VM_TESTS_REPO_ROOT, ZR_VM_TESTS_REPO_ROOT,
@@ -86,7 +76,7 @@ static void write_binding_aot_module(SZrState *state, const char *suite,
 /* BUG: 创建 state/project 后断言失败会跳过局部清理；包含方 tearDown 为空，VM 与项目资源遗留到进程退出。 */
 static void assert_aot_module_binding_backend(const char *suite, const char *providerSource,
         const char *consumerSource, EZrAotBackendKind backend, TZrInt64 expected, TZrUInt32 expectedImports) {
-#if !defined(ZR_PLATFORM_UNIX) && !defined(ZR_PLATFORM_DARWIN)
+#if !defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     (void)suite; (void)providerSource; (void)consumerSource; (void)backend;
     (void)expected; (void)expectedImports;
     TEST_IGNORE_MESSAGE("AOT module binding execution uses the Unix shared-library loader");

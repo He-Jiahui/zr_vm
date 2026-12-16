@@ -6279,6 +6279,15 @@ static TZrBool backend_aot_c_scalar_locals_constant_can_skip_value_slot_kind(
         return ZR_FALSE;
     }
 
+    /* A staged argument can still own a reference when the slot is reused.
+     * Keep the releasing overwrite, including on a loop back edge. */
+    for (instructionIndex = 0u; instructionIndex < function->instructionsLength; instructionIndex++) {
+        if (backend_aot_c_scalar_locals_instruction_reads_call_argument_slot(
+                    &function->instructionsList[instructionIndex], slot)) {
+            return ZR_FALSE;
+        }
+    }
+
     for (instructionIndex = execInstructionIndex + 1u; instructionIndex < blockEnd; instructionIndex++) {
         const TZrInstruction *instruction = &function->instructionsList[instructionIndex];
         EZrInstructionCode opcode = (EZrInstructionCode)instruction->instruction.operationCode;
