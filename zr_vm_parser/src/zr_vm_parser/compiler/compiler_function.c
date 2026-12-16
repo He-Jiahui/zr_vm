@@ -908,15 +908,8 @@ function_type_scope_cleanup:
         }
     }
 
-    // 将新函数添加到子函数列表
-    // 注意：这里需要在父编译器的上下文中操作
-    // 函数名已经存储在函数对象中（newFunc->functionName），父函数只需要维护子函数列表的索引
-    // 检查是否是顶层函数声明（脚本级别的函数声明，而不是嵌套函数）
-    // 如果当前编译器是脚本级别（isScriptLevel == ZR_TRUE），则这是顶层函数声明
+    // 子函数索引只在直接父函数内有效。
     if (oldFunction != ZR_NULL) {
-        // 无论是嵌套函数还是顶层函数，都添加到父函数的 childFunctions 中
-        // 这样它们都可以通过 GET_SUB_FUNCTION 访问
-        // 子函数在 childFunctions 中的索引就是添加时的位置（cs->childFunctions.length）
         ZrCore_Array_Push(cs->state, &cs->childFunctions, &newFunc);
         
         // 更新函数名到索引的映射（用于编译时查找）
@@ -991,7 +984,8 @@ function_type_scope_cleanup:
             }
         }
 
-        if (cs->isScriptLevel) {
+        // 编译嵌套函数时仍处于脚本编译阶段，但只有入口帧的槽位能导出。
+        if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL) {
             SZrExportedVariable exportedVar;
             exportedVar.name = functionName;
             exportedVar.stackSlot = functionVarIndex;
