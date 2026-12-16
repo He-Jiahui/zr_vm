@@ -1630,6 +1630,27 @@ static void test_child_local_remap_preserves_module_exports(void) {
     destroy_test_state(state);
 }
 
+static void test_nested_declarations_stay_out_of_module_exports(void) {
+    const char *source =
+            "pub fn outer(n: int): int { pub var localValue = n; "
+            "fn inner(): int { return localValue; } return inner(); }";
+    SZrState *state = create_test_state();
+    TEST_ASSERT_NOT_NULL(state);
+    SZrFunction *entry = ZrParser_Source_Compile(state, source, strlen(source), ZR_STRING_LITERAL(state, "lib.zr"));
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT32(1u, entry->childFunctionLength);
+    const SZrFunction *outer = &entry->childFunctionList[0];
+    TEST_ASSERT_EQUAL_UINT32(1u, outer->childFunctionLength);
+    TEST_ASSERT_TRUE(string_equals_cstring(outer->childFunctionList[0].functionName, "inner"));
+    TEST_ASSERT_EQUAL_UINT32(1u, entry->exportedVariableLength);
+    TEST_ASSERT_TRUE(string_equals_cstring(entry->exportedVariables[0].name, "outer"));
+    TEST_ASSERT_EQUAL_UINT32(0u, entry->exportedVariables[0].callableChildIndex);
+    TEST_ASSERT_EQUAL_UINT32(1u, entry->typedExportedSymbolLength);
+    TEST_ASSERT_TRUE(string_equals_cstring(entry->typedExportedSymbols[0].name, "outer"));
+    ZrCore_Function_Free(state, entry);
+    destroy_test_state(state);
+}
+
 static void test_module_export_collection(void) {
     SZrTestTimer timer;
     const char *testSummary = "Module Export Collection";
@@ -8269,6 +8290,7 @@ int main(void) {
     // 3. 模块导出收集
     RUN_TEST(test_module_export_collection);
     RUN_TEST(test_child_local_remap_preserves_module_exports);
+    RUN_TEST(test_nested_declarations_stay_out_of_module_exports);
     RUN_TEST(test_system_gc_collect_rejects_embedded_nul_kind);
 
     // 4. 模块缓存机制

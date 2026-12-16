@@ -72,7 +72,7 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND CMAKE_SYSTEM_
 endif()
 
 if(TARGET zr_vm_cli_executable)
-    foreach(case misdispatch nullarg)
+    foreach(case misdispatch nullarg nested_function)
         foreach(typing gradual strict)
             foreach(mode interp binary)
                 set(test_name imported_calls_${case}_${typing}_${mode})

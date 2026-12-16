@@ -45,6 +45,19 @@ if(CASE STREQUAL "misdispatch")
         check_project(between_${target} "${functions}${loop}${caller}" "${driver}" "f${target}")
         check_project(first_${target} "${loop}${functions}${caller}" "${driver}" "f${target}")
     endforeach()
+elseif(CASE STREQUAL "nested_function")
+    check_project(captured "${lib}" "${main}" "2\n11")
+    # An unused local function can collide with a different module slot too.
+    set(provider [=[
+fn first(): int { return 31; }
+fn second(): int { return 7; }
+fn target(): int { return 2; }
+pub fn call(x: int, y: int): int {
+    fn unused(): int { return 11; }
+    return target();
+}
+]=])
+    check_project(unused "${provider}" [=[let lib = import("lib"); println(lib.call(1, 2)); return "done";]=] "2")
 elseif(CASE STREQUAL "nullarg")
     if(TYPING STREQUAL "strict")
         string(REPLACE "f(a,b)" "f(a: object, b: object)" lib "${lib}")

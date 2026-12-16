@@ -1,0 +1,13 @@
+fn bump(x: ref int): int { x += 10; return 31; }
+fn replace(x: out int): int { x = 40; return 2; }
+
+pub fn product(n: int): int {
+    var x = n;
+    return replace(out x);
+}
+
+pub fn captured(n: int): int {
+    var x = n;
+    fn change(): int { x += 10; return 11; }
+    return change();
+}
