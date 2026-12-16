@@ -1,0 +1,6 @@
+let lib = import("lib");
+var record = lib.make("sample");
+println(lib.name(record));
+println(lib.count(record));
+println(lib.enabled(record, "ready"));
+return "done";

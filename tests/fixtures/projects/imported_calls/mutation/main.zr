@@ -1,0 +1,20 @@
+let container = import("zr.container");
+let lib = import("lib");
+
+fn captured(n: int): int {
+    var x = n;
+    fn change(): int { x += 10; return 1; }
+    return x + change();
+}
+
+var values = new container.Array<int>();
+var sum = lib.sum(5);
+// The add result reuses a temporary that held the array receiver.
+var record = {sum: sum, added: values.add(7)};
+println(record.sum);
+println(record.added);
+println(values[0]);
+println(lib.product(5));
+println(lib.difference(5));
+println(captured(5));
+return "done";
