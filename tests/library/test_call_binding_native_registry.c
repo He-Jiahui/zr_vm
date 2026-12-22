@@ -145,6 +145,7 @@ static const ZrLibModuleDescriptor kTypeModule = {
 /* Removing a provider shifts later registry entries, but must not change their identities. */
 static int test_provider_replacement_keeps_neighbor(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrGcRootLease oldRoot = {0};
     int failed = 1;
     ZrLibModuleDescriptor original = kModule;
     ZrLibModuleDescriptor neighbor = kModule;
@@ -157,6 +158,7 @@ static int test_provider_replacement_keeps_neighbor(void) {
     const SZrTypeValue *first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
     if (first == ZR_NULL) goto cleanup;
     SZrClosureNative *old = (SZrClosureNative *)first->value.object;
+    if (!ZrCore_Gc_RootLeaseAcquire(state, first->value.object, &oldRoot)) goto cleanup;
     const SZrTypeValue *second = ZrLib_Module_GetExport(state, neighbor.moduleName, "probe");
     if (second == ZR_NULL) goto cleanup;
     SZrClosureNative *other = (SZrClosureNative *)second->value.object;
@@ -179,6 +181,7 @@ static int test_provider_replacement_keeps_neighbor(void) {
     if (!ZrLib_CallModuleExport(state, neighbor.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
     failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7;
 cleanup:
+    ZrCore_Gc_RootLeaseRelease(state->global, &oldRoot);
     ZrTests_Runtime_State_Destroy(state);
     return failed;
 }

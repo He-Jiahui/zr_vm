@@ -19,7 +19,9 @@ static TZrBool retired_export_rejected(SZrState *state, const SZrTypeValue *valu
     SZrClosureNative *closure = (SZrClosureNative *)value->value.object;
     if (!closure || closure->nativeBindingDescriptor || closure->nativeBindingModuleDescriptor ||
         ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, closure, &identity)) return ZR_FALSE;
-    return !ZrLib_CallValue(state, value, ZR_NULL, ZR_NULL, 0, &result) && providerCalls == before;
+    state->lastCallBindingError = (SZrCallBindingDiagnostic){0};
+    return !ZrLib_CallValue(state, value, ZR_NULL, ZR_NULL, 0, &result) && providerCalls == before &&
+           state->lastCallBindingError.status == ZR_CALL_BINDING_STALE_GENERATION;
 }
 
 static int test_successful_provider_retirement(void) {
@@ -110,6 +112,18 @@ static int test_successful_provider_retirement(void) {
     printf("released permanent=%zu retained=%zu ignored=%zu\n", (size_t)gc->permanentRootCount,
             (size_t)released, (size_t)gc->ignoredObjectCount);
     failed = !bounded || released != retained || gc->permanentRootCount != permanent || gc->ignoredObjectCount != ignored;
+    /* A cache miss is not a replacement: reuse the live generation and its roots. */
+    SZrObjectModule *active = ZrLib_Module_GetLoaded(state, providers[0].moduleName);
+    if (!active) failed = 1;
+    else {
+        SZrCallBindingTarget reloaded;
+        ZrCore_Module_RemoveFromCache(state, active->moduleName);
+        if (ZrLib_Module_GetLoaded(state, providers[0].moduleName) ||
+            ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &reloaded, ZR_NULL) != ZR_CALL_BINDING_OK ||
+            ZrLib_Module_GetLoaded(state, providers[0].moduleName) != active ||
+            reloaded.targetGeneration != ZR_ARRAY_COUNT(providers) || retained_after_collection(state) != retained ||
+            gc->ignoredObjectCount != ignored) failed = 1;
+    }
 cleanup:
     ZrCore_Gc_RootLeaseRelease(state->global, &heldModule);
     ZrCore_Gc_RootLeaseRelease(state->global, &heldClosure);

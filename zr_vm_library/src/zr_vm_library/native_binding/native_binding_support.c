@@ -756,7 +756,8 @@ void native_registry_discard_bindings(SZrGlobalState *global, ZrLibrary_NativeRe
         }
         if (closure == ZR_NULL) continue;
         if (++closure->callBindingGeneration == 0u) ++closure->callBindingGeneration;
-        closure->nativeFunction = native_binding_retired_dispatcher;
+        /* Keep the VM dispatcher identity so linked C reports a stale generation, not a kind mismatch. */
+        closure->nativeBindingKind = ZR_LIB_RESOLVED_BINDING_RETIRED;
         native_binding_closure_invalidate_cached_lookup(closure);
         closure->nativeBindingDescriptor = ZR_NULL;
         closure->nativeBindingModuleDescriptor = ZR_NULL;

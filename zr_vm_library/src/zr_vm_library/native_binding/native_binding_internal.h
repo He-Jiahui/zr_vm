@@ -58,7 +58,8 @@
 typedef enum EZrLibResolvedBindingKind {
     ZR_LIB_RESOLVED_BINDING_FUNCTION = 0,
     ZR_LIB_RESOLVED_BINDING_METHOD = 1,
-    ZR_LIB_RESOLVED_BINDING_META_METHOD = 2
+    ZR_LIB_RESOLVED_BINDING_META_METHOD = 2,
+    ZR_LIB_RESOLVED_BINDING_RETIRED = 3
 } EZrLibResolvedBindingKind;
 
 /* 注册器和 dispatcher 共享的解析结果；descriptor 的有效成员由 bindingKind 决定。 */
@@ -145,7 +146,6 @@ typedef struct ZrLibrary_NativeRegistryState {
 
 /** @brief VM 原生闭包的通用调用入口；从闭包恢复描述符并选择安全的 lane。 */
 ZR_LIBRARY_API TZrInt64 native_binding_dispatcher(SZrState *state);
-TZrInt64 native_binding_retired_dispatcher(SZrState *state);
 /** @brief 固定单参数栈根闭包的缓存入口；不匹配时回退到通用入口。 */
 ZR_LIBRARY_API TZrInt64 native_binding_dispatch_cached_stack_root_one_argument(SZrState *state);
 /** @brief 固定双参数栈根闭包的缓存入口；不匹配时回退到通用入口。 */

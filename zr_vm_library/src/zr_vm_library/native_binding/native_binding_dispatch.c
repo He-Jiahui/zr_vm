@@ -275,14 +275,6 @@ static ZR_FORCE_INLINE void native_binding_dispatch_finish_result(SZrState *stat
     }
 }
 
-/* A script can retain a closure after its descriptor and plugin are gone. */
-TZrInt64 native_binding_retired_dispatcher(SZrState *state) {
-    state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
-    if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", "stale-generation: retired native provider",
-            state->callInfoList)) state->threadStatus = ZR_THREAD_STATUS_EXCEPTION_ERROR;
-    return 0;
-}
-
 /* VM 调用闭包的总入口：优先使用栈根/标量快路，再退到有稳定副本的通用路径。 */
 TZrInt64 native_binding_dispatcher(SZrState *state) {
     ZrLibrary_NativeRegistryState *registry;
@@ -334,6 +326,13 @@ TZrInt64 native_binding_dispatcher(SZrState *state) {
     }
 
     closure = ZR_CAST_NATIVE_CLOSURE(state, closureValue->value.object);
+    /* Unbound script calls can still hold a revoked closure after its plugin is gone. */
+    if (closure && closure->nativeBindingKind == ZR_LIB_RESOLVED_BINDING_RETIRED) {
+        state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
+        if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", "stale-generation: retired native provider",
+                state->callInfoList)) state->threadStatus = ZR_THREAD_STATUS_EXCEPTION_ERROR;
+        return 0;
+    }
     entryView = ZR_NULL;
     if (native_binding_closure_try_build_cached_entry(closure, &cachedEntry)) {
         entryView = &cachedEntry;
@@ -1768,7 +1767,7 @@ TZrBool ZrLib_CallValue(SZrState *state,
     }
 
     if (callable->type == ZR_VALUE_TYPE_CLOSURE && callable->isNative && callable->value.object &&
-        ((SZrClosureNative *)callable->value.object)->nativeFunction == native_binding_retired_dispatcher) {
+        ((SZrClosureNative *)callable->value.object)->nativeBindingKind == ZR_LIB_RESOLVED_BINDING_RETIRED) {
         state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
         return ZR_FALSE;
     }
