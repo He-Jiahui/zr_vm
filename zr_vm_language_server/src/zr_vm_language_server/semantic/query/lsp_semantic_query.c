@@ -2508,6 +2508,11 @@ static TZrBool semantic_query_resolve_at_position(SZrState *state,
                         ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
                         return ZR_FALSE;
                     }
+                    if (query->resolvedMember.memberKind == ZR_LSP_METADATA_MEMBER_TYPE) {
+                        query->hoverDeclarationRange = importChainHit.location;
+                        query->hoverDeclarationRange.source = uri;
+                        query->hasHoverDeclarationRange = ZR_TRUE;
+                    }
                 } else if (!query->hasCanonicalSymbol ||
                            !semantic_query_imported_canonical_identity_is_available(context, query) ||
                            (!semantic_query_file_range_is_known(query->canonicalSymbol.declarationRange) &&

@@ -60,6 +60,13 @@ Source documents and their unsaved versions stay open. Completion, hover and sig
 in class methods use the same descriptors for `zircon.math` via the root
 import and for `import("zircon.math")`.
 
+In `class Player:zircon.Component`, hover and definition on `Component` use
+the class published by the current project's `zircon` import. The same rule
+applies to an import alias. References from the read-only class declaration
+include those base names, not unrelated qualified names with the same spelling.
+Catalog replacement updates this navigation without reopening the component.
+This lookup does not install a runtime class or authorize rename.
+
 For a parsed call, `textDocument/signatureHelp` reads the published function
 label, parameter types, return type and optional documentation. A local method
 whose receiver shadows the import keeps its own signature. The comma between

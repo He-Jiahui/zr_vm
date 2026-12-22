@@ -228,6 +228,65 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(
            range.end.offset == binding->aliasLocation.end.offset;
 }
 
+/* Inheritance uses a chain of SZrType names, not a primary expression. Use
+ * the identifier ranges: the enclosing type node can start after the name. */
+static TZrBool semantic_import_chain_host_base(SZrState *state, SZrLspMetadataProvider *provider,
+                                               SZrSemanticAnalyzer *analyzer, SZrLspProjectIndex *project,
+                                               SZrArray *bindings, const SZrAstNode *base,
+                                               const SZrFileRange *cursor, SZrString *targetName,
+                                               SZrLspSemanticImportChainHit *hit) {
+    if (!project || !project->hostCatalog || !base || base->type != ZR_AST_TYPE) {
+        return ZR_FALSE;
+    }
+    const SZrType *type = &base->data.type;
+    SZrAstNode *receiver = type->name;
+    if (!receiver || receiver->type != ZR_AST_IDENTIFIER_LITERAL || !type->subType || type->dimensions) {
+        return ZR_FALSE;
+    }
+    const SZrType *last = type->subType;
+    while (last->subType) {
+        last = last->subType;
+    }
+    if (!last->name || last->name->type != ZR_AST_IDENTIFIER_LITERAL ||
+        (cursor && !semantic_import_chain_range_contains_position(last->name->location, *cursor)) ||
+        (targetName && !ZrLanguageServer_Lsp_StringsEqual(last->name->data.identifier.name, targetName))) {
+        return ZR_FALSE;
+    }
+    SZrLspImportBinding *binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(
+            bindings, receiver->data.identifier.name);
+    if (!binding || !binding->moduleName ||
+        !ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(analyzer, receiver, binding)) {
+        return ZR_FALSE;
+    }
+
+    SZrString *module = binding->moduleName;
+    for (type = type->subType; type && module; type = type->subType) {
+        const SZrAstNode *name = type->name;
+        const ZrLibModuleDescriptor *host = ZrLspHostCatalog_Find(
+                project->hostCatalog, ZrCore_String_GetNativeString(module));
+        if (!host || !name || name->type != ZR_AST_IDENTIFIER_LITERAL || type->dimensions) {
+            return ZR_FALSE;
+        }
+        SZrString *next = ZR_NULL;
+        SZrLspResolvedMetadataMember member;
+        if (!semantic_import_chain_resolve_linked_member_internal(
+                state, provider, analyzer, project, module, name->data.identifier.name, &member, &next) ||
+            member.module.nativeDescriptor != host) {
+            return ZR_FALSE;
+        }
+        if (!type->subType && member.memberKind == ZR_LSP_METADATA_MEMBER_TYPE && member.typeDescriptor &&
+            member.typeDescriptor->prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+            hit->moduleName = module;
+            hit->memberName = name->data.identifier.name;
+            hit->location = name->location;
+            hit->resolvedMember = member;
+            return ZR_TRUE;
+        }
+        module = next;
+    }
+    return ZR_FALSE;
+}
+
 /** @brief 从导入别名起逐段解析静态成员链，并在光标命中处停下供语义查询消费。
  *  @note 计算属性与非成员节点终止链；函数调用节点被略过，不负责表达式值的动态类型。 */
 static TZrBool semantic_import_chain_resolve_primary_expression(SZrState *state,
@@ -530,10 +589,20 @@ static TZrBool semantic_import_chain_resolve_recursive(SZrState *state,
                                                            node->data.structMetaFunction.body,
                                                            queryRange,
                                                            outHit);
-        case ZR_AST_CLASS_DECLARATION:
+        case ZR_AST_CLASS_DECLARATION: {
+            SZrAstNodeArray *bases = node->data.classDeclaration.inherits;
+            for (TZrSize i = 0; bases && bases->nodes && i < bases->count; ++i) {
+                SZrLspSemanticImportChainHit hit = {0};
+                if (semantic_import_chain_host_base(state, provider, analyzer, projectIndex, bindings,
+                                                    bases->nodes[i], &queryRange, ZR_NULL, &hit)) {
+                    *outHit = hit;
+                    return ZR_TRUE;
+                }
+            }
             return semantic_import_chain_resolve_in_node_array(state, provider, analyzer, projectIndex,
                                                                bindings, node->data.classDeclaration.members,
                                                                queryRange, outHit);
+        }
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_resolve_recursive(state,
                                                            provider,
@@ -2070,6 +2139,17 @@ static TZrBool semantic_import_chain_visit_host(const SZrAstNode *node, void *us
         semantic_import_chain_append_primary_expression_matches(
                 scan->state, &scan->provider, scan->analyzer, scan->project, &scan->bindings,
                 node, scan->uri, scan->module, scan->member, scan->host, scan->result);
+    } else if (node->type == ZR_AST_CLASS_DECLARATION && scan->host->typeCount) {
+        const SZrAstNodeArray *bases = node->data.classDeclaration.inherits;
+        for (TZrSize i = 0; bases && bases->nodes && i < bases->count; ++i) {
+            SZrLspSemanticImportChainHit hit = {0};
+            if (semantic_import_chain_host_base(scan->state, &scan->provider, scan->analyzer, scan->project,
+                                                &scan->bindings, bases->nodes[i], ZR_NULL, scan->member, &hit) &&
+                hit.resolvedMember.module.nativeDescriptor == scan->host) {
+                semantic_import_chain_append_location(scan->state, &scan->provider, scan->result,
+                                                      scan->uri, hit.location);
+            }
+        }
     }
     return !ZrLanguageServer_LspContext_IsRequestCancellationRequested(scan->provider.context);
 }
