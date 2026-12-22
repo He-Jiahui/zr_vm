@@ -45,10 +45,27 @@ def catalog(name, value_type="Integer"):
     ).encode()
 
 
+def component_catalog(base_name):
+    def category(name, function, parameters, result):
+        return dict(owning_plugin="zr_vm:project", module=dict(
+            name=name, version="1", types=[], functions=[dict(
+                name=function, parameters=[dict(name=p, type_ref=dict(type_name=t)) for p, t in parameters],
+                return_type=dict(type_name=result))]))
+
+    modules = [
+        dict(owning_plugin="zr_vm:project", module=dict(
+            name="zircon", version="1.0.0", functions=[], types=[dict(name=base_name, prototype_kind="class")])),
+        category("zircon.reflection", "resolve", [("type_path", "String"), ("member_name", "String")], "Integer"),
+        category("zircon.extensions", "register_system",
+                 [(p, "string") for p in ("system_id", "stage_name", "module_name", "function_name")], "null"),
+    ]
+    return json.dumps(dict(schema_version=1, modules=modules)).encode()
+
+
 class CatalogServer(socketserver.StreamRequestHandler):
     def handle(self):
         if self.rfile.readline(10) == b"manifest\n":
-            self.wfile.write(catalog("live_probe") + b"\n")
+            self.wfile.write(self.server.payload + b"\n")
 
 
 def packet(method, params=None, request_id=None):
@@ -61,7 +78,7 @@ def packet(method, params=None, request_id=None):
     return f"Content-Length: {len(data)}\r\n\r\n".encode() + data
 
 
-def refresh_probe(root, nested, directory, hierarchical=False):
+def refresh_probe(root, nested, directory, server, hierarchical=False):
     # Edit one unsaved component, then refresh the catalog without further edits.
     text = '''let zircon = import("zircon");
 let math = import("zircon.math");
@@ -253,6 +270,76 @@ class LocalMath {
                 assert definition(document, 8, name) == definition(document, 4, name)
             return target
 
+        def component_bases():
+            source = '''let zircon = import("zircon");
+let ext = import("zircon.extensions");
+class First:zircon.Component {
+    fn update() {
+        zircon.reflection.resolve("T", "field");
+        ext.register_system("id", "update", "mod", "callback");
+    }
+}
+class Second:zircon.Component {}
+class Unrelated:other.Component {}
+class Offline:zircon.SavedBase {}
+'''
+            endpoint = directory / "endpoint"
+            saved = directory / "interfaces.json"
+            address, original, payload = endpoint.read_bytes(), saved.read_bytes(), server.payload
+
+            def at(method, line, name, offset=1):
+                column = source.splitlines()[line].index(name) + offset
+                return send("textDocument/" + method, dict(
+                    textDocument=doc, position=dict(line=line, character=column)), next(ids))
+
+            def check_base(line, name):
+                (location,) = at("definition", line, name)
+                assert urlsplit(location["uri"]).path == "/zircon.zr", location
+                (symbol,) = [s for s in host_symbols(name) if s["name"] == name]
+                assert symbol["kind"] == 5 and symbol["location"] == location, symbol
+                (module,) = outline(location["uri"])
+                (child,) = [c for c in module["children"] if c["name"] == name]
+                assert child["selectionRange"] == location["range"] and child["kind"] == 5
+                start = source.splitlines()[line].index(name)
+                for offset in (0, len(name) - 1):
+                    hover = at("hover", line, name, offset)
+                    assert hover and name in hover["contents"]["value"], hover
+                    assert hover["range"] == dict(start=dict(line=line, character=start),
+                                                  end=dict(line=line, character=start + len(name))), hover
+                assert not at("prepareRename", line, name)
+                return location
+
+            try:
+                saved.write_bytes(component_catalog("SavedBase"))
+                server.payload = component_catalog("Component")
+                changed(saved, 2)
+                send("textDocument/didChange", dict(textDocument=dict(doc, version=2),
+                                                     contentChanges=[dict(text=source)]))
+                for line, name, category in [(4, "resolve", "zircon.reflection"),
+                                             (5, "register_system", "zircon.extensions")]:
+                    (target,) = at("definition", line, name)
+                    assert urlsplit(target["uri"]).path == f"/{category}.zr"
+                    assert any(item["label"] == name for item in at("completion", line, name, 0))
+                    signature = at("signatureHelp", line, name, len(name) + 1)["signatures"][0]["label"]
+                    assert signature.startswith(name + "(") and signature in at("hover", line, name)["contents"]["value"]
+                    assert any(s["location"] == target for s in host_symbols(name))
+                    assert outline(target["uri"])[0]["children"][0]["selectionRange"] == target["range"]
+                live = check_base(2, "Component")
+                assert at("definition", 8, "Component") == [live]
+                assert not at("definition", 9, "Component") and not at("definition", 10, "SavedBase")
+                expect_references(live, [occurrence(doc, source, i, "Component") for i in (2, 8)])
+                endpoint.unlink()
+                changed(endpoint, 3)
+                assert not at("definition", 2, "Component") and not at("hover", 2, "Component")
+                assert not outline(live["uri"]) and not references(live, True)
+                offline = check_base(10, "SavedBase")
+                expect_references(offline, [occurrence(doc, source, 10, "SavedBase")])
+                print("published class bases: hover, definition, references and socket/file refresh passed")
+            finally:
+                server.payload = payload
+                saved.write_bytes(original)
+                endpoint.write_bytes(address)
+
         versions = count(1)
 
         def partial_calls():
@@ -342,6 +429,7 @@ class LocalMath {
                 (value,) = host_symbols("samplevalue")
                 assert virtual_hover(value["location"])["range"] == value["location"]["range"]
                 assert len(host_symbols("")) == 4, "only one result per published module, type and function"
+                component_bases()
                 send("shutdown", None, next(ids))
                 send("exit")
                 proc.stdin.close()
@@ -608,12 +696,13 @@ if __name__ == "__main__":
         (nested / "src").mkdir(parents=True)
         (nested / "project.zrp").write_bytes((root / "project.zrp").read_bytes())
         with socketserver.TCPServer(("127.0.0.1", 0), CatalogServer) as srv:
+            srv.payload = catalog("live_probe")
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             (d / "endpoint").write_text("127.0.0.1:" + str(srv.server_address[1]))
             probe(root, "live_probe")
             probe(nested, "live_probe", True)
-            refresh_probe(root, nested, d, hierarchical=True)
-            refresh_probe(root, nested, d)
+            refresh_probe(root, nested, d, srv, hierarchical=True)
+            refresh_probe(root, nested, d, srv)
             srv.shutdown()
         probe(root, "saved_probe")
         probe(nested, "saved_probe", True)
