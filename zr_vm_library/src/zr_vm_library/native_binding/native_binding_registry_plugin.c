@@ -655,7 +655,7 @@ SZrObjectModule *native_registry_resolve_loaded_module(SZrState *state,
     return module;
 }
 
-/* 每个 descriptor 成员对应一个永久 native closure；registry entry 保留回调、owner 与静态绑定身份。 */
+/* A provider's closures become permanent only when the entire module commits. */
 TZrBool native_binding_make_callable_value(SZrState *state,
                                                   ZrLibrary_NativeRegistryState *registry,
                                                   EZrLibResolvedBindingKind bindingKind,
@@ -665,7 +665,7 @@ TZrBool native_binding_make_callable_value(SZrState *state,
                                                   const void *descriptor,
                                                   SZrTypeValue *value) {
     SZrClosureNative *closure;
-    ZrLibBindingEntry entry;
+    ZrLibBindingEntry entry = {0};
     TZrSize bindingIndex;
 
     if (state == ZR_NULL || registry == ZR_NULL || moduleDescriptor == ZR_NULL || descriptor == ZR_NULL || value == ZR_NULL) {
@@ -694,7 +694,6 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     bindingIndex = registry->bindingEntries.length;
 
     entry.closure = closure;
-    entry.provisional = provider != ZR_NULL && provider->materializing;
     entry.bindingKind = bindingKind;
     entry.moduleDescriptor = moduleDescriptor;
     entry.typeDescriptor = typeDescriptor;
@@ -728,9 +727,15 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     if (!ZrCore_Array_TryPush(state, &registry->bindingEntries, &entry)) {
         return ZR_FALSE;
     }
-    /* TryPush 不触发 GC；只有 registry 已拥有 entry 后才固定 closure。 */
-    ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
-    if (!entry.provisional) {
+    /* TryPush has no GC safepoint. Acquire directly into the owning slot. */
+    if (provider != ZR_NULL && provider->materializing) {
+        ZrLibBindingEntry *stored = ZrCore_Array_Get(&registry->bindingEntries, bindingIndex);
+        if (!ZrCore_Gc_RootLeaseAcquire(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), &stored->constructionRoot)) {
+            ZrCore_Array_Pop(&registry->bindingEntries);
+            return ZR_FALSE;
+        }
+    } else {
+        ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
         native_binding_closure_store_cached_binding(closure, bindingIndex, bindingKind,
                 moduleDescriptor, typeDescriptor, ownerPrototype, descriptor);
     }
@@ -784,8 +789,8 @@ SZrObject *native_binding_new_instance_with_prototype(SZrState *state, SZrObject
 /* descriptor 依次成为 VM 类型、常量、函数、模块链接和反射元数据；最后才运行 provider hook。
  * 加载者只能在完整实体化成功后把模块写入缓存。 */
 static SZrObjectModule *native_registry_build_module(SZrState *state,
-                                                           ZrLibrary_NativeRegistryState *registry,
-                                                           const ZrLibModuleDescriptor *descriptor) {
+        ZrLibrary_NativeRegistryState *registry, const ZrLibModuleDescriptor *descriptor,
+        SZrGcRootLease *moduleRoot) {
     SZrObjectModule *module;
     SZrString *moduleName;
     SZrString *moduleInfoName;
@@ -813,9 +818,7 @@ static SZrObjectModule *native_registry_build_module(SZrState *state,
                                     descriptor->moduleName);
         return ZR_NULL;
     }
-    /* BUG: 这里先将模块设为永久 GC 根，后续名称、元数据或成员构造失败直接返回 NULL，
-     * 没有撤销永久状态；重复导入失败会留下不可回收的部分模块。用故障注入核对常驻数量。 */
-    ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(module));
+    if (!ZrCore_Gc_RootLeaseAcquire(state, ZR_CAST_RAW_OBJECT_AS_SUPER(module), moduleRoot)) return ZR_NULL;
 
     moduleName = native_binding_create_string(state, descriptor->moduleName);
     if (moduleName == ZR_NULL) {
@@ -928,21 +931,26 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
     ZrLibRegisteredModuleRecord *record = native_registry_find_record_by_descriptor(registry, descriptor);
     if (record == ZR_NULL || record->materializing) return ZR_NULL;
     record->materializing = ZR_TRUE;
-    SZrObjectModule *module = native_registry_build_module(state, registry, descriptor);
+    SZrGcRootLease moduleRoot = {0};
+    SZrObjectModule *module = native_registry_build_module(state, registry, descriptor, &moduleRoot);
     record = native_registry_find_record_by_descriptor(registry, descriptor);
     if (record != ZR_NULL) record->materializing = ZR_FALSE;
     if (module == ZR_NULL || record == ZR_NULL) {
-        native_registry_discard_bindings(registry, descriptor, ZR_TRUE);
+        native_registry_discard_bindings(state->global, registry, descriptor, ZR_TRUE);
+        ZrCore_Gc_RootLeaseRelease(state->global, &moduleRoot);
         return ZR_NULL;
     }
+    ZrCore_RawObject_MarkAsPermanent(state, moduleRoot.object);
     for (TZrSize i = 0; i < registry->bindingEntries.length; ++i) {
         ZrLibBindingEntry *entry = ZrCore_Array_Get(&registry->bindingEntries, i);
-        if (!entry->provisional || entry->moduleDescriptor != descriptor) continue;
+        if (!entry->constructionRoot.object || entry->moduleDescriptor != descriptor) continue;
+        ZrCore_RawObject_MarkAsPermanent(state, entry->constructionRoot.object);
         native_binding_closure_store_cached_binding(entry->closure, i, entry->bindingKind,
                 descriptor, entry->typeDescriptor, entry->ownerPrototype, native_binding_entry_descriptor(entry));
-        entry->provisional = ZR_FALSE;
+        ZrCore_Gc_RootLeaseRelease(state->global, &entry->constructionRoot);
     }
     record->materializedModule = module;
+    ZrCore_Gc_RootLeaseRelease(state->global, &moduleRoot);
     return module;
 }
 
