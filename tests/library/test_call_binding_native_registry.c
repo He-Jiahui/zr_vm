@@ -260,11 +260,14 @@ cleanup:
     return failed;
 }
 
+#include "native_provider_retirement_cases.h"
+
 /* BUG: NDEBUG 会删除含注册、调用、写文件和重载的 assert 表达式，
  * Release 目标因而既不能验证绑定，也可能继续读取未初始化的结果。 */
 int main(void) {
     if (test_provider_replacement_keeps_neighbor()) return 1;
     if (test_failed_construction_releases_roots()) return 1;
+    if (test_successful_provider_retirement()) return 1;
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrString *moduleName;
     SZrObjectModule *module;
