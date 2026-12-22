@@ -9,6 +9,7 @@
 
 /* The native callbacks run synchronously. Snapshot each VM's effects before starting the next. */
 typedef struct ComponentTrace {
+    unsigned attempts;
     unsigned count;
     unsigned implementation[2];
     char calls[2][16];
@@ -19,6 +20,7 @@ static ComponentTrace componentTrace;
 
 static TZrBool component_math_impl(ZrLibCallContext *context, SZrTypeValue *result, unsigned implementation) {
     TZrInt64 input;
+    ++componentTrace.attempts;
     if (context->functionDescriptor == ZR_NULL) return ZR_FALSE;
     const char *name = context->functionDescriptor->name;
     if (!ZrLib_CallContext_CheckArity(context, 1, 1) || !ZrLib_CallContext_ReadInt(context, 0, &input)) {
@@ -158,7 +160,7 @@ static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
     TEST_ASSERT_EQUAL_PTR(current.callableObject, site->binding.target.callableObject);
     TEST_ASSERT_EQUAL_UINT64(current.targetGeneration, site->binding.target.targetGeneration);
     TEST_ASSERT_EQUAL_UINT32(2, site->runtimeHitCount);
-    TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
 }
 
 /* Replace the provider in the already linked VM. A fresh load alone would not test a warm cache. */
@@ -180,6 +182,7 @@ static void assert_component_rejects_stale_provider(SZrState *state, SZrFunction
     TEST_ASSERT_FALSE(ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &result));
     TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
     TEST_ASSERT_EQUAL_UINT32(site->instructionIndex, state->lastCallBindingError.instructionIndex);
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
     TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
     TEST_ASSERT_EQUAL_UINT32(4, site->runtimeHitCount);
     TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_NONE, site->binding.target.targetKind);
@@ -191,6 +194,7 @@ static void assert_component_result(const SZrTypeValue *result, const ComponentT
         const char *selected, unsigned implementation, TZrInt64 first, TZrInt64 expected) {
     TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result->type));
     TEST_ASSERT_EQUAL_INT64(expected, result->value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_UINT(2, trace->attempts);
     TEST_ASSERT_EQUAL_UINT(2, trace->count);
     TEST_ASSERT_EQUAL_INT64(3, trace->inputs[0]);
     TEST_ASSERT_EQUAL_INT64(first, trace->inputs[1]);
@@ -206,6 +210,7 @@ static void assert_linked_component(SZrState *state, const SZrTypeValue *interpr
             ZrLibrary_AotRuntime_GetLastError(state->global));
     TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_EXECUTED_VIA_AOT_C, ZrLibrary_AotRuntime_GetExecutedVia(state->global));
     assert_same_primitive_result(interpreted, &linked);
+    TEST_ASSERT_EQUAL_UINT(reference->attempts, componentTrace.attempts);
     TEST_ASSERT_EQUAL_UINT(reference->count, componentTrace.count);
     for (unsigned i = 0; i < reference->count; ++i) {
         TEST_ASSERT_EQUAL_STRING(reference->calls[i], componentTrace.calls[i]);
@@ -250,7 +255,7 @@ static void assert_component_parity(const char *suite, const char *condition, co
     componentTrace = (ComponentTrace){0};
     replace_component_math(state);
     TEST_ASSERT_TRUE(ZrCore_CallBinding_LinkFunction(state, function, &state->lastCallBindingError));
-    TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &relinked));
     ComponentTrace replacement = componentTrace;
     assert_component_result(&relinked, &replacement, selected, 2, nextFirst, nextExpected);
@@ -260,6 +265,7 @@ static void assert_component_parity(const char *suite, const char *condition, co
     state = new_component_vm();
     write_binding_aot_module(state, suite, "main", source, ZR_AOT_BACKEND_KIND_C);
     ZrTests_Runtime_State_Destroy(state);
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
     TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(suite, "runtime_project", "project",
             ".zrp", projectPath, sizeof(projectPath)));
@@ -274,6 +280,7 @@ static void assert_component_parity(const char *suite, const char *condition, co
     assert_linked_component(state, &interpreted, &reference);
     SZrMetadataRuntime *runtime = component_metadata(state, project);
     SZrFunctionCallSiteCacheEntry *site = component_bound_site(state, runtime, selected, 2);
+    TEST_ASSERT_EQUAL_UINT(reference.attempts, componentTrace.attempts);
     TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
     componentTrace = (ComponentTrace){0};
     relink_component_math(state, runtime, site, selected);
