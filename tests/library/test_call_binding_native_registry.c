@@ -140,9 +140,51 @@ static const ZrLibModuleDescriptor kTypeModule = {
         .minRuntimeAbi = ZR_VM_NATIVE_RUNTIME_ABI_VERSION,
 };
 
+/* Removing a provider shifts later registry entries, but must not change their identities. */
+static int test_provider_replacement_keeps_neighbor(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    int failed = 1;
+    ZrLibModuleDescriptor original = kModule;
+    ZrLibModuleDescriptor neighbor = kModule;
+    original.moduleName = "zircon.math";
+    neighbor.moduleName = "zircon.other";
+    ZrLibModuleDescriptor replacement = original;
+    if (state == ZR_NULL) return 1;
+    if (!ZrLibrary_NativeRegistry_RegisterModule(state->global, &original) ||
+        !ZrLibrary_NativeRegistry_RegisterModule(state->global, &neighbor)) goto cleanup;
+    const SZrTypeValue *first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
+    if (first == ZR_NULL) goto cleanup;
+    SZrClosureNative *old = (SZrClosureNative *)first->value.object;
+    const SZrTypeValue *second = ZrLib_Module_GetExport(state, neighbor.moduleName, "probe");
+    if (second == ZR_NULL) goto cleanup;
+    SZrClosureNative *other = (SZrClosureNative *)second->value.object;
+    SZrObjectModule *cached = ZrLib_Module_GetLoaded(state, neighbor.moduleName);
+    SZrCallBindingContract contract;
+    SZrCallBindingTarget target;
+    if (!ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, other, &contract)) goto cleanup;
+    TZrUInt64 generation = other->callBindingGeneration;
+    if (!ZrLibrary_NativeRegistry_RegisterModule(state->global, &original)) goto cleanup;
+    first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
+    if (first == ZR_NULL || first->value.object != (SZrRawObject *)old) goto cleanup;
+    if (!ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement)) goto cleanup;
+    if (ZrLib_Module_GetLoaded(state, original.moduleName) != ZR_NULL || cached == ZR_NULL ||
+        ZrLib_Module_GetLoaded(state, neighbor.moduleName) != cached) goto cleanup;
+    first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
+    if (first == ZR_NULL || first->value.object == (SZrRawObject *)old) goto cleanup;
+    if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &target, ZR_NULL) != ZR_CALL_BINDING_OK ||
+        target.callableObject != (SZrRawObject *)other || target.targetGeneration != generation) goto cleanup;
+    SZrTypeValue result = {0};
+    if (!ZrLib_CallModuleExport(state, neighbor.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
+    failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7;
+cleanup:
+    ZrTests_Runtime_State_Destroy(state);
+    return failed;
+}
+
 /* BUG: NDEBUG 会删除含注册、调用、写文件和重载的 assert 表达式，
  * Release 目标因而既不能验证绑定，也可能继续读取未初始化的结果。 */
 int main(void) {
+    if (test_provider_replacement_keeps_neighbor()) return 1;
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrString *moduleName;
     SZrObjectModule *module;

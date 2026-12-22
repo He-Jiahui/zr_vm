@@ -689,6 +689,8 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     }
 
     closure->nativeFunction = native_binding_dispatcher;
+    const ZrLibRegisteredModuleRecord *provider = native_registry_find_record_by_descriptor(registry, moduleDescriptor);
+    if (provider != ZR_NULL) closure->callBindingGeneration = provider->bindingGeneration;
     bindingIndex = registry->bindingEntries.length;
 
     entry.closure = closure;
@@ -914,6 +916,9 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
         return ZR_NULL;
     }
 
+    /* Materialization hooks may have grown the records array. */
+    ZrLibRegisteredModuleRecord *record = native_registry_find_record_by_descriptor(registry, descriptor);
+    if (record != ZR_NULL) record->materializedModule = module;
     native_binding_trace_import(state,
                                 "[zr_native_import] materialize success module=%s module=%p\n",
                                 descriptor->moduleName,

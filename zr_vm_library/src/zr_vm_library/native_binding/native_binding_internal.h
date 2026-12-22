@@ -89,6 +89,8 @@ typedef struct ZrLibStableValueCopy {
 /* 模块描述符来源与宿主引用计数决定插件是否可卸载。 */
 typedef struct ZrLibRegisteredModuleRecord {
     const ZrLibModuleDescriptor *descriptor;
+    SZrObjectModule *materializedModule; /* Borrowed permanent module, never a same-name script. */
+    TZrUInt64 bindingGeneration;
     TZrChar *moduleName;
     TZrChar *sourcePath;
     EZrLibNativeModuleRegistrationKind registrationKind;
@@ -625,7 +627,7 @@ ZR_LIBRARY_API TZrBool native_registry_assign_call_binding_identity(
         ZrLibBindingEntry *entry);
 const ZrLibRegisteredModuleRecord *native_registry_find_record(ZrLibrary_NativeRegistryState *registry,
                                                                       const TZrChar *moduleName);
-const ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
+ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
         ZrLibrary_NativeRegistryState *registry,
         const ZrLibModuleDescriptor *descriptor);
 TZrBool native_registry_validate_descriptor_compatibility(ZrLibrary_NativeRegistryState *registry,
