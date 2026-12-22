@@ -655,7 +655,7 @@ SZrObjectModule *native_registry_resolve_loaded_module(SZrState *state,
     return module;
 }
 
-/* A provider's closures become permanent only when the entire module commits. */
+/* A registry entry owns its closure independently of the module export table. */
 TZrBool native_binding_make_callable_value(SZrState *state,
                                                   ZrLibrary_NativeRegistryState *registry,
                                                   EZrLibResolvedBindingKind bindingKind,
@@ -694,6 +694,7 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     bindingIndex = registry->bindingEntries.length;
 
     entry.closure = closure;
+    entry.provisional = provider != ZR_NULL && provider->materializing;
     entry.bindingKind = bindingKind;
     entry.moduleDescriptor = moduleDescriptor;
     entry.typeDescriptor = typeDescriptor;
@@ -728,14 +729,12 @@ TZrBool native_binding_make_callable_value(SZrState *state,
         return ZR_FALSE;
     }
     /* TryPush has no GC safepoint. Acquire directly into the owning slot. */
-    if (provider != ZR_NULL && provider->materializing) {
-        ZrLibBindingEntry *stored = ZrCore_Array_Get(&registry->bindingEntries, bindingIndex);
-        if (!ZrCore_Gc_RootLeaseAcquire(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), &stored->constructionRoot)) {
-            ZrCore_Array_Pop(&registry->bindingEntries);
-            return ZR_FALSE;
-        }
-    } else {
-        ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+    ZrLibBindingEntry *stored = ZrCore_Array_Get(&registry->bindingEntries, bindingIndex);
+    if (!ZrCore_Gc_RootLeaseAcquire(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), &stored->closureRoot)) {
+        ZrCore_Array_Pop(&registry->bindingEntries);
+        return ZR_FALSE;
+    }
+    if (!entry.provisional) {
         native_binding_closure_store_cached_binding(closure, bindingIndex, bindingKind,
                 moduleDescriptor, typeDescriptor, ownerPrototype, descriptor);
     }
@@ -930,6 +929,8 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
         ZrLibrary_NativeRegistryState *registry, const ZrLibModuleDescriptor *descriptor) {
     ZrLibRegisteredModuleRecord *record = native_registry_find_record_by_descriptor(registry, descriptor);
     if (record == ZR_NULL || record->materializing) return ZR_NULL;
+    /* Evicting a cache key alone does not install a new provider generation. */
+    if (record->moduleRoot.object) return (SZrObjectModule *)record->moduleRoot.object;
     record->materializing = ZR_TRUE;
     SZrGcRootLease moduleRoot = {0};
     SZrObjectModule *module = native_registry_build_module(state, registry, descriptor, &moduleRoot);
@@ -940,17 +941,16 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
         ZrCore_Gc_RootLeaseRelease(state->global, &moduleRoot);
         return ZR_NULL;
     }
-    ZrCore_RawObject_MarkAsPermanent(state, moduleRoot.object);
+    /* Transfer the construction lease without an unrooted interval. */
+    record->moduleRoot.object = moduleRoot.object;
+    moduleRoot.object = ZR_NULL;
     for (TZrSize i = 0; i < registry->bindingEntries.length; ++i) {
         ZrLibBindingEntry *entry = ZrCore_Array_Get(&registry->bindingEntries, i);
-        if (!entry->constructionRoot.object || entry->moduleDescriptor != descriptor) continue;
-        ZrCore_RawObject_MarkAsPermanent(state, entry->constructionRoot.object);
+        if (!entry->provisional || entry->moduleDescriptor != descriptor) continue;
         native_binding_closure_store_cached_binding(entry->closure, i, entry->bindingKind,
                 descriptor, entry->typeDescriptor, entry->ownerPrototype, native_binding_entry_descriptor(entry));
-        ZrCore_Gc_RootLeaseRelease(state->global, &entry->constructionRoot);
+        entry->provisional = ZR_FALSE;
     }
-    record->materializedModule = module;
-    ZrCore_Gc_RootLeaseRelease(state->global, &moduleRoot);
     return module;
 }
 

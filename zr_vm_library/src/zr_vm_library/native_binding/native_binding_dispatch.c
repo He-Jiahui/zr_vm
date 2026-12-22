@@ -275,6 +275,14 @@ static ZR_FORCE_INLINE void native_binding_dispatch_finish_result(SZrState *stat
     }
 }
 
+/* A script can retain a closure after its descriptor and plugin are gone. */
+TZrInt64 native_binding_retired_dispatcher(SZrState *state) {
+    state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
+    if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", "stale-generation: retired native provider",
+            state->callInfoList)) state->threadStatus = ZR_THREAD_STATUS_EXCEPTION_ERROR;
+    return 0;
+}
+
 /* VM 调用闭包的总入口：优先使用栈根/标量快路，再退到有稳定副本的通用路径。 */
 TZrInt64 native_binding_dispatcher(SZrState *state) {
     ZrLibrary_NativeRegistryState *registry;
@@ -1759,6 +1767,11 @@ TZrBool ZrLib_CallValue(SZrState *state,
         return ZR_FALSE;
     }
 
+    if (callable->type == ZR_VALUE_TYPE_CLOSURE && callable->isNative && callable->value.object &&
+        ((SZrClosureNative *)callable->value.object)->nativeFunction == native_binding_retired_dispatcher) {
+        state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
+        return ZR_FALSE;
+    }
     stableCallable = *callable;
     if (receiver != ZR_NULL) {
         stableReceiver = *receiver;

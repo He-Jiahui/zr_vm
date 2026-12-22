@@ -211,6 +211,12 @@ void ZrLibrary_NativeRegistry_Free(SZrGlobalState *global) {
     }
 
     state = global->mainThreadState;
+    /* Revoke all entries, including standalone bindings, in one pass before unloading plugins. */
+    native_registry_discard_bindings(global, registry, ZR_NULL, ZR_FALSE);
+    for (index = 0; index < registry->moduleRecords.length; ++index) {
+        ZrLibRegisteredModuleRecord *record = ZrCore_Array_Get(&registry->moduleRecords, index);
+        if (record->moduleRoot.object) native_registry_retire_provider(state, registry, record);
+    }
     if (registry->pluginHandles.isValid) {
         for (index = 0; index < registry->pluginHandles.length; index++) {
             ZrLibPluginHandleRecord *handleRecord =
@@ -656,19 +662,13 @@ TZrBool ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(SZrGlobalState
     /* 先撤销模块缓存里的对象，再释放提供其回调/描述符的动态句柄。 */
     if (state != ZR_NULL) {
         for (TZrSize index = 0; index < registry->moduleRecords.length; index++) {
-            const ZrLibRegisteredModuleRecord *record =
-                (const ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
+            ZrLibRegisteredModuleRecord *record = ZrCore_Array_Get(&registry->moduleRecords, index);
 
             if (record == ZR_NULL || !record->isDescriptorPlugin || record->moduleName == ZR_NULL) {
                 continue;
             }
 
-            {
-                SZrString *moduleName = native_binding_create_string(state, record->moduleName);
-                if (moduleName != ZR_NULL) {
-                    ZrCore_Module_RemoveFromCache(state, moduleName);
-                }
-            }
+            native_registry_retire_provider(state, registry, record);
         }
     }
 

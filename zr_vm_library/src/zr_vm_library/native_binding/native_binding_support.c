@@ -406,7 +406,7 @@ static ZrLibBindingEntry *native_registry_binding_entry_at(ZrLibrary_NativeRegis
     }
 
     ZrLibBindingEntry *entry = ZrCore_Array_Get(&registry->bindingEntries, index);
-    return entry->constructionRoot.object ? ZR_NULL : entry;
+    return entry->provisional ? ZR_NULL : entry;
 }
 
 /* 将最近命中的绑定提升到两槽热点缓存，减少通用分派的线性查找。 */
@@ -726,15 +726,15 @@ TZrBool native_registry_validate_descriptor_compatibility(ZrLibrary_NativeRegist
 
 /* The old module and its closures can still be held by script values. Retire their
  * borrowed callbacks and remove the registry candidates before publishing a replacement. */
-static void native_registry_retire_provider(SZrState *state, ZrLibrary_NativeRegistryState *registry,
-                                            ZrLibRegisteredModuleRecord *record) {
-    SZrObjectModule *module = record->materializedModule;
+void native_registry_retire_provider(SZrState *state, ZrLibrary_NativeRegistryState *registry,
+                                     ZrLibRegisteredModuleRecord *record) {
+    SZrObjectModule *module = (SZrObjectModule *)record->moduleRoot.object;
     if (module != ZR_NULL && ZrCore_Module_GetFromCache(state, module->moduleName) == module) {
         ZrCore_Module_RemoveFromCache(state, module->moduleName);
     }
-    record->materializedModule = ZR_NULL;
     if (++record->bindingGeneration == 0u) ++record->bindingGeneration;
     native_registry_discard_bindings(state->global, registry, record->descriptor, ZR_FALSE);
+    ZrCore_Gc_RootLeaseRelease(state->global, &record->moduleRoot);
 }
 
 /* A hook may load another provider, so the failed attempt need not be a contiguous suffix. */
@@ -745,25 +745,25 @@ void native_registry_discard_bindings(SZrGlobalState *global, ZrLibrary_NativeRe
     for (TZrSize i = 0; i < entries->length; ++i) {
         ZrLibBindingEntry *entry = ZrCore_Array_Get(entries, i);
         SZrClosureNative *closure = entry->closure;
-        TZrBool provisional = entry->constructionRoot.object != ZR_NULL;
-        if (entry->moduleDescriptor != descriptor || (provisionalOnly && !provisional)) {
+        if ((descriptor && entry->moduleDescriptor != descriptor) || (provisionalOnly && !entry->provisional)) {
             if (kept != i) {
                 *(ZrLibBindingEntry *)ZrCore_Array_Get(entries, kept) = *entry;
-                entry->constructionRoot.object = ZR_NULL; /* Move ownership with the retained entry. */
-                if (closure != ZR_NULL && !provisional) closure->nativeBindingLookupIndex = kept;
+                entry->closureRoot.object = ZR_NULL; /* Move ownership with the retained entry. */
+                if (closure != ZR_NULL && !entry->provisional) closure->nativeBindingLookupIndex = kept;
             }
             ++kept;
             continue;
         }
         if (closure == ZR_NULL) continue;
         if (++closure->callBindingGeneration == 0u) ++closure->callBindingGeneration;
+        closure->nativeFunction = native_binding_retired_dispatcher;
         native_binding_closure_invalidate_cached_lookup(closure);
         closure->nativeBindingDescriptor = ZR_NULL;
         closure->nativeBindingModuleDescriptor = ZR_NULL;
         closure->nativeBindingTypeDescriptor = ZR_NULL;
         closure->nativeBindingOwnerPrototype = ZR_NULL;
         memset(&closure->nativeBindingDirectDispatch, 0, sizeof(closure->nativeBindingDirectDispatch));
-        ZrCore_Gc_RootLeaseRelease(global, &entry->constructionRoot);
+        ZrCore_Gc_RootLeaseRelease(global, &entry->closureRoot);
     }
     if (kept < entries->length) {
         memset(ZrCore_Array_Get(entries, kept), 0, (entries->length - kept) * sizeof(ZrLibBindingEntry));

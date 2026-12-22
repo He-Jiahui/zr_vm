@@ -248,9 +248,11 @@ static int test_failed_construction_releases_roots(void) {
     printf("retry permanent=%zu retained=%zu ignored=%zu\n", (size_t)gc->permanentRootCount,
             (size_t)live, (size_t)gc->ignoredObjectCount);
     if (!module || !target.callableObject || scopedAttempts != MATERIALIZATION_FAILURES + 1 ||
-        !ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) ||
-        !ZrCore_RawObject_IsPermanent(state, target.callableObject) ||
-        gc->permanentRootCount != permanent + 2 || gc->ignoredObjectCount != ignored) goto cleanup;
+        ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) ||
+        ZrCore_RawObject_IsPermanent(state, target.callableObject) ||
+        !ZrCore_GarbageCollector_IsObjectIgnored(state->global, (SZrRawObject *)module) ||
+        !ZrCore_GarbageCollector_IsObjectIgnored(state->global, target.callableObject) ||
+        gc->permanentRootCount != permanent || gc->ignoredObjectCount != ignored + 2) goto cleanup;
     SZrTypeValue result = {0};
     if (!ZrLib_CallModuleExport(state, original.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
     failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7 ||
@@ -427,6 +429,7 @@ int main(void) {
         assert(result == 7);
         replacement = kModule;
         assert(ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement));
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
         assert(!ZrTests_Runtime_Function_ExecuteExpectInt64(state, compiled, &result));
         assert(state->lastCallBindingError.status == ZR_CALL_BINDING_STALE_GENERATION);
     }

@@ -257,8 +257,12 @@ static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
         SZrFunctionCallSiteCacheEntry *site, const char *selected, TZrBool failFirst) {
     SZrCallBindingTarget previous = site->binding.target;
     SZrClosureNative *retired = (SZrClosureNative *)previous.callableObject;
+    /* Hold the previous address through relink solely for the identity comparison. */
+    SZrGcRootLease previousRoot = {0};
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, previous.callableObject, &previousRoot));
     SZrCallBindingContract oldIdentity;
     replace_component_math(state, failFirst);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
     TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, retired, &oldIdentity));
     TEST_ASSERT_NULL(retired->nativeBindingDescriptor);
     TEST_ASSERT_NULL(retired->nativeBindingModuleDescriptor);
@@ -270,6 +274,7 @@ static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
     TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 2));
     SZrCallBindingTarget current = site->binding.target;
     TEST_ASSERT_TRUE(current.callableObject != previous.callableObject);
+    ZrCore_Gc_RootLeaseRelease(state->global, &previousRoot);
     TEST_ASSERT_GREATER_THAN_UINT64(previous.targetGeneration, current.targetGeneration);
     SZrClosureNative *closure = (SZrClosureNative *)current.callableObject;
     const ZrLibFunctionDescriptor *fn = closure->nativeBindingDescriptor;
@@ -304,6 +309,7 @@ static void assert_component_rejects_stale_provider(SZrState *state, SZrFunction
             site->binding.contract.moduleSignatureHash);
     TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement));
     componentTrace = (ComponentTrace){0};
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
     TEST_ASSERT_FALSE(ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &result));
     TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
     TEST_ASSERT_EQUAL_UINT32(site->instructionIndex, state->lastCallBindingError.instructionIndex);
@@ -392,6 +398,7 @@ static void assert_component_parity(const char *suite, TZrBool failFirst, const 
     assert_component_result(&interpreted, &reference, selected, 1, first, expected);
     componentTrace = (ComponentTrace){0};
     replace_component_math(state, failFirst);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
     SZrFunctionCallSiteCacheEntry *interpreterSite = ZR_NULL;
     if (failFirst) {
         TEST_ASSERT_TRUE(ZrCore_CallBinding_VisitFunctions(function, find_component_site, &interpreterSite));
@@ -430,6 +437,7 @@ static void assert_component_parity(const char *suite, TZrBool failFirst, const 
     TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
     componentTrace = (ComponentTrace){0};
     relink_component_math(state, runtime, site, selected, failFirst);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
     assert_linked_component(state, &relinked, &replacement);
     TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 4));
     assert_component_rejects_stale_provider(state, site);

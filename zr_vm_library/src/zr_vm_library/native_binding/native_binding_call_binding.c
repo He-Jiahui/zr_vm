@@ -432,7 +432,7 @@ EZrCallBindingStatus ZrLibrary_NativeRegistry_ResolveCallBinding(
     }
     for (TZrSize index = 0u; index < registry->bindingEntries.length; ++index) {
         ZrLibBindingEntry *entry = (ZrLibBindingEntry *)ZrCore_Array_Get(&registry->bindingEntries, index);
-        if (entry == ZR_NULL || entry->constructionRoot.object || entry->moduleSignatureHash != contract->moduleSignatureHash) {
+        if (entry == ZR_NULL || entry->provisional || entry->moduleSignatureHash != contract->moduleSignatureHash) {
             continue;
         }
         moduleFound = ZR_TRUE;
