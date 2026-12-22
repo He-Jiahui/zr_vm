@@ -2180,6 +2180,7 @@ static void test_rust_binding_read_int_rejects_unsigned_values_beyond_int64(void
 }
 
 #include "execution_budget_cases.h"
+#include "export_argument_cases.h"
 
 int main(void) {
     ZrTests_WindowsCrashDiagnostics_Install();
@@ -2196,6 +2197,7 @@ int main(void) {
     RUN_FILTERED_TEST(test_rust_binding_owned_value_array_and_object_accessors);
     RUN_FILTERED_TEST(test_rust_binding_scalar_value_kind_and_ownership_metadata);
     RUN_FILTERED_TEST(test_rust_binding_call_module_export_with_owned_arguments);
+    RUN_FILTERED_TEST(test_rust_binding_export_arguments_preserve_result_root);
     RUN_FILTERED_TEST(test_rust_binding_project_session_calls_zero_arg_export_after_entry_run);
     RUN_FILTERED_TEST(test_rust_binding_project_session_checkpoint_rolls_back_failed_export_state);
     RUN_FILTERED_TEST(test_rust_binding_project_session_checkpoint_stats_exclude_checkpoint_owners);

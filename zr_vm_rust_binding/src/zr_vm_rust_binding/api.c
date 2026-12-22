@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/module.h"
+#include "zr_vm_library/conf.h"
 #include "zr_vm_library/project.h"
 #include "zr_vm_library/native_registry.h"
 
@@ -163,6 +164,69 @@ static void zr_rust_binding_find_export(SZrState *state, TZrPtr argument) {
     lookup->found = ZrLib_Module_GetExport(state, lookup->moduleName, lookup->exportName) != ZR_NULL;
 }
 
+/* Session, budgeted and one-shot calls share the native dispatcher's small-arity bound.
+ * Only the successfully opened prefix owns VM stack slots. */
+static ZrRustBindingStatus zr_rust_binding_invoke_export(SZrState *state,
+                                                        const TZrChar *moduleName,
+                                                        const TZrChar *exportName,
+                                                        ZrRustBindingValue *const *arguments,
+                                                        TZrSize count,
+                                                        SZrTypeValue *result) {
+    ZrLibTempValueRoot inlineRoots[ZR_LIBRARY_NATIVE_INLINE_ARGUMENT_CAPACITY];
+    SZrTypeValue inlineValues[ZR_LIBRARY_NATIVE_INLINE_ARGUMENT_CAPACITY];
+    ZrLibTempValueRoot *roots = inlineRoots;
+    SZrTypeValue *values = inlineValues;
+    TZrSize opened = 0;
+    TZrBool completed = ZR_FALSE;
+
+    if (count > ZR_LIBRARY_NATIVE_INLINE_ARGUMENT_CAPACITY) {
+        roots = calloc(count, sizeof(*roots));
+        values = calloc(count, sizeof(*values));
+        if (!roots || !values) {
+            free(roots);
+            free(values);
+            return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                                             "failed to allocate module export arguments");
+        }
+    }
+    for (TZrSize i = 0; i < count; ++i) {
+        if (!arguments || !arguments[i] || !ZrLib_TempValueRoot_Begin(state, &roots[i])) {
+            goto cleanup;
+        }
+        ++opened;
+        if (!zr_rust_binding_materialize_value(state, arguments[i], &values[i]) ||
+            !ZrLib_TempValueRoot_SetValue(&roots[i], &values[i])) {
+            goto cleanup;
+        }
+        /* Materializing a container can relocate the stack. Resolve its slot afterwards. */
+        const SZrTypeValue *rooted = ZrLib_TempValueRoot_Value(&roots[i]);
+        if (!rooted) {
+            goto cleanup;
+        }
+        values[i] = *rooted;
+    }
+    completed = ZrLib_CallModuleExport(state, moduleName, exportName, count ? values : ZR_NULL, count, result);
+
+cleanup:
+    /* Each End restores the previous stack top. Pop before the caller roots
+     * the result, otherwise that live handle falls outside the GC scan. */
+    while (opened) {
+        ZrLib_TempValueRoot_End(&roots[--opened]);
+    }
+    if (roots != inlineRoots) {
+        free(roots);
+        free(values);
+    }
+    if (!completed) {
+        TZrChar message[512] = {0};
+        zr_rust_binding_copy_current_exception_message(state, message, sizeof(message));
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
+                                         "failed to call module export %s.%s%s%s", moduleName, exportName,
+                                         message[0] ? ": " : "", message);
+    }
+    return ZR_RUST_BINDING_STATUS_OK;
+}
+
 /* session 导出调用把 host 参数临时 root 到目标 global，返回值再交给 owner 维持生命周期。 */
 ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
         ZrRustBindingExecutionOwner *owner,
@@ -173,12 +237,10 @@ ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
         ZrRustBindingValue **outResult,
         SZrExecutionBudget *budget) {
     SZrState *state;
-    ZrLibTempValueRoot *argumentRoots = ZR_NULL;
-    SZrTypeValue *materializedArguments = ZR_NULL;
+    ZrRustBindingStatus status;
     SZrTypeValue resultValue;
     ZrRustBindingValue *resultHandle = ZR_NULL;
     TZrChar exceptionMessage[512];
-    TZrSize index;
 
     if (owner == ZR_NULL || owner->global == ZR_NULL || moduleName == ZR_NULL || exportName == ZR_NULL || outResult == ZR_NULL) {
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT,
@@ -220,76 +282,19 @@ ZrRustBindingStatus zr_rust_binding_call_module_export_with_owner(
     }
 
     zr_rust_binding_reset_host_export_thread(state);
-    if (argumentCount > 0U) {
-        argumentRoots = (ZrLibTempValueRoot *)calloc(argumentCount, sizeof(*argumentRoots));
-        materializedArguments = (SZrTypeValue *)calloc(argumentCount, sizeof(*materializedArguments));
-        if (argumentRoots == ZR_NULL || materializedArguments == ZR_NULL) {
-            free(argumentRoots);
-            free(materializedArguments);
-            return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
-                                             "failed to allocate module export arguments");
-        }
-
-        for (index = 0; index < argumentCount; index++) {
-            SZrTypeValue *rootedArgument;
-
-            if (arguments == ZR_NULL || arguments[index] == ZR_NULL || !ZrLib_TempValueRoot_Begin(state, &argumentRoots[index])) {
-                goto zr_rust_binding_call_module_export_with_owner_cleanup_error;
-            }
-
-            rootedArgument = ZrLib_TempValueRoot_Value(&argumentRoots[index]);
-            if (rootedArgument == ZR_NULL ||
-                !zr_rust_binding_materialize_value(state, arguments[index], &materializedArguments[index]) ||
-                !ZrLib_TempValueRoot_SetValue(&argumentRoots[index], &materializedArguments[index])) {
-                goto zr_rust_binding_call_module_export_with_owner_cleanup_error;
-            }
-
-            materializedArguments[index] = *rootedArgument;
-        }
-    }
-
-    if (!ZrLib_CallModuleExport(state, moduleName, exportName, materializedArguments, argumentCount, &resultValue)) {
-        goto zr_rust_binding_call_module_export_with_owner_cleanup_error;
+    status = zr_rust_binding_invoke_export(state, moduleName, exportName, arguments, argumentCount, &resultValue);
+    if (status != ZR_RUST_BINDING_STATUS_OK) {
+        return status;
     }
 
     resultHandle = zr_rust_binding_value_new_live(owner, &resultValue);
     if (resultHandle == ZR_NULL) {
-        for (index = 0; index < argumentCount; index++) {
-            ZrLib_TempValueRoot_End(&argumentRoots[index]);
-        }
-        free(argumentRoots);
-        free(materializedArguments);
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR, "failed to create result value");
     }
-
-    for (index = 0; index < argumentCount; index++) {
-        ZrLib_TempValueRoot_End(&argumentRoots[index]);
-    }
-    free(argumentRoots);
-    free(materializedArguments);
 
     *outResult = resultHandle;
     zr_rust_binding_clear_error();
     return ZR_RUST_BINDING_STATUS_OK;
-
-zr_rust_binding_call_module_export_with_owner_cleanup_error:
-    zr_rust_binding_copy_current_exception_message(state, exceptionMessage, sizeof(exceptionMessage));
-    for (index = 0; index < argumentCount; index++) {
-        ZrLib_TempValueRoot_End(&argumentRoots[index]);
-    }
-    free(argumentRoots);
-    free(materializedArguments);
-    if (exceptionMessage[0] != '\0') {
-        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
-                                         "failed to call module export %s.%s: %s",
-                                         moduleName,
-                                         exportName,
-                                         exceptionMessage);
-    }
-    return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
-                                     "failed to call module export %s.%s",
-                                     moduleName,
-                                     exportName);
 }
 
 static ZrRustBindingStatus zr_rust_binding_manifest_copy_entry_string(
@@ -1018,14 +1023,10 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
     SZrCliPreparedProjectRuntime prepared;
     SZrCliRunCapture capture;
     SZrState *state = ZR_NULL;
-    ZrLibTempValueRoot *argumentRoots = ZR_NULL;
-    SZrTypeValue *materializedArguments = ZR_NULL;
+    ZrRustBindingStatus status;
     SZrTypeValue resultValue;
     ZrRustBindingExecutionOwner *owner = ZR_NULL;
     ZrRustBindingValue *resultHandle = ZR_NULL;
-    TZrChar exceptionMessage[512];
-    TZrBool captureActive = ZR_FALSE;
-    TZrSize index;
 
     if (runtime == ZR_NULL || workspace == ZR_NULL || moduleName == ZR_NULL || exportName == ZR_NULL || outResult == ZR_NULL) {
         return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT,
@@ -1036,7 +1037,7 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
                                          "bare runtime execution is not implemented yet");
     }
 
-    exceptionMessage[0] = '\0';
+    *outResult = ZR_NULL;
     ZrCore_Value_ResetAsNull(&resultValue);
     zr_rust_binding_init_project_command(&command, workspace, options);
     command.allocator = runtime ? runtime->allocator : ZR_NULL;
@@ -1065,7 +1066,6 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
                                          workspace->context.projectPath);
     }
 
-    captureActive = ZR_TRUE;
     state = capture.global->mainThreadState;
     moduleName = zr_rust_binding_project_export_key(state, moduleName, moduleKey, sizeof(moduleKey));
     if (ZrLib_Module_GetExport(state, moduleName, exportName) == ZR_NULL) {
@@ -1078,92 +1078,32 @@ ZrRustBindingStatus ZrRustBinding_Project_CallModuleExport(ZrRustBindingRuntime 
     }
     zr_rust_binding_reset_host_export_thread(state);
 
-    if (argumentCount > 0U) {
-        argumentRoots = (ZrLibTempValueRoot *)calloc(argumentCount, sizeof(*argumentRoots));
-        materializedArguments = (SZrTypeValue *)calloc(argumentCount, sizeof(*materializedArguments));
-        if (argumentRoots == ZR_NULL || materializedArguments == ZR_NULL) {
-            free(argumentRoots);
-            free(materializedArguments);
-            if (captureActive) {
-                ZrCli_Runtime_RunCapture_Free(&capture);
-            }
-            ZrCli_Runtime_PreparedProject_Free(&prepared);
-            return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
-                                             "failed to allocate module export arguments");
-        }
-
-        for (index = 0; index < argumentCount; index++) {
-            SZrTypeValue *rootedArgument;
-
-            if (arguments == ZR_NULL || arguments[index] == ZR_NULL || !ZrLib_TempValueRoot_Begin(state, &argumentRoots[index])) {
-                goto zr_rust_binding_call_module_export_cleanup_error;
-            }
-
-            rootedArgument = ZrLib_TempValueRoot_Value(&argumentRoots[index]);
-            if (rootedArgument == ZR_NULL ||
-                !zr_rust_binding_materialize_value(state, arguments[index], &materializedArguments[index]) ||
-                !ZrLib_TempValueRoot_SetValue(&argumentRoots[index], &materializedArguments[index])) {
-                goto zr_rust_binding_call_module_export_cleanup_error;
-            }
-
-            materializedArguments[index] = *rootedArgument;
-        }
-    }
-
-    if (!ZrLib_CallModuleExport(state, moduleName, exportName, materializedArguments, argumentCount, &resultValue)) {
-        goto zr_rust_binding_call_module_export_cleanup_error;
+    status = zr_rust_binding_invoke_export(state, moduleName, exportName, arguments, argumentCount, &resultValue);
+    if (status != ZR_RUST_BINDING_STATUS_OK) {
+        ZrCli_Runtime_RunCapture_Free(&capture);
+        ZrCli_Runtime_PreparedProject_Free(&prepared);
+        return status;
     }
 
     owner = zr_rust_binding_execution_owner_new(capture.global, runtime);
     if (owner == ZR_NULL) {
-        goto zr_rust_binding_call_module_export_cleanup_error;
+        ZrCli_Runtime_RunCapture_Free(&capture);
+        ZrCli_Runtime_PreparedProject_Free(&prepared);
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR, "failed to retain execution owner");
     }
 
     capture.global = ZR_NULL;
     resultHandle = zr_rust_binding_value_new_live(owner, &resultValue);
     zr_rust_binding_execution_owner_release(owner);
-    owner = ZR_NULL;
-    if (resultHandle == ZR_NULL) {
-        goto zr_rust_binding_call_module_export_cleanup_error;
-    }
-
-    for (index = 0; index < argumentCount; index++) {
-        ZrLib_TempValueRoot_End(&argumentRoots[index]);
-    }
-    free(argumentRoots);
-    free(materializedArguments);
     ZrCli_Runtime_RunCapture_Free(&capture);
     ZrCli_Runtime_PreparedProject_Free(&prepared);
+    if (resultHandle == ZR_NULL) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR, "failed to create result value");
+    }
 
     *outResult = resultHandle;
     zr_rust_binding_clear_error();
     return ZR_RUST_BINDING_STATUS_OK;
-
-zr_rust_binding_call_module_export_cleanup_error:
-    if (captureActive && state != ZR_NULL) {
-        zr_rust_binding_copy_current_exception_message(state, exceptionMessage, sizeof(exceptionMessage));
-    }
-    for (index = 0; index < argumentCount; index++) {
-        ZrLib_TempValueRoot_End(&argumentRoots[index]);
-    }
-    free(argumentRoots);
-    free(materializedArguments);
-    zr_rust_binding_execution_owner_release(owner);
-    if (captureActive) {
-        ZrCli_Runtime_RunCapture_Free(&capture);
-    }
-    ZrCli_Runtime_PreparedProject_Free(&prepared);
-    if (exceptionMessage[0] != '\0') {
-        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
-                                         "failed to call module export %s.%s: %s",
-                                         moduleName,
-                                         exportName,
-                                         exceptionMessage);
-    }
-    return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_RUNTIME_ERROR,
-                                     "failed to call module export %s.%s",
-                                     moduleName,
-                                     exportName);
 }
 
 /* session 保留已运行入口的 global；Export、GcStep、Checkpoint 共用该 owner，调用方须串行使用。 */
