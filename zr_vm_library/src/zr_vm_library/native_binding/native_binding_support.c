@@ -715,6 +715,7 @@ void native_registry_retire_provider(SZrState *state, ZrLibrary_NativeRegistrySt
     if (++record->bindingGeneration == 0u) ++record->bindingGeneration;
     native_registry_discard_bindings(state->global, registry, record->descriptor, ZR_FALSE);
     ZrCore_Gc_RootLeaseRelease(state->global, &record->moduleRoot);
+    record->ownerRefCount = 0u;
 }
 
 /* A hook may load another provider, so the failed attempt need not be a contiguous suffix. */

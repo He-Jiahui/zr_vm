@@ -51,7 +51,8 @@ static void native_registry_observe_owner_strong_ref(SZrState *state,
                              ? (ZrLibRegisteredModuleRecord *)native_registry_find_record(
                                        registry, moduleName)
                              : ZR_NULL;
-            if (record != ZR_NULL) {
+            /* An older module can outlive its registration under a host lease. */
+            if (record != ZR_NULL && record->moduleRoot.object == object) {
                 if (delta > 0) {
                     record->ownerRefCount += (TZrUInt32)delta;
                 } else {
