@@ -45,7 +45,7 @@ def catalog(name, value_type="Integer"):
     ).encode()
 
 
-def component_catalog(base_name):
+def component_catalog(base_name, prototype="class"):
     def category(name, function, parameters, result):
         return dict(owning_plugin="zr_vm:project", module=dict(
             name=name, version="1", types=[], functions=[dict(
@@ -54,7 +54,7 @@ def component_catalog(base_name):
 
     modules = [
         dict(owning_plugin="zr_vm:project", module=dict(
-            name="zircon", version="1.0.0", functions=[], types=[dict(name=base_name, prototype_kind="class")])),
+            name="zircon", version="1.0.0", functions=[], types=[dict(name=base_name, prototype_kind=prototype)])),
         category("zircon.reflection", "resolve", [("type_path", "String"), ("member_name", "String")], "Integer"),
         category("zircon.extensions", "register_system",
                  [(p, "string") for p in ("system_id", "stage_name", "module_name", "function_name")], "null"),
@@ -282,6 +282,8 @@ class First:zircon.Component {
 class Second:zircon.Component {}
 class Unrelated:other.Component {}
 class Offline:zircon.SavedBase {}
+let z = import("zircon");
+class Aliased:z.Component {}
 '''
             endpoint = directory / "endpoint"
             saved = directory / "interfaces.json"
@@ -327,13 +329,18 @@ class Offline:zircon.SavedBase {}
                 live = check_base(2, "Component")
                 assert at("definition", 8, "Component") == [live]
                 assert not at("definition", 9, "Component") and not at("definition", 10, "SavedBase")
-                expect_references(live, [occurrence(doc, source, i, "Component") for i in (2, 8)])
+                assert at("definition", 12, "Component") == [live]
+                expect_references(live, [occurrence(doc, source, i, "Component") for i in (2, 8, 12)])
                 endpoint.unlink()
                 changed(endpoint, 3)
                 assert not at("definition", 2, "Component") and not at("hover", 2, "Component")
                 assert not outline(live["uri"]) and not references(live, True)
                 offline = check_base(10, "SavedBase")
                 expect_references(offline, [occurrence(doc, source, 10, "SavedBase")])
+                saved.write_bytes(component_catalog("SavedBase", "struct"))
+                changed(saved, 2)
+                assert not at("definition", 10, "SavedBase") and not at("hover", 10, "SavedBase")
+                assert not references(offline, True)
                 print("published class bases: hover, definition, references and socket/file refresh passed")
             finally:
                 server.payload = payload
