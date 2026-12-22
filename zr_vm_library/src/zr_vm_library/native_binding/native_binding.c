@@ -605,91 +605,33 @@ TZrBool ZrLibrary_NativeRegistry_GetModuleInfoBySourcePath(SZrGlobalState *globa
     return ZR_FALSE;
 }
 
-/* 失效前先确认不存在被强引用的插件模块；之后撤销缓存、句柄和描述符借用。 */
+/* The loader commits one module per descriptor image. Resolve the borrowed path
+ * once, before releasing anything that might own its storage. */
 TZrBool ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(SZrGlobalState *global,
                                                                  const TZrChar *sourcePath) {
-    ZrLibrary_NativeRegistryState *registry;
-    SZrState *state;
-    TZrBool matched = ZR_FALSE;
-
-    if (global == ZR_NULL || sourcePath == ZR_NULL) {
+    if (!global || !global->mainThreadState || !sourcePath || !sourcePath[0]) {
         return ZR_FALSE;
     }
 
-    registry = native_registry_get(global);
-    state = global->mainThreadState;
+    ZrLibrary_NativeRegistryState *registry = native_registry_get(global);
     if (registry == ZR_NULL || !registry->moduleRecords.isValid) {
         return ZR_FALSE;
     }
 
-    for (TZrSize index = 0; index < registry->moduleRecords.length; index++) {
-        const ZrLibRegisteredModuleRecord *record =
-            (const ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
-        if (record != ZR_NULL &&
-            record->isDescriptorPlugin &&
-            native_registry_source_paths_equal(record->sourcePath, sourcePath)) {
-            matched = ZR_TRUE;
-            break;
-        }
-    }
-
-    /* TODO: 即使 sourcePath 未命中，任一插件也会使此调用继续清空全部插件；
-     * 多插件热重载场景需核对失效范围与缓存依赖是否要求如此。 */
-    if (!matched) {
-        for (TZrSize index = 0; index < registry->moduleRecords.length; index++) {
-            const ZrLibRegisteredModuleRecord *record =
-                (const ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
-            if (record != ZR_NULL && record->isDescriptorPlugin) {
-                matched = ZR_TRUE;
-                break;
-            }
-        }
-    }
-
-    if (!matched) {
-        return ZR_FALSE;
-    }
-
-    {
-        const ZrLibRegisteredModuleRecord *liveRecord =
-                native_registry_find_live_descriptor_plugin_record(registry);
-        if (liveRecord != ZR_NULL) {
-            native_registry_set_descriptor_plugin_in_use_error(registry, liveRecord, "invalidate");
-            return ZR_FALSE;
-        }
-    }
-
-    /* 先撤销模块缓存里的对象，再释放提供其回调/描述符的动态句柄。 */
-    if (state != ZR_NULL) {
-        for (TZrSize index = 0; index < registry->moduleRecords.length; index++) {
-            ZrLibRegisteredModuleRecord *record = ZrCore_Array_Get(&registry->moduleRecords, index);
-
-            if (record == ZR_NULL || !record->isDescriptorPlugin || record->moduleName == ZR_NULL) {
-                continue;
-            }
-
-            native_registry_retire_provider(state, registry, record);
-        }
-    }
-
-    if (registry->pluginHandles.isValid) {
-        for (TZrSize index = 0; index < registry->pluginHandles.length; index++) {
-            ZrLibPluginHandleRecord *handleRecord =
-                (ZrLibPluginHandleRecord *)ZrCore_Array_Get(&registry->pluginHandles, index);
-            if (handleRecord != ZR_NULL) {
-                native_registry_release_plugin_handle_record(global, handleRecord);
-            }
-        }
-        registry->pluginHandles.length = 0;
-    }
-
-    for (TZrSize index = registry->moduleRecords.length; index > 0; index--) {
-        ZrLibRegisteredModuleRecord *record =
-            (ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index - 1);
-
-        if (record == ZR_NULL || !record->isDescriptorPlugin) {
+    SZrArray *records = &registry->moduleRecords;
+    for (TZrSize index = 0; index < records->length; ++index) {
+        ZrLibRegisteredModuleRecord *record = ZrCore_Array_Get(records, index);
+        if (!record->isDescriptorPlugin || !native_registry_source_paths_equal(record->sourcePath, sourcePath)) {
             continue;
         }
+        if (record->ownerRefCount || record->materializing) {
+            native_registry_set_descriptor_plugin_in_use_error(registry, record, "invalidate");
+            return ZR_FALSE;
+        }
+
+        native_registry_retire_provider(global->mainThreadState, registry, record);
+        native_registry_remove_plugin_handles_for_module(global->mainThreadState, registry,
+                                                         record->moduleName, ZR_MAX_SIZE);
 
         if (record->moduleName != ZR_NULL) {
             global->allocator(global->userAllocationArguments,
@@ -709,16 +651,14 @@ TZrBool ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(SZrGlobalState
             record->sourcePath = ZR_NULL;
         }
 
-        if (index < registry->moduleRecords.length) {
-            memmove(registry->moduleRecords.head + (index - 1) * registry->moduleRecords.elementSize,
-                    registry->moduleRecords.head + index * registry->moduleRecords.elementSize,
-                    (registry->moduleRecords.length - index) * registry->moduleRecords.elementSize);
+        if (index + 1 < records->length) {
+            memmove(record, record + 1, (records->length - index - 1) * sizeof(*record));
         }
-        registry->moduleRecords.length--;
+        memset(ZrCore_Array_Pop(records), 0, sizeof(*record));
+        native_registry_clear_error(registry);
+        return ZR_TRUE;
     }
-
-    native_registry_clear_error(registry);
-    return ZR_TRUE;
+    return ZR_FALSE;
 }
 
 /* 最近错误只属于当前注册表操作周期，不跨下一次成功注册保持。 */

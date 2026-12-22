@@ -98,11 +98,9 @@ static FZrVmGetNativeModuleV1 native_registry_cast_module_symbol(TZrPtr symbolPo
     return symbol;
 }
 
-/* 提交后释放同名旧映像；按数组位置保留新记录，系统句柄可能因重复装载而相等。 */
-static void native_registry_remove_plugin_handles_for_module(SZrState *state,
-                                                             ZrLibrary_NativeRegistryState *registry,
-                                                             const TZrChar *moduleName,
-                                                             TZrSize preservedIndex) {
+/* Preserve the newly committed slot on reload, or none (ZR_MAX_SIZE) on invalidation. */
+void native_registry_remove_plugin_handles_for_module(SZrState *state, ZrLibrary_NativeRegistryState *registry,
+                                                      const TZrChar *moduleName, TZrSize preservedIndex) {
     if (state == ZR_NULL || state->global == ZR_NULL || registry == ZR_NULL || moduleName == ZR_NULL ||
         !registry->pluginHandles.isValid) {
         return;
@@ -126,7 +124,7 @@ static void native_registry_remove_plugin_handles_for_module(SZrState *state,
                     (registry->pluginHandles.length - index) * registry->pluginHandles.elementSize);
         }
         registry->pluginHandles.length--;
-        if (index - 1 < preservedIndex) {
+        if (preservedIndex != ZR_MAX_SIZE && index - 1 < preservedIndex) {
             preservedIndex--;
         }
     }

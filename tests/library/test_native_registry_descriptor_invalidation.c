@@ -2,6 +2,7 @@
 
 #include "path_support.h"
 #include "runtime_support.h"
+#include "zr_vm_core/ownership.h"
 #include "zr_vm_library/file.h"
 #include "zr_vm_library/native_registry.h"
 #include "native_binding/native_binding_internal.h"
@@ -149,7 +150,7 @@ static ZrLibRegisteredModuleRecord *registered_descriptor_plugin_record(SZrGloba
     return ZR_NULL;
 }
 
-/* TODO: 直接写 ownerRefCount 只验证门禁，不验证真实强引用观察器的增减链路。 */
+/* Exercise the gate independently of the ownership observer used below. */
 static void test_descriptor_plugin_invalidation_rejects_live_owner_refs(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     ZrLibRegisteredModuleRecord *record;
@@ -186,8 +187,145 @@ static void test_descriptor_plugin_invalidation_rejects_live_owner_refs(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+typedef struct PluginSnapshot {
+    const char *name;
+    const char *binary;
+    int answer;
+    char path[ZR_TESTS_PATH_MAX];
+    const ZrLibModuleDescriptor *descriptor;
+    SZrObjectModule *module;
+    SZrTypeValue callable;
+    FZrLibBoundCallback callback;
+    SZrCallBindingContract contract;
+    SZrCallBindingTarget target;
+    void *handle;
+} PluginSnapshot;
+
+static void *plugin_handle(SZrGlobalState *global, const char *name) {
+    SZrArray *handles = &native_registry_get(global)->pluginHandles;
+    for (TZrSize i = 0; i < handles->length; ++i) {
+        ZrLibPluginHandleRecord *entry = ZrCore_Array_Get(handles, i);
+        if (strcmp(entry->moduleName, name) == 0) return entry->handle;
+    }
+    return ZR_NULL;
+}
+
+static void load_plugin(SZrState *state, const char *root, PluginSnapshot *plugin) {
+    char filename[128], directory[ZR_TESTS_PATH_MAX];
+    const char *extension = path_extension(plugin->binary);
+    TEST_ASSERT_NOT_NULL(extension);
+    snprintf(filename, sizeof(filename), "zrvm_native_zircon_%s%s", plugin->name + strlen("zircon."), extension);
+    ZrLibrary_File_PathJoin((TZrNativeString)root, "native", directory);
+    ZrLibrary_File_PathJoin(directory, filename, plugin->path);
+    TEST_ASSERT_TRUE(copy_binary_file(plugin->binary, plugin->path));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_EnsureProjectDescriptorPlugin(state, root, plugin->name));
+    plugin->handle = plugin_handle(state->global, plugin->name);
+    TEST_ASSERT_NOT_NULL(plugin->handle);
+    plugin->descriptor = ZrLibrary_NativeRegistry_FindModule(state->global, plugin->name);
+    TEST_ASSERT_NOT_NULL(plugin->descriptor);
+    plugin->callback = plugin->descriptor->functions[0].callback;
+    TEST_ASSERT_TRUE(plugin->callback != ZR_NULL);
+    const SZrTypeValue *value = ZrLib_Module_GetExport(state, plugin->name, "answer");
+    TEST_ASSERT_NOT_NULL(value);
+    plugin->callable = *value;
+    plugin->module = ZrLib_Module_GetLoaded(state, plugin->name);
+    TEST_ASSERT_NOT_NULL(plugin->module);
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global,
+            (SZrClosureNative *)value->value.object, &plugin->contract));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK, ZrLibrary_NativeRegistry_ResolveCallBinding(
+            state, &plugin->contract, &plugin->target, ZR_NULL));
+    TEST_ASSERT_EQUAL_PTR(value->value.object, plugin->target.callableObject);
+}
+
+static void assert_live_plugin(SZrState *state, const PluginSnapshot *plugin, unsigned owners) {
+    ZrLibRegisteredModuleInfo info;
+    SZrCallBindingTarget target;
+    SZrTypeValue result = {0};
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_GetModuleInfoBySourcePath(state->global, plugin->path, &info));
+    TEST_ASSERT_EQUAL_UINT32(owners, info.ownerRefCount);
+    TEST_ASSERT_EQUAL_PTR(plugin->handle, plugin_handle(state->global, plugin->name));
+    TEST_ASSERT_EQUAL_PTR(plugin->descriptor, info.descriptor);
+    TEST_ASSERT_TRUE(plugin->callback == info.descriptor->functions[0].callback);
+    TEST_ASSERT_EQUAL_PTR(plugin->module, ZrLib_Module_GetLoaded(state, plugin->name));
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IsObjectIgnored(state->global, (SZrRawObject *)plugin->module));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK, ZrLibrary_NativeRegistry_ResolveCallBinding(
+            state, &plugin->contract, &target, ZR_NULL));
+    TEST_ASSERT_EQUAL_PTR(plugin->target.callableObject, target.callableObject);
+    TEST_ASSERT_EQUAL_UINT64(plugin->target.targetGeneration, target.targetGeneration);
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IsObjectIgnored(state->global, target.callableObject));
+    TEST_ASSERT_TRUE(ZrLib_CallModuleExport(state, plugin->name, "answer", ZR_NULL, 0, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_INT64, result.type);
+    TEST_ASSERT_EQUAL_INT64(plugin->answer, result.value.nativeObject.nativeInt64);
+}
+
+static void check_plugin_scope(TZrBool miss) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    char root[ZR_TESTS_PATH_MAX], unused[ZR_TESTS_PATH_MAX];
+    TEST_ASSERT_TRUE(prepare_descriptor_plugin_project(root, sizeof(root), unused, sizeof(unused)));
+    PluginSnapshot alpha = {.name = "zircon.alpha", .binary = SCOPE_ALPHA_PATH, .answer = 17};
+    PluginSnapshot beta = {.name = "zircon.beta", .binary = SCOPE_BETA_PATH, .answer = 31};
+    SZrGlobalState *global = state->global;
+    TZrSize roots = global->garbageCollector->ignoredObjectCount;
+    load_plugin(state, root, &alpha);
+    load_plugin(state, root, &beta);
+    TEST_ASSERT_TRUE(alpha.handle != beta.handle);
+    TEST_ASSERT_TRUE(alpha.callback != beta.callback);
+    assert_live_plugin(state, &alpha, 0);
+    assert_live_plugin(state, &beta, 0);
+    TEST_ASSERT_EQUAL_UINT64(roots + 4, global->garbageCollector->ignoredObjectCount);
+    if (miss) {
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, ZR_NULL));
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, "native/unknown.so"));
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, ""));
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+        assert_live_plugin(state, &alpha, 0);
+        assert_live_plugin(state, &beta, 0);
+        TEST_ASSERT_EQUAL_UINT64(roots + 4, global->garbageCollector->ignoredObjectCount);
+    } else {
+        SZrTypeValue plain = {0}, owner = {0}, result = {0};
+        SZrGcRootLease held = {0};
+        ZrLibRegisteredModuleInfo info;
+        ZrCore_Value_InitAsRawObject(state, &plain, (SZrRawObject *)beta.module);
+        TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &owner, &plain));
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, beta.path));
+        TEST_ASSERT_EQUAL_INT(ZR_LIB_NATIVE_REGISTRY_ERROR_MODULE_IN_USE,
+                ZrLibrary_NativeRegistry_GetLastErrorCode(global));
+        assert_live_plugin(state, &alpha, 0);
+        assert_live_plugin(state, &beta, 1);
+        /* Invalidate the first entry with a borrowed path; beta has to survive both compactions. */
+        TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, alpha.target.callableObject, &held));
+        TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_GetModuleInfo(global, alpha.name, &info));
+        TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, info.sourcePath));
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_GetModuleInfoBySourcePath(global, alpha.path, &info));
+        TEST_ASSERT_NULL(plugin_handle(global, alpha.name));
+        TEST_ASSERT_NULL(ZrLib_Module_GetLoaded(state, alpha.name));
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+        TEST_ASSERT_FALSE(ZrLib_CallValue(state, &alpha.callable, ZR_NULL, ZR_NULL, 0, &result));
+        TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
+        ZrCore_Gc_RootLeaseRelease(global, &held);
+        assert_live_plugin(state, &beta, 1);
+        ZrCore_Ownership_ReleaseValue(state, &owner);
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+        assert_live_plugin(state, &beta, 0);
+        TEST_ASSERT_EQUAL_UINT64(roots + 2, global->garbageCollector->ignoredObjectCount);
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, alpha.path));
+        assert_live_plugin(state, &beta, 0);
+        for (char *p = beta.path; *p; ++p) if (*p == '/') *p = '\\';
+        TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, beta.path));
+        TEST_ASSERT_NULL(plugin_handle(global, beta.name));
+        TEST_ASSERT_EQUAL_UINT64(roots, global->garbageCollector->ignoredObjectCount);
+    }
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_unknown_source_preserves_both_plugins(void) { check_plugin_scope(ZR_TRUE); }
+static void test_owned_neighbor_survives_target_retirement(void) { check_plugin_scope(ZR_FALSE); }
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_descriptor_plugin_invalidation_rejects_live_owner_refs);
+    RUN_TEST(test_unknown_source_preserves_both_plugins);
+    RUN_TEST(test_owned_neighbor_survives_target_retirement);
     return UNITY_END();
 }
