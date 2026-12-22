@@ -426,6 +426,25 @@ static void test_native_inline_argument_span_rejects_inline_non_parameter_slot(v
     TEST_ASSERT_EQUAL_UINT32(0u, span.typeLayoutId);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, place.address, sizeof(payload));
 
+    /* The same local is valid only while forwarded by the matching caller frame. */
+    SZrCallInfo caller = {0}, native = {0};
+    SZrCallInfo *saved = state->callInfoList;
+    caller.metadataFunction = &function;
+    caller.functionBase.valuePointer = frameBase - 1;
+    native.previous = &caller;
+    native.hasArgumentSourceFrame = ZR_TRUE;
+    native.argumentSourceFrameBase.valuePointer = frameBase;
+    state->callInfoList = &native;
+    TZrBool forwarded = ZrLib_CallContext_InlineArgumentSpan(&context, 0u, &span);
+    native.argumentSourceStartSlot = 1u;
+    ZrLibInlineSpan mismatch;
+    TZrBool unrelated = ZrLib_CallContext_InlineArgumentSpan(&context, 0u, &mismatch);
+    state->callInfoList = saved;
+    TEST_ASSERT_TRUE(forwarded);
+    TEST_ASSERT_EQUAL_PTR(place.address, span.address);
+    TEST_ASSERT_FALSE(unrelated);
+    TEST_ASSERT_NULL(mismatch.address);
+
     ZrTests_Runtime_State_Destroy(state);
 }
 

@@ -167,17 +167,6 @@ static TZrBool native_cb_advance_rid(TZrUInt32 *rid, TZrSize count) {
     return ZR_TRUE;
 }
 
-/* 根据 registry entry 的类别恢复其原始描述符，供运行时重新核对契约。 */
-static const void *native_cb_entry_descriptor(const ZrLibBindingEntry *entry) {
-    if (entry == ZR_NULL) return ZR_NULL;
-    switch (entry->bindingKind) {
-        case ZR_LIB_RESOLVED_BINDING_FUNCTION: return entry->descriptor.functionDescriptor;
-        case ZR_LIB_RESOLVED_BINDING_METHOD: return entry->descriptor.methodDescriptor;
-        case ZR_LIB_RESOLVED_BINDING_META_METHOD: return entry->descriptor.metaMethodDescriptor;
-        default: return ZR_NULL;
-    }
-}
-
 /* 重放 parser 的成员顺序以分配稳定 token；descriptor 必须指向 module 内的原始元素。 */
 static void native_cb_assign_identity(const ZrLibModuleDescriptor *module,
                                       const ZrLibTypeDescriptor *type,
@@ -434,14 +423,16 @@ EZrCallBindingStatus ZrLibrary_NativeRegistry_ResolveCallBinding(
                 return ZR_CALL_BINDING_AMBIGUOUS_TARGET;
             }
             moduleFound = ZR_TRUE;
-            if (record->moduleName != ZR_NULL) {
-                (void)native_registry_resolve_loaded_module(state, registry, record->moduleName);
+            if (record->materializing || record->moduleName == ZR_NULL ||
+                native_registry_resolve_loaded_module(state, registry, record->moduleName) == ZR_NULL) {
+                if (diagnostic != ZR_NULL) diagnostic->status = ZR_CALL_BINDING_TARGET_NOT_FOUND;
+                return ZR_CALL_BINDING_TARGET_NOT_FOUND;
             }
         }
     }
     for (TZrSize index = 0u; index < registry->bindingEntries.length; ++index) {
         ZrLibBindingEntry *entry = (ZrLibBindingEntry *)ZrCore_Array_Get(&registry->bindingEntries, index);
-        if (entry == ZR_NULL || entry->moduleSignatureHash != contract->moduleSignatureHash) {
+        if (entry == ZR_NULL || entry->provisional || entry->moduleSignatureHash != contract->moduleSignatureHash) {
             continue;
         }
         moduleFound = ZR_TRUE;
@@ -481,7 +472,7 @@ EZrCallBindingStatus ZrLibrary_NativeRegistry_ResolveCallBinding(
         EZrCallBindingStatus status;
         if (!ZrLibrary_NativeCallBinding_GetDescriptorContract(selected->moduleDescriptor,
                 selected->typeDescriptor, (EZrNativeCallBindingDescriptorKind)selected->bindingKind,
-                native_cb_entry_descriptor(selected), &actual)) return ZR_CALL_BINDING_MISSING_CONTRACT;
+                native_binding_entry_descriptor(selected), &actual)) return ZR_CALL_BINDING_MISSING_CONTRACT;
         status = ZrCore_CallBinding_CompareContracts(contract, &actual, diagnostic);
         if (status != ZR_CALL_BINDING_OK) return status;
     }
@@ -596,5 +587,5 @@ TZrBool ZrLibrary_NativeRegistry_GetCallBindingIdentity(
     }
     return ZrLibrary_NativeCallBinding_GetDescriptorContract(entry->moduleDescriptor,
             entry->typeDescriptor, (EZrNativeCallBindingDescriptorKind)entry->bindingKind,
-            native_cb_entry_descriptor(entry), outContract);
+            native_binding_entry_descriptor(entry), outContract);
 }

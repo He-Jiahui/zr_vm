@@ -802,6 +802,17 @@ TZrBool ZrLib_CallContext_WriteBackArgument(ZrLibCallContext *context,
     return ZR_TRUE;
 }
 
+/* Native calls may borrow an argument from a caller temporary, but not an arbitrary local. */
+static TZrBool native_binding_has_argument_source(const ZrLibCallContext *context) {
+    SZrCallInfo *call = context->state != ZR_NULL ? context->state->callInfoList : ZR_NULL;
+    if (call == ZR_NULL || !call->hasArgumentSourceFrame || call->previous == ZR_NULL ||
+        call->argumentSourceFrameBase.valuePointer != context->inlineFrameBase) return ZR_FALSE;
+    TZrUInt32 receiver = context->stackLayoutUsesReceiver ? 1u : 0u;
+    return context->inlineArgumentStartSlot >= receiver &&
+           context->inlineArgumentStartSlot - receiver == call->argumentSourceStartSlot &&
+           ZrCore_Closure_GetMetadataFunctionFromCallInfo(context->state, call->previous) == context->inlineFrameFunction;
+}
+
 /* 借用当前调用帧内的 inline struct 字节区；地址只在帧和当前栈布局有效。 */
 TZrBool ZrLib_CallContext_InlineArgumentSpan(const ZrLibCallContext *context,
                                              TZrSize index,
@@ -829,6 +840,7 @@ TZrBool ZrLib_CallContext_InlineArgumentSpan(const ZrLibCallContext *context,
     slotLayout = ZrCore_Function_FindFrameSlotLayout(mutableContext->inlineFrameFunction, stackSlot);
     if (slotLayout == ZR_NULL ||
         slotLayout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT ||
+        (!slotLayout->isParameter && !native_binding_has_argument_source(mutableContext)) ||
         !ZrCore_Function_MakeFrameSlotPlace(mutableContext->state,
                                             mutableContext->inlineFrameFunction,
                                             mutableContext->inlineFrameBase,
