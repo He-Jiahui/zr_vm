@@ -614,8 +614,6 @@ void native_registry_set_error(ZrLibrary_NativeRegistryState *registry,
                                       const TZrChar *format,
                                       ...);
 TZrBool native_registry_source_paths_equal(const TZrChar *left, const TZrChar *right);
-const ZrLibRegisteredModuleRecord *native_registry_find_live_descriptor_plugin_record(
-        ZrLibrary_NativeRegistryState *registry);
 const ZrLibRegisteredModuleRecord *native_registry_find_live_descriptor_plugin_record_for_module(
         ZrLibrary_NativeRegistryState *registry,
         const TZrChar *moduleName);
@@ -670,6 +668,8 @@ void native_registry_close_library(void *handle);
 TZrPtr native_registry_find_symbol(void *handle, const TZrChar *symbolName);
 const TZrChar *native_registry_dynamic_library_extension(void);
 void native_registry_release_plugin_handle_record(SZrGlobalState *global, ZrLibPluginHandleRecord *handleRecord);
+void native_registry_remove_plugin_handles_for_module(SZrState *state, ZrLibrary_NativeRegistryState *registry,
+                                                      const TZrChar *moduleName, TZrSize preservedIndex);
 TZrBool native_registry_get_executable_directory(TZrChar *buffer, TZrSize bufferSize);
 void native_registry_sanitize_module_name(const TZrChar *moduleName,
                                                  TZrChar *buffer,

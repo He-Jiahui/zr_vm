@@ -139,8 +139,8 @@ ZR_LIBRARY_API TZrBool ZrLibrary_NativeRegistry_GetCallBindingIdentity(
 ZR_LIBRARY_API TZrBool ZrLibrary_NativeRegistry_EnsureProjectDescriptorPlugin(SZrState *state,
                                                                               const TZrChar *projectDirectory,
                                                                               const TZrChar *moduleName);
-/** @brief 清除描述符插件缓存和句柄；有模块强引用时拒绝卸载。
- * @note TODO: 当前实现匹配任一插件后会清空所有插件记录；需核实多插件热重载是否要求按 sourcePath 精确失效。
+/** @brief Retire only the descriptor plugin registered from sourcePath.
+ * @return False on a missing or unknown path, or if that plugin is in use. Other plugins are unchanged.
  */
 ZR_LIBRARY_API TZrBool ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(SZrGlobalState *global,
                                                                                  const TZrChar *sourcePath);

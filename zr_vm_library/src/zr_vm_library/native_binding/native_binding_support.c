@@ -183,26 +183,6 @@ TZrBool native_registry_source_paths_equal(const TZrChar *left, const TZrChar *r
     return left[index] == '\0' && right[index] == '\0';
 }
 
-/* 全局卸载前查找仍被模块对象强持有的插件记录。 */
-const ZrLibRegisteredModuleRecord *native_registry_find_live_descriptor_plugin_record(
-        ZrLibrary_NativeRegistryState *registry) {
-    TZrSize index;
-
-    if (registry == ZR_NULL || !registry->moduleRecords.isValid) {
-        return ZR_NULL;
-    }
-
-    for (index = 0; index < registry->moduleRecords.length; index++) {
-        const ZrLibRegisteredModuleRecord *record =
-                (const ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
-        if (record != ZR_NULL && record->isDescriptorPlugin && record->ownerRefCount > 0u) {
-            return record;
-        }
-    }
-
-    return ZR_NULL;
-}
-
 /* 同名插件重载前只检查目标模块的强引用，以免替换存活闭包使用的描述符。 */
 const ZrLibRegisteredModuleRecord *native_registry_find_live_descriptor_plugin_record_for_module(
         ZrLibrary_NativeRegistryState *registry,
