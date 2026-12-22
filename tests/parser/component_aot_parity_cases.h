@@ -147,7 +147,8 @@ static void assert_component_parity(const char *suite, const char *condition, co
             "    }\n"
             "}\n"
             "var meter = new MeterComponent();\n"
-            "var first = meter.update();\n"
+            /* Publication marks the entry executed before ModuleLoader reads the warm cache. */
+            "pub var first = meter.update();\n"
             "var second = meter.update();\n"
             "return first * 100 + second;\n", condition);
     TEST_ASSERT_TRUE(length > 0 && (size_t)length < sizeof(source));
@@ -191,6 +192,7 @@ static void assert_component_parity(const char *suite, const char *condition, co
         TEST_ASSERT_EQUAL_INT64(reference.inputs[i], componentTrace.inputs[i]);
     }
     SZrFunctionCallSiteCacheEntry *site = component_bound_site(state, project, selected);
+    TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
     assert_component_rejects_stale_provider(state, site);
     state->global->userData = ZR_NULL;
     ZrLibrary_Project_Free(state, project);
