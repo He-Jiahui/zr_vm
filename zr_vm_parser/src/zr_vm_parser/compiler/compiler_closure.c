@@ -371,6 +371,12 @@ void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrAr
             }
             break;
         }
+        case ZR_AST_COMPILE_TIME_DECLARATION:
+            /* Build facts already selected the runtime body. The condition and pruned arm need no slots. */
+            if (node->data.compileTimeDeclaration.isConditionalPruning) {
+                collect_identifiers_from_node(cs, node->data.compileTimeDeclaration.selectedBranch, identifierNames);
+            }
+            break;
         case ZR_AST_IF_EXPRESSION: {
             SZrIfExpression *ifExpr = &node->data.ifExpression;
             if (ifExpr->condition != ZR_NULL) {

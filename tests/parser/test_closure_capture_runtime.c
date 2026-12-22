@@ -53,9 +53,29 @@ static void test_returned_lambda_preserves_captured_local_value(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void test_comptime_if_captures_only_the_selected_arm(void) {
+    const char *source =
+            "var discarded = 17;\n"
+            "var selected = 42;\n"
+            "var runner = fn() => {\n"
+            "    comptime if (false) { return discarded; } else { return selected; }\n"
+            "};\n"
+            "return runner();";
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function = compile_source(state, source, "comptime_capture.zr");
+    TZrInt64 result = 0;
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_EQUAL_UINT32(1, function->childFunctionLength);
+    TEST_ASSERT_EQUAL_UINT32(1, function->childFunctionList[0].closureValueLength);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 // 独立 Unity 入口，确保该跨调用帧捕获场景在构建系统中执行。
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_returned_lambda_preserves_captured_local_value);
+    RUN_TEST(test_comptime_if_captures_only_the_selected_arm);
     return UNITY_END();
 }

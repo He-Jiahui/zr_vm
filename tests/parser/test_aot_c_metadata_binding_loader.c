@@ -946,9 +946,14 @@ static void test_aot_llvm_dynamic_bool_uint_float_skip_native_meta_lookup(void) 
 }
 
 #include "call_binding_aot_module_cases.h"
+#include "component_aot_parity_cases.h"
 
 int main(void) {
     UNITY_BEGIN();
+#if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
+    RUN_TEST(test_aot_c_component_comptime_advance);
+    RUN_TEST(test_aot_c_component_comptime_double);
+#endif
     RUN_TEST(test_aot_runtime_rejects_embedded_module_with_incompatible_metadata_binding);
     RUN_TEST(test_aot_runtime_generated_call_binding_row_selects_registered_thunk);
     RUN_TEST(test_aot_runtime_generated_property_rows_select_registered_thunks);
