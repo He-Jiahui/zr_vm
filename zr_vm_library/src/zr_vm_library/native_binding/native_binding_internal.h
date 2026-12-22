@@ -58,13 +58,15 @@
 typedef enum EZrLibResolvedBindingKind {
     ZR_LIB_RESOLVED_BINDING_FUNCTION = 0,
     ZR_LIB_RESOLVED_BINDING_METHOD = 1,
-    ZR_LIB_RESOLVED_BINDING_META_METHOD = 2
+    ZR_LIB_RESOLVED_BINDING_META_METHOD = 2,
+    ZR_LIB_RESOLVED_BINDING_RETIRED = 3
 } EZrLibResolvedBindingKind;
 
 /* 注册器和 dispatcher 共享的解析结果；descriptor 的有效成员由 bindingKind 决定。 */
 typedef struct ZrLibBindingEntry {
     SZrClosureNative *closure;
-    SZrGcRootLease constructionRoot; /* Nonempty until commit or rollback; never dispatch while held. */
+    SZrGcRootLease closureRoot; /* Owned by the registry through rollback or provider retirement. */
+    TZrBool provisional;
     EZrLibResolvedBindingKind bindingKind;
     const ZrLibModuleDescriptor *moduleDescriptor;
     const ZrLibTypeDescriptor *typeDescriptor;
@@ -100,7 +102,7 @@ typedef struct ZrLibStableValueCopy {
 /* 模块描述符来源与宿主引用计数决定插件是否可卸载。 */
 typedef struct ZrLibRegisteredModuleRecord {
     const ZrLibModuleDescriptor *descriptor;
-    SZrObjectModule *materializedModule; /* Borrowed permanent module, never a same-name script. */
+    SZrGcRootLease moduleRoot; /* Only this provider's module, never a same-name script. */
     TZrBool materializing;
     TZrUInt64 bindingGeneration;
     TZrChar *moduleName;
@@ -644,6 +646,8 @@ ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
         const ZrLibModuleDescriptor *descriptor);
 void native_registry_discard_bindings(SZrGlobalState *global, ZrLibrary_NativeRegistryState *registry,
                                       const ZrLibModuleDescriptor *descriptor, TZrBool provisionalOnly);
+void native_registry_retire_provider(SZrState *state, ZrLibrary_NativeRegistryState *registry,
+                                     ZrLibRegisteredModuleRecord *record);
 TZrBool native_registry_validate_descriptor_compatibility(ZrLibrary_NativeRegistryState *registry,
                                                                  const ZrLibModuleDescriptor *descriptor);
 TZrBool native_registry_validate_canonical_type_roles(

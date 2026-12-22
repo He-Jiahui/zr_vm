@@ -145,6 +145,7 @@ static const ZrLibModuleDescriptor kTypeModule = {
 /* Removing a provider shifts later registry entries, but must not change their identities. */
 static int test_provider_replacement_keeps_neighbor(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrGcRootLease oldRoot = {0};
     int failed = 1;
     ZrLibModuleDescriptor original = kModule;
     ZrLibModuleDescriptor neighbor = kModule;
@@ -157,6 +158,7 @@ static int test_provider_replacement_keeps_neighbor(void) {
     const SZrTypeValue *first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
     if (first == ZR_NULL) goto cleanup;
     SZrClosureNative *old = (SZrClosureNative *)first->value.object;
+    if (!ZrCore_Gc_RootLeaseAcquire(state, first->value.object, &oldRoot)) goto cleanup;
     const SZrTypeValue *second = ZrLib_Module_GetExport(state, neighbor.moduleName, "probe");
     if (second == ZR_NULL) goto cleanup;
     SZrClosureNative *other = (SZrClosureNative *)second->value.object;
@@ -179,6 +181,7 @@ static int test_provider_replacement_keeps_neighbor(void) {
     if (!ZrLib_CallModuleExport(state, neighbor.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
     failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7;
 cleanup:
+    ZrCore_Gc_RootLeaseRelease(state->global, &oldRoot);
     ZrTests_Runtime_State_Destroy(state);
     return failed;
 }
@@ -248,9 +251,11 @@ static int test_failed_construction_releases_roots(void) {
     printf("retry permanent=%zu retained=%zu ignored=%zu\n", (size_t)gc->permanentRootCount,
             (size_t)live, (size_t)gc->ignoredObjectCount);
     if (!module || !target.callableObject || scopedAttempts != MATERIALIZATION_FAILURES + 1 ||
-        !ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) ||
-        !ZrCore_RawObject_IsPermanent(state, target.callableObject) ||
-        gc->permanentRootCount != permanent + 2 || gc->ignoredObjectCount != ignored) goto cleanup;
+        ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) ||
+        ZrCore_RawObject_IsPermanent(state, target.callableObject) ||
+        !ZrCore_GarbageCollector_IsObjectIgnored(state->global, (SZrRawObject *)module) ||
+        !ZrCore_GarbageCollector_IsObjectIgnored(state->global, target.callableObject) ||
+        gc->permanentRootCount != permanent || gc->ignoredObjectCount != ignored + 2) goto cleanup;
     SZrTypeValue result = {0};
     if (!ZrLib_CallModuleExport(state, original.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
     failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7 ||
@@ -260,11 +265,14 @@ cleanup:
     return failed;
 }
 
+#include "native_provider_retirement_cases.h"
+
 /* BUG: NDEBUG 会删除含注册、调用、写文件和重载的 assert 表达式，
  * Release 目标因而既不能验证绑定，也可能继续读取未初始化的结果。 */
 int main(void) {
     if (test_provider_replacement_keeps_neighbor()) return 1;
     if (test_failed_construction_releases_roots()) return 1;
+    if (test_successful_provider_retirement()) return 1;
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrString *moduleName;
     SZrObjectModule *module;
@@ -424,6 +432,7 @@ int main(void) {
         assert(result == 7);
         replacement = kModule;
         assert(ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement));
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
         assert(!ZrTests_Runtime_Function_ExecuteExpectInt64(state, compiled, &result));
         assert(state->lastCallBindingError.status == ZR_CALL_BINDING_STALE_GENERATION);
     }

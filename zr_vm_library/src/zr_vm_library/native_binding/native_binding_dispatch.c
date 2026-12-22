@@ -326,6 +326,13 @@ TZrInt64 native_binding_dispatcher(SZrState *state) {
     }
 
     closure = ZR_CAST_NATIVE_CLOSURE(state, closureValue->value.object);
+    /* Unbound script calls can still hold a revoked closure after its plugin is gone. */
+    if (closure && closure->nativeBindingKind == ZR_LIB_RESOLVED_BINDING_RETIRED) {
+        state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
+        if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "RuntimeError", "stale-generation: retired native provider",
+                state->callInfoList)) state->threadStatus = ZR_THREAD_STATUS_EXCEPTION_ERROR;
+        return 0;
+    }
     entryView = ZR_NULL;
     if (native_binding_closure_try_build_cached_entry(closure, &cachedEntry)) {
         entryView = &cachedEntry;
@@ -1759,6 +1766,11 @@ TZrBool ZrLib_CallValue(SZrState *state,
         return ZR_FALSE;
     }
 
+    if (callable->type == ZR_VALUE_TYPE_CLOSURE && callable->isNative && callable->value.object &&
+        ((SZrClosureNative *)callable->value.object)->nativeBindingKind == ZR_LIB_RESOLVED_BINDING_RETIRED) {
+        state->lastCallBindingError = (SZrCallBindingDiagnostic){.status = ZR_CALL_BINDING_STALE_GENERATION};
+        return ZR_FALSE;
+    }
     stableCallable = *callable;
     if (receiver != ZR_NULL) {
         stableReceiver = *receiver;
