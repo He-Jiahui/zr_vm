@@ -10,24 +10,51 @@
 /* The native callbacks run synchronously. Snapshot each VM's effects before starting the next. */
 typedef struct ComponentTrace {
     unsigned count;
+    unsigned implementation[2];
     char calls[2][16];
     TZrInt64 inputs[2];
 } ComponentTrace;
 
 static ComponentTrace componentTrace;
 
-static TZrBool component_math_call(ZrLibCallContext *context, SZrTypeValue *result) {
+static TZrBool component_math_impl(ZrLibCallContext *context, SZrTypeValue *result, unsigned implementation) {
     TZrInt64 input;
     if (context->functionDescriptor == ZR_NULL) return ZR_FALSE;
     const char *name = context->functionDescriptor->name;
     if (!ZrLib_CallContext_CheckArity(context, 1, 1) || !ZrLib_CallContext_ReadInt(context, 0, &input)) {
         return ZR_FALSE;
     }
-    if (componentTrace.count >= 2 || input < 0 || input > INT64_MAX / 2) return ZR_FALSE;
+    if (componentTrace.count >= 2 || input < 0 || input > (INT64_MAX - 1) / 2) return ZR_FALSE;
+    componentTrace.implementation[componentTrace.count] = implementation;
     snprintf(componentTrace.calls[componentTrace.count], sizeof(componentTrace.calls[0]), "%s", name);
     componentTrace.inputs[componentTrace.count++] = input;
-    ZrLib_Value_SetInt(context->state, result, strcmp(name, "advance") == 0 ? input + 2 : input * 2);
+    TZrInt64 value = strcmp(name, "advance") == 0 ? input + 2 : input * 2;
+    ZrLib_Value_SetInt(context->state, result, implementation == 2 ? value + 1 : value);
     return ZR_TRUE;
+}
+
+static TZrBool component_math_call(ZrLibCallContext *context, SZrTypeValue *result) {
+    return component_math_impl(context, result, 1);
+}
+
+static TZrBool component_math_replacement(ZrLibCallContext *context, SZrTypeValue *result) {
+    return component_math_impl(context, result, 2);
+}
+
+/* Only the callback changes; neither the module nor the member contract may drift. */
+static void replace_component_math(SZrState *state) {
+    static ZrLibFunctionDescriptor functions[2];
+    static ZrLibModuleDescriptor replacement;
+    const ZrLibModuleDescriptor *original = ZrLibrary_NativeRegistry_FindModule(state->global, "zircon.math");
+    TEST_ASSERT_NOT_NULL(original);
+    TEST_ASSERT_EQUAL_UINT(2, original->functionCount);
+    replacement = *original;
+    memcpy(functions, original->functions, sizeof(functions));
+    replacement.functions = functions;
+    for (unsigned i = 0; i < 2; ++i) functions[i].callback = component_math_replacement;
+    TEST_ASSERT_EQUAL_UINT64(ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(original),
+            ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(&replacement));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement));
 }
 
 static SZrState *new_component_vm(void) {
@@ -59,13 +86,17 @@ static SZrState *new_component_vm(void) {
     return state;
 }
 
-static SZrFunctionCallSiteCacheEntry *component_bound_site(SZrState *state, SZrLibrary_Project *project,
-        const char *selected) {
+static SZrMetadataRuntime *component_metadata(SZrState *state, SZrLibrary_Project *project) {
     SZrObjectModule *module = ZrLibrary_AotRuntime_ModuleLoader(state,
             ZrCore_String_CreateFromNative(state, "main"), project->aotRuntime);
     TEST_ASSERT_NOT_NULL(module);
     SZrMetadataRuntime *runtime = ZrCore_Module_GetMetadataRuntime(module);
     TEST_ASSERT_NOT_NULL(runtime);
+    return runtime;
+}
+
+static SZrFunctionCallSiteCacheEntry *component_bound_site(SZrState *state, SZrMetadataRuntime *runtime,
+        const char *selected, unsigned hits) {
     const ZrLibModuleDescriptor *math = ZrLibrary_NativeRegistry_FindModule(state->global, "zircon.math");
     TEST_ASSERT_NOT_NULL(math);
     SZrCallBindingContract expected;
@@ -96,8 +127,38 @@ static SZrFunctionCallSiteCacheEntry *component_bound_site(SZrState *state, SZrL
     TEST_ASSERT_EQUAL_PTR(descriptor, closure->nativeBindingDescriptor);
     TEST_ASSERT_EQUAL_UINT64(closure->callBindingGeneration, site->binding.target.targetGeneration);
     TEST_ASSERT_TRUE(closure->nativeFunction != ZR_NULL && closure->nativeFunction == site->binding.target.native.function);
-    TEST_ASSERT_EQUAL_UINT32(2, site->runtimeHitCount);
+    TEST_ASSERT_EQUAL_UINT32(hits, site->runtimeHitCount);
     return site;
+}
+
+static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
+        SZrFunctionCallSiteCacheEntry *site, const char *selected) {
+    SZrCallBindingTarget previous = site->binding.target;
+    SZrClosureNative *retired = (SZrClosureNative *)previous.callableObject;
+    SZrCallBindingContract oldIdentity;
+    replace_component_math(state);
+    TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, retired, &oldIdentity));
+    TEST_ASSERT_NULL(retired->nativeBindingDescriptor);
+    TEST_ASSERT_NULL(retired->nativeBindingModuleDescriptor);
+    TEST_ASSERT_TRUE(ZrCore_MetadataRuntime_LinkCallBindings(state, runtime));
+    TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 2));
+    SZrCallBindingTarget current = site->binding.target;
+    TEST_ASSERT_TRUE(current.callableObject != previous.callableObject);
+    TEST_ASSERT_GREATER_THAN_UINT64(previous.targetGeneration, current.targetGeneration);
+    SZrClosureNative *closure = (SZrClosureNative *)current.callableObject;
+    const ZrLibFunctionDescriptor *fn = closure->nativeBindingDescriptor;
+    TEST_ASSERT_TRUE(fn->callback == component_math_replacement);
+
+    /* Resolution rejects multiple matching candidates. Relinking again must reuse the same new closure. */
+    SZrCallBindingTarget resolved;
+    TEST_ASSERT_TRUE(ZrCore_MetadataRuntime_LinkCallBindings(state, runtime));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK, ZrLibrary_NativeRegistry_ResolveCallBinding(
+            state, &site->binding.contract, &resolved, ZR_NULL));
+    TEST_ASSERT_EQUAL_PTR(current.callableObject, resolved.callableObject);
+    TEST_ASSERT_EQUAL_PTR(current.callableObject, site->binding.target.callableObject);
+    TEST_ASSERT_EQUAL_UINT64(current.targetGeneration, site->binding.target.targetGeneration);
+    TEST_ASSERT_EQUAL_UINT32(2, site->runtimeHitCount);
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
 }
 
 /* Replace the provider in the already linked VM. A fresh load alone would not test a warm cache. */
@@ -120,17 +181,44 @@ static void assert_component_rejects_stale_provider(SZrState *state, SZrFunction
     TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
     TEST_ASSERT_EQUAL_UINT32(site->instructionIndex, state->lastCallBindingError.instructionIndex);
     TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
-    TEST_ASSERT_EQUAL_UINT32(2, site->runtimeHitCount);
+    TEST_ASSERT_EQUAL_UINT32(4, site->runtimeHitCount);
     TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_NONE, site->binding.target.targetKind);
     TEST_ASSERT_NULL(site->binding.target.callableObject);
     TEST_ASSERT_NULL(site->binding.target.native.function);
 }
 
+static void assert_component_result(const SZrTypeValue *result, const ComponentTrace *trace,
+        const char *selected, unsigned implementation, TZrInt64 first, TZrInt64 expected) {
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result->type));
+    TEST_ASSERT_EQUAL_INT64(expected, result->value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_UINT(2, trace->count);
+    TEST_ASSERT_EQUAL_INT64(3, trace->inputs[0]);
+    TEST_ASSERT_EQUAL_INT64(first, trace->inputs[1]);
+    for (unsigned i = 0; i < trace->count; ++i) {
+        TEST_ASSERT_EQUAL_STRING(selected, trace->calls[i]);
+        TEST_ASSERT_EQUAL_UINT(implementation, trace->implementation[i]);
+    }
+}
+
+static void assert_linked_component(SZrState *state, const SZrTypeValue *interpreted, const ComponentTrace *reference) {
+    SZrTypeValue linked = {0};
+    TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &linked),
+            ZrLibrary_AotRuntime_GetLastError(state->global));
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_EXECUTED_VIA_AOT_C, ZrLibrary_AotRuntime_GetExecutedVia(state->global));
+    assert_same_primitive_result(interpreted, &linked);
+    TEST_ASSERT_EQUAL_UINT(reference->count, componentTrace.count);
+    for (unsigned i = 0; i < reference->count; ++i) {
+        TEST_ASSERT_EQUAL_STRING(reference->calls[i], componentTrace.calls[i]);
+        TEST_ASSERT_EQUAL_INT64(reference->inputs[i], componentTrace.inputs[i]);
+        TEST_ASSERT_EQUAL_UINT(reference->implementation[i], componentTrace.implementation[i]);
+    }
+}
+
 static void assert_component_parity(const char *suite, const char *condition, const char *selected,
-        TZrInt64 first, TZrInt64 expected) {
+        TZrInt64 first, TZrInt64 expected, TZrInt64 nextFirst, TZrInt64 nextExpected) {
     const char *projectJson = "{\"name\":\"component\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}";
     TZrChar projectPath[ZR_TESTS_PATH_MAX];
-    SZrTypeValue interpreted = {0}, linked = {0};
+    SZrTypeValue interpreted = {0}, relinked = {0};
     char source[768];
     int length = snprintf(source, sizeof(source),
             "let zircon = import(\"zircon\");\n"
@@ -158,15 +246,16 @@ static void assert_component_parity(const char *suite, const char *condition, co
     TEST_ASSERT_NOT_NULL(function);
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &interpreted));
     ComponentTrace reference = componentTrace;
+    assert_component_result(&interpreted, &reference, selected, 1, first, expected);
+    componentTrace = (ComponentTrace){0};
+    replace_component_math(state);
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_LinkFunction(state, function, &state->lastCallBindingError));
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.count);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &relinked));
+    ComponentTrace replacement = componentTrace;
+    assert_component_result(&relinked, &replacement, selected, 2, nextFirst, nextExpected);
     ZrCore_Function_ReleaseHostRoot(state, function);
     ZrTests_Runtime_State_Destroy(state);
-    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(interpreted.type));
-    TEST_ASSERT_EQUAL_INT64(expected, interpreted.value.nativeObject.nativeInt64);
-    TEST_ASSERT_EQUAL_UINT(2, reference.count);
-    TEST_ASSERT_EQUAL_INT64(3, reference.inputs[0]);
-    TEST_ASSERT_EQUAL_INT64(first, reference.inputs[1]);
-    TEST_ASSERT_EQUAL_STRING(selected, reference.calls[0]);
-    TEST_ASSERT_EQUAL_STRING(selected, reference.calls[1]);
 
     state = new_component_vm();
     write_binding_aot_module(state, suite, "main", source, ZR_AOT_BACKEND_KIND_C);
@@ -182,17 +271,14 @@ static void assert_component_parity(const char *suite, const char *condition, co
     state->global->userData = project;
     TEST_ASSERT_TRUE(ZrLibrary_AotRuntime_ConfigureGlobal(state->global,
             ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C, ZR_TRUE));
-    TEST_ASSERT_TRUE_MESSAGE(ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &linked),
-            ZrLibrary_AotRuntime_GetLastError(state->global));
-    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_EXECUTED_VIA_AOT_C, ZrLibrary_AotRuntime_GetExecutedVia(state->global));
-    assert_same_primitive_result(&interpreted, &linked);
+    assert_linked_component(state, &interpreted, &reference);
+    SZrMetadataRuntime *runtime = component_metadata(state, project);
+    SZrFunctionCallSiteCacheEntry *site = component_bound_site(state, runtime, selected, 2);
     TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
-    for (unsigned i = 0; i < reference.count; ++i) {
-        TEST_ASSERT_EQUAL_STRING(reference.calls[i], componentTrace.calls[i]);
-        TEST_ASSERT_EQUAL_INT64(reference.inputs[i], componentTrace.inputs[i]);
-    }
-    SZrFunctionCallSiteCacheEntry *site = component_bound_site(state, project, selected);
-    TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
+    componentTrace = (ComponentTrace){0};
+    relink_component_math(state, runtime, site, selected);
+    assert_linked_component(state, &relinked, &replacement);
+    TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 4));
     assert_component_rejects_stale_provider(state, site);
     state->global->userData = ZR_NULL;
     ZrLibrary_Project_Free(state, project);
@@ -200,11 +286,11 @@ static void assert_component_parity(const char *suite, const char *condition, co
 }
 
 static void test_aot_c_component_comptime_advance(void) {
-    assert_component_parity("aot_c_component_advance", "true", "advance", 5, 507);
+    assert_component_parity("aot_c_component_advance", "true", "advance", 5, 507, 6, 609);
 }
 
 static void test_aot_c_component_comptime_double(void) {
-    assert_component_parity("aot_c_component_double", "false", "twice", 6, 612);
+    assert_component_parity("aot_c_component_double", "false", "twice", 6, 612, 7, 715);
 }
 #endif
 #endif

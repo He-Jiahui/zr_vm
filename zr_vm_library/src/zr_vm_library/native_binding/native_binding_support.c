@@ -526,7 +526,7 @@ const ZrLibRegisteredModuleRecord *native_registry_find_record(ZrLibrary_NativeR
 }
 
 /* 插件物化以实际描述符指针回查其注册记录和来源，避免名称重载混淆。 */
-const ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
+ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
         ZrLibrary_NativeRegistryState *registry,
         const ZrLibModuleDescriptor *descriptor) {
     TZrSize index;
@@ -536,8 +536,8 @@ const ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
     }
 
     for (index = 0; index < registry->moduleRecords.length; index++) {
-        const ZrLibRegisteredModuleRecord *record =
-                (const ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
+        ZrLibRegisteredModuleRecord *record =
+                (ZrLibRegisteredModuleRecord *)ZrCore_Array_Get(&registry->moduleRecords, index);
         if (record != ZR_NULL && record->descriptor == descriptor) {
             return record;
         }
@@ -723,6 +723,47 @@ TZrBool native_registry_validate_descriptor_compatibility(ZrLibrary_NativeRegist
     return ZR_TRUE;
 }
 
+/* The old module and its closures can still be held by script values. Retire their
+ * borrowed callbacks and remove the registry candidates before publishing a replacement. */
+static void native_registry_retire_provider(SZrState *state, ZrLibrary_NativeRegistryState *registry,
+                                            ZrLibRegisteredModuleRecord *record) {
+    SZrObjectModule *module = record->materializedModule;
+    if (module != ZR_NULL && ZrCore_Module_GetFromCache(state, module->moduleName) == module) {
+        ZrCore_Module_RemoveFromCache(state, module->moduleName);
+    }
+    record->materializedModule = ZR_NULL;
+    if (++record->bindingGeneration == 0u) ++record->bindingGeneration;
+
+    TZrSize kept = 0u;
+    SZrArray *entries = &registry->bindingEntries;
+    for (TZrSize i = 0; i < entries->length; ++i) {
+        ZrLibBindingEntry *entry = ZrCore_Array_Get(entries, i);
+        SZrClosureNative *closure = entry->closure;
+        if (entry->moduleDescriptor != record->descriptor) {
+            if (kept != i) {
+                *(ZrLibBindingEntry *)ZrCore_Array_Get(entries, kept) = *entry;
+                if (closure != ZR_NULL) closure->nativeBindingLookupIndex = kept;
+            }
+            ++kept;
+            continue;
+        }
+        if (closure == ZR_NULL) continue;
+        if (++closure->callBindingGeneration == 0u) ++closure->callBindingGeneration;
+        native_binding_closure_invalidate_cached_lookup(closure);
+        closure->nativeBindingDescriptor = ZR_NULL;
+        closure->nativeBindingModuleDescriptor = ZR_NULL;
+        closure->nativeBindingTypeDescriptor = ZR_NULL;
+        closure->nativeBindingOwnerPrototype = ZR_NULL;
+        memset(&closure->nativeBindingDirectDispatch, 0, sizeof(closure->nativeBindingDirectDispatch));
+    }
+    if (kept < entries->length) {
+        memset(ZrCore_Array_Get(entries, kept), 0, (entries->length - kept) * sizeof(ZrLibBindingEntry));
+        entries->length = kept;
+        for (TZrSize i = 0; i < ZR_LIBRARY_NATIVE_BINDING_LOOKUP_CACHE_CAPACITY; ++i)
+            registry->bindingLookupHotIndices[i] = ZR_LIBRARY_NATIVE_BINDING_LOOKUP_CACHE_INVALID_INDEX;
+    }
+}
+
 /* 注册表借用描述符但复制定位字符串；调用者须保证插件句柄覆盖整个借用期。 */
 TZrBool native_registry_register_module_record(SZrGlobalState *global,
                                                       const ZrLibModuleDescriptor *descriptor,
@@ -804,21 +845,8 @@ TZrBool native_registry_register_module_record(SZrGlobalState *global,
                                   0,
                                   ZR_MEMORY_NATIVE_TYPE_GLOBAL);
             }
-            /* 同名重注册改变提供者世代；保留旧闭包的 GC 根，但撤销直接分派和签名缓存，
-             * 下一次调用必须重新解析到新描述符。 */
-            if (record->descriptor != descriptor && registry->bindingEntries.isValid) {
-                for (TZrSize bindingIndex = 0u; bindingIndex < registry->bindingEntries.length; ++bindingIndex) {
-                    ZrLibBindingEntry *binding = (ZrLibBindingEntry *)ZrCore_Array_Get(
-                            &registry->bindingEntries, bindingIndex);
-                    if (binding != ZR_NULL && binding->moduleDescriptor == record->descriptor &&
-                        binding->closure != ZR_NULL) {
-                        binding->closure->nativeBindingDirectDispatch.callback = ZR_NULL;
-                        binding->closure->nativeBindingLookupIndex = ZR_MAX_SIZE;
-                        if (++binding->closure->callBindingGeneration == 0u)
-                            ++binding->closure->callBindingGeneration;
-                        binding->moduleSignatureHash = 0u;
-                    }
-                }
+            if (record->descriptor != descriptor) {
+                native_registry_retire_provider(global->mainThreadState, registry, record);
             }
             /* 插件调用方已保留新句柄；提交后才允许卸载旧映像。 */
             record->descriptor = descriptor;
@@ -835,6 +863,7 @@ TZrBool native_registry_register_module_record(SZrGlobalState *global,
         ZrLibRegisteredModuleRecord record;
         memset(&record, 0, sizeof(record));
         record.descriptor = descriptor;
+        record.bindingGeneration = 1u;
         record.moduleName = native_registry_duplicate_string(global, descriptor->moduleName);
         record.registrationKind = registrationKind;
         record.isDescriptorPlugin = isDescriptorPlugin;
