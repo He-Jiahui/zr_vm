@@ -167,6 +167,11 @@ ABI 和 safe Rust 层都能直接构造：
 
 owned array/object 在 binding 内部做深拷贝保存。真正调用 runtime 时再 materialize 成 VM value。
 
+`Project_CallModuleExport` 和两种 session 导出调用共用 C 侧参数暂存区。参数数目不超过
+`ZR_LIBRARY_NATIVE_INLINE_ARGUMENT_CAPACITY`（当前为 8）时，临时根和参数值的两个数组都在调用栈上；
+超过该上限才为数组分配堆空间。这不包括参数本身的物化、返回句柄或 Rust 侧的指针列表。
+每次调用都逆序释放已经建立的参数根，再为返回值建立独立的栈根，避免回退栈顶时把结果移出 GC 扫描范围。
+
 ### Live values
 
 run / export call / native callback 参数会返回 live handle：
