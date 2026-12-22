@@ -544,6 +544,22 @@
     add_dependencies(zr_vm_native_registry_descriptor_invalidation_test
             zr_vm_descriptor_plugin_fixture_int
     )
+    foreach(name IN ITEMS alpha beta)
+        set(fixture zr_vm_descriptor_scope_${name})
+        add_library(${fixture} SHARED ${CMAKE_SOURCE_DIR}/tests/library/descriptor_scope_plugin.c)
+        target_include_directories(${fixture} PRIVATE
+                ${CMAKE_SOURCE_DIR}/zr_vm_library/include
+                ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+                ${CMAKE_SOURCE_DIR}/zr_vm_common/include)
+        target_compile_definitions(${fixture} PRIVATE SCOPE_MODULE="zircon.${name}")
+        set_target_properties(${fixture} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        add_dependencies(zr_vm_native_registry_descriptor_invalidation_test ${fixture})
+    endforeach()
+    target_compile_definitions(zr_vm_descriptor_scope_alpha PRIVATE SCOPE_ANSWER=17)
+    target_compile_definitions(zr_vm_descriptor_scope_beta PRIVATE SCOPE_ANSWER=31)
+    target_compile_definitions(zr_vm_native_registry_descriptor_invalidation_test PRIVATE
+            SCOPE_ALPHA_PATH="$<TARGET_FILE:zr_vm_descriptor_scope_alpha>"
+            SCOPE_BETA_PATH="$<TARGET_FILE:zr_vm_descriptor_scope_beta>")
     zr_vm_link_parser_core_plus_library(zr_vm_native_registry_descriptor_invalidation_test)
 
     zr_vm_add_unity_test_target(
