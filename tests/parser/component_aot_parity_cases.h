@@ -46,6 +46,8 @@ static TZrBool component_math_replacement(ZrLibCallContext *context, SZrTypeValu
 static struct {
     unsigned attempts;
     SZrClosureNative *partial[2];
+    const ZrLibModuleDescriptor *descriptor;
+    TZrBool hidden;
     SZrCallBindingContract neighborContract;
     SZrCallBindingTarget neighbor;
     SZrObjectModule *neighborModule;
@@ -58,13 +60,23 @@ static TZrBool component_neighbor_probe(ZrLibCallContext *context, SZrTypeValue 
 
 /* The neighbor is first loaded after the provisional entries, so truncating the registry is wrong. */
 static TZrBool component_fail_once(SZrState *state, SZrObjectModule *module, const ZrLibModuleDescriptor *math) {
-    if (++materialization.attempts != 1) return ZR_TRUE;
+    if (++materialization.attempts != 1) return math == materialization.descriptor;
+    materialization.descriptor = math;
     for (unsigned i = 0; i < 2; ++i) {
         SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)math->functions[i].name);
         const SZrTypeValue *value = ZrCore_Module_GetPubExport(state, module, name);
         if (!value || !value->isNative || value->type != ZR_VALUE_TYPE_CLOSURE) return ZR_FALSE;
         materialization.partial[i] = (SZrClosureNative *)value->value.object;
+        SZrCallBindingContract contract;
+        SZrCallBindingTarget target;
+        if (ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, materialization.partial[i], &contract))
+            return ZR_FALSE;
+        if (!ZrLibrary_NativeCallBinding_GetDescriptorContract(math, ZR_NULL, ZR_NATIVE_CALL_BINDING_FUNCTION,
+                &math->functions[i], &contract)) return ZR_FALSE;
+        if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &target, ZR_NULL) !=
+                ZR_CALL_BINDING_TARGET_NOT_FOUND || target.callableObject || target.native.function) return ZR_FALSE;
     }
+    materialization.hidden = ZR_TRUE;
     if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &materialization.neighborContract,
             &materialization.neighbor, ZR_NULL) == ZR_CALL_BINDING_OK) {
         materialization.neighborModule = ZrLib_Module_GetLoaded(state, "zircon.other");
@@ -88,6 +100,7 @@ static void assert_component_neighbor(SZrState *state) {
 
 static void assert_failed_materialization(SZrState *state, SZrFunctionCallSiteCacheEntry *site) {
     TEST_ASSERT_EQUAL_UINT(1, materialization.attempts);
+    TEST_ASSERT_TRUE(materialization.hidden);
     TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_TARGET_NOT_FOUND, state->lastCallBindingError.status);
     TEST_ASSERT_EQUAL_UINT32(site->instructionIndex, state->lastCallBindingError.instructionIndex);
     TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_NONE, site->binding.target.targetKind);
@@ -112,7 +125,19 @@ static void assert_component_retry(SZrState *state, SZrFunctionCallSiteCacheEntr
     TEST_ASSERT_EQUAL_UINT64(2, site->binding.target.targetGeneration);
     TEST_ASSERT_NOT_NULL(ZrLib_Module_GetLoaded(state, "zircon.math"));
     for (unsigned i = 0; i < 2; ++i) {
-        TEST_ASSERT_TRUE(site->binding.target.callableObject != (SZrRawObject *)materialization.partial[i]);
+        const ZrLibFunctionDescriptor *fn = &materialization.descriptor->functions[i];
+        SZrCallBindingContract contract;
+        SZrCallBindingTarget resolved;
+        TEST_ASSERT_TRUE(ZrLibrary_NativeCallBinding_GetDescriptorContract(materialization.descriptor, ZR_NULL,
+                ZR_NATIVE_CALL_BINDING_FUNCTION, fn, &contract));
+        TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK,
+                ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &resolved, ZR_NULL));
+        TEST_ASSERT_TRUE(resolved.callableObject != (SZrRawObject *)materialization.partial[i]);
+        const SZrTypeValue *value = ZrLib_Module_GetExport(state, "zircon.math", fn->name);
+        TEST_ASSERT_NOT_NULL(value);
+        TEST_ASSERT_EQUAL_PTR(value->value.object, resolved.callableObject);
+        if (contract.targetMetadataToken == site->binding.contract.targetMetadataToken)
+            TEST_ASSERT_EQUAL_PTR(resolved.callableObject, site->binding.target.callableObject);
     }
     assert_component_neighbor(state);
 }

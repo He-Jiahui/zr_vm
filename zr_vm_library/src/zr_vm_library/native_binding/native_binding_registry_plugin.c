@@ -694,6 +694,7 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     bindingIndex = registry->bindingEntries.length;
 
     entry.closure = closure;
+    entry.provisional = provider != ZR_NULL && provider->materializing;
     entry.bindingKind = bindingKind;
     entry.moduleDescriptor = moduleDescriptor;
     entry.typeDescriptor = typeDescriptor;
@@ -729,13 +730,10 @@ TZrBool native_binding_make_callable_value(SZrState *state,
     }
     /* TryPush 不触发 GC；只有 registry 已拥有 entry 后才固定 closure。 */
     ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
-    native_binding_closure_store_cached_binding(closure,
-                                                bindingIndex,
-                                                bindingKind,
-                                                moduleDescriptor,
-                                                typeDescriptor,
-                                                ownerPrototype,
-                                                descriptor);
+    if (!entry.provisional) {
+        native_binding_closure_store_cached_binding(closure, bindingIndex, bindingKind,
+                moduleDescriptor, typeDescriptor, ownerPrototype, descriptor);
+    }
     native_binding_trace_import(state,
                                 "[zr_native_import] make_callable pushed module=%s type=%s kind=%d closure=%p bindings=%llu\n",
                                 moduleDescriptor->moduleName != ZR_NULL ? moduleDescriptor->moduleName : "<null>",
@@ -785,7 +783,7 @@ SZrObject *native_binding_new_instance_with_prototype(SZrState *state, SZrObject
 
 /* descriptor 依次成为 VM 类型、常量、函数、模块链接和反射元数据；最后才运行 provider hook。
  * 加载者只能在完整实体化成功后把模块写入缓存。 */
-SZrObjectModule *native_registry_materialize_module(SZrState *state,
+static SZrObjectModule *native_registry_build_module(SZrState *state,
                                                            ZrLibrary_NativeRegistryState *registry,
                                                            const ZrLibModuleDescriptor *descriptor) {
     SZrObjectModule *module;
@@ -916,13 +914,35 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
         return ZR_NULL;
     }
 
-    /* Materialization hooks may have grown the records array. */
-    ZrLibRegisteredModuleRecord *record = native_registry_find_record_by_descriptor(registry, descriptor);
-    if (record != ZR_NULL) record->materializedModule = module;
     native_binding_trace_import(state,
                                 "[zr_native_import] materialize success module=%s module=%p\n",
                                 descriptor->moduleName,
                                 (void *)module);
+    return module;
+}
+
+/* Both imports and explicit relinks must see either all bindings or none. Do not
+ * hold array pointers across module links or the provider's materialization hook. */
+SZrObjectModule *native_registry_materialize_module(SZrState *state,
+        ZrLibrary_NativeRegistryState *registry, const ZrLibModuleDescriptor *descriptor) {
+    ZrLibRegisteredModuleRecord *record = native_registry_find_record_by_descriptor(registry, descriptor);
+    if (record == ZR_NULL || record->materializing) return ZR_NULL;
+    record->materializing = ZR_TRUE;
+    SZrObjectModule *module = native_registry_build_module(state, registry, descriptor);
+    record = native_registry_find_record_by_descriptor(registry, descriptor);
+    if (record != ZR_NULL) record->materializing = ZR_FALSE;
+    if (module == ZR_NULL || record == ZR_NULL) {
+        native_registry_discard_bindings(registry, descriptor, ZR_TRUE);
+        return ZR_NULL;
+    }
+    for (TZrSize i = 0; i < registry->bindingEntries.length; ++i) {
+        ZrLibBindingEntry *entry = ZrCore_Array_Get(&registry->bindingEntries, i);
+        if (!entry->provisional || entry->moduleDescriptor != descriptor) continue;
+        native_binding_closure_store_cached_binding(entry->closure, i, entry->bindingKind,
+                descriptor, entry->typeDescriptor, entry->ownerPrototype, native_binding_entry_descriptor(entry));
+        entry->provisional = ZR_FALSE;
+    }
+    record->materializedModule = module;
     return module;
 }
 
