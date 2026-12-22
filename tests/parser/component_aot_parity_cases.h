@@ -3,6 +3,7 @@
 
 #if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
 #include "zr_vm_core/closure.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_library/native_binding.h"
 #include "zr_vm_library/native_binding_call_binding.h"
 #include "zr_vm_library/native_registry.h"
@@ -46,6 +47,7 @@ static TZrBool component_math_replacement(ZrLibCallContext *context, SZrTypeValu
 static struct {
     unsigned attempts;
     SZrClosureNative *partial[2];
+    SZrGcRootLease partialRoots[2];
     const ZrLibModuleDescriptor *descriptor;
     TZrBool hidden;
     SZrCallBindingContract neighborContract;
@@ -66,6 +68,9 @@ static TZrBool component_fail_once(SZrState *state, SZrObjectModule *module, con
         SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)math->functions[i].name);
         const SZrTypeValue *value = ZrCore_Module_GetPubExport(state, module, name);
         if (!value || !value->isNative || value->type != ZR_VALUE_TYPE_CLOSURE) return ZR_FALSE;
+        /* The fixture inspects these revoked closures beyond the failed hook's lifetime. */
+        if (!ZrCore_Gc_RootLeaseAcquire(state, value->value.object, &materialization.partialRoots[i]))
+            return ZR_FALSE;
         materialization.partial[i] = (SZrClosureNative *)value->value.object;
         SZrCallBindingContract contract;
         SZrCallBindingTarget target;
@@ -133,6 +138,8 @@ static void assert_component_retry(SZrState *state, SZrFunctionCallSiteCacheEntr
         TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK,
                 ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &resolved, ZR_NULL));
         TEST_ASSERT_TRUE(resolved.callableObject != (SZrRawObject *)materialization.partial[i]);
+        materialization.partial[i] = ZR_NULL;
+        ZrCore_Gc_RootLeaseRelease(state->global, &materialization.partialRoots[i]);
         const SZrTypeValue *value = ZrLib_Module_GetExport(state, "zircon.math", fn->name);
         TEST_ASSERT_NOT_NULL(value);
         TEST_ASSERT_EQUAL_PTR(value->value.object, resolved.callableObject);

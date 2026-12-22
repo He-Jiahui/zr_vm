@@ -23,6 +23,7 @@
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/debug.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/object.h"
@@ -63,7 +64,7 @@ typedef enum EZrLibResolvedBindingKind {
 /* 注册器和 dispatcher 共享的解析结果；descriptor 的有效成员由 bindingKind 决定。 */
 typedef struct ZrLibBindingEntry {
     SZrClosureNative *closure;
-    TZrBool provisional;
+    SZrGcRootLease constructionRoot; /* Nonempty until commit or rollback; never dispatch while held. */
     EZrLibResolvedBindingKind bindingKind;
     const ZrLibModuleDescriptor *moduleDescriptor;
     const ZrLibTypeDescriptor *typeDescriptor;
@@ -641,7 +642,7 @@ const ZrLibRegisteredModuleRecord *native_registry_find_record(ZrLibrary_NativeR
 ZrLibRegisteredModuleRecord *native_registry_find_record_by_descriptor(
         ZrLibrary_NativeRegistryState *registry,
         const ZrLibModuleDescriptor *descriptor);
-void native_registry_discard_bindings(ZrLibrary_NativeRegistryState *registry,
+void native_registry_discard_bindings(SZrGlobalState *global, ZrLibrary_NativeRegistryState *registry,
                                       const ZrLibModuleDescriptor *descriptor, TZrBool provisionalOnly);
 TZrBool native_registry_validate_descriptor_compatibility(ZrLibrary_NativeRegistryState *registry,
                                                                  const ZrLibModuleDescriptor *descriptor);
