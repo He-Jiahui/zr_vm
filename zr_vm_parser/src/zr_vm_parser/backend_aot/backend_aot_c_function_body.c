@@ -13,6 +13,7 @@
 #include "backend_aot/backend_aot_c_typed_return.h"
 #include "backend_aot/backend_aot_c_value_semir.h"
 #include "backend_aot/backend_aot_internal.h"
+#include "compiler/compiler_native_call_binding.h"
 #include "zr_vm_common/zr_runtime_sentinel_conf.h"
 
 /* Typed direct calls may keep their result only in a C scalar local. The
@@ -615,6 +616,22 @@ void backend_aot_write_c_function_body(FILE *file,
             TZrUInt32 cacheIndex = entry->function->callBindingInstructionMap[instructionIndex] - 1u;
             if (cacheIndex < entry->function->callSiteCacheLength &&
                 entry->function->callSiteCaches[cacheIndex].kind == ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL) {
+                /* The captured slot holds the module, not its exported closure. CallStackValue
+                 * prepares the linked target exactly once, after checking the deopt site. */
+                if (entry->function->callSiteCaches[cacheIndex].binding.contract.ownerTypeToken == 0u &&
+                    compiler_native_call_binding_is_provider_known_call(entry->function, instructionIndex)) {
+                    const SZrAotExecIrInstruction *site =
+                            backend_aot_find_exec_ir_instruction(module, functionIr, instructionIndex);
+                    TZrUInt32 deoptId = site != ZR_NULL ? site->deoptId : ZR_RUNTIME_SEMIR_DEOPT_ID_NONE;
+                    fprintf(file, "    /* zr_aot_guarded_native_provider_call */\n"
+                            "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_ValidateDynamicDeoptBridge("
+                            "state, &frame, %u, \"native provider call\"));\n", (unsigned)deoptId);
+                    backend_aot_write_c_direct_function_call(file, functionIr, destinationSlot, operandA1, operandB1);
+                    backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
+                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices, entry->function,
+                            destinationSlot, ZR_AOT_INVALID_FUNCTION_INDEX);
+                    continue;
+                }
                 fprintf(file, "    ZR_AOT_C_GUARD(ZrCore_CallBinding_TryPrepareKnownCall(state, frame.function, %u, "
                         "&frame.slotBase[%u].value, &state->lastCallBindingError));\n",
                         (unsigned)instructionIndex, (unsigned)operandA1);

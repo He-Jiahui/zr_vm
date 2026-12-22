@@ -3,6 +3,7 @@
 #include "aot_runtime_internal.h"
 
 #include "zr_vm_common/zr_runtime_sentinel_conf.h"
+#include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/execution_control.h"
@@ -262,6 +263,26 @@ TZrBool ZrLibrary_AotRuntime_DeoptTypedDirectCall(SZrState *state,
     return ZrLibrary_AotRuntime_CallStackValue(state, frame, destinationSlot, functionSlot, argumentCount, label);
 }
 
+/* Only module functions have no receiver or layout to dispatch. The loader already
+ * matched their provider tokens and signature; preparation below rechecks generations. */
+static SZrFunctionCallSiteCacheEntry *aot_native_provider_site(const ZrAotGeneratedFrame *frame) {
+    SZrFunction *function = frame->function;
+    TZrUInt32 pc = frame->currentInstructionIndex;
+    if (function->callBindingInstructionMap == ZR_NULL || pc >= function->callBindingInstructionMapLength ||
+        pc >= function->instructionsLength || function->instructionsList == ZR_NULL ||
+        function->instructionsList[pc].instruction.operationCode != ZR_INSTRUCTION_ENUM(FUNCTION_CALL))
+        return ZR_NULL;
+    TZrUInt32 mapped = function->callBindingInstructionMap[pc];
+    if (mapped == 0u || mapped > function->callSiteCacheLength) return ZR_NULL;
+    SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[mapped - 1u];
+    const SZrCallBindingContract *contract = &entry->binding.contract;
+    if (entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL ||
+        entry->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_MODULE ||
+        contract->bindingKind != ZR_CALL_BINDING_DIRECT || contract->ownerTypeToken != 0u ||
+        contract->operation != ZR_CALL_BINDING_OPERATION_CALL) return ZR_NULL;
+    return entry;
+}
+
 /* 动态/deopt/展开调用共享此桥接：锚定 callable 与结果槽以跨越 core 调用期间的栈迁移。 */
 /* TODO: 当前检查到的生成调用使 destinationSlot==functionSlot；接口未强制此关系。
  * 若两槽不同，末尾原始 SZrTypeValue 赋值绕过 Value_Copy 的旧目标释放及新值所有权处理；
@@ -305,11 +326,38 @@ TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
         return ZR_FALSE;
     }
 
-    if (!ZrLibrary_AotRuntime_PrepareDirectCall(state, frame, destinationSlot,
-            functionSlot, argumentCount, &directCall)) return ZR_FALSE;
-    if (directCall.prepared) {
-        return ZrLibrary_AotRuntime_CallPreparedOrGeneric(state, frame, &directCall,
-                destinationSlot, functionSlot, argumentCount, 1u);
+    SZrFunctionCallSiteCacheEntry *provider = aot_native_provider_site(frame);
+    FZrNativeFunction resolvedNative = ZR_NULL;
+    if (provider != ZR_NULL) {
+        SZrCallBindingTarget *target = &provider->binding.target;
+        if (provider->instructionIndex != frame->currentInstructionIndex || provider->argumentCount != argumentCount) {
+            aot_runtime_fail(state, runtimeState, "generated AOT native call site mismatch");
+            return ZR_FALSE;
+        }
+        if (target->targetKind != ZR_CALL_BINDING_TARGET_NATIVE || target->targetGeneration == 0u ||
+            target->callableObject == ZR_NULL || !target->callableObject->isNative ||
+            target->callableObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
+            ((SZrClosureNative *)target->callableObject)->nativeFunction != target->native.function) {
+            ZrCore_CallBinding_Invalidate(&provider->binding);
+            state->lastCallBindingError.status = ZR_CALL_BINDING_TARGET_KIND_MISMATCH;
+            state->lastCallBindingError.instructionIndex = frame->currentInstructionIndex;
+            aot_runtime_fail(state, runtimeState, "generated AOT native call target mismatch");
+            return ZR_FALSE;
+        }
+        if (!ZrCore_CallBinding_TryPrepareKnownCall(state, frame->function, frame->currentInstructionIndex,
+                callableValue, &state->lastCallBindingError)) {
+            aot_runtime_fail(state, runtimeState, "generated AOT native call: %s",
+                    ZrCore_CallBinding_StatusName(state->lastCallBindingError.status));
+            return ZR_FALSE;
+        }
+        resolvedNative = target->native.function;
+    } else {
+        if (!ZrLibrary_AotRuntime_PrepareDirectCall(state, frame, destinationSlot,
+                functionSlot, argumentCount, &directCall)) return ZR_FALSE;
+        if (directCall.prepared) {
+            return ZrLibrary_AotRuntime_CallPreparedOrGeneric(state, frame, &directCall,
+                    destinationSlot, functionSlot, argumentCount, 1u);
+        }
     }
 
     ZrCore_Function_StackAnchorInit(state, callBase, &callAnchor);
@@ -320,7 +368,12 @@ TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
         state->callInfoList->functionTop.valuePointer = state->stackTop.valuePointer;
     }
 
-    resultBase = ZrCore_Function_CallAndRestoreAnchor(state, &callAnchor, 1);
+    if (resolvedNative != ZR_NULL) {
+        ZrCore_Function_CallResolvedNative(state, callBase, 1, resolvedNative);
+        resultBase = ZrCore_Function_StackAnchorRestore(state, &callAnchor);
+    } else {
+        resultBase = ZrCore_Function_CallAndRestoreAnchor(state, &callAnchor, 1);
+    }
     if (resultBase == ZR_NULL || state->threadStatus != ZR_THREAD_STATUS_FINE ||
         state->callInfoList == ZR_NULL || state->callInfoList->functionBase.valuePointer == ZR_NULL ||
         state->callInfoList->functionTop.valuePointer == ZR_NULL) {
