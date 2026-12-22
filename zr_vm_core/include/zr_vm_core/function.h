@@ -874,6 +874,9 @@ ZR_CORE_API TZrStackValuePointer ZrCore_Function_ReserveScratchSlots(struct SZrS
                                                                TZrStackValuePointer scratchBase);
 
 ZR_CORE_API void ZrCore_Function_Call(struct SZrState *state, TZrStackValuePointer stackPointer, TZrSize resultCount);
+/* Caller has validated the binding and installed its native closure in stackPointer. */
+ZR_CORE_API void ZrCore_Function_CallResolvedNative(struct SZrState *state, TZrStackValuePointer stackPointer,
+                                                   TZrSize resultCount, FZrNativeFunction nativeFunction);
 
 ZR_CORE_API void ZrCore_Function_CallWithoutYield(struct SZrState *state, TZrStackValuePointer stackPointer,
                                             TZrSize resultCount);
