@@ -1,6 +1,7 @@
 #include "native_binding/native_binding_internal.h"
 
 #include "native_binding/native_binding_plugin_shadow_io.h"
+#include "zr_vm_core/ownership.h"
 
 /* descriptor/回调来自动态库；调用者负责保证无活跃 owner，并同步清理注册记录。 */
 void native_registry_release_plugin_handle_record(SZrGlobalState *global, ZrLibPluginHandleRecord *handleRecord) {
@@ -942,6 +943,8 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
     /* Transfer the construction lease without an unrooted interval. */
     record->moduleRoot.object = moduleRoot.object;
     moduleRoot.object = ZR_NULL;
+    /* Owners acquired by onMaterialize predate publication of this module's identity. */
+    record->ownerRefCount = ZrCore_Ownership_GetStrongRefCount(record->moduleRoot.object);
     for (TZrSize i = 0; i < registry->bindingEntries.length; ++i) {
         ZrLibBindingEntry *entry = ZrCore_Array_Get(&registry->bindingEntries, i);
         if (!entry->provisional || entry->moduleDescriptor != descriptor) continue;

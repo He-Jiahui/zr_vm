@@ -322,10 +322,118 @@ static void check_plugin_scope(TZrBool miss) {
 static void test_unknown_source_preserves_both_plugins(void) { check_plugin_scope(ZR_TRUE); }
 static void test_owned_neighbor_survives_target_retirement(void) { check_plugin_scope(ZR_FALSE); }
 
+static void share_module(SZrState *state, SZrObjectModule *module, SZrTypeValue *owner) {
+    SZrTypeValue plain = {0};
+    ZrCore_Value_InitAsRawObject(state, &plain, (SZrRawObject *)module);
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, owner, &plain));
+    TEST_ASSERT_EQUAL_PTR(module, owner->value.object);
+    TEST_ASSERT_EQUAL_UINT32(1, ZrCore_Ownership_GetStrongRefCount((SZrRawObject *)module));
+}
+
+/* A retain after reload must not block the new image. A release whose retain
+ * preceded reload must not remove the new image's real unload protection. */
+static void check_retired_owner(TZrBool shareBeforeReload) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrGlobalState *global = state->global;
+    const TZrSize roots = global->garbageCollector->ignoredObjectCount;
+    char root[ZR_TESTS_PATH_MAX], unused[ZR_TESTS_PATH_MAX];
+    TEST_ASSERT_TRUE(prepare_descriptor_plugin_project(root, sizeof(root), unused, sizeof(unused)));
+    PluginSnapshot old = {.name = "zircon.alpha", .binary = SCOPE_ALPHA_PATH, .answer = 17};
+    PluginSnapshot current = old;
+    SZrGcRootLease held = {0};
+    SZrTypeValue staleOwner = {0}, currentOwner = {0}, result = {0};
+    load_plugin(state, root, &old);
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, (SZrRawObject *)old.module, &held));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, old.path));
+    TEST_ASSERT_NULL(ZrLib_Module_GetLoaded(state, old.name));
+    TEST_ASSERT_NULL(plugin_handle(global, old.name));
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    if (shareBeforeReload) share_module(state, old.module, &staleOwner);
+    load_plugin(state, root, &current);
+    TEST_ASSERT_TRUE(current.module != old.module);
+    assert_live_plugin(state, &current, 0);
+    const SZrTypeValue *stale = ZrCore_Module_GetPubExport(state, old.module,
+            ZrCore_String_CreateFromNative(state, "answer"));
+    TEST_ASSERT_NOT_NULL(stale);
+    TEST_ASSERT_FALSE(ZrLib_CallValue(state, stale, ZR_NULL, ZR_NULL, 0, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
+
+    if (!shareBeforeReload) {
+        share_module(state, old.module, &staleOwner);
+        TEST_ASSERT_EQUAL_UINT32(0, ZrLibrary_NativeRegistry_GetModuleRefCount(global, current.name));
+        assert_live_plugin(state, &current, 0);
+        ZrCore_Ownership_ReleaseValue(state, &staleOwner);
+        assert_live_plugin(state, &current, 0);
+        share_module(state, old.module, &staleOwner);
+    }
+    share_module(state, current.module, &currentOwner);
+    assert_live_plugin(state, &current, 1);
+    ZrCore_Ownership_ReleaseValue(state, &staleOwner);
+    TEST_ASSERT_EQUAL_UINT32(0, ZrCore_Ownership_GetStrongRefCount(held.object));
+    TEST_ASSERT_EQUAL_UINT32(1, ZrLibrary_NativeRegistry_GetModuleRefCount(global, current.name));
+    TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, current.path));
+    TEST_ASSERT_EQUAL_INT(ZR_LIB_NATIVE_REGISTRY_ERROR_MODULE_IN_USE,
+            ZrLibrary_NativeRegistry_GetLastErrorCode(global));
+    assert_live_plugin(state, &current, 1);
+    ZrCore_Ownership_ReleaseValue(state, &currentOwner);
+    share_module(state, old.module, &staleOwner);
+    assert_live_plugin(state, &current, 0);
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, current.path));
+    TEST_ASSERT_NULL(plugin_handle(global, current.name));
+    TEST_ASSERT_NULL(ZrLib_Module_GetLoaded(state, current.name));
+    ZrCore_Ownership_ReleaseValue(state, &staleOwner);
+    ZrCore_Gc_RootLeaseRelease(global, &held);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TEST_ASSERT_EQUAL_UINT64(roots, global->garbageCollector->ignoredObjectCount);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_retired_share_does_not_block_reload(void) { check_retired_owner(ZR_FALSE); }
+static void test_retired_release_cannot_cancel_current_owner(void) { check_retired_owner(ZR_TRUE); }
+
+static SZrTypeValue hookOwner;
+
+static TZrBool share_in_hook(SZrState *state, SZrObjectModule *module, const ZrLibModuleDescriptor *descriptor) {
+    SZrTypeValue plain = {0};
+    ZR_UNUSED_PARAMETER(descriptor);
+    ZrCore_Value_InitAsRawObject(state, &plain, (SZrRawObject *)module);
+    return ZrCore_Ownership_SharePlainValue(state, &hookOwner, &plain);
+}
+
+static void test_owner_count_follows_committed_module(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrGlobalState *global = state->global;
+    ZrLibModuleDescriptor original = {
+        .abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION, .moduleName = "zircon.hooked",
+        .moduleVersion = "1.0.0", .minRuntimeAbi = ZR_VM_NATIVE_RUNTIME_ABI_VERSION,
+        .onMaterialize = share_in_hook
+    };
+    ZrLibModuleDescriptor replacement = original;
+    replacement.onMaterialize = ZR_NULL;
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(global, &original));
+    SZrString *name = ZrCore_String_CreateFromNative(state, "zircon.hooked");
+    SZrObjectModule *module = ZrCore_Module_ImportByPath(state, name);
+    TEST_ASSERT_NOT_NULL(module);
+    TEST_ASSERT_EQUAL_PTR(module, hookOwner.value.object);
+    TEST_ASSERT_EQUAL_UINT32(1, ZrLibrary_NativeRegistry_GetModuleRefCount(global, original.moduleName));
+    SZrGcRootLease held = {0};
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, (SZrRawObject *)module, &held));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(global, &replacement));
+    TEST_ASSERT_EQUAL_UINT32(0, ZrLibrary_NativeRegistry_GetModuleRefCount(global, original.moduleName));
+    ZrCore_Ownership_ReleaseValue(state, &hookOwner);
+    ZrCore_Gc_RootLeaseRelease(global, &held);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_descriptor_plugin_invalidation_rejects_live_owner_refs);
     RUN_TEST(test_unknown_source_preserves_both_plugins);
     RUN_TEST(test_owned_neighbor_survives_target_retirement);
+    RUN_TEST(test_retired_share_does_not_block_reload);
+    RUN_TEST(test_retired_release_cannot_cancel_current_owner);
+    RUN_TEST(test_owner_count_follows_committed_module);
     return UNITY_END();
 }
