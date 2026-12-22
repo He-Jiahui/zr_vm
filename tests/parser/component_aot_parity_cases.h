@@ -43,8 +43,81 @@ static TZrBool component_math_replacement(ZrLibCallContext *context, SZrTypeValu
     return component_math_impl(context, result, 2);
 }
 
-/* Only the callback changes; neither the module nor the member contract may drift. */
-static void replace_component_math(SZrState *state) {
+static struct {
+    unsigned attempts;
+    SZrClosureNative *partial[2];
+    SZrCallBindingContract neighborContract;
+    SZrCallBindingTarget neighbor;
+    SZrObjectModule *neighborModule;
+} materialization;
+
+static TZrBool component_neighbor_probe(ZrLibCallContext *context, SZrTypeValue *result) {
+    ZrLib_Value_SetInt(context->state, result, 37);
+    return ZR_TRUE;
+}
+
+/* The neighbor is first loaded after the provisional entries, so truncating the registry is wrong. */
+static TZrBool component_fail_once(SZrState *state, SZrObjectModule *module, const ZrLibModuleDescriptor *math) {
+    if (++materialization.attempts != 1) return ZR_TRUE;
+    for (unsigned i = 0; i < 2; ++i) {
+        SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)math->functions[i].name);
+        const SZrTypeValue *value = ZrCore_Module_GetPubExport(state, module, name);
+        if (!value || !value->isNative || value->type != ZR_VALUE_TYPE_CLOSURE) return ZR_FALSE;
+        materialization.partial[i] = (SZrClosureNative *)value->value.object;
+    }
+    if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &materialization.neighborContract,
+            &materialization.neighbor, ZR_NULL) == ZR_CALL_BINDING_OK) {
+        materialization.neighborModule = ZrLib_Module_GetLoaded(state, "zircon.other");
+    }
+    return ZR_FALSE;
+}
+
+static void assert_component_neighbor(SZrState *state) {
+    SZrCallBindingTarget resolved;
+    SZrTypeValue result = {0};
+    TEST_ASSERT_NOT_NULL(materialization.neighborModule);
+    TEST_ASSERT_EQUAL_PTR(materialization.neighborModule, ZrLib_Module_GetLoaded(state, "zircon.other"));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_OK, ZrLibrary_NativeRegistry_ResolveCallBinding(state,
+            &materialization.neighborContract, &resolved, ZR_NULL));
+    TEST_ASSERT_EQUAL_PTR(materialization.neighbor.callableObject, resolved.callableObject);
+    TEST_ASSERT_EQUAL_UINT64(materialization.neighbor.targetGeneration, resolved.targetGeneration);
+    TEST_ASSERT_TRUE(ZrLib_CallModuleExport(state, "zircon.other", "probe", ZR_NULL, 0, &result));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_SIGNED_INT(result.type));
+    TEST_ASSERT_EQUAL_INT64(37, result.value.nativeObject.nativeInt64);
+}
+
+static void assert_failed_materialization(SZrState *state, SZrFunctionCallSiteCacheEntry *site) {
+    TEST_ASSERT_EQUAL_UINT(1, materialization.attempts);
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_TARGET_NOT_FOUND, state->lastCallBindingError.status);
+    TEST_ASSERT_EQUAL_UINT32(site->instructionIndex, state->lastCallBindingError.instructionIndex);
+    TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_NONE, site->binding.target.targetKind);
+    TEST_ASSERT_NULL(site->binding.target.callableObject);
+    TEST_ASSERT_NULL(site->binding.target.native.function);
+    TEST_ASSERT_NULL(ZrLib_Module_GetLoaded(state, "zircon.math"));
+    TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
+    for (unsigned i = 0; i < 2; ++i) {
+        SZrCallBindingContract identity;
+        SZrClosureNative *partial = materialization.partial[i];
+        TEST_ASSERT_NOT_NULL(partial);
+        TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, partial, &identity));
+        TEST_ASSERT_NULL(partial->nativeBindingDescriptor);
+        TEST_ASSERT_NULL(partial->nativeBindingModuleDescriptor);
+    }
+    assert_component_neighbor(state);
+}
+
+static void assert_component_retry(SZrState *state, SZrFunctionCallSiteCacheEntry *site) {
+    TEST_ASSERT_EQUAL_UINT(2, materialization.attempts);
+    TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_NATIVE, site->binding.target.targetKind);
+    TEST_ASSERT_EQUAL_UINT64(2, site->binding.target.targetGeneration);
+    TEST_ASSERT_NOT_NULL(ZrLib_Module_GetLoaded(state, "zircon.math"));
+    for (unsigned i = 0; i < 2; ++i) {
+        TEST_ASSERT_TRUE(site->binding.target.callableObject != (SZrRawObject *)materialization.partial[i]);
+    }
+    assert_component_neighbor(state);
+}
+
+static void replace_component_math(SZrState *state, TZrBool failFirst) {
     static ZrLibFunctionDescriptor functions[2];
     static ZrLibModuleDescriptor replacement;
     const ZrLibModuleDescriptor *original = ZrLibrary_NativeRegistry_FindModule(state->global, "zircon.math");
@@ -54,6 +127,21 @@ static void replace_component_math(SZrState *state) {
     memcpy(functions, original->functions, sizeof(functions));
     replacement.functions = functions;
     for (unsigned i = 0; i < 2; ++i) functions[i].callback = component_math_replacement;
+    if (failFirst) {
+        static const ZrLibFunctionDescriptor probe = {
+            .name = "probe", .callback = component_neighbor_probe, .returnTypeName = "int"
+        };
+        static const ZrLibModuleDescriptor neighbor = {
+            .abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION, .moduleName = "zircon.other",
+            .functions = &probe, .functionCount = 1,
+            .moduleVersion = "1.0.0", .minRuntimeAbi = ZR_VM_NATIVE_RUNTIME_ABI_VERSION
+        };
+        memset(&materialization, 0, sizeof(materialization));
+        TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &neighbor));
+        TEST_ASSERT_TRUE(ZrLibrary_NativeCallBinding_GetDescriptorContract(&neighbor, ZR_NULL,
+                ZR_NATIVE_CALL_BINDING_FUNCTION, &probe, &materialization.neighborContract));
+        replacement.onMaterialize = component_fail_once;
+    }
     TEST_ASSERT_EQUAL_UINT64(ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(original),
             ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(&replacement));
     TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement));
@@ -134,14 +222,18 @@ static SZrFunctionCallSiteCacheEntry *component_bound_site(SZrState *state, SZrM
 }
 
 static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
-        SZrFunctionCallSiteCacheEntry *site, const char *selected) {
+        SZrFunctionCallSiteCacheEntry *site, const char *selected, TZrBool failFirst) {
     SZrCallBindingTarget previous = site->binding.target;
     SZrClosureNative *retired = (SZrClosureNative *)previous.callableObject;
     SZrCallBindingContract oldIdentity;
-    replace_component_math(state);
+    replace_component_math(state, failFirst);
     TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global, retired, &oldIdentity));
     TEST_ASSERT_NULL(retired->nativeBindingDescriptor);
     TEST_ASSERT_NULL(retired->nativeBindingModuleDescriptor);
+    if (failFirst) {
+        TEST_ASSERT_FALSE(ZrCore_MetadataRuntime_LinkCallBindings(state, runtime));
+        assert_failed_materialization(state, site);
+    }
     TEST_ASSERT_TRUE(ZrCore_MetadataRuntime_LinkCallBindings(state, runtime));
     TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 2));
     SZrCallBindingTarget current = site->binding.target;
@@ -161,6 +253,7 @@ static void relink_component_math(SZrState *state, SZrMetadataRuntime *runtime,
     TEST_ASSERT_EQUAL_UINT64(current.targetGeneration, site->binding.target.targetGeneration);
     TEST_ASSERT_EQUAL_UINT32(2, site->runtimeHitCount);
     TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
+    if (failFirst) assert_component_retry(state, site);
 }
 
 /* Replace the provider in the already linked VM. A fresh load alone would not test a warm cache. */
@@ -219,7 +312,20 @@ static void assert_linked_component(SZrState *state, const SZrTypeValue *interpr
     }
 }
 
-static void assert_component_parity(const char *suite, const char *condition, const char *selected,
+static TZrBool find_component_site(SZrFunction *function, void *context) {
+    SZrFunctionCallSiteCacheEntry **site = context;
+    for (TZrUInt32 i = 0; i < function->callSiteCacheLength; ++i) {
+        SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[i];
+        if (entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_MODULE &&
+            entry->kind == ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL) {
+            if (*site != ZR_NULL) return ZR_FALSE;
+            *site = entry;
+        }
+    }
+    return ZR_TRUE;
+}
+
+static void assert_component_parity(const char *suite, TZrBool failFirst, const char *condition, const char *selected,
         TZrInt64 first, TZrInt64 expected, TZrInt64 nextFirst, TZrInt64 nextExpected) {
     const char *projectJson = "{\"name\":\"component\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}";
     TZrChar projectPath[ZR_TESTS_PATH_MAX];
@@ -253,8 +359,16 @@ static void assert_component_parity(const char *suite, const char *condition, co
     ComponentTrace reference = componentTrace;
     assert_component_result(&interpreted, &reference, selected, 1, first, expected);
     componentTrace = (ComponentTrace){0};
-    replace_component_math(state);
+    replace_component_math(state, failFirst);
+    SZrFunctionCallSiteCacheEntry *interpreterSite = ZR_NULL;
+    if (failFirst) {
+        TEST_ASSERT_TRUE(ZrCore_CallBinding_VisitFunctions(function, find_component_site, &interpreterSite));
+        TEST_ASSERT_NOT_NULL(interpreterSite);
+        TEST_ASSERT_FALSE(ZrCore_CallBinding_LinkFunction(state, function, &state->lastCallBindingError));
+        assert_failed_materialization(state, interpreterSite);
+    }
     TEST_ASSERT_TRUE(ZrCore_CallBinding_LinkFunction(state, function, &state->lastCallBindingError));
+    if (failFirst) assert_component_retry(state, interpreterSite);
     TEST_ASSERT_EQUAL_UINT(0, componentTrace.attempts);
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_Execute(state, function, &relinked));
     ComponentTrace replacement = componentTrace;
@@ -283,7 +397,7 @@ static void assert_component_parity(const char *suite, const char *condition, co
     TEST_ASSERT_EQUAL_UINT(reference.attempts, componentTrace.attempts);
     TEST_ASSERT_EQUAL_UINT(reference.count, componentTrace.count);
     componentTrace = (ComponentTrace){0};
-    relink_component_math(state, runtime, site, selected);
+    relink_component_math(state, runtime, site, selected, failFirst);
     assert_linked_component(state, &relinked, &replacement);
     TEST_ASSERT_EQUAL_PTR(site, component_bound_site(state, runtime, selected, 4));
     assert_component_rejects_stale_provider(state, site);
@@ -293,11 +407,19 @@ static void assert_component_parity(const char *suite, const char *condition, co
 }
 
 static void test_aot_c_component_comptime_advance(void) {
-    assert_component_parity("aot_c_component_advance", "true", "advance", 5, 507, 6, 609);
+    assert_component_parity("aot_c_component_advance", ZR_FALSE, "true", "advance", 5, 507, 6, 609);
 }
 
 static void test_aot_c_component_comptime_double(void) {
-    assert_component_parity("aot_c_component_double", "false", "twice", 6, 612, 7, 715);
+    assert_component_parity("aot_c_component_double", ZR_FALSE, "false", "twice", 6, 612, 7, 715);
+}
+
+static void test_aot_c_component_retry_advance(void) {
+    assert_component_parity("aot_c_component_retry_advance", ZR_TRUE, "true", "advance", 5, 507, 6, 609);
+}
+
+static void test_aot_c_component_retry_double(void) {
+    assert_component_parity("aot_c_component_retry_double", ZR_TRUE, "false", "twice", 6, 612, 7, 715);
 }
 #endif
 #endif

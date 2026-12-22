@@ -953,6 +953,8 @@ int main(void) {
 #if defined(ZR_TESTS_AOT_SHARED_LIBRARY)
     RUN_TEST(test_aot_c_component_comptime_advance);
     RUN_TEST(test_aot_c_component_comptime_double);
+    RUN_TEST(test_aot_c_component_retry_advance);
+    RUN_TEST(test_aot_c_component_retry_double);
 #endif
     RUN_TEST(test_aot_runtime_rejects_embedded_module_with_incompatible_metadata_binding);
     RUN_TEST(test_aot_runtime_generated_call_binding_row_selects_registered_thunk);
