@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -6,6 +7,7 @@
 #include "harness/module_fixture_support.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/artifact_schema.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
@@ -181,10 +183,88 @@ cleanup:
     return failed;
 }
 
+enum { MATERIALIZATION_FAILURES = 12 };
+static unsigned constructionAttempts;
+static unsigned scopedAttempts;
+
+static TZrBool collect_during_construction(SZrState *state, SZrObjectModule *module,
+                                           const ZrLibModuleDescriptor *descriptor) {
+    ++constructionAttempts;
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)descriptor->functions[0].name);
+    const SZrTypeValue *value = ZrCore_Module_GetPubExport(state, module, name);
+    if (!value || !value->isNative || value->type != ZR_VALUE_TYPE_CLOSURE || !value->value.object)
+        return ZR_FALSE;
+    if (!ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) &&
+        !ZrCore_RawObject_IsPermanent(state, value->value.object)) ++scopedAttempts;
+    return constructionAttempts > MATERIALIZATION_FAILURES;
+}
+
+static TZrSize retained_after_collection(SZrState *state) {
+    TZrSize count = 0;
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    for (SZrRawObject *object = state->global->garbageCollector->gcObjectList; object; object = object->next)
+        ++count;
+    return count;
+}
+
+static int test_failed_construction_releases_roots(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    if (!state) return 1;
+    int failed = 1;
+    SZrGarbageCollector *gc = state->global->garbageCollector;
+    ZrLibModuleDescriptor original = kModule;
+    original.moduleName = "zircon.math";
+    ZrLibModuleDescriptor replacement = original;
+    replacement.onMaterialize = collect_during_construction;
+    SZrCallBindingContract contract;
+    SZrCallBindingTarget target;
+    if (!ZrLibrary_NativeRegistry_RegisterModule(state->global, &original)) goto cleanup;
+    const SZrTypeValue *first = ZrLib_Module_GetExport(state, original.moduleName, "probe");
+    if (!first || !ZrLibrary_NativeRegistry_GetCallBindingIdentity(state->global,
+            (SZrClosureNative *)first->value.object, &contract)) goto cleanup;
+    if (!ZrLibrary_NativeRegistry_RegisterModule(state->global, &replacement)) goto cleanup;
+
+    const TZrSize retained = retained_after_collection(state);
+    const TZrSize permanent = gc->permanentRootCount;
+    const TZrSize ignored = gc->ignoredObjectCount;
+    TZrBool bounded = ZR_TRUE;
+    printf("baseline permanent=%zu retained=%zu ignored=%zu\n", (size_t)permanent, (size_t)retained, (size_t)ignored);
+    for (unsigned i = 1; i <= MATERIALIZATION_FAILURES; ++i) {
+        if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &target, ZR_NULL) !=
+                ZR_CALL_BINDING_TARGET_NOT_FOUND || target.callableObject || target.native.function ||
+                constructionAttempts != i || ZrLib_Module_GetLoaded(state, original.moduleName)) goto cleanup;
+        TZrSize live = retained_after_collection(state);
+        printf("rollback=%u permanent=%zu retained=%zu ignored=%zu\n", i, (size_t)gc->permanentRootCount,
+                (size_t)live, (size_t)gc->ignoredObjectCount);
+        if (gc->permanentRootCount != permanent || live != retained || gc->ignoredObjectCount != ignored)
+            bounded = ZR_FALSE;
+    }
+    if (!bounded || scopedAttempts != MATERIALIZATION_FAILURES) goto cleanup;
+    if (ZrLibrary_NativeRegistry_ResolveCallBinding(state, &contract, &target, ZR_NULL) != ZR_CALL_BINDING_OK)
+        goto cleanup;
+    TZrSize live = retained_after_collection(state);
+    SZrObjectModule *module = ZrLib_Module_GetLoaded(state, original.moduleName);
+    printf("retry permanent=%zu retained=%zu ignored=%zu\n", (size_t)gc->permanentRootCount,
+            (size_t)live, (size_t)gc->ignoredObjectCount);
+    if (!module || !target.callableObject || scopedAttempts != MATERIALIZATION_FAILURES + 1 ||
+        !ZrCore_RawObject_IsPermanent(state, (SZrRawObject *)module) ||
+        !ZrCore_RawObject_IsPermanent(state, target.callableObject) ||
+        gc->permanentRootCount != permanent + 2 || gc->ignoredObjectCount != ignored) goto cleanup;
+    SZrTypeValue result = {0};
+    if (!ZrLib_CallModuleExport(state, original.moduleName, "probe", ZR_NULL, 0, &result)) goto cleanup;
+    failed = !ZR_VALUE_IS_TYPE_SIGNED_INT(result.type) || result.value.nativeObject.nativeInt64 != 7 ||
+            constructionAttempts != MATERIALIZATION_FAILURES + 1;
+cleanup:
+    ZrTests_Runtime_State_Destroy(state);
+    return failed;
+}
+
 /* BUG: NDEBUG 会删除含注册、调用、写文件和重载的 assert 表达式，
  * Release 目标因而既不能验证绑定，也可能继续读取未初始化的结果。 */
 int main(void) {
     if (test_provider_replacement_keeps_neighbor()) return 1;
+    if (test_failed_construction_releases_roots()) return 1;
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrString *moduleName;
     SZrObjectModule *module;
