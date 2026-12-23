@@ -428,6 +428,92 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum { ESCAPE_FRESH, ESCAPE_ROOTED, ESCAPE_CLOSURE } EscapeCase;
+
+static void mark_escape(SZrState *state, SZrTypeValue *value, int byValue) {
+    if (byValue) {
+        ZrCore_GarbageCollector_MarkValueEscaped(state, value, ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN,
+                                                3u, ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    } else {
+        ZrCore_GarbageCollector_MarkRawObjectEscaped(state, value->value.object, ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN,
+                                                    3u, ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    }
+}
+
+static void foreign_escape(SZrState *owner, int byValue, EscapeCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *ownerGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *sentinel = new_object(foreign);
+    SZrRawObject *object = new_object(owner);
+    SZrRawObject *captured = NULL;
+    SZrClosureValue *cell = NULL;
+    SZrTypeValue value = {0};
+    SZrGarbageCollectionObjectMark before, sentinelBefore, cellBefore, capturedBefore;
+    if (failures) goto done;
+    if (mode == ESCAPE_CLOSURE) {
+        SZrClosure *closure = ZrCore_Closure_New(owner, 1);
+        ZrCore_Closure_InitValue(owner, closure);
+        cell = closure->closureValuesExtend[0];
+        ZrCore_ClosureValue_SetCaptureMetadata(cell, 7u, ZR_GARBAGE_COLLECT_ESCAPE_KIND_CLOSURE_CAPTURE);
+        captured = object;
+        ZrCore_Value_InitAsRawObject(owner, ZrCore_ClosureValue_GetValue(cell), captured);
+        object = ZR_CAST_RAW_OBJECT_AS_SUPER(closure);
+        memcpy(&cellBefore, &cell->super.garbageCollectMark, sizeof(cellBefore));
+        memcpy(&capturedBefore, &captured->garbageCollectMark, sizeof(capturedBefore));
+    }
+    uintptr_t address = (uintptr_t)object, sentinelAddress = (uintptr_t)sentinel;
+    ZrCore_Value_InitAsRawObject(owner, &value, object);
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(foreign, sentinel));
+    if (mode != ESCAPE_FRESH) EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, object));
+    if (failures) goto done;
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    memcpy(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore));
+    mark_escape(foreign, &value, byValue);
+    EXPECT(object->garbageCollectMark.escapeFlags == before.escapeFlags);
+    EXPECT(object->garbageCollectMark.anchorScopeDepth == before.anchorScopeDepth);
+    EXPECT(object->garbageCollectMark.promotionReason == before.promotionReason);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(memcmp(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore)) == 0);
+    EXPECT(ownerGc->ignoredObjectCount == (TZrSize)(mode != ESCAPE_FRESH));
+    if (mode != ESCAPE_FRESH) EXPECT(ownerGc->ignoredObjects[0] == object);
+    EXPECT(foreignGc->ignoredObjectCount == 1 && foreignGc->ignoredObjects[0] == sentinel);
+    if (cell) {
+        EXPECT(!cell->anchoredEscapeFlags && !cell->anchoredPromotionReason);
+        EXPECT(memcmp(&cellBefore, &cell->super.garbageCollectMark, sizeof(cellBefore)) == 0);
+        EXPECT(memcmp(&capturedBefore, &captured->garbageCollectMark, sizeof(capturedBefore)) == 0);
+    }
+    if (failures) goto done;
+
+    /* Owner escape must still perform the explicit-root handoff and reach the capture. */
+    mark_escape(owner, &value, byValue);
+    EXPECT(object->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+    EXPECT(object->garbageCollectMark.anchorScopeDepth == 3u);
+    EXPECT(object->garbageCollectMark.promotionReason == ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    EXPECT(!ownerGc->ignoredObjectCount && !object->garbageCollectMark.explicitIgnoredRoot);
+    if (cell) {
+        EXPECT(cell->anchoredEscapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+        EXPECT(cell->anchoredPromotionReason == ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+        EXPECT(captured->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+        EXPECT(captured->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_CLOSURE_CAPTURE);
+        EXPECT(captured->garbageCollectMark.anchorScopeDepth == 7u);
+    }
+    ZrCore_Value_ResetAsNull(&value);
+    EXPECT(!retained_after_full_gc(owner, address));
+    EXPECT(retained_after_full_gc(foreign, sentinelAddress));
+    if (failures) goto done;
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
+    EXPECT(!retained_after_full_gc(foreign, sentinelAddress));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void native_pin_null_and_handoff(SZrState *owner) {
     SZrState worker = {0};
     SZrRawObject *object = new_object(owner);
@@ -1510,6 +1596,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
         else if (strcmp(argv[1], "native_pin_null_and_handoff") == 0) native_pin_null_and_handoff(global->mainThreadState);
+        else if (strcmp(argv[1], "foreign_escape_raw_fresh") == 0) foreign_escape(global->mainThreadState, 0, ESCAPE_FRESH);
+        else if (strcmp(argv[1], "foreign_escape_raw_rooted") == 0) foreign_escape(global->mainThreadState, 0, ESCAPE_ROOTED);
+        else if (strcmp(argv[1], "foreign_escape_raw_closure") == 0) foreign_escape(global->mainThreadState, 0, ESCAPE_CLOSURE);
+        else if (strcmp(argv[1], "foreign_escape_value_fresh") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_FRESH);
+        else if (strcmp(argv[1], "foreign_escape_value_rooted") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_ROOTED);
+        else if (strcmp(argv[1], "foreign_escape_value_closure") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_CLOSURE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
