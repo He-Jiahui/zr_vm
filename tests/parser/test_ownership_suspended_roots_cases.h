@@ -102,6 +102,8 @@ static void test_suspended_roots_relocate_only_in_their_own_domain(void) {
         TEST_ASSERT_NOT_NULL(object);
         ZrCore_Object_Init(other, object);
         before[index] = ZR_CAST_RAW_OBJECT_AS_SUPER(object);
+        /* Distinguish the two roots even if a minor collection moves them. */
+        before[index]->hash = index + 1u;
         ZrCore_Value_InitAsRawObject(other, index == 0u
                 ? &handler->suspendedControl.value : &handler->suspendedException, before[index]);
     }
@@ -114,16 +116,21 @@ static void test_suspended_roots_relocate_only_in_their_own_domain(void) {
     TEST_ASSERT_EQUAL_PTR(before[1], handler->suspendedException.value.object);
     collector = other->global->garbageCollector;
     collector->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
-    collector->gcDebtSize = 4096;
-    collector->gcLastStepWork = 0u;
+    /* Allocation debt alone may defer a minor collection on a small nursery. */
+    ZrCore_GarbageCollector_ScheduleCollection(other->global, ZR_GARBAGE_COLLECT_COLLECTION_KIND_MINOR);
     ZrCore_GarbageCollector_GcStep(other);
+    TEST_ASSERT_FALSE(collector->minorCollectionDeferred);
+    TEST_ASSERT_EQUAL_UINT32(ZR_GARBAGE_COLLECT_COLLECTION_KIND_MINOR, collector->statsSnapshot.lastCollectionKind);
     handler = &other->exceptionHandlerStack[0];
-    TEST_ASSERT_TRUE(handler->suspendedControl.value.value.object == before[0] ||
-            before[0]->garbageCollectMark.forwardingAddress ==
-                    handler->suspendedControl.value.value.object);
-    TEST_ASSERT_TRUE(handler->suspendedException.value.object == before[1] ||
-            before[1]->garbageCollectMark.forwardingAddress ==
-                    handler->suspendedException.value.object);
+    /* The old forwarding headers may already have been freed by GcStep. */
+    for (TZrUInt32 index = 0u; index < 2u; ++index) {
+        SZrRawObject *target = index == 0u ? handler->suspendedControl.value.value.object
+                                           : handler->suspendedException.value.object;
+        SZrRawObject *live = collector->gcObjectList;
+        while (live != ZR_NULL && live != target) live = live->next;
+        TEST_ASSERT_NOT_NULL(live);
+        TEST_ASSERT_EQUAL_UINT64(index + 1u, live->hash);
+    }
     TEST_ASSERT_EQUAL_UINT32(ZR_GARBAGE_COLLECT_REGION_KIND_SURVIVOR,
             handler->suspendedControl.value.value.object->garbageCollectMark.regionKind);
     TEST_ASSERT_EQUAL_UINT32(ZR_GARBAGE_COLLECT_REGION_KIND_SURVIVOR,
