@@ -465,8 +465,9 @@ ZR_CORE_API TZrBool ZrCore_Gc_AotRootFramePop(struct SZrState *state,
 ZR_CORE_API TZrUInt32 ZrCore_Gc_AotRootFrameDepth(const struct SZrState *state);
 /** @brief 查询分代记忆集中的对象，用于屏障与测试诊断。 */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_HasRememberedObject(struct SZrGlobalState *global, SZrRawObject *object);
-/** @brief 将对象提升到固定存储并登记逸出；登记会撤销既有 ignore 根，宿主持有期间须重新保活。
- * BUG: 区段登记扩容 OOM 时仍返回成功语义，固定对象可能留下零区段 ID。 */
+/** @brief 将本域对象提升到固定存储并登记逸出；外域对象不做处理。
+ * @note 无临时根时登记逸出会撤销显式 ignore 根，宿主持有期间须另行保活。
+ *       本域固定区段分配失败时抛出内存错误。 */
 ZR_CORE_API void ZrCore_GarbageCollector_PinObject(struct SZrState *state,
                                                    SZrRawObject *object,
                                                    EZrGarbageCollectPinKind pinKind);

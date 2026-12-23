@@ -1036,6 +1036,10 @@ void ZrCore_GarbageCollector_PinObject(SZrState *state, SZrRawObject *object,
         ZrCore_Exception_Throw(state, ZR_THREAD_STATUS_MEMORY_ERROR);
         return;
     }
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        ZrCore_GcDomain_MutationEnd(state, ZR_TRUE);
+        return;
+    }
     succeeded = garbage_collector_try_pin_object_locked(state, object, pinKind);
     if (succeeded && (pinKind & ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE) != 0)
         object->garbageCollectMark.nativeCallOwnsPinKind = ZR_FALSE;
