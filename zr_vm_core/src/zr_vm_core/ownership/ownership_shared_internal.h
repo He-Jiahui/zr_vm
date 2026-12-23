@@ -8,8 +8,8 @@ struct SZrState;
 
 /**
  * @brief 给普通对象或首次共享的资源取得稳定控制块，供上层 owner 转换复用。
- * @return 已有控制块且域不符、参数无效或分配失败时返回空；新块绑定当前 state。
- * BUG: 新块路径未检查 object 的真实 GC 域，调用方可把外域对象登记进错误 collector。
+ * @return 首次绑定要求对象属于当前 GC 域；复用要求控制块属于当前 state。
+ *         域不符、参数无效或分配失败时返回空。
  */
 SZrOwnershipControl *ZrCore_OwnershipShared_GetOrCreateControl(
         struct SZrState *state,

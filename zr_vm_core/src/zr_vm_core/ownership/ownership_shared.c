@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/raw_object.h"
@@ -58,7 +59,11 @@ SZrOwnershipControl *ZrCore_OwnershipShared_GetOrCreateControl(
                        : ZR_NULL;
     }
 
-    /* BUG: 未持控制块的对象未核真实 GC 域就绑定本域；外域对象随后可进错误 collector 的 ignored registry，原域回收后留下悬空根。 */
+    /* 首次绑定前核对对象的 GC 域，防止后续在外域 collector 登记根。 */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        return ZR_NULL;
+    }
+
     control = (SZrOwnershipControl *)ZrCore_Memory_RawMallocWithType(
             state->global,
             sizeof(*control),
