@@ -39,6 +39,7 @@ async function main() {
             const compiled = runtime.ccall('ZrWasmRuntime_Compile', 'number',
                 ['string', 'string', 'string'], [fs.readFileSync(fixture, 'utf8'), name, `/${name}.zro`]);
             assert.strictEqual(compiled, 1, `${name}: wasm compile failed`);
+            const heapBytes = runtime.HEAPU8.length;
             const started = performance.now();
             const wasm = run(runtime.FS.readFile(`/${name}.zro`), name);
             const elapsed = performance.now() - started;
@@ -49,7 +50,9 @@ async function main() {
             if (name === 'thrown') assert.match(wasm.error, /boom/);
             if (name === 'gc_loop') {
                 assert(wasm.collections > 0 && native.collections > 0, 'gc_loop must collect on both sides');
-                assert(wasm.managedBytes < 16 * 1024 * 1024, 'gc_loop retained dropped objects');
+                // The loop drops over 30 MiB, so keeping it all would have to grow the heap.
+                assert(heapBytes < 32 * 1024 * 1024, 'gc_loop no longer outgrows the initial heap');
+                assert.strictEqual(runtime.HEAPU8.length, heapBytes, 'gc_loop retained dropped objects');
             }
             // A desktop artifact has 64-bit frame layouts and must fail cleanly, not misread.
             const foreign = run(fs.readFileSync(nativeArtifact), name);

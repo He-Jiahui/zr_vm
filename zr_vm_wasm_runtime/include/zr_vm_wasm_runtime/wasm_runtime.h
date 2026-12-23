@@ -20,7 +20,7 @@ int ZrWasmRuntime_Compile(const char *source, const char *moduleName, const char
  * - status: "ok", "throw" or "load_error"
  * - type, value: the returned value; integers are strings, so 64-bit values survive JavaScript
  * - error: the unhandled exception text, including its stack trace
- * - collections: completed GC cycles; managedBytes: heap left when the entry finished */
+ * - collections: completed GC cycles */
 char *ZrWasmRuntime_RunArtifact(const unsigned char *bytes, size_t length, const char *moduleName);
 
 void ZrWasmRuntime_FreeText(char *text);

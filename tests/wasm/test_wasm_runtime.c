@@ -74,7 +74,7 @@ static void test_unhandled_throw_reports_its_error(void) {
 static void test_gc_loop_collects_and_keeps_live_objects(void) {
     compile_fixture("gc_loop");
     run_artifact("gc_loop");
-    expect_json("\"status\":\"ok\",\"type\":\"int\",\"value\":\"5000049000\"");
+    expect_json("\"status\":\"ok\",\"type\":\"int\",\"value\":\"45000149000\"");
     TEST_ASSERT_NULL_MESSAGE(strstr(json, "\"collections\":0,"), json);
 }
 

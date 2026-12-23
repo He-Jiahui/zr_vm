@@ -1,11 +1,11 @@
-// Dropped objects and strings force collections while one object stays live.
+// Drops more bytes than the wasm module starts with, while one object stays live.
 class Item {
     pub var value: int = 0;
 }
 var sum = 0;
 var keep = new Item();
 var i = 0;
-while (i < 100000) {
+while (i < 300000) {
     var item = new Item();
     item.value = i;
     var label = "a-" + <string> i + "-b";

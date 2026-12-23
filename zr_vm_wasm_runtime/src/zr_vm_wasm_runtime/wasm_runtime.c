@@ -230,9 +230,8 @@ static char *run_to_json(SZrWasmRun *run, const char *status, const SZrGarbageCo
     text_append_json(&json, run->value.data != NULL ? run->value.data : "");
     text_append_string(&json, ",\"error\":");
     text_append_json(&json, run->error.data != NULL ? run->error.data : "");
-    snprintf(counters, sizeof(counters), ",\"collections\":%llu,\"managedBytes\":%llu}",
-             (unsigned long long)(gc->minorCollectionCount + gc->majorCollectionCount + gc->fullCollectionCount),
-             (unsigned long long)gc->managedMemoryBytes);
+    snprintf(counters, sizeof(counters), ",\"collections\":%llu}",
+             (unsigned long long)(gc->minorCollectionCount + gc->majorCollectionCount + gc->fullCollectionCount));
     text_append_string(&json, counters);
     if (json.failed || run->value.failed || run->error.failed) {
         free(json.data);
