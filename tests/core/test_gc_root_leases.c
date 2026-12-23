@@ -32,7 +32,10 @@ static void allocation_lock(void) { (void)pthread_mutex_lock(&allocationLock); }
 static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock); }
 #endif
 
+#include "zr_vm_core/closure.h"
+#include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/memory.h"
 #include "zr_vm_core/exception.h"
 #include "gc/gc_temporary_roots.h"
 #include "gc/gc_domain_internal.h"
@@ -511,6 +514,182 @@ static void foreign_escape(SZrState *owner, int byValue, EscapeCase mode) {
     EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
     EXPECT(!retained_after_full_gc(foreign, sentinelAddress));
 done:
+    ZrCore_GlobalState_Free(other);
+}
+
+/* Direct closure escape entry points must leave another domain's cells untouched. */
+typedef enum { CLOSURE_ANCHOR, CLOSURE_PROPAGATE, CLOSURE_NATIVE } ClosureEscapeApi;
+
+typedef struct CellSnapshot {
+    TZrUInt32 scopeDepth, captureFlags, anchoredFlags, anchoredReason;
+    SZrGarbageCollectionObjectMark mark;
+} CellSnapshot;
+
+static void snapshot_cell(const SZrClosureValue *cell, CellSnapshot *out) {
+    memset(out, 0, sizeof(*out));
+    out->scopeDepth = cell->captureScopeDepth;
+    out->captureFlags = cell->captureEscapeFlags;
+    out->anchoredFlags = cell->anchoredEscapeFlags;
+    out->anchoredReason = cell->anchoredPromotionReason;
+    memcpy(&out->mark, &cell->super.garbageCollectMark, sizeof(out->mark));
+}
+
+static void closure_escape(SZrState *state, ClosureEscapeApi api, SZrRawObject *closure, SZrClosureValue *cell) {
+    if (api == CLOSURE_ANCHOR) {
+        ZrCore_ClosureValue_AnchorEscape(state, cell, ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN,
+                                         ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    } else {
+        ZrCore_Closure_PropagateEscapeFromObject(state, closure, ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN,
+                                                 ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    }
+}
+
+static SZrFunction *capture_metadata_function(SZrState *state) {
+    SZrFunction *function = ZrCore_Function_New(state);
+    SZrFunctionClosureVariable *variable;
+    EXPECT(function != NULL);
+    if (function == NULL) return NULL;
+    variable = (SZrFunctionClosureVariable *)ZrCore_Memory_RawMallocWithType(
+            state->global, sizeof(*variable), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    EXPECT(variable != NULL);
+    if (variable == NULL) return function;
+    memset(variable, 0, sizeof(*variable));
+    variable->scopeDepth = 5u;
+    variable->escapeFlags = ZR_GARBAGE_COLLECT_ESCAPE_KIND_CLOSURE_CAPTURE;
+    function->closureValueList = variable;
+    function->closureValueLength = 1;
+    return function;
+}
+
+static SZrRawObject *capturing_closure(SZrState *state, ClosureEscapeApi api,
+                                       SZrFunction *metadata, SZrClosureValue *cell) {
+    SZrRawObject *object;
+    if (api == CLOSURE_NATIVE) {
+        SZrClosureNative *closure = ZrCore_ClosureNative_New(state, 1);
+        EXPECT(closure != NULL);
+        if (closure == NULL) return NULL;
+        closure->aotShimFunction = metadata;
+        closure->closureValuesExtend[0] = ZrCore_ClosureValue_GetValue(cell);
+        ZrCore_ClosureNative_GetCaptureOwners(closure)[0] = ZR_CAST_RAW_OBJECT_AS_SUPER(cell);
+        object = ZR_CAST_RAW_OBJECT_AS_SUPER(closure);
+    } else {
+        SZrClosure *closure = ZrCore_Closure_New(state, 1);
+        EXPECT(closure != NULL);
+        if (closure == NULL) return NULL;
+        closure->function = metadata;
+        closure->closureValuesExtend[0] = cell;
+        object = ZR_CAST_RAW_OBJECT_AS_SUPER(closure);
+    }
+    ZrCore_RawObject_Barrier(state, object, ZR_CAST_RAW_OBJECT_AS_SUPER(metadata));
+    ZrCore_RawObject_Barrier(state, object, ZR_CAST_RAW_OBJECT_AS_SUPER(cell));
+    return object;
+}
+
+static void foreign_closure_escape(SZrState *owner, ClosureEscapeApi api, int open) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *ownerGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    TZrStackValuePointer slot = owner->stackTop.valuePointer;
+    SZrRawObject *sentinel = new_object(foreign);
+    SZrRawObject *captured = new_object(owner);
+    SZrFunction *metadata = NULL;
+    SZrClosureValue *cell = NULL;
+    SZrRawObject *closure = NULL;
+    SZrGarbageCollectionObjectMark closureBefore, capturedBefore, sentinelBefore;
+    CellSnapshot cellBefore, cellAfter;
+    int rooted = 0;
+    if (failures) goto done;
+
+    /* An open cell tracks the owner stack slot; closing it copies the value in. */
+    ZrCore_Value_InitAsRawObject(owner, ZrCore_Stack_GetValue(slot), captured);
+    owner->stackTop.valuePointer = slot + 1;
+    cell = ZrCore_Closure_FindOrCreateValue(owner, slot);
+    EXPECT(cell != NULL);
+    if (failures) goto done;
+    if (!open) {
+        ZrCore_Closure_CloseStackValue(owner, slot);
+        ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(slot));
+        owner->stackTop.valuePointer = slot;
+    }
+    EXPECT(ZrCore_ClosureValue_IsClosed(cell) == (TZrBool)!open);
+    metadata = capture_metadata_function(owner);
+    if (failures) goto done;
+    closure = capturing_closure(owner, api, metadata, cell);
+    if (failures) goto done;
+    uintptr_t closureAddress = (uintptr_t)closure, sentinelAddress = (uintptr_t)sentinel;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, closure));
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, ZR_CAST_RAW_OBJECT_AS_SUPER(cell)));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, closure));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, ZR_CAST_RAW_OBJECT_AS_SUPER(cell)));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, closure));
+    rooted = !failures;
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(foreign, sentinel));
+    if (failures) goto done;
+
+    snapshot_cell(cell, &cellBefore);
+    memcpy(&closureBefore, &closure->garbageCollectMark, sizeof(closureBefore));
+    memcpy(&capturedBefore, &captured->garbageCollectMark, sizeof(capturedBefore));
+    memcpy(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore));
+    closure_escape(foreign, api, closure, cell);
+    snapshot_cell(cell, &cellAfter);
+    EXPECT(cellAfter.scopeDepth == cellBefore.scopeDepth);
+    EXPECT(cellAfter.captureFlags == cellBefore.captureFlags);
+    EXPECT(cellAfter.anchoredFlags == cellBefore.anchoredFlags);
+    EXPECT(cellAfter.anchoredReason == cellBefore.anchoredReason);
+    EXPECT(memcmp(&cellBefore, &cellAfter, sizeof(cellBefore)) == 0);
+    EXPECT(memcmp(&closureBefore, &closure->garbageCollectMark, sizeof(closureBefore)) == 0);
+    EXPECT(memcmp(&capturedBefore, &captured->garbageCollectMark, sizeof(capturedBefore)) == 0);
+    EXPECT(memcmp(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore)) == 0);
+    EXPECT(ZrCore_ClosureValue_IsClosed(cell) == (TZrBool)!open);
+    EXPECT(owner->stackClosureValueList == (open ? cell : NULL));
+    EXPECT(ownerGc->ignoredObjectCount == 1 && ownerGc->ignoredObjects[0] == closure);
+    EXPECT(foreignGc->ignoredObjectCount == 1 && foreignGc->ignoredObjects[0] == sentinel);
+    if (failures) goto done;
+
+    /* The owner still anchors the cell, merges metadata and reaches the value. */
+    closure_escape(owner, api, closure, cell);
+    EXPECT(cell->anchoredEscapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+    EXPECT(cell->anchoredPromotionReason == ZR_GARBAGE_COLLECT_PROMOTION_REASON_ESCAPE);
+    EXPECT(cell->super.garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+    if (api != CLOSURE_ANCHOR) {
+        EXPECT(cell->captureScopeDepth == 5u);
+        EXPECT(cell->captureEscapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_CLOSURE_CAPTURE);
+    }
+    if (open) {
+        /* Open cells defer value marking until the slot closes. */
+        EXPECT(memcmp(&capturedBefore, &captured->garbageCollectMark, sizeof(capturedBefore)) == 0);
+        ZrCore_Closure_CloseStackValue(owner, slot);
+        ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(slot));
+        owner->stackTop.valuePointer = slot;
+        EXPECT(ZrCore_ClosureValue_IsClosed(cell));
+    }
+    EXPECT(captured->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_RETURN);
+    if (api != CLOSURE_ANCHOR) {
+        EXPECT(captured->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_CLOSURE_CAPTURE);
+        EXPECT(captured->garbageCollectMark.anchorScopeDepth == 5u);
+    }
+    EXPECT(ownerGc->ignoredObjectCount == 1 && ownerGc->ignoredObjects[0] == closure);
+    if (failures) goto done;
+
+    EXPECT(retained_after_full_gc(owner, closureAddress));
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(owner->global, closure));
+    rooted = 0;
+    EXPECT(!retained_after_full_gc(owner, closureAddress));
+    EXPECT(retained_after_full_gc(foreign, sentinelAddress));
+    if (failures) goto done;
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
+    EXPECT(!retained_after_full_gc(foreign, sentinelAddress));
+done:
+    if (rooted) (void)ZrCore_GarbageCollector_UnignoreObject(owner->global, closure);
+    if (owner->stackTop.valuePointer != slot) {
+        ZrCore_Closure_CloseStackValue(owner, slot);
+        ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(slot));
+        owner->stackTop.valuePointer = slot;
+    }
     ZrCore_GlobalState_Free(other);
 }
 
@@ -1602,6 +1781,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_escape_value_fresh") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_FRESH);
         else if (strcmp(argv[1], "foreign_escape_value_rooted") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_ROOTED);
         else if (strcmp(argv[1], "foreign_escape_value_closure") == 0) foreign_escape(global->mainThreadState, 1, ESCAPE_CLOSURE);
+        else if (strcmp(argv[1], "foreign_closure_anchor_open") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_ANCHOR, 1);
+        else if (strcmp(argv[1], "foreign_closure_anchor_closed") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_ANCHOR, 0);
+        else if (strcmp(argv[1], "foreign_closure_propagate_open") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_PROPAGATE, 1);
+        else if (strcmp(argv[1], "foreign_closure_propagate_closed") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_PROPAGATE, 0);
+        else if (strcmp(argv[1], "foreign_closure_native_open") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_NATIVE, 1);
+        else if (strcmp(argv[1], "foreign_closure_native_closed") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_NATIVE, 0);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);

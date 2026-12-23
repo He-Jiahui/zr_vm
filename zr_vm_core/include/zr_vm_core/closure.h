@@ -160,13 +160,15 @@ ZR_CORE_API void ZrCore_ClosureValue_SetCaptureMetadata(SZrClosureValue *closure
                                                         TZrUInt32 scopeDepth,
                                                         TZrUInt32 escapeFlags);
 
-/** @brief 将捕获单元标记为逃逸根，并把标记传给已关闭的值。 */
+/** @brief 将捕获单元标记为逃逸根，并把标记传给已关闭的值。
+ * @note 单元不属于 state 的 GC 域时直接返回，不改动锚定标志或标记。 */
 ZR_CORE_API void ZrCore_ClosureValue_AnchorEscape(struct SZrState *state,
                                                   SZrClosureValue *closureValue,
                                                   TZrUInt32 escapeFlags,
                                                   EZrGarbageCollectPromotionReason promotionReason);
 
-/** @brief 由逃逸闭包向 VM 或原生捕获 owner 传播 GC 逃逸信息。 */
+/** @brief 由逃逸闭包向 VM 或原生捕获 owner 传播 GC 逃逸信息。
+ * @note 闭包或捕获单元不属于 state 的 GC 域时跳过，不合并捕获元数据。 */
 ZR_CORE_API void ZrCore_Closure_PropagateEscapeFromObject(struct SZrState *state,
                                                           SZrRawObject *closureObject,
                                                           TZrUInt32 escapeFlags,

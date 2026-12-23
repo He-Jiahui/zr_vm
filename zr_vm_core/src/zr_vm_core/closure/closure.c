@@ -9,6 +9,7 @@
 #include "zr_vm_core/conversion.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/meta.h"
 #include "zr_vm_core/state.h"
@@ -384,12 +385,13 @@ void ZrCore_ClosureValue_SetCaptureMetadata(SZrClosureValue *closureValue,
     closureValue->captureEscapeFlags |= escapeFlags;
 }
 
-/* 对开放单元记下逃逸要求，待关闭时再应用于复制出的内嵌值。 */
+/* 对开放单元记下逃逸要求，待关闭时再应用于复制出的内嵌值；他域单元在首次写入前拒绝。 */
 void ZrCore_ClosureValue_AnchorEscape(SZrState *state,
                                       SZrClosureValue *closureValue,
                                       TZrUInt32 escapeFlags,
                                       EZrGarbageCollectPromotionReason promotionReason) {
-    if (state == ZR_NULL || closureValue == ZR_NULL || escapeFlags == ZR_GARBAGE_COLLECT_ESCAPE_KIND_NONE) {
+    if (state == ZR_NULL || closureValue == ZR_NULL || escapeFlags == ZR_GARBAGE_COLLECT_ESCAPE_KIND_NONE ||
+        !ZrCore_GcDomain_ObjectBelongsToState(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closureValue))) {
         return;
     }
 
@@ -407,13 +409,14 @@ void ZrCore_ClosureValue_AnchorEscape(SZrState *state,
     closure_value_apply_anchored_escape_to_closed_value(state, closureValue);
 }
 
-/* VM 捕获与原生 owner 捕获均传播到共享单元；直接捕获则标记其值。 */
+/* VM 捕获与原生 owner 捕获均传播到共享单元；直接捕获则标记其值。闭包或单元不属调用域时不写元数据。 */
 void ZrCore_Closure_PropagateEscapeFromObject(SZrState *state,
                                               SZrRawObject *closureObject,
                                               TZrUInt32 escapeFlags,
                                               EZrGarbageCollectPromotionReason promotionReason) {
     if (state == ZR_NULL || closureObject == ZR_NULL || escapeFlags == ZR_GARBAGE_COLLECT_ESCAPE_KIND_NONE ||
-        closureObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE) {
+        closureObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
+        !ZrCore_GcDomain_ObjectBelongsToState(state, closureObject)) {
         return;
     }
 
@@ -426,7 +429,8 @@ void ZrCore_Closure_PropagateEscapeFromObject(SZrState *state,
         for (TZrUInt32 captureIndex = 0; captureIndex < closure->closureValueCount; captureIndex++) {
             SZrClosureValue *closureValue = closure->closureValuesExtend[captureIndex];
 
-            if (closureValue == ZR_NULL) {
+            if (closureValue == ZR_NULL ||
+                !ZrCore_GcDomain_ObjectBelongsToState(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closureValue))) {
                 continue;
             }
 
@@ -466,6 +470,9 @@ void ZrCore_Closure_PropagateEscapeFromObject(SZrState *state,
             captureValue = ZrCore_ClosureNative_GetCaptureValue(closure, captureIndex);
             if (captureOwner != ZR_NULL && captureOwner->type == ZR_RAW_OBJECT_TYPE_CLOSURE_VALUE) {
                 SZrClosureValue *closureValue = (SZrClosureValue *)captureOwner;
+                if (!ZrCore_GcDomain_ObjectBelongsToState(state, captureOwner)) {
+                    continue;
+                }
                 ZrCore_ClosureValue_SetCaptureMetadata(closureValue, captureScopeDepth, captureEscapeFlags);
                 ZrCore_ClosureValue_AnchorEscape(state, closureValue, escapeFlags, promotionReason);
             } else if (captureValue != ZR_NULL) {
