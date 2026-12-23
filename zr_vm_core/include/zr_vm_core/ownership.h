@@ -1,5 +1,5 @@
 /* 直接 unique/loaned 资源由槽位和 GC domain root 管理；共享资源及普通对象以
- * control block 管理 strong/weak 引用，普通对象用显式 GC ignore 根保活。 */
+ * control block 管理 strong/weak 引用，普通对象由控制块独立持有一份计数 GC 根。 */
 
 #ifndef ZR_VM_CORE_OWNERSHIP_H
 #define ZR_VM_CORE_OWNERSHIP_H

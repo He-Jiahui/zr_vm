@@ -1,6 +1,11 @@
 #ifndef ZR_VM_CORE_GC_TEMPORARY_ROOTS_H
 #define ZR_VM_CORE_GC_TEMPORARY_ROOTS_H
 #include "zr_vm_core/state.h"
+/* One counted registry reference per lease or ordinary ownership control block.
+ * Callers track acquisition and must release exactly once for the same object. */
+TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object);
+void ZrCore_Gc_ReleaseRootReference(struct SZrGlobalState *global, SZrRawObject *object);
+
 /* State-owner LIFO roots. Raw reserve never collects. Entries remain pinned
  * for the same native pointer contract as a temporary root lease. */
 TZrBool ZrCore_Gc_TemporaryRootPush(SZrState *state, SZrRawObject *object);
