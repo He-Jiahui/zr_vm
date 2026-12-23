@@ -112,12 +112,15 @@ TZrBool ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(SZrGlobalState *global,
 
 TZrBool ZrCore_GarbageCollector_UnignoreObject(SZrGlobalState *global, SZrRawObject *object) {
     TZrBool contained;
-    if (global == ZR_NULL || global->garbageCollector == ZR_NULL || object == ZR_NULL) return ZR_FALSE;
+    if (global == ZR_NULL || global->garbageCollector == ZR_NULL ||
+        global->gcDomain == ZR_NULL || object == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(global->gcDomain);
-    contained = garbage_collector_ignore_registry_contains(global->garbageCollector, object);
-    object->garbageCollectMark.explicitIgnoredRoot = ZR_FALSE;
-    if (object->garbageCollectMark.temporaryRootRefCount == 0)
-        garbage_collector_ignore_registry_remove_object(global->garbageCollector, object);
+    contained = root_registered_in_global(global, object);
+    if (contained) {
+        object->garbageCollectMark.explicitIgnoredRoot = ZR_FALSE;
+        if (object->garbageCollectMark.temporaryRootRefCount == 0)
+            garbage_collector_ignore_registry_remove_object(global->garbageCollector, object);
+    }
     ZrCore_GcDomain_MutationUnlock(global->gcDomain);
     return contained;
 }
