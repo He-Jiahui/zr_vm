@@ -38,12 +38,14 @@ typedef struct SZrOwnershipControl SZrOwnershipControl;
 /**
  * @brief 从原始对象建立 unique 值，并将原目标槽位释放/清空。
  * @note 资源对象登记 GC domain root；普通对象建立控制块并显式保活。
+ *       普通对象已有强引用时拒绝获取，不修改目标槽位。
  */
 ZR_CORE_API TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
                                                      SZrTypeValue *destination,
                                                      struct SZrRawObject *object);
 
-/** @brief 将普通 GC 值变为 unique，或移动直接 unique 资源；普通源保持原值，自身赋值无操作。 */
+/** @brief 将普通 GC 值变为 unique，或移动直接 unique 资源；普通源保持原值，自身赋值无操作。
+ *  @note 普通对象已有强引用时返回失败，保留源和目标槽位。 */
 ZR_CORE_API TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
                                                  SZrTypeValue *destination,
                                                  SZrTypeValue *source);
