@@ -219,6 +219,66 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+static void foreign_lease_release(SZrState *owner, unsigned count) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *localGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    SZrRawObject *sentinel = new_object(foreign);
+    uintptr_t address = (uintptr_t)object;
+    uintptr_t sentinelAddress = (uintptr_t)sentinel;
+    SZrGcRootLease leases[2] = {{0}}, foreignLease = {0};
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+
+    /* The same index in the other collector belongs to a different live lease. */
+    EXPECT(ZrCore_Gc_RootLeaseAcquire(foreign, sentinel, &foreignLease));
+    for (unsigned i = 0; i < count; ++i)
+        EXPECT(ZrCore_Gc_RootLeaseAcquire(owner, object, &leases[i]));
+    EXPECT(localGc->ignoredObjectCount == 1 && object->garbageCollectMark.ignoredRegistryIndex == 0);
+    EXPECT(foreignGc->ignoredObjectCount == 1 && sentinel->garbageCollectMark.ignoredRegistryIndex == 0);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == count);
+    if (failures) goto done;
+
+    ZrCore_Gc_RootLeaseRelease(other, &leases[0]);
+    EXPECT(leases[0].object == object);
+    if (count == 2) EXPECT(leases[1].object == object);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == count);
+    EXPECT(object->garbageCollectMark.ignoredRegistryIndex == 0);
+    EXPECT(localGc->ignoredObjectCount == 1 && localGc->ignoredObjects[0] == object);
+    EXPECT(foreignGc->ignoredObjectCount == 1 && foreignGc->ignoredObjects[0] == sentinel);
+    EXPECT(foreignLease.object == sentinel && sentinel->garbageCollectMark.temporaryRootRefCount == 1);
+    EXPECT(sentinel->garbageCollectMark.ignoredRegistryIndex == 0);
+    if (failures) goto done;
+
+    EXPECT(retained_after_full_gc(foreign, sentinelAddress));
+    EXPECT(retained_after_full_gc(owner, address));
+    if (failures) goto done;
+    for (unsigned i = 0; i < count; ++i) {
+        ZrCore_Gc_RootLeaseRelease(owner->global, &leases[i]);
+        EXPECT(leases[i].object == NULL);
+        ZrCore_Gc_RootLeaseRelease(owner->global, &leases[i]);
+        EXPECT(object->garbageCollectMark.temporaryRootRefCount == count - i - 1);
+        if (i + 1 < count) {
+            EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+            EXPECT(retained_after_full_gc(owner, address));
+            if (failures) goto done;
+        }
+    }
+    EXPECT(localGc->ignoredObjectCount == 0 && object->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE);
+    EXPECT(!retained_after_full_gc(owner, address));
+    ZrCore_Gc_RootLeaseRelease(other, &foreignLease);
+    EXPECT(!foreignLease.object && foreignGc->ignoredObjectCount == 0);
+    EXPECT(!retained_after_full_gc(foreign, sentinelAddress));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void foreign_first_ownership(SZrState *owner, EZrOwnershipValueKind kind) {
     TZrBool (*acquire)(SZrState *, SZrTypeValue *, SZrTypeValue *) =
             kind == ZR_OWNERSHIP_VALUE_KIND_SHARED ? ZrCore_Ownership_SharePlainValue : ZrCore_Ownership_UniqueValue;
@@ -915,6 +975,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
         else if (strcmp(argv[1], "foreign_lease_unrooted") == 0) foreign_root_lease(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_lease_leased") == 0) foreign_root_lease(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_release_one") == 0) foreign_lease_release(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_release_two") == 0) foreign_lease_release(global->mainThreadState, 2);
         else if (strcmp(argv[1], "shared_ownership") == 0) shared_ownership(global->mainThreadState);
         else if (strcmp(argv[1], "foreign_first_shared") == 0) foreign_first_ownership(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_SHARED);
         else if (strcmp(argv[1], "foreign_first_unique") == 0) foreign_first_ownership(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_UNIQUE);
