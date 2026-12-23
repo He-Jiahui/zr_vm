@@ -84,7 +84,7 @@ TZrBool ZrCore_GarbageCollector_IgnoreObject(SZrState *state, SZrRawObject *obje
         state->global->garbageCollector == ZR_NULL ||
         state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
-    succeeded = root_insert(state, object);
+    succeeded = ZrCore_GcDomain_ObjectBelongsToState(state, object) && root_insert(state, object);
     if (succeeded) object->garbageCollectMark.explicitIgnoredRoot = ZR_TRUE;
     ZrCore_GcDomain_MutationUnlock(state->gcDomain);
     return succeeded;
@@ -92,13 +92,14 @@ TZrBool ZrCore_GarbageCollector_IgnoreObject(SZrState *state, SZrRawObject *obje
 
 TZrBool ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(SZrGlobalState *global,
         SZrState *state, SZrRawObject *object, TZrBool *outAddedByCaller) {
-    TZrBool succeeded = ZR_TRUE;
+    TZrBool succeeded;
     if (outAddedByCaller != ZR_NULL) *outAddedByCaller = ZR_FALSE;
     if (global == ZR_NULL || state == ZR_NULL || state->global != global ||
         global->garbageCollector == ZR_NULL || object == ZR_NULL ||
         state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
-    if (!garbage_collector_ignore_registry_contains(global->garbageCollector, object)) {
+    succeeded = ZrCore_GcDomain_ObjectBelongsToState(state, object);
+    if (succeeded && !garbage_collector_ignore_registry_contains(global->garbageCollector, object)) {
         succeeded = root_insert(state, object);
         if (succeeded) {
             object->garbageCollectMark.explicitIgnoredRoot = ZR_TRUE;
