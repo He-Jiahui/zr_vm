@@ -779,19 +779,12 @@ void garbage_collector_ignore_registry_remove_object(SZrGarbageCollector *collec
     TZrSize lastIndex;
     SZrRawObject *movedObject;
 
-    if (collector == ZR_NULL || object == ZR_NULL || collector->ignoredObjects == ZR_NULL) {
-        if (object != ZR_NULL) {
-            object->garbageCollectMark.ignoredRegistryIndex = ZR_MAX_SIZE;
-        }
+    /* A miss does not invalidate an index owned by a different collector. */
+    if (!garbage_collector_ignore_registry_contains(collector, object)) {
         return;
     }
 
     index = object->garbageCollectMark.ignoredRegistryIndex;
-    if (index >= collector->ignoredObjectCount || collector->ignoredObjects[index] != object) {
-        object->garbageCollectMark.ignoredRegistryIndex = ZR_MAX_SIZE;
-        return;
-    }
-
     lastIndex = collector->ignoredObjectCount - 1u;
     movedObject = collector->ignoredObjects[lastIndex];
     collector->ignoredObjects[lastIndex] = ZR_NULL;

@@ -345,7 +345,8 @@ ZR_CORE_API void ZrCore_GarbageCollector_GcStep(struct SZrState *state);
 /** @brief Add an idempotent explicit root, independently of temporary lease owners.
  * Objects outside the caller's GC domain are rejected without registry changes. */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_IgnoreObject(struct SZrState *state, SZrRawObject *object);
-/** @brief Clear explicit root ownership; active temporary leases keep their root. */
+/** @brief Clear explicit root ownership; active temporary leases keep their root.
+ * A foreign global or missing registry entry returns false without changing the object. */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_UnignoreObject(struct SZrGlobalState *global, SZrRawObject *object);
 /** @brief Atomically borrow an existing entry or add an explicit root.
  * A foreign object fails with outAddedByCaller set to false when supplied.
