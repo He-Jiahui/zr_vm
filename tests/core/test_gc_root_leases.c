@@ -162,6 +162,90 @@ static int retained_after_full_gc(SZrState *state, uintptr_t address) {
     return 0;
 }
 
+typedef enum { UNROOTED, EXPLICIT_ROOT, LEASED_ROOT } InitialRoot;
+
+static void foreign_ignore(SZrState *owner, int fast, InitialRoot initial) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *localGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    SZrRawObject *sentinel = new_object(foreign);
+    uintptr_t address = (uintptr_t)object, sentinelAddress = (uintptr_t)sentinel;
+    SZrGcRootLease lease = {0};
+    SZrState worker = {0};
+    TZrBool added = ZR_TRUE;
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+    /* Foreign insertion would use index 1 instead of the owner's index 0. */
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(foreign, sentinel));
+    if (initial == EXPLICIT_ROOT) EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, object));
+    if (initial == LEASED_ROOT) EXPECT(ZrCore_Gc_RootLeaseAcquire(owner, object, &lease));
+    EXPECT(localGc->ignoredObjectCount == (TZrSize)(initial != UNROOTED));
+    EXPECT(foreignGc->ignoredObjectCount == 1);
+    if (failures) goto done;
+    SZrRawObject **localTable = localGc->ignoredObjects, **foreignTable = foreignGc->ignoredObjects;
+    TZrSize localCapacity = localGc->ignoredObjectCapacity, foreignCapacity = foreignGc->ignoredObjectCapacity;
+    SZrGarbageCollectionObjectMark before, sentinelBefore;
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    memcpy(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore));
+
+    TZrBool accepted = fast ? ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(other, foreign, object, &added)
+                            : ZrCore_GarbageCollector_IgnoreObject(foreign, object);
+    EXPECT(!accepted);
+    if (fast) EXPECT(!added);
+    EXPECT(object->garbageCollectMark.explicitIgnoredRoot == before.explicitIgnoredRoot);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == before.temporaryRootRefCount);
+    EXPECT(object->garbageCollectMark.ignoredRegistryIndex == before.ignoredRegistryIndex);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(memcmp(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore)) == 0);
+    EXPECT(localGc->ignoredObjects == localTable && localGc->ignoredObjectCapacity == localCapacity);
+    EXPECT(foreignGc->ignoredObjects == foreignTable && foreignGc->ignoredObjectCapacity == foreignCapacity);
+    EXPECT(localGc->ignoredObjectCount == (TZrSize)(initial != UNROOTED));
+    if (initial != UNROOTED) EXPECT(localGc->ignoredObjects[0] == object);
+    EXPECT(foreignGc->ignoredObjectCount == 1 && foreignGc->ignoredObjects[0] == sentinel);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(other, object));
+    if (failures) goto done;
+
+    if (initial == UNROOTED) {
+        if (fast) {
+            added = ZR_FALSE;
+            EXPECT(ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(owner->global, owner, object, &added));
+            EXPECT(added);
+        } else {
+            EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, object));
+        }
+    }
+    /* Borrowing an existing entry must not take explicit ownership of a lease. */
+    ZrCore_RawObject_Construct(&worker.super, ZR_RAW_OBJECT_TYPE_THREAD);
+    worker.global = owner->global;
+    TZrBool attached = ZrCore_GcDomain_MutatorAttach(owner, &worker);
+    EXPECT(attached);
+    if (!attached) goto done;
+    added = ZR_TRUE;
+    EXPECT(ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(owner->global, &worker, object, &added));
+    ZrCore_GcDomain_MutatorDetach(&worker);
+    EXPECT(!added && localGc->ignoredObjectCount == 1);
+    EXPECT(object->garbageCollectMark.explicitIgnoredRoot == (initial != LEASED_ROOT));
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == (TZrSize)(initial == LEASED_ROOT));
+    EXPECT(retained_after_full_gc(owner, address));
+    EXPECT(retained_after_full_gc(foreign, sentinelAddress));
+    if (failures) goto done;
+    if (initial == LEASED_ROOT) ZrCore_Gc_RootLeaseRelease(owner->global, &lease);
+    else EXPECT(ZrCore_GarbageCollector_UnignoreObject(owner->global, object));
+    EXPECT(!object->garbageCollectMark.explicitIgnoredRoot && !object->garbageCollectMark.temporaryRootRefCount);
+    EXPECT(localGc->ignoredObjectCount == 0 && object->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE);
+    EXPECT(!retained_after_full_gc(owner, address));
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
+    EXPECT(foreignGc->ignoredObjectCount == 0 && !retained_after_full_gc(foreign, sentinelAddress));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void expect_empty_pin(const SZrGcNativeCallPin *pin) {
     EXPECT(pin->object == NULL && pin->pinKind == ZR_GARBAGE_COLLECT_PIN_KIND_NONE);
     EXPECT(!pin->ignoredAddedByCaller && !pin->pinKindAddedByCaller);
@@ -1144,6 +1228,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "elision_foreign_handoff") == 0) elision_foreign_handoff(global->mainThreadState);
         else if (strcmp(argv[1], "explicit_before_pin") == 0) explicit_root(global->mainThreadState, 0);
         else if (strcmp(argv[1], "explicit_during_pin") == 0) explicit_root(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_ignore_direct_unrooted") == 0) foreign_ignore(global->mainThreadState, 0, UNROOTED);
+        else if (strcmp(argv[1], "foreign_ignore_direct_explicit") == 0) foreign_ignore(global->mainThreadState, 0, EXPLICIT_ROOT);
+        else if (strcmp(argv[1], "foreign_ignore_direct_leased") == 0) foreign_ignore(global->mainThreadState, 0, LEASED_ROOT);
+        else if (strcmp(argv[1], "foreign_ignore_fast_unrooted") == 0) foreign_ignore(global->mainThreadState, 1, UNROOTED);
+        else if (strcmp(argv[1], "foreign_ignore_fast_explicit") == 0) foreign_ignore(global->mainThreadState, 1, EXPLICIT_ROOT);
+        else if (strcmp(argv[1], "foreign_ignore_fast_leased") == 0) foreign_ignore(global->mainThreadState, 1, LEASED_ROOT);
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
         else if (strcmp(argv[1], "native_pin_null_and_handoff") == 0) native_pin_null_and_handoff(global->mainThreadState);
