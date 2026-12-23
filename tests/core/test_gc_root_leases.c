@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -148,6 +149,65 @@ static void shared_ownership(SZrState *state) {
     EXPECT(ZrCore_Ownership_ReturnToGcValue(state, &plain, &first));
     EXPECT(plain.value.object == object && object->ownershipControl == NULL);
     EXPECT(state->global->garbageCollector->ignoredObjectCount == baseline);
+}
+
+static int retained_after_full_gc(SZrState *state, uintptr_t address) {
+    SZrGarbageCollector *gc = state->global->garbageCollector;
+    gc->stopGcFlag = ZR_FALSE;
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    gc->stopGcFlag = ZR_TRUE;
+    for (SZrRawObject *live = gc->gcObjectList; live; live = live->next) {
+        if ((uintptr_t)live == address) return 1;
+    }
+    return 0;
+}
+
+static void unique_return_with_alias(SZrState *state, int aliasDestination) {
+    SZrGarbageCollector *gc = state->global->garbageCollector;
+    TZrSize baseline = gc->ignoredObjectCount;
+    SZrRawObject *object = new_object(state);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue unique = {0}, alias = {0}, result = {0};
+    if (!object) return;
+    EXPECT(ZrCore_Ownership_InitUniqueValue(state, &unique, object));
+    ZrCore_Value_Copy(state, &alias, &unique);
+    SZrOwnershipControl *control = unique.ownershipControl;
+    EXPECT(control && control == alias.ownershipControl);
+    EXPECT(unique.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE);
+    EXPECT(alias.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 2);
+    EXPECT(gc->ignoredObjectCount == baseline + 1);
+    if (failures) return;
+
+    /* Preparing an alias destination must not consume the second owner. */
+    ZrCore_Value_InitAsInt(state, &result, 17);
+    EXPECT(!ZrCore_Ownership_ReturnToGcValue(state, aliasDestination ? &alias : &result, &unique));
+    EXPECT(result.type == ZR_VALUE_TYPE_INT64 && result.value.nativeObject.nativeInt64 == 17);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 2);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(retained_after_full_gc(state, address));
+    if (failures) return; /* Never inspect a collected object after a broken handoff. */
+    EXPECT(unique.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE && unique.value.object == object);
+    EXPECT(alias.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED && alias.value.object == object);
+    EXPECT(unique.ownershipControl == control && alias.ownershipControl == control);
+    EXPECT(object->ownershipControl == control && control->object == object && control->objectIsAlive);
+    EXPECT(control->strongRefCount == 2 && control->ownsGcIgnore);
+    EXPECT(gc->ignoredObjectCount == baseline + 1 && ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    if (failures) return;
+
+    ZrCore_Ownership_ReleaseValue(state, &alias);
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(alias.type) && !alias.ownershipControl);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 1);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(ZrCore_Ownership_ReturnToGcValue(state, &result, &unique));
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(unique.type) && !unique.ownershipControl);
+    EXPECT(result.value.object == object && result.isGarbageCollectable);
+    EXPECT(result.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE && !result.ownershipControl);
+    EXPECT(!object->ownershipControl && ZrCore_Ownership_GetStrongRefCount(object) == 0);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(gc->ignoredObjectCount == baseline);
+    ZrCore_Value_ResetAsNull(&result);
+    EXPECT(!retained_after_full_gc(state, address));
 }
 
 static void temporary_roots(SZrState *state) {
@@ -651,6 +711,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
         else if (strcmp(argv[1], "shared_ownership") == 0) shared_ownership(global->mainThreadState);
+        else if (strcmp(argv[1], "unique_return_live_alias") == 0) unique_return_with_alias(global->mainThreadState, 0);
+        else if (strcmp(argv[1], "unique_return_alias_destination") == 0) unique_return_with_alias(global->mainThreadState, 1);
         else if (strcmp(argv[1], "distinct_root_threads") == 0) distinct_root_threads(global->mainThreadState);
         else if (strcmp(argv[1], "reserve_oom") == 0) reserve_oom(global->mainThreadState);
         else if (strcmp(argv[1], "region_reserve_oom") == 0) region_reserve_oom(global->mainThreadState);
