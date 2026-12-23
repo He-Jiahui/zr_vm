@@ -182,6 +182,7 @@ void ZrCore_GcDomain_UnregisterMutator(
         struct SZrState *state);
 /* 对象戳记与所有权根槽供 GC 扫描和跨域校验共用；根槽归域持有。 */
 TZrBool ZrCore_GcDomain_AssignObject(SZrGcDomain *domain, struct SZrRawObject *object);
+TZrBool gc_domain_object_matches(const SZrGcDomain *domain, const struct SZrRawObject *object);
 TZrBool ZrCore_GcDomain_RegisterOwnershipRoot(
         struct SZrState *state,
         struct SZrRawObject *object);

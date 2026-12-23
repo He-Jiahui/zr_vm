@@ -29,12 +29,13 @@ static TZrBool root_acquire(SZrState *state, SZrRawObject *object) {
     return ZR_TRUE;
 }
 
-static void root_release(SZrGlobalState *global, SZrRawObject *object) {
-    if (object->garbageCollectMark.temporaryRootRefCount == 0) return;
+static TZrBool root_release(SZrGlobalState *global, SZrRawObject *object) {
+    if (object->garbageCollectMark.temporaryRootRefCount == 0) return ZR_FALSE;
     object->garbageCollectMark.temporaryRootRefCount--;
     if (object->garbageCollectMark.temporaryRootRefCount == 0 &&
         !object->garbageCollectMark.explicitIgnoredRoot)
         garbage_collector_ignore_registry_remove_object(global->garbageCollector, object);
+    return ZR_TRUE;
 }
 
 TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object) {
@@ -48,11 +49,16 @@ TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object) {
     return succeeded;
 }
 
-void ZrCore_Gc_ReleaseRootReference(SZrGlobalState *global, SZrRawObject *object) {
-    if (global == ZR_NULL || global->garbageCollector == ZR_NULL || object == ZR_NULL) return;
+TZrBool ZrCore_Gc_ReleaseRootReference(SZrGlobalState *global, SZrRawObject *object) {
+    TZrBool released;
+    if (global == ZR_NULL || global->garbageCollector == ZR_NULL ||
+        global->gcDomain == ZR_NULL || object == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(global->gcDomain);
-    root_release(global, object);
+    released = gc_domain_object_matches(global->gcDomain, object) &&
+               garbage_collector_ignore_registry_contains(global->garbageCollector, object) &&
+               root_release(global, object);
     ZrCore_GcDomain_MutationUnlock(global->gcDomain);
+    return released;
 }
 
 TZrBool ZrCore_Gc_RootLeaseAcquire(SZrState *state, SZrRawObject *object, SZrGcRootLease *lease) {
@@ -64,10 +70,9 @@ TZrBool ZrCore_Gc_RootLeaseAcquire(SZrState *state, SZrRawObject *object, SZrGcR
 }
 
 void ZrCore_Gc_RootLeaseRelease(SZrGlobalState *global, SZrGcRootLease *lease) {
-    if (lease == ZR_NULL || lease->object == ZR_NULL || global == ZR_NULL ||
-        global->garbageCollector == ZR_NULL) return;
-    ZrCore_Gc_ReleaseRootReference(global, lease->object);
-    lease->object = ZR_NULL;
+    if (lease != ZR_NULL && ZrCore_Gc_ReleaseRootReference(global, lease->object)) {
+        lease->object = ZR_NULL;
+    }
 }
 
 TZrBool ZrCore_GarbageCollector_IgnoreObject(SZrState *state, SZrRawObject *object) {
