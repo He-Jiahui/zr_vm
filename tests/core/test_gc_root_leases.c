@@ -162,6 +162,70 @@ static int retained_after_full_gc(SZrState *state, uintptr_t address) {
     return 0;
 }
 
+static void foreign_first_ownership(SZrState *owner, EZrOwnershipValueKind kind) {
+    TZrBool (*acquire)(SZrState *, SZrTypeValue *, SZrTypeValue *) =
+            kind == ZR_OWNERSHIP_VALUE_KIND_SHARED ? ZrCore_Ownership_SharePlainValue : ZrCore_Ownership_UniqueValue;
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *localGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *localRoot = new_object(owner);
+    SZrRawObject *foreignRoot = new_object(foreign);
+    SZrRawObject *object = new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue plain = {0}, result = {0};
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, localRoot));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(foreign, foreignRoot));
+    TZrSize localCount = localGc->ignoredObjectCount;
+    TZrSize foreignCount = foreignGc->ignoredObjectCount;
+    if (failures) goto done;
+
+    ZrCore_Value_InitAsRawObject(owner, &plain, object);
+    EXPECT(!acquire(foreign, &result, &plain));
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(result.type) && !result.ownershipControl);
+    EXPECT(plain.value.object == object && plain.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE);
+    EXPECT(!object->ownershipControl && !plain.ownershipControl);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == 0);
+    EXPECT(!object->garbageCollectMark.explicitIgnoredRoot);
+    EXPECT(object->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE);
+    EXPECT(localGc->ignoredObjectCount == localCount && localGc->ignoredObjects[localCount - 1] == localRoot);
+    EXPECT(foreignGc->ignoredObjectCount == foreignCount && foreignGc->ignoredObjects[foreignCount - 1] == foreignRoot);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(other, object));
+    if (failures) {
+        ZrCore_Ownership_ReleaseValue(foreign, &result);
+        goto done;
+    }
+
+    EXPECT(acquire(owner, &result, &plain));
+    EXPECT(result.ownershipKind == kind && result.value.object == object);
+    EXPECT(result.ownershipControl && result.ownershipControl == object->ownershipControl);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 1);
+    EXPECT(localGc->ignoredObjectCount == localCount + 1 && foreignGc->ignoredObjectCount == foreignCount);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(other, object));
+    ZrCore_Value_ResetAsNull(&plain);
+    EXPECT(!retained_after_full_gc(foreign, address));
+    EXPECT(retained_after_full_gc(owner, address));
+    if (failures) goto done;
+    ZrCore_Ownership_ReleaseValue(owner, &result);
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(result.type) && !object->ownershipControl);
+    EXPECT(!object->garbageCollectMark.temporaryRootRefCount);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(!retained_after_full_gc(owner, address));
+    EXPECT(localGc->ignoredObjectCount == localCount && foreignGc->ignoredObjectCount == foreignCount);
+done:
+    if (localRoot) ZrCore_GarbageCollector_UnignoreObject(owner->global, localRoot);
+    if (foreignRoot) ZrCore_GarbageCollector_UnignoreObject(other, foreignRoot);
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -793,6 +857,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
         else if (strcmp(argv[1], "shared_ownership") == 0) shared_ownership(global->mainThreadState);
+        else if (strcmp(argv[1], "foreign_first_shared") == 0) foreign_first_ownership(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_SHARED);
+        else if (strcmp(argv[1], "foreign_first_unique") == 0) foreign_first_ownership(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_UNIQUE);
         else if (strcmp(argv[1], "unique_acquire_one_shared") == 0) unique_acquire_with_shared_owners(global->mainThreadState, 1);
         else if (strcmp(argv[1], "unique_acquire_two_shared") == 0) unique_acquire_with_shared_owners(global->mainThreadState, 2);
         else if (strcmp(argv[1], "unique_return_live_alias") == 0) unique_return_with_alias(global->mainThreadState, 0);
