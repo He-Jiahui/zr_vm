@@ -162,6 +162,108 @@ static int retained_after_full_gc(SZrState *state, uintptr_t address) {
     return 0;
 }
 
+static void expect_empty_pin(const SZrGcNativeCallPin *pin) {
+    EXPECT(pin->object == NULL && pin->pinKind == ZR_GARBAGE_COLLECT_PIN_KIND_NONE);
+    EXPECT(!pin->ignoredAddedByCaller && !pin->pinKindAddedByCaller);
+}
+
+static void native_pin_null_and_handoff(SZrState *owner) {
+    SZrState worker = {0};
+    SZrRawObject *object = new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue value = {0};
+    SZrGcNativeCallPin first = {0}, second = {0};
+    if (!object) return;
+    memset(&first, 0xff, sizeof(first));
+    EXPECT(ZrCore_Gc_NativeCallPinObject(owner, NULL, &first));
+    expect_empty_pin(&first);
+    memset(&second, 0xff, sizeof(second));
+    EXPECT(ZrCore_Gc_NativeCallPinValue(owner, NULL, &second));
+    expect_empty_pin(&second);
+    EXPECT(owner->global->garbageCollector->ignoredObjectCount == 0);
+
+    ZrCore_RawObject_Construct(&worker.super, ZR_RAW_OBJECT_TYPE_THREAD);
+    worker.global = owner->global;
+    EXPECT(ZrCore_GcDomain_MutatorAttach(owner, &worker));
+    if (failures) return;
+    ZrCore_Value_InitAsRawObject(owner, &value, object);
+    EXPECT(ZrCore_Gc_NativeCallPinObject(owner, object, &first));
+    EXPECT(ZrCore_Gc_NativeCallPinValue(&worker, &value, &second));
+    EXPECT(object->garbageCollectMark.nativeCallPinRefCount == 2);
+    ZrCore_Gc_NativeCallUnpin(owner->global, &first);
+    ZrCore_GcDomain_MutatorDetach(&worker);
+    ZrCore_Value_ResetAsNull(&value);
+    EXPECT(retained_after_full_gc(owner, address));
+    if (failures) return;
+    EXPECT(second.object == object && object->garbageCollectMark.nativeCallPinRefCount == 1);
+    EXPECT(object->garbageCollectMark.pinFlags & ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
+    ZrCore_Gc_NativeCallUnpin(owner->global, &second);
+    expect_empty_pin(&second);
+    EXPECT(!retained_after_full_gc(owner, address));
+}
+
+static void foreign_native_pin(SZrState *owner, int byValue, int alreadyPinned) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *localGc = owner->global->garbageCollector;
+    SZrGarbageCollector *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    SZrRawObject *sentinel = new_object(foreign);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue value = {0};
+    SZrGcNativeCallPin pin = {0}, rejected = {0};
+    SZrGarbageCollectionObjectMark before;
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+    ZrCore_Value_InitAsRawObject(owner, &value, object);
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(foreign, sentinel));
+    if (alreadyPinned) EXPECT(ZrCore_Gc_NativeCallPinObject(owner, object, &pin));
+    EXPECT(localGc->ignoredObjectCount == (TZrSize)alreadyPinned && foreignGc->ignoredObjectCount == 1);
+    if (failures) goto done;
+
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    TZrSize localRegions = localGc->regionCount, foreignRegions = foreignGc->regionCount;
+    SZrRawObject **localRoots = localGc->ignoredObjects, **foreignRoots = foreignGc->ignoredObjects;
+    memset(&rejected, 0xff, sizeof(rejected));
+    TZrBool acquired = byValue ? ZrCore_Gc_NativeCallPinValue(foreign, &value, &rejected)
+                               : ZrCore_Gc_NativeCallPinObject(foreign, object, &rejected);
+    EXPECT(!acquired);
+    expect_empty_pin(&rejected);
+    EXPECT(object->garbageCollectMark.nativeCallPinRefCount == before.nativeCallPinRefCount);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == before.temporaryRootRefCount);
+    /* Includes the registry index, pin/escape flags, storage and region identity. */
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(localGc->regionCount == localRegions && foreignGc->regionCount == foreignRegions);
+    EXPECT(localGc->ignoredObjects == localRoots && localGc->ignoredObjectCount == (TZrSize)alreadyPinned);
+    if (alreadyPinned) EXPECT(pin.object == object && localGc->ignoredObjects[0] == object);
+    EXPECT(foreignGc->ignoredObjects == foreignRoots && foreignGc->ignoredObjectCount == 1);
+    EXPECT(foreignGc->ignoredObjects[0] == sentinel && sentinel->garbageCollectMark.ignoredRegistryIndex == 0);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(other, object));
+    if (failures) goto done;
+
+    if (!alreadyPinned) EXPECT(ZrCore_Gc_NativeCallPinValue(owner, &value, &pin));
+    ZrCore_Value_ResetAsNull(&value);
+    EXPECT(!retained_after_full_gc(foreign, address));
+    EXPECT(retained_after_full_gc(owner, address));
+    if (failures) goto done;
+    EXPECT(pin.object == object && ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(object->garbageCollectMark.nativeCallPinRefCount == 1 && object->garbageCollectMark.temporaryRootRefCount == 1);
+    EXPECT(object->garbageCollectMark.pinFlags & ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
+    ZrCore_Gc_NativeCallUnpin(owner->global, &pin);
+    expect_empty_pin(&pin);
+    EXPECT(!object->garbageCollectMark.nativeCallPinRefCount && !object->garbageCollectMark.temporaryRootRefCount);
+    EXPECT(!(object->garbageCollectMark.pinFlags & ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE));
+    EXPECT(localGc->ignoredObjectCount == 0 && !retained_after_full_gc(owner, address));
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
+    EXPECT(foreignGc->ignoredObjectCount == 0);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void foreign_root_lease(SZrState *owner, int alreadyLeased) {
     SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
     EXPECT(other != NULL);
@@ -973,6 +1075,11 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "explicit_during_pin") == 0) explicit_root(global->mainThreadState, 1);
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
+        else if (strcmp(argv[1], "native_pin_null_and_handoff") == 0) native_pin_null_and_handoff(global->mainThreadState);
+        else if (strcmp(argv[1], "foreign_pin_object_unpinned") == 0) foreign_native_pin(global->mainThreadState, 0, 0);
+        else if (strcmp(argv[1], "foreign_pin_object_pinned") == 0) foreign_native_pin(global->mainThreadState, 0, 1);
+        else if (strcmp(argv[1], "foreign_pin_value_unpinned") == 0) foreign_native_pin(global->mainThreadState, 1, 0);
+        else if (strcmp(argv[1], "foreign_pin_value_pinned") == 0) foreign_native_pin(global->mainThreadState, 1, 1);
         else if (strcmp(argv[1], "foreign_lease_unrooted") == 0) foreign_root_lease(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_lease_leased") == 0) foreign_root_lease(global->mainThreadState, 1);
         else if (strcmp(argv[1], "foreign_release_one") == 0) foreign_lease_release(global->mainThreadState, 1);
