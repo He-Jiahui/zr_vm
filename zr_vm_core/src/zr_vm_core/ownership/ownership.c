@@ -580,7 +580,13 @@ TZrBool ZrCore_Ownership_WakeValue(struct SZrState *state,
 TZrBool ZrCore_Ownership_DetachValue(struct SZrState *state,
                                      SZrTypeValue *destination,
                                      SZrTypeValue *source) {
-    return ZrCore_Ownership_ReturnToGcValue(state, destination, source);
+    if (ZrCore_Ownership_ReturnToGcValue(state, destination, source)) return ZR_TRUE;
+    /* Interpreter and AOT overwrite failed expression results with null. Release
+     * any previous result owner before they reset the slot without a drop. */
+    if (state && destination && source && destination != source) {
+        ownership_prepare_destination(state, destination);
+    }
+    return ZR_FALSE;
 }
 
 TZrBool ZrCore_Ownership_ReturnToGcValue(struct SZrState *state,
@@ -590,16 +596,12 @@ TZrBool ZrCore_Ownership_ReturnToGcValue(struct SZrState *state,
     SZrRawObject *object;
     SZrRawObject *finalObject = ZR_NULL;
 
-    if (state == ZR_NULL || destination == ZR_NULL || source == ZR_NULL) {
+    if (state == ZR_NULL || destination == ZR_NULL || source == ZR_NULL || destination == source) {
         return ZR_FALSE;
     }
 
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ownership_prepare_destination(state, destination);
-    }
-
-    if (!ownership_prepare_destination(state, destination)) {
-        return ZR_FALSE;
     }
 
     if (!ownership_value_has_object(source)) {
@@ -608,7 +610,7 @@ TZrBool ZrCore_Ownership_ReturnToGcValue(struct SZrState *state,
 
     object = source->value.object;
     control = source->ownershipControl;
-    if (control == ZR_NULL) {
+    if (!ZrCore_OwnershipShared_IsInIsolationDomain(state, control) || control->object != object) {
         return ZR_FALSE;
     }
 
@@ -617,19 +619,18 @@ TZrBool ZrCore_Ownership_ReturnToGcValue(struct SZrState *state,
         return ZR_FALSE;
     }
 
-    /* BUG: Value_Copy 可留下 unique 源并生成 shared 别名（见
-     * tests/core/test_type_layout_inline_copy.c:194）；这里仅拦截 shared 多引用。
-     * unique 多引用会先撤 GC 根、减计数后返回失败，源仍持有未计数的控制块。 */
-    if (source->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED && control->strongRefCount != 1) {
+    /* Copying an ordinary unique value creates a shared alias without retagging
+     * the source. Check before preparing the destination: it may be that alias. */
+    if (control->strongRefCount != 1 || !ownership_prepare_destination(state, destination)) {
         return ZR_FALSE;
     }
 
-    ownership_return_object_to_gc(state, control, object);
     if (!ownership_release_strong_ref(state, control, &finalObject) ||
         finalObject != object) {
         return ZR_FALSE;
     }
 
+    ownership_return_object_to_gc(state, control, object);
     ownership_reset_value_storage(source);
     ZrCore_Value_InitAsRawObject(state, destination, object);
     ZrCore_OwnershipShared_FinishFinalStrong(state, control, object);

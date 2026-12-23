@@ -83,14 +83,14 @@ ZR_CORE_API TZrBool ZrCore_Ownership_WakeValue(struct SZrState *state,
                                                   SZrTypeValue *destination,
                                                   SZrTypeValue *source);
 
-/** @brief ReturnToGcValue 的兼容入口，供解释器和 AOT 的 detach 操作调用。 */
+/** @brief 解释器和 AOT 的 detach 表达式入口；转换失败时释放并清空独立的结果槽。 */
 ZR_CORE_API TZrBool ZrCore_Ownership_DetachValue(struct SZrState *state,
                                                  SZrTypeValue *destination,
                                                  SZrTypeValue *source);
 
 /**
  * @brief 将普通对象的最后一份强引用交还 GC，清空源并在目标写普通 GC 值。
- * @note 非最后一份 shared 强引用会被拒绝；源和目标必须是不同槽位。
+ * @note unique 和 shared 均须为唯一强引用；存在别名时拒绝转换并保留两槽。源和目标必须是不同槽位。
  */
 ZR_CORE_API TZrBool ZrCore_Ownership_ReturnToGcValue(struct SZrState *state,
                                                      SZrTypeValue *destination,

@@ -210,6 +210,24 @@ static void unique_return_with_alias(SZrState *state, int aliasDestination) {
     EXPECT(!retained_after_full_gc(state, address));
 }
 
+static void unique_return_detach_result(SZrState *state) {
+    SZrRawObject *object = new_object(state), *previous = new_object(state);
+    SZrTypeValue unique = {0}, alias = {0}, result = {0};
+    if (!object || !previous) return;
+    EXPECT(ZrCore_Ownership_InitUniqueValue(state, &unique, object));
+    EXPECT(ZrCore_Ownership_InitUniqueValue(state, &result, previous));
+    ZrCore_Value_Copy(state, &alias, &unique);
+    EXPECT(!ZrCore_Ownership_DetachValue(state, &result, &unique));
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(result.type) && !previous->ownershipControl);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(state->global, previous));
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 2);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    if (failures) return;
+    ZrCore_Ownership_ReleaseValue(state, &alias);
+    EXPECT(ZrCore_Ownership_DetachValue(state, &result, &unique));
+    EXPECT(result.value.object == object && !object->ownershipControl);
+}
+
 static void temporary_roots(SZrState *state) {
     SZrRawObject *object = new_object(state);
     SZrGcRootLease first = {0}, second = {0}, empty = {0};
@@ -713,6 +731,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "shared_ownership") == 0) shared_ownership(global->mainThreadState);
         else if (strcmp(argv[1], "unique_return_live_alias") == 0) unique_return_with_alias(global->mainThreadState, 0);
         else if (strcmp(argv[1], "unique_return_alias_destination") == 0) unique_return_with_alias(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "unique_return_detach_result") == 0) unique_return_detach_result(global->mainThreadState);
         else if (strcmp(argv[1], "distinct_root_threads") == 0) distinct_root_threads(global->mainThreadState);
         else if (strcmp(argv[1], "reserve_oom") == 0) reserve_oom(global->mainThreadState);
         else if (strcmp(argv[1], "region_reserve_oom") == 0) region_reserve_oom(global->mainThreadState);

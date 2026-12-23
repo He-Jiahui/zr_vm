@@ -13,7 +13,7 @@ else()
     target_compile_options(zr_vm_gc_root_leases_test PRIVATE -Wall -Wextra -Werror)
 endif()
 foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_before_pin explicit_during_pin same_object_threads reserve_oom temporary_roots shared_ownership distinct_root_threads region_reserve_oom
-        unique_return_live_alias unique_return_alias_destination)
+        unique_return_live_alias unique_return_alias_destination unique_return_detach_result)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()
