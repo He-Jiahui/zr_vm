@@ -24,10 +24,15 @@ target_link_options(zr_vm_wasm_runtime PRIVATE
 
 # The reference program comes from an ordinary host build of tests/wasm.
 set(ZR_WASM_REFERENCE_EXE "" CACHE FILEPATH "Host-built zr_vm_wasm_runtime_reference for the parity test")
-find_program(ZR_WASM_NODE_EXE node)
-if (ZR_WASM_REFERENCE_EXE AND ZR_WASM_NODE_EXE)
+# The Emscripten toolchain sets the emulator to its own Node; the system's may be too old.
+set(zr_wasm_node ${CMAKE_CROSSCOMPILING_EMULATOR})
+if (NOT zr_wasm_node)
+    find_program(ZR_WASM_NODE_EXE node)
+    set(zr_wasm_node ${ZR_WASM_NODE_EXE})
+endif ()
+if (ZR_WASM_REFERENCE_EXE AND zr_wasm_node)
     add_test(NAME wasm_runtime_parity
-            COMMAND "${ZR_WASM_NODE_EXE}" "${CMAKE_SOURCE_DIR}/tests/wasm/wasm_runtime_parity_test.js"
+            COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/wasm_runtime_parity_test.js"
                     "$<TARGET_FILE:zr_vm_wasm_runtime>" "${ZR_WASM_REFERENCE_EXE}")
     set_tests_properties(wasm_runtime_parity PROPERTIES TIMEOUT 300)
 endif ()
