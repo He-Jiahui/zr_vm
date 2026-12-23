@@ -298,6 +298,7 @@ typedef struct SZrGcRootLease { SZrRawObject *object; } SZrGcRootLease;
  * a foreign GC domain is rejected without changing the token or either registry. */
 ZR_CORE_API TZrBool ZrCore_Gc_RootLeaseAcquire(struct SZrState *state, SZrRawObject *object,
                                                SZrGcRootLease *lease);
+/** @brief Release through the owning global. A foreign global leaves the token intact for retry. */
 ZR_CORE_API void ZrCore_Gc_RootLeaseRelease(struct SZrGlobalState *global, SZrGcRootLease *lease);
 
 /** @brief Native address lease; overlapping tokens share root and native pin ownership. */

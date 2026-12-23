@@ -32,7 +32,7 @@ static TZrBool gc_domain_identity_matches(
 }
 
 /* 对象戳记是跨域引用检查的依据，调用方仍须保证对象指针本身可解引用。 */
-static TZrBool gc_domain_object_matches(
+TZrBool gc_domain_object_matches(
         const SZrGcDomain *domain,
         const SZrRawObject *object) {
     return domain != ZR_NULL && object != ZR_NULL && domain->active &&
