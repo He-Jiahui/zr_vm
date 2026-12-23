@@ -366,8 +366,9 @@ ZR_CORE_API void ZrCore_Gc_SafePoint(struct SZrState *state);
 ZR_CORE_API void ZrCore_Gc_WriteBarrier(struct SZrState *state,
                                         SZrRawObject *ownerObject,
                                         SZrTypeValue *value);
-/** @brief Acquire a temporary root and native address pin. Failure leaves object
- * metadata unchanged; success requires Unpin with the same global. */
+/** @brief Acquire a temporary root and native address pin in the caller's GC domain.
+ * A null object succeeds with an empty pin. Failures, including a foreign object,
+ * leave the pin empty and object metadata unchanged. Unpin with the same global. */
 ZR_CORE_API TZrBool ZrCore_Gc_NativeCallPinObject(struct SZrState *state,
                                                   SZrRawObject *object,
                                                   SZrGcNativeCallPin *pin);

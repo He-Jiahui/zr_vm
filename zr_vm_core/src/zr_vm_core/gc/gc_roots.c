@@ -146,6 +146,7 @@ TZrBool ZrCore_Gc_NativeCallPinObject(SZrState *state, SZrRawObject *object, SZr
         state->global->garbageCollector == ZR_NULL ||
         state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) goto done;
     if (object->garbageCollectMark.nativeCallPinRefCount == ZR_MAX_SIZE) goto done;
     addedRoot = !garbage_collector_ignore_registry_contains(state->global->garbageCollector, object);
     if (!root_acquire(state, object)) goto done;
