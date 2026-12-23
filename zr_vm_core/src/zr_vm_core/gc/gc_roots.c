@@ -37,27 +37,37 @@ static void root_release(SZrGlobalState *global, SZrRawObject *object) {
         garbage_collector_ignore_registry_remove_object(global->garbageCollector, object);
 }
 
-TZrBool ZrCore_Gc_RootLeaseAcquire(SZrState *state, SZrRawObject *object, SZrGcRootLease *lease) {
+TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object) {
     TZrBool succeeded;
-    if (lease == ZR_NULL || lease->object != ZR_NULL) return ZR_FALSE;
-    if (object == ZR_NULL) return ZR_TRUE;
-    if (state == ZR_NULL || state->global == ZR_NULL ||
+    if (object == ZR_NULL || state == ZR_NULL || state->global == ZR_NULL ||
         state->global->garbageCollector == ZR_NULL ||
         state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
     succeeded = root_acquire(state, object);
-    if (succeeded) lease->object = object;
     ZrCore_GcDomain_MutationUnlock(state->gcDomain);
     return succeeded;
+}
+
+void ZrCore_Gc_ReleaseRootReference(SZrGlobalState *global, SZrRawObject *object) {
+    if (global == ZR_NULL || global->garbageCollector == ZR_NULL || object == ZR_NULL) return;
+    ZrCore_GcDomain_MutationLock(global->gcDomain);
+    root_release(global, object);
+    ZrCore_GcDomain_MutationUnlock(global->gcDomain);
+}
+
+TZrBool ZrCore_Gc_RootLeaseAcquire(SZrState *state, SZrRawObject *object, SZrGcRootLease *lease) {
+    if (lease == ZR_NULL || lease->object != ZR_NULL) return ZR_FALSE;
+    if (object == ZR_NULL) return ZR_TRUE;
+    if (!ZrCore_Gc_AcquireRootReference(state, object)) return ZR_FALSE;
+    lease->object = object;
+    return ZR_TRUE;
 }
 
 void ZrCore_Gc_RootLeaseRelease(SZrGlobalState *global, SZrGcRootLease *lease) {
     if (lease == ZR_NULL || lease->object == ZR_NULL || global == ZR_NULL ||
         global->garbageCollector == ZR_NULL) return;
-    ZrCore_GcDomain_MutationLock(global->gcDomain);
-    root_release(global, lease->object);
+    ZrCore_Gc_ReleaseRootReference(global, lease->object);
     lease->object = ZR_NULL;
-    ZrCore_GcDomain_MutationUnlock(global->gcDomain);
 }
 
 TZrBool ZrCore_GarbageCollector_IgnoreObject(SZrState *state, SZrRawObject *object) {

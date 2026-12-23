@@ -7,6 +7,7 @@
 #include "ownership/ownership_resource_internal.h"
 #include "ownership/ownership_shared_internal.h"
 #include "gc/gc_domain_internal.h"
+#include "gc/gc_temporary_roots.h"
 
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/conversion.h"
@@ -143,20 +144,10 @@ static TZrBool ownership_ignore_object_if_needed(struct SZrState *state, SZrOwne
         return ZrCore_GcDomain_RegisterOwnershipRoot(state, control->object);
     }
 
-    /* TODO: IgnoreObject 的显式根不计引用数；若宿主此前已登记同一对象，
-     * 此处也认领其撤根责任。需确认 InitUnique/SharePlain 的外部根契约并补重叠根测试。 */
-    if (!control->ownsGcIgnore) {
-        if (ZrCore_GarbageCollector_IsObjectIgnored(state->global, control->object)) {
-            control->ownsGcIgnore = ZR_TRUE;
-            return ZR_TRUE;
-        }
-        if (!ZrCore_GarbageCollector_IgnoreObject(state, control->object)) {
-            return ZR_FALSE;
-        }
-        control->ownsGcIgnore = ZR_TRUE;
-    }
-
-    return ZR_TRUE;
+    /* Share one counted root across strong aliases, never borrow the host's registration. */
+    if (control->ownsGcIgnore) return ZR_TRUE;
+    control->ownsGcIgnore = ZrCore_Gc_AcquireRootReference(state, control->object);
+    return control->ownsGcIgnore;
 }
 
 static void ownership_return_object_to_gc(struct SZrState *state,
@@ -168,7 +159,7 @@ static void ownership_return_object_to_gc(struct SZrState *state,
     }
 
     if (control->ownsGcIgnore) {
-        ZrCore_GarbageCollector_UnignoreObject(state->global, object);
+        ZrCore_Gc_ReleaseRootReference(state->global, object);
         control->ownsGcIgnore = ZR_FALSE;
     }
 }
