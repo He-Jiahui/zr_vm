@@ -29,6 +29,11 @@ static TZrBool root_acquire(SZrState *state, SZrRawObject *object) {
     return ZR_TRUE;
 }
 
+static TZrBool root_registered_in_global(SZrGlobalState *global, SZrRawObject *object) {
+    return gc_domain_object_matches(global->gcDomain, object) &&
+           garbage_collector_ignore_registry_contains(global->garbageCollector, object);
+}
+
 static TZrBool root_release(SZrGlobalState *global, SZrRawObject *object) {
     if (object->garbageCollectMark.temporaryRootRefCount == 0) return ZR_FALSE;
     object->garbageCollectMark.temporaryRootRefCount--;
@@ -54,9 +59,7 @@ TZrBool ZrCore_Gc_ReleaseRootReference(SZrGlobalState *global, SZrRawObject *obj
     if (global == ZR_NULL || global->garbageCollector == ZR_NULL ||
         global->gcDomain == ZR_NULL || object == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(global->gcDomain);
-    released = gc_domain_object_matches(global->gcDomain, object) &&
-               garbage_collector_ignore_registry_contains(global->garbageCollector, object) &&
-               root_release(global, object);
+    released = root_registered_in_global(global, object) && root_release(global, object);
     ZrCore_GcDomain_MutationUnlock(global->gcDomain);
     return released;
 }
@@ -181,10 +184,12 @@ TZrBool ZrCore_Gc_NativeCallPinValue(SZrState *state, const SZrTypeValue *value,
 void ZrCore_Gc_NativeCallUnpin(SZrGlobalState *global, SZrGcNativeCallPin *pin) {
     SZrRawObject *object;
     if (pin == ZR_NULL || pin->object == ZR_NULL || global == ZR_NULL ||
-        global->garbageCollector == ZR_NULL) return;
+        global->garbageCollector == ZR_NULL || global->gcDomain == ZR_NULL) return;
     ZrCore_GcDomain_MutationLock(global->gcDomain);
     object = pin->object;
-    if (object->garbageCollectMark.nativeCallPinRefCount > 0) {
+    if (root_registered_in_global(global, object) &&
+        object->garbageCollectMark.nativeCallPinRefCount > 0 &&
+        object->garbageCollectMark.temporaryRootRefCount > 0) {
         object->garbageCollectMark.nativeCallPinRefCount--;
         if (object->garbageCollectMark.nativeCallPinRefCount == 0) {
             if (object->garbageCollectMark.nativeCallOwnsPinKind)
@@ -193,8 +198,8 @@ void ZrCore_Gc_NativeCallUnpin(SZrGlobalState *global, SZrGcNativeCallPin *pin) 
             object->garbageCollectMark.nativeCallOwnsPinKind = ZR_FALSE;
         }
         root_release(global, object);
+        reset_native_pin(pin);
     }
-    reset_native_pin(pin);
     ZrCore_GcDomain_MutationUnlock(global->gcDomain);
 }
 
