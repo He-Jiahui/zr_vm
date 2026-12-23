@@ -1231,6 +1231,91 @@ cleanup:
     free(objects);
 }
 
+typedef enum { STACK_EMPTY, STACK_PARTIAL, STACK_FULL } RootStackShape;
+
+static void foreign_temporary_push(SZrState *owner, int leased, RootStackShape shape) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *target = other->mainThreadState;
+    SZrGarbageCollector *ownerGc = owner->global->garbageCollector;
+    SZrGarbageCollector *targetGc = other->garbageCollector;
+    targetGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    SZrRawObject *sentinel = new_object(target);
+    SZrRawObject *entry = shape == STACK_EMPTY ? NULL : new_object(target);
+    uintptr_t address = (uintptr_t)object, entryAddress = (uintptr_t)entry;
+    SZrGcRootLease lease = {0};
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(target, object));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(target, sentinel));
+    if (leased) EXPECT(ZrCore_Gc_RootLeaseAcquire(owner, object, &lease));
+    EXPECT(target->temporaryRootLength == 0 && owner->temporaryRootLength == 0);
+    if (failures) goto done;
+
+    /* Force the empty and full cases onto the allocation boundary. */
+    ZrCore_Gc_TemporaryRootsFree(target);
+    if (entry) EXPECT(ZrCore_Gc_TemporaryRootPush(target, entry));
+    if (shape == STACK_FULL) {
+        while (!failures && target->temporaryRootLength < target->temporaryRootCapacity) {
+            SZrRawObject *next = target->temporaryRootLength % 2 ? sentinel : entry;
+            EXPECT(ZrCore_Gc_TemporaryRootPush(target, next));
+        }
+    }
+    TZrSize depth = target->temporaryRootLength, capacity = target->temporaryRootCapacity;
+    SZrRawObject **stack = target->temporaryRoots;
+    if (shape == STACK_EMPTY) EXPECT(!stack && !capacity);
+    if (shape == STACK_PARTIAL) EXPECT(depth == 1 && depth < capacity);
+    if (shape == STACK_FULL) EXPECT(depth > 0 && depth == capacity);
+    if (failures) goto done;
+    SZrRawObject **ownerTable = ownerGc->ignoredObjects, **targetTable = targetGc->ignoredObjects;
+    TZrSize ownerCapacity = ownerGc->ignoredObjectCapacity, targetCapacity = targetGc->ignoredObjectCapacity;
+    SZrGarbageCollectionObjectMark before, sentinelBefore, entryBefore;
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    memcpy(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore));
+    if (entry) memcpy(&entryBefore, &entry->garbageCollectMark, sizeof(entryBefore));
+
+    EXPECT(ZrCore_Gc_TemporaryRootPush(target, NULL));
+    EXPECT(target->temporaryRootLength == depth && target->temporaryRootCapacity == capacity);
+    EXPECT(!ZrCore_Gc_TemporaryRootPush(target, object));
+    EXPECT(target->temporaryRootLength == depth);
+    EXPECT(target->temporaryRootCapacity == capacity && target->temporaryRoots == stack);
+    for (TZrSize i = 0; i < depth; ++i) EXPECT(target->temporaryRoots[i] == (i % 2 ? sentinel : entry));
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == (TZrSize)leased);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(memcmp(&sentinelBefore, &sentinel->garbageCollectMark, sizeof(sentinelBefore)) == 0);
+    if (entry) EXPECT(memcmp(&entryBefore, &entry->garbageCollectMark, sizeof(entryBefore)) == 0);
+    EXPECT(ownerGc->ignoredObjects == ownerTable && ownerGc->ignoredObjectCapacity == ownerCapacity);
+    EXPECT(targetGc->ignoredObjects == targetTable && targetGc->ignoredObjectCapacity == targetCapacity);
+    EXPECT(ownerGc->ignoredObjectCount == (TZrSize)leased && owner->temporaryRootLength == 0);
+    if (leased) EXPECT(lease.object == object && ownerGc->ignoredObjects[0] == object);
+    EXPECT(targetGc->ignoredObjectCount == 1 && targetGc->ignoredObjects[0] == sentinel);
+    if (failures) goto done;
+
+    EXPECT(ZrCore_Gc_TemporaryRootPush(owner, object));
+    EXPECT(owner->temporaryRootLength == 1 && owner->temporaryRoots[0] == object);
+    EXPECT(object->garbageCollectMark.temporaryRootRefCount == (TZrSize)leased + 1);
+    EXPECT(retained_after_full_gc(owner, address));
+    if (entry) EXPECT(retained_after_full_gc(target, entryAddress));
+    if (failures) goto done;
+    ZrCore_Gc_TemporaryRootsRestore(owner, 0);
+    EXPECT(!owner->temporaryRootLength && object->garbageCollectMark.temporaryRootRefCount == (TZrSize)leased);
+    if (leased) {
+        EXPECT(retained_after_full_gc(owner, address));
+        if (failures) goto done;
+        ZrCore_Gc_RootLeaseRelease(owner->global, &lease);
+    }
+    EXPECT(!ownerGc->ignoredObjectCount && !retained_after_full_gc(owner, address));
+    ZrCore_Gc_TemporaryRootsRestore(target, 0);
+    EXPECT(!target->temporaryRootLength && !sentinel->garbageCollectMark.temporaryRootRefCount);
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(other, sentinel));
+    EXPECT(!targetGc->ignoredObjectCount && !retained_after_full_gc(target, (uintptr_t)sentinel));
+    if (shape != STACK_EMPTY) EXPECT(!retained_after_full_gc(target, entryAddress));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void temporary_roots_throw(SZrState *state, TZrPtr data) {
     SZrRawObject *object = (SZrRawObject *)data;
     for (unsigned i = 0u; i < 33u; ++i) EXPECT(ZrCore_Gc_TemporaryRootPush(state, object));
@@ -1315,6 +1400,12 @@ int main(int argc, char **argv) {
         /* These tests retain native fixture addresses and do not request GC. */
         global->garbageCollector->stopGcFlag = ZR_TRUE;
         if (strcmp(argv[1], "state_temporary_roots") == 0) state_temporary_roots(global->mainThreadState);
+        else if (strcmp(argv[1], "foreign_push_unrooted_empty") == 0) foreign_temporary_push(global->mainThreadState, 0, STACK_EMPTY);
+        else if (strcmp(argv[1], "foreign_push_unrooted_partial") == 0) foreign_temporary_push(global->mainThreadState, 0, STACK_PARTIAL);
+        else if (strcmp(argv[1], "foreign_push_unrooted_full") == 0) foreign_temporary_push(global->mainThreadState, 0, STACK_FULL);
+        else if (strcmp(argv[1], "foreign_push_leased_empty") == 0) foreign_temporary_push(global->mainThreadState, 1, STACK_EMPTY);
+        else if (strcmp(argv[1], "foreign_push_leased_partial") == 0) foreign_temporary_push(global->mainThreadState, 1, STACK_PARTIAL);
+        else if (strcmp(argv[1], "foreign_push_leased_full") == 0) foreign_temporary_push(global->mainThreadState, 1, STACK_FULL);
         else if (strcmp(argv[1], "elision_foreign_handoff") == 0) elision_foreign_handoff(global->mainThreadState);
         else if (strcmp(argv[1], "explicit_before_pin") == 0) explicit_root(global->mainThreadState, 0);
         else if (strcmp(argv[1], "explicit_during_pin") == 0) explicit_root(global->mainThreadState, 1);
