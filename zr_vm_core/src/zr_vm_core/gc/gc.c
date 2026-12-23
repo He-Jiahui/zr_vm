@@ -967,8 +967,10 @@ void ZrCore_GarbageCollector_MarkRawObjectEscaped(SZrState *state,
                                                   TZrUInt32 scopeDepth,
                                                   EZrGarbageCollectPromotionReason promotionReason) {
     if (!ZrCore_GcDomain_SharedMutationBegin(state)) return;
-    garbage_collector_mark_raw_object_escaped_internal(
-            state, object, escapeFlags, scopeDepth, promotionReason, ZR_TRUE);
+    if (ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        garbage_collector_mark_raw_object_escaped_internal(
+                state, object, escapeFlags, scopeDepth, promotionReason, ZR_TRUE);
+    }
     ZrCore_GcDomain_MutationEnd(state, ZR_TRUE);
 }
 
@@ -989,10 +991,7 @@ void ZrCore_GarbageCollector_MarkValueEscaped(SZrState *state,
         return;
     }
 
-    if (!ZrCore_GcDomain_SharedMutationBegin(state)) return;
-    garbage_collector_mark_raw_object_escaped_internal(
-            state, object, escapeFlags, scopeDepth, promotionReason, ZR_TRUE);
-    ZrCore_GcDomain_MutationEnd(state, ZR_TRUE);
+    ZrCore_GarbageCollector_MarkRawObjectEscaped(state, object, escapeFlags, scopeDepth, promotionReason);
 }
 
 /* Caller owns the shared mutation lock. Allocate a new region before changing
