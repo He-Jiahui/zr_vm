@@ -8,7 +8,8 @@ TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object);
 TZrBool ZrCore_Gc_ReleaseRootReference(struct SZrGlobalState *global, SZrRawObject *object);
 
 /* State-owner LIFO roots. Raw reserve never collects. Entries remain pinned
- * for the same native pointer contract as a temporary root lease. */
+ * for the same native pointer contract as a temporary root lease. A null push
+ * succeeds without an entry; foreign objects are rejected before reserve. */
 TZrBool ZrCore_Gc_TemporaryRootPush(SZrState *state, SZrRawObject *object);
 void ZrCore_Gc_TemporaryRootsRestore(SZrState *state, TZrSize depth);
 void ZrCore_Gc_TemporaryRootsFree(SZrState *state);

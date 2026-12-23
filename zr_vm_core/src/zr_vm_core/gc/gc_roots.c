@@ -211,6 +211,10 @@ TZrBool ZrCore_Gc_TemporaryRootPush(SZrState *state, SZrRawObject *object) {
     if (object == ZR_NULL) return ZR_TRUE;
     if (state == ZR_NULL || state->global == ZR_NULL || state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+        return ZR_FALSE;
+    }
     if (state->temporaryRootLength == state->temporaryRootCapacity) {
         TZrSize capacity = state->temporaryRootCapacity == 0u ? 8u : state->temporaryRootCapacity * 2u;
         if (capacity <= state->temporaryRootCapacity || capacity > ZR_MAX_SIZE / sizeof(*state->temporaryRoots)) {
