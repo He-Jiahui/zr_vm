@@ -26,15 +26,6 @@ TZrBool ZrCore_OwnershipShared_RetainStrong(
         SZrOwnershipControl *control);
 
 /**
- * @brief 为首次 unique owner 建立一份强引用；上层负责协调 GC 保活根。
- * @pre 控制块尚无强引用；已有 owner 时重设计数会破坏其生命周期。
- */
-TZrBool ZrCore_OwnershipShared_SetInitialStrong(
-        struct SZrState *state,
-        SZrOwnershipControl *control,
-        TZrUInt32 *outPreviousCount);
-
-/**
  * @brief 消耗一份强引用；最后一份先阻止 weak 唤醒，再交由调用方完成 drop。
  * @pre 可能释放最后一份 strong 时 outFinalObject 必须非空。
  * @note 返回最终释放时，调用方必须处理 outFinalObject 并调用 FinishFinalStrong。

@@ -101,21 +101,10 @@ static TZrBool ownership_add_strong_ref(SZrState *state, SZrOwnershipControl *co
 }
 
 static TZrBool ownership_set_initial_strong_ref(SZrState *state, SZrOwnershipControl *control) {
-    TZrUInt32 previousCount;
-    SZrRawObject *object = control != ZR_NULL ? control->object : ZR_NULL;
-
-    if (!ZrCore_OwnershipShared_SetInitialStrong(state, control, &previousCount)) {
+    if (control == ZR_NULL || control->strongRefCount != 0U) {
         return ZR_FALSE;
     }
-    /* BUG: SharePlainValue 保留普通源及 shared 槽，随后对普通源执行 UniqueValue
-     * 可复用同一控制块；SetInitialStrong 把已有 strong 数重置为 1，先释放的 owner
-     * 会撤 GC 根并使控制块失效；无外部 weak 时，剩余 owner 的控制块指针悬空。 */
-    if (previousCount == 0) {
-        ownership_notify_strong_ref_delta(state, object, 1);
-    } else if (previousCount > 1) {
-        ownership_notify_strong_ref_delta(state, object, -((TZrInt32)(previousCount - 1)));
-    }
-    return ZR_TRUE;
+    return ownership_add_strong_ref(state, control);
 }
 
 static TZrBool ownership_release_strong_ref(SZrState *state,
@@ -235,6 +224,11 @@ TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
         return ZR_FALSE;
     }
 
+    /* 目标槽自身也可能是该对象的最后一份 shared，必须在释放前拒绝。 */
+    if (!ZrCore_OwnershipResource_IsObject(object) && ZrCore_Ownership_GetStrongRefCount(object) != 0U) {
+        return ZR_FALSE;
+    }
+
     if (!ownership_prepare_destination(state, destination)) {
         return ZR_FALSE;
     }
@@ -271,6 +265,10 @@ TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
     if (destination == source) {
         return ZR_TRUE;
     }
+    if (ownership_value_has_object(source) && source->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZrCore_Ownership_InitUniqueValue(state, destination, source->value.object);
+    }
+
     ownership_prepare_destination(state, destination);
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
@@ -280,17 +278,7 @@ TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
         return ZrCore_OwnershipResource_MoveUnique(state, destination, source);
     }
 
-    if (!ownership_value_has_object(source) || source->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
-        ownership_reset_value_storage(destination);
-        return ZR_FALSE;
-    }
-
-    if (!ZrCore_Ownership_InitUniqueValue(state, destination, source->value.object)) {
-        ownership_reset_value_storage(destination);
-        return ZR_FALSE;
-    }
-
-    return ZR_TRUE;
+    return ZR_FALSE;
 }
 
 TZrBool ZrCore_Ownership_BorrowValue(struct SZrState *state,
@@ -903,7 +891,7 @@ TZrInt64 ZrCore_Ownership_NativeUnique(struct SZrState *state) {
     }
 
     if (!ZrCore_Ownership_UniqueValue(state, result, arg)) {
-        ownership_reset_value_storage(result);
+        ZrCore_Ownership_ReleaseValue(state, result);
     }
     state->stackTop.valuePointer = state->callInfoList->functionBase.valuePointer + 1;
     return 1;

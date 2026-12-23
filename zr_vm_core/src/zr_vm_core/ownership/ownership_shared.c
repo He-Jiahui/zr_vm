@@ -107,35 +107,6 @@ TZrBool ZrCore_OwnershipShared_RetainStrong(
     return ZR_TRUE;
 }
 
-TZrBool ZrCore_OwnershipShared_SetInitialStrong(
-        SZrState *state,
-        SZrOwnershipControl *control,
-        TZrUInt32 *outPreviousCount) {
-    TZrUInt32 previousCount;
-
-    if (!ZrCore_OwnershipShared_IsInIsolationDomain(state, control) ||
-        !control->objectIsAlive ||
-        control->dropInProgress ||
-        control->usesAtomicRefCounts) {
-        return ZR_FALSE;
-    }
-    /* BUG: SharePlainValue 保留 plain 源；随后 UniqueValue 可从它复用同一控制块。
-     * 已有 shared 时这里把计数重置为 1，先释放的 owner 撤 GC 根并使对象身份失效；
-     * 有显式 weak 时块残留，否则被释放。另一 owner 的 strong 均已失效。 */
-    previousCount = control->strongRefCount;
-    if (previousCount == 0U) {
-        if (control->weakRefCount == UINT32_MAX) {
-            return ZR_FALSE;
-        }
-        control->weakRefCount++;
-    }
-    control->strongRefCount = 1U;
-    if (outPreviousCount != ZR_NULL) {
-        *outPreviousCount = previousCount;
-    }
-    return ZR_TRUE;
-}
-
 TZrBool ZrCore_OwnershipShared_ReleaseStrong(
         SZrState *state,
         SZrOwnershipControl *control,

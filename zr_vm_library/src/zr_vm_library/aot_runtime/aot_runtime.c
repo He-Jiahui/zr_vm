@@ -4954,7 +4954,10 @@ static TZrBool aot_runtime_own_value(SZrState *state,
     }
     /* core 拒绝转换时以 null 表达式结果继续执行；本层 true 只表示帧与注册同步完成。 */
     if (!succeeded) {
-        ZrCore_Value_ResetAsNullNoProfile(destinationValue);
+        ZrCore_Ownership_ReleaseValue(state, destinationValue);
+        if (callInfo != ZR_NULL && !aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo)) {
+            return ZR_FALSE;
+        }
     }
     aot_runtime_cleanup_registration_refresh(state, frame, destinationSlot);
     if (sourceSlot != destinationSlot) {

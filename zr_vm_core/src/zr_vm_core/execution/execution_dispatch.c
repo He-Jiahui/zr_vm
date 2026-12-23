@@ -9735,7 +9735,7 @@ LZrFastInstruction_BIND_INLINE_ARRAY_ELEMENT_PLACE:
                 execution_clear_registered_owner_mirror(state, sourceBase, opA);
                 execution_clear_registered_owner_mirror(state, destinationBase, destination);
                 if (!ZrCore_Ownership_UniqueValue(state, destination, opA)) {
-                    ZrCore_Value_ResetAsNull(destination);
+                    ZrCore_Ownership_ReleaseValue(state, destination);
                 }
                 execution_refresh_registered_owner_mirror(state, sourceBase, opA);
                 execution_refresh_registered_owner_mirror(state, destinationBase, destination);
