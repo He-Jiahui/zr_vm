@@ -1,0 +1,13 @@
+// One throw is caught across frames; the second leaves the entry unhandled.
+fn explode(depth: int): int {
+    if (depth == 0) { throw "boom"; }
+    return explode(depth - 1);
+}
+var caught = 0;
+try {
+    explode(2);
+} catch (error) {
+    caught = caught + 1;
+}
+if (caught != 1) { return "catch did not run"; }
+return explode(3);

@@ -35,14 +35,14 @@ static void write_string_with_length(SZrState *state, FILE *file, SZrString *str
     ZR_UNUSED_PARAMETER(state);
     if (str == ZR_NULL) {
         TZrSize strLength = 0;
-        fwrite(&strLength, sizeof(TZrSize), 1, file);
+        writer_binary_write_size(file, strLength);
         return;
     }
     
     TZrSize strLength = (str->shortStringLength < ZR_VM_LONG_STRING_FLAG) ?
                          (TZrSize)str->shortStringLength : 
                          str->longStringLength;
-    fwrite(&strLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, strLength);
     if (strLength > 0) {
         TZrNativeString strStr = ZrCore_String_GetNativeString(str);
         if (strStr != ZR_NULL) {
@@ -74,15 +74,15 @@ static void write_io_reference(SZrState *state, FILE *file, TZrUInt32 stringInde
     ZR_UNUSED_PARAMETER(function);
     // referenceModuleName [string] (空字符串，当前模块内引用)
     TZrSize moduleNameLength = 0;
-    fwrite(&moduleNameLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, moduleNameLength);
     
     // referenceModuleMd5 [string] (空字符串)
     TZrSize md5Length = 0;
-    fwrite(&md5Length, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, md5Length);
     
     // referenceIndex [8] (字符串索引)
     TZrSize referenceIndex = stringIndex;
-    fwrite(&referenceIndex, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, referenceIndex);
 }
 
 // 辅助函数：写入CLASS prototype的结构化数据
@@ -93,7 +93,7 @@ static void write_prototype_class(SZrState *state, FILE *file, const SZrCompiled
     
     // SUPER_CLASS_LENGTH [8]
     TZrSize superClassLength = protoInfo->inheritsCount;
-    fwrite(&superClassLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, superClassLength);
     
     // SUPER_CLASSES [.REFERENCE]
     if (superClassLength > 0) {
@@ -105,14 +105,14 @@ static void write_prototype_class(SZrState *state, FILE *file, const SZrCompiled
     
     // GENERIC_LENGTH [8] (目前设为0)
     TZrSize genericLength = 0;
-    fwrite(&genericLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, genericLength);
     
     // DECLARES_LENGTH [8]
     // Binary metadata only needs a stable type stub here. Member bodies are
     // restored at runtime from function->prototypeData; writing partial
     // METHOD/PROPERTY/META payloads desynchronizes the .zro reader.
     TZrSize declaresLength = 0;
-    fwrite(&declaresLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, declaresLength);
 
     ZR_UNUSED_PARAMETER(data);
 }
@@ -125,7 +125,7 @@ static void write_prototype_struct(SZrState *state, FILE *file, const SZrCompile
     
     // SUPER_STRUCT_LENGTH [8]
     TZrSize superStructLength = protoInfo->inheritsCount;
-    fwrite(&superStructLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, superStructLength);
     
     // SUPER_STRUCTS [.REFERENCE]
     if (superStructLength > 0) {
@@ -137,13 +137,13 @@ static void write_prototype_struct(SZrState *state, FILE *file, const SZrCompile
     
     // GENERIC_LENGTH [8] (目前设为0)
     TZrSize genericLength = 0;
-    fwrite(&genericLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, genericLength);
     
     // DECLARES_LENGTH [8]
     // See write_prototype_class(): binary import metadata only consumes the
     // type stub, while runtime reconstruction uses prototypeData.
     TZrSize declaresLength = 0;
-    fwrite(&declaresLength, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, declaresLength);
 
     ZR_UNUSED_PARAMETER(data);
 }
@@ -210,7 +210,7 @@ static void write_native_string_with_length(FILE *file, const TZrChar *text) {
         length = strlen(text);
     }
 
-    fwrite(&length, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, length);
     if (length > 0) {
         fwrite(text, sizeof(TZrChar), length, file);
     }

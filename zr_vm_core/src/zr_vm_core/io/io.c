@@ -64,19 +64,19 @@ static TZrBool io_refill(SZrIo *io) {
     return ZR_TRUE;
 }
 
-static void io_validate_serialized_size(SZrIo *io, TZrSize value);
+static void io_validate_serialized_size(SZrIo *io, TZrUInt64 value);
 
 static TZrInt32 io_read_char(SZrIo *io) {
     TZrByte value = 0;
     return ZrCore_Io_Read(io, &value, 1u) == 1u ? value : ZR_IO_EOF;
 }
 
-/* 二进制协议当前直接采用宿主原生宽度；上层必须检查短读及文件头兼容性。 */
+/* 磁盘上的长度固定为 64 位；先按协议宽度检查上限，再收窄到宿主 size_t。 */
 static ZR_FORCE_INLINE TZrSize io_read_size(SZrIo *io) {
-    TZrSize size = 0;
+    TZrUInt64 size = 0;
     ZrCore_Io_Read(io, (TZrBytePtr) &size, sizeof(size));
     io_validate_serialized_size(io, size);
-    return size;
+    return io->hasReadError ? 0u : (TZrSize) size;
 }
 
 static ZR_FORCE_INLINE TZrFloat64 io_read_float(SZrIo *io) {
@@ -110,7 +110,7 @@ static ZR_FORCE_INLINE TZrUInt64 io_read_u_int(SZrIo *io) {
 #define ZR_IO_TYPE_IS_SIZE_TZrUInt32 0
 #define ZR_IO_TYPE_IS_SIZE_TZrUInt64 0
 #define ZR_IO_TYPE_IS_SIZE_TZrUInt8 0
-static void io_validate_serialized_size(SZrIo *io, TZrSize value) {
+static void io_validate_serialized_size(SZrIo *io, TZrUInt64 value) {
     if (io != ZR_NULL && value > ZR_IO_MAX_SERIALIZED_SIZE) {
         io->hasReadError = ZR_TRUE;
     }
@@ -126,12 +126,16 @@ static TZrBool io_validate_array_count(SZrIo *io, TZrSize count, TZrSize element
     }
     return ZR_TRUE;
 }
+/* 长度走 64 位协议读取；其余字段的磁盘宽度就是 TYPE，目标不得比它窄。 */
+#define ZR_IO_READ_FIELD_0(IO, DATA, TYPE)                                                                            \
+    _Static_assert(sizeof(DATA) >= sizeof(TYPE), ".zro field is wider than its destination");                        \
+    ZrCore_Io_Read((IO), (TZrBytePtr) &(DATA), sizeof(TYPE))
+#define ZR_IO_READ_FIELD_1(IO, DATA, TYPE) (DATA) = io_read_size(IO)
+#define ZR_IO_READ_FIELD_SELECT(IS_SIZE) ZR_IO_READ_FIELD_SELECT_(IS_SIZE)
+#define ZR_IO_READ_FIELD_SELECT_(IS_SIZE) ZR_IO_READ_FIELD_##IS_SIZE
 #define ZR_IO_READ_NATIVE_TYPE(IO, DATA, TYPE)                                                                        \
     do {                                                                                                             \
-        ZrCore_Io_Read((IO), (TZrBytePtr) &(DATA), sizeof(TYPE));                                                    \
-        if (ZR_IO_TYPE_IS_SIZE_##TYPE) {                                                                             \
-            io_validate_serialized_size((IO), (TZrSize)(DATA));                                                      \
-        }                                                                                                            \
+        ZR_IO_READ_FIELD_SELECT(ZR_IO_TYPE_IS_SIZE_##TYPE)(IO, DATA, TYPE);                                          \
         if ((IO)->hasReadError) return;                                                                             \
     } while (0)
 
@@ -2409,18 +2413,28 @@ static void io_read_source(SZrIo *io, SZrIoSource *source, TZrBool reportFormatE
         io->hasReadError = ZR_TRUE;
         return;
     }
+    if (!io->hasReadError &&
+        memcmp(source->signature, ZR_IO_SOURCE_SIGNATURE, sizeof(source->signature)) == 0 &&
+        source->optional[0] != ZR_IO_VALUE_ABI &&
+        (source->optional[0] == ZR_IO_VALUE_ABI_POINTER_64 || source->optional[0] == ZR_IO_VALUE_ABI_POINTER_32)) {
+        if (reportFormatError) ZrCore_Log_Error(io->state,
+                "this .zro was compiled for %u-bit pointers and cannot run on this %u-bit runtime: recompile it for this target\n",
+                source->optional[0] == ZR_IO_VALUE_ABI_POINTER_64 ? 64u : 32u, (unsigned)(sizeof(void *) * 8u));
+        io->hasReadError = ZR_TRUE;
+        return;
+    }
     /* The historical isBigEndian field actually stores the writer's little-
-     * endian flag. No native-width or byte-order conversion is implemented. */
+     * endian flag. Sizes are 64-bit on disk; byte order is not converted. */
     if (io->hasReadError ||
         memcmp(source->signature, ZR_IO_SOURCE_SIGNATURE, sizeof(source->signature)) != 0 ||
         source->versionMajor != ZR_VM_MAJOR_VERSION || source->versionMinor != ZR_VM_MINOR_VERSION ||
         source->versionPatch < ZR_IO_SOURCE_PATCH_MIN_SUPPORTED ||
         source->versionPatch > ZR_IO_SOURCE_PATCH_CURRENT ||
         source->format != (((TZrUInt64)source->versionMajor << ZR_IO_VERSION_FORMAT_SHIFT_BITS) | source->versionMinor) ||
-        source->nativeIntSize != sizeof(TZrInt64) || source->typeSizeSize != sizeof(TZrSize) ||
+        source->nativeIntSize != sizeof(TZrInt64) || source->typeSizeSize != ZR_IO_SIZE_T_SIZE ||
         source->typeInstructionSize != sizeof(TZrInstruction) ||
         source->isBigEndian != (ZR_IO_IS_LITTLE_ENDIAN ? ZR_TRUE : ZR_FALSE) ||
-        source->isDebug > ZR_TRUE || source->optional[0] != 0 ||
+        source->isDebug > ZR_TRUE || source->optional[0] != ZR_IO_VALUE_ABI ||
         source->optional[1] != 0 || source->optional[2] != 0) {
         io->hasReadError = ZR_TRUE;
         return;

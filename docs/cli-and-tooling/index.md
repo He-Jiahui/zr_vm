@@ -86,6 +86,7 @@ doc_type: category-index
   - `migrate syntax` 的 check/write、JSON/text report 和固定 language direction
   - machine-only write、hash/parser/compiler/atomic replacement guard 与目录 exclusion
 - `zr-vm-test-command.md`
+- `wasm-runtime.md`
   - typed TestManifest discovery、stable case id、filter/list/jobs/timeout/isolation contract
   - structured result、exit code、test project/module boundary
 - `zr-debugger-v1-launch-workflow.md`

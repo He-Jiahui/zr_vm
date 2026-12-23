@@ -1,0 +1,16 @@
+// Drops more bytes than the wasm module starts with, while one object stays live.
+class Item {
+    pub var value: int = 0;
+}
+var sum = 0;
+var keep = new Item();
+var i = 0;
+while (i < 300000) {
+    var item = new Item();
+    item.value = i;
+    var label = "a-" + <string> i + "-b";
+    if (i % 1000 == 0) { keep = item; }
+    sum = sum + item.value;
+    i = i + 1;
+}
+return sum + keep.value;
