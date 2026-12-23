@@ -342,11 +342,13 @@ ZR_CORE_API void ZrCore_GarbageCollector_GcFull(struct SZrState *state, TZrBool 
  * BUG: 多 mutator 并发标记切片在锁外更新共用遥测，造成数据竞争和丢失计数。 */
 ZR_CORE_API void ZrCore_GarbageCollector_GcStep(struct SZrState *state);
 
-/** @brief Add an idempotent explicit root, independently of temporary lease owners. */
+/** @brief Add an idempotent explicit root, independently of temporary lease owners.
+ * Objects outside the caller's GC domain are rejected without registry changes. */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_IgnoreObject(struct SZrState *state, SZrRawObject *object);
 /** @brief Clear explicit root ownership; active temporary leases keep their root. */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_UnignoreObject(struct SZrGlobalState *global, SZrRawObject *object);
 /** @brief Atomically borrow an existing entry or add an explicit root.
+ * A foreign object fails with outAddedByCaller set to false when supplied.
  * Only outAddedByCaller grants permission to unignore; overlapping temporary
  * ownership should use RootLeaseAcquire/Release instead. */
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_IgnoreObjectIfNeededFast(struct SZrGlobalState *global,

@@ -18,7 +18,9 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_lease_unrooted foreign_lease_leased foreign_release_one foreign_release_two
         foreign_pin_object_unpinned foreign_pin_object_pinned foreign_pin_value_unpinned foreign_pin_value_pinned
         native_pin_null_and_handoff foreign_unpin_one foreign_unpin_two
-        foreign_unpin_one_preexisting foreign_unpin_two_preexisting)
+        foreign_unpin_one_preexisting foreign_unpin_two_preexisting
+        foreign_ignore_direct_unrooted foreign_ignore_direct_explicit foreign_ignore_direct_leased
+        foreign_ignore_fast_unrooted foreign_ignore_fast_explicit foreign_ignore_fast_leased)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()
