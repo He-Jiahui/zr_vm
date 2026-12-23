@@ -471,13 +471,14 @@ ZR_CORE_API TZrBool ZrCore_GarbageCollector_HasRememberedObject(struct SZrGlobal
 ZR_CORE_API void ZrCore_GarbageCollector_PinObject(struct SZrState *state,
                                                    SZrRawObject *object,
                                                    EZrGarbageCollectPinKind pinKind);
-/** @brief 记录对象跨作用域逸出并传播闭包捕获；非零逸出登记会撤销既有 ignore 根。 */
+/** @brief 记录本域对象跨作用域逸出并传播闭包捕获；外域对象不做处理。
+ * @note 无临时根时非零逸出登记会撤销既有显式 ignore 根。 */
 ZR_CORE_API void ZrCore_GarbageCollector_MarkRawObjectEscaped(struct SZrState *state,
                                                               SZrRawObject *object,
                                                               TZrUInt32 escapeFlags,
                                                               TZrUInt32 scopeDepth,
                                                               EZrGarbageCollectPromotionReason promotionReason);
-/** @brief 值为 GC 对象时转交逸出登记并撤销其既有 ignore 根；标量值无需登记。 */
+/** @brief 本域 GC 对象转交 MarkRawObjectEscaped；标量值和外域对象不做处理。 */
 ZR_CORE_API void ZrCore_GarbageCollector_MarkValueEscaped(struct SZrState *state,
                                                           const SZrTypeValue *value,
                                                           TZrUInt32 escapeFlags,
