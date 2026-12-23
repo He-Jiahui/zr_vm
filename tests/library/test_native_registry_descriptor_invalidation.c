@@ -8,6 +8,7 @@
 #include "native_binding/native_binding_internal.h"
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -392,6 +393,64 @@ static void check_retired_owner(TZrBool shareBeforeReload) {
 static void test_retired_share_does_not_block_reload(void) { check_retired_owner(ZR_FALSE); }
 static void test_retired_release_cannot_cancel_current_owner(void) { check_retired_owner(ZR_TRUE); }
 
+/* Check membership without dereferencing a possibly collected host pointer. */
+static TZrBool collector_contains(SZrGarbageCollector *gc, uintptr_t address) {
+    for (SZrRawObject *object = gc->gcObjectList; object; object = object->next) {
+        if ((uintptr_t)object == address) return ZR_TRUE;
+    }
+    return ZR_FALSE;
+}
+
+static void test_retired_shared_owner_outlives_last_host_lease(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(state);
+    SZrGlobalState *global = state->global;
+    SZrGarbageCollector *gc = global->garbageCollector;
+    const TZrSize roots = gc->ignoredObjectCount;
+    char root[ZR_TESTS_PATH_MAX], unused[ZR_TESTS_PATH_MAX];
+    TEST_ASSERT_TRUE(prepare_descriptor_plugin_project(root, sizeof(root), unused, sizeof(unused)));
+    PluginSnapshot old = {.name = "zircon.alpha", .binary = SCOPE_ALPHA_PATH, .answer = 17};
+    PluginSnapshot current = old;
+    SZrGcRootLease host = {0};
+    SZrTypeValue shared = {0}, activeOwner = {0}, result = {0};
+    load_plugin(state, root, &old);
+    const uintptr_t retired = (uintptr_t)old.module;
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, (SZrRawObject *)old.module, &host));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, old.path));
+    load_plugin(state, root, &current);
+    TEST_ASSERT_TRUE(current.module != old.module);
+    share_module(state, old.module, &shared);
+    ZrCore_Gc_RootLeaseRelease(global, &host);
+    TEST_ASSERT_NULL(host.object);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TEST_ASSERT_TRUE_MESSAGE(collector_contains(gc, retired), "shared retired module lost after host release");
+    TEST_ASSERT_EQUAL_UINT64(roots + 3, gc->ignoredObjectCount);
+    TEST_ASSERT_EQUAL_PTR(old.module, shared.value.object);
+    TEST_ASSERT_EQUAL_UINT32(1, ZrCore_Ownership_GetStrongRefCount(shared.value.object));
+    const SZrTypeValue *stale = ZrCore_Module_GetPubExport(state, (SZrObjectModule *)shared.value.object,
+            ZrCore_String_CreateFromNative(state, "answer"));
+    TEST_ASSERT_NOT_NULL(stale);
+    TEST_ASSERT_FALSE(ZrLib_CallValue(state, stale, ZR_NULL, ZR_NULL, 0, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
+    assert_live_plugin(state, &current, 0);
+
+    share_module(state, current.module, &activeOwner);
+    ZrCore_Ownership_ReleaseValue(state, &shared);
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_NULL(shared.type));
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TEST_ASSERT_FALSE(collector_contains(gc, retired));
+    TEST_ASSERT_EQUAL_UINT64(roots + 2, gc->ignoredObjectCount);
+    assert_live_plugin(state, &current, 1);
+    TEST_ASSERT_FALSE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, current.path));
+    TEST_ASSERT_EQUAL_INT(ZR_LIB_NATIVE_REGISTRY_ERROR_MODULE_IN_USE,
+            ZrLibrary_NativeRegistry_GetLastErrorCode(global));
+    ZrCore_Ownership_ReleaseValue(state, &activeOwner);
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_InvalidateDescriptorPluginSource(global, current.path));
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TEST_ASSERT_EQUAL_UINT64(roots, gc->ignoredObjectCount);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static SZrTypeValue hookOwner;
 
 static TZrBool share_in_hook(SZrState *state, SZrObjectModule *module, const ZrLibModuleDescriptor *descriptor) {
@@ -434,6 +493,7 @@ int main(void) {
     RUN_TEST(test_owned_neighbor_survives_target_retirement);
     RUN_TEST(test_retired_share_does_not_block_reload);
     RUN_TEST(test_retired_release_cannot_cancel_current_owner);
+    RUN_TEST(test_retired_shared_owner_outlives_last_host_lease);
     RUN_TEST(test_owner_count_follows_committed_module);
     return UNITY_END();
 }

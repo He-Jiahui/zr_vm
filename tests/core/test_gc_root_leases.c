@@ -38,6 +38,7 @@ static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock
 #include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/ownership.h"
 #include "zr_vm_core/state.h"
 
 typedef struct Allocation { void *pointer; TZrSize size; TZrInt64 flag; } Allocation;
@@ -114,6 +115,39 @@ static void explicit_root(SZrState *state, int addDuringPin) {
     EXPECT(object->garbageCollectMark.pinFlags == originalFlags);
     EXPECT(ZrCore_GarbageCollector_UnignoreObject(state->global, object));
     EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+}
+
+static void shared_ownership(SZrState *state) {
+    SZrRawObject *object = new_object(state);
+    SZrTypeValue plain = {0}, first = {0}, second = {0};
+    SZrGcRootLease host = {0};
+    TZrSize baseline = state->global->garbageCollector->ignoredObjectCount;
+    if (!object) return;
+    ZrCore_Value_InitAsRawObject(state, &plain, object);
+    EXPECT(ZrCore_Gc_RootLeaseAcquire(state, object, &host));
+    EXPECT(ZrCore_Ownership_SharePlainValue(state, &first, &plain));
+    EXPECT(ZrCore_Ownership_SharePlainValue(state, &second, &plain));
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 2);
+    ZrCore_Gc_RootLeaseRelease(state->global, &host);
+    ZrCore_Ownership_ReleaseValue(state, &first);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == 1);
+    ZrCore_Ownership_ReleaseValue(state, &second);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+
+    /* Neither an explicit host root nor a control block may revoke the other. */
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(state, object));
+    EXPECT(ZrCore_Ownership_SharePlainValue(state, &first, &plain));
+    ZrCore_Ownership_ReleaseValue(state, &first);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(state->global, object));
+    EXPECT(ZrCore_Ownership_SharePlainValue(state, &first, &plain));
+    EXPECT(ZrCore_GarbageCollector_IgnoreObject(state, object));
+    EXPECT(ZrCore_GarbageCollector_UnignoreObject(state->global, object));
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(state->global, object));
+    EXPECT(ZrCore_Ownership_ReturnToGcValue(state, &plain, &first));
+    EXPECT(plain.value.object == object && object->ownershipControl == NULL);
+    EXPECT(state->global->garbageCollector->ignoredObjectCount == baseline);
 }
 
 static void temporary_roots(SZrState *state) {
@@ -616,6 +650,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "explicit_during_pin") == 0) explicit_root(global->mainThreadState, 1);
         else if (strcmp(argv[1], "same_object_threads") == 0) same_object_threads(global->mainThreadState);
         else if (strcmp(argv[1], "temporary_roots") == 0) temporary_roots(global->mainThreadState);
+        else if (strcmp(argv[1], "shared_ownership") == 0) shared_ownership(global->mainThreadState);
         else if (strcmp(argv[1], "distinct_root_threads") == 0) distinct_root_threads(global->mainThreadState);
         else if (strcmp(argv[1], "reserve_oom") == 0) reserve_oom(global->mainThreadState);
         else if (strcmp(argv[1], "region_reserve_oom") == 0) region_reserve_oom(global->mainThreadState);
