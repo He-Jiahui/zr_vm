@@ -1,0 +1,23 @@
+// Classes, recursion, arrays, strings and integers wider than 32 bits.
+class Crew {
+    pub var seats: int = 4;
+    pub var taken: int = 1;
+    pub fn spare(): int { return this.seats - this.taken; }
+}
+fn fib(n: int): int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+var crew = new Crew();
+crew.taken = crew.taken + 1;
+var spare = crew.spare();
+var values: int[] = [3, 5, 8];
+var total = 0;
+var i = 0;
+while (i < 3) {
+    total = total + values[i];
+    i = i + 1;
+}
+var wide: int = 4294967296 * 3;
+var deep = fib(15);
+return "fib=" + <string> deep + " total=" + <string> total + " spare=" + <string> spare + " wide=" + <string> wide;

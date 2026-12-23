@@ -1,0 +1,33 @@
+# Standalone VM module for browsers and Node: core interpreter, compiler and .zro
+# loader, without the language server, file-based projects or native libraries.
+if (NOT TARGET zr_vm_core_static OR NOT TARGET zr_vm_parser_static)
+    message(FATAL_ERROR "BUILD_WASM_RUNTIME needs BUILD_STATIC_LIB=ON")
+endif ()
+
+add_executable(zr_vm_wasm_runtime src/zr_vm_wasm_runtime/wasm_runtime.c)
+target_include_directories(zr_vm_wasm_runtime PRIVATE
+        include
+        ${CMAKE_SOURCE_DIR}/zr_vm_common/include)
+target_link_libraries(zr_vm_wasm_runtime PRIVATE zr_vm_parser_static zr_vm_library_static zr_vm_core_static)
+set_target_properties(zr_vm_wasm_runtime PROPERTIES OUTPUT_NAME zr_vm_runtime SUFFIX .js)
+# The parser recurses on nested source, so the 64 KiB default stack is too small.
+target_link_options(zr_vm_wasm_runtime PRIVATE
+        "SHELL:--no-entry"
+        "SHELL:-s MODULARIZE=1"
+        "SHELL:-s EXPORT_NAME=createZrRuntimeModule"
+        "SHELL:-s ENVIRONMENT=web,worker,node"
+        "SHELL:-s ALLOW_MEMORY_GROWTH=1"
+        "SHELL:-s STACK_SIZE=4194304"
+        "SHELL:-s FORCE_FILESYSTEM=1"
+        "SHELL:-s EXPORTED_FUNCTIONS=_malloc,_free,_ZrWasmRuntime_PointerBytes,_ZrWasmRuntime_Compile,_ZrWasmRuntime_RunArtifact,_ZrWasmRuntime_FreeText"
+        "SHELL:-s EXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,FS,HEAPU8")
+
+# The reference program comes from an ordinary host build of tests/wasm.
+set(ZR_WASM_REFERENCE_EXE "" CACHE FILEPATH "Host-built zr_vm_wasm_runtime_reference for the parity test")
+find_program(ZR_WASM_NODE_EXE node)
+if (ZR_WASM_REFERENCE_EXE AND ZR_WASM_NODE_EXE)
+    add_test(NAME wasm_runtime_parity
+            COMMAND "${ZR_WASM_NODE_EXE}" "${CMAKE_SOURCE_DIR}/tests/wasm/wasm_runtime_parity_test.js"
+                    "$<TARGET_FILE:zr_vm_wasm_runtime>" "${ZR_WASM_REFERENCE_EXE}")
+    set_tests_properties(wasm_runtime_parity PROPERTIES TIMEOUT 300)
+endif ()

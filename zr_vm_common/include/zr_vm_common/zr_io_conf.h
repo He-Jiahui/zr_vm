@@ -20,12 +20,17 @@ static const union {
 /* .zro 头部格式由 parser writer 与 core reader 共同消费；字段宽度和 patch 门槛属于持久化协议。 */
 // IO文件格式相关常量
 /** @brief .zro 文件头宣告的原生整数、长度和指令宽度。
- * @note 当前 writer 仍用本宿主 sizeof 写入原生长度与数据；这些宣告不能单独证明跨位宽、
- * 跨端序可读，也不能代替读取端的实际平台布局约束。
+ * @note 长度字段在磁盘上固定为 64 位，与宿主 size_t 宽度无关；帧布局和内联结构体仍记录
+ * 写入端的 SZrTypeValue 尺寸，因此另由 ZR_IO_VALUE_ABI 区分 64 位与 32 位指针产物。
  */
 #define ZR_IO_NATIVE_INT_SIZE 8
 #define ZR_IO_SIZE_T_SIZE 8
 #define ZR_IO_INSTRUCTION_SIZE 8
+/** @brief 文件头首个可选字节：值与栈槽布局所属的指针宽度。
+ * 64 位产物保持历史值 0，故已有文件逐字节不变；wasm32 等 32 位指针产物写入 4。 */
+#define ZR_IO_VALUE_ABI_POINTER_64 0U
+#define ZR_IO_VALUE_ABI_POINTER_32 4U
+#define ZR_IO_VALUE_ABI ((TZrUInt8) (sizeof(void *) == 8U ? ZR_IO_VALUE_ABI_POINTER_64 : ZR_IO_VALUE_ABI_POINTER_32))
 #define ZR_IO_VERSION_FORMAT_SHIFT_BITS 32
 #define ZR_IO_SOURCE_SIGNATURE_LENGTH 4U
 #define ZR_IO_SOURCE_HEADER_OPT_BYTES 3U

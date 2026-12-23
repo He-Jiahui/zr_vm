@@ -1,0 +1,12 @@
+// Dropped objects and strings force collections while one object stays live.
+var sum = 0;
+var keep = { value: 0, slot: 0 };
+var i = 0;
+while (i < 100000) {
+    var item = { value: i, slot: i };
+    var label = "a-" + <string> i + "-b";
+    if (i % 1000 == 0) { keep = item; }
+    sum = sum + item.value;
+    i = i + 1;
+}
+return sum + keep.value;

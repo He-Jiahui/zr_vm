@@ -47,6 +47,17 @@ else ()
     add_compile_options(-Wstrict-prototypes -Wmissing-prototypes)
 endif ()
 
+# The VM unwinds with setjmp/longjmp. Every object of the browser runtime must use
+# native WebAssembly unwinding, so set it before any module target is declared.
+option(BUILD_WASM_RUNTIME "Build the standalone VM runtime module (Emscripten only)" OFF)
+if (BUILD_WASM_RUNTIME)
+    if (NOT EMSCRIPTEN)
+        message(FATAL_ERROR "BUILD_WASM_RUNTIME requires the Emscripten toolchain (emcmake cmake ...)")
+    endif ()
+    add_compile_options("SHELL:-s SUPPORT_LONGJMP=wasm")
+    add_link_options("SHELL:-s SUPPORT_LONGJMP=wasm")
+endif ()
+
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -180,6 +191,10 @@ if (BUILD_CLI)
     add_subdirectory("zr_vm_cli")
 else ()
     message(STATUS "Skipping zr_vm_cli: BUILD_CLI is OFF")
+endif ()
+
+if (BUILD_WASM_RUNTIME)
+    add_subdirectory("zr_vm_wasm_runtime")
 endif ()
 
 # 默认注册首方测试；大范围 CTest 的实际运行由调用者或 CI 决定。

@@ -19,7 +19,7 @@ static void writer_binary_write_native_string_with_length(FILE *file, const TZrC
         length = strlen(text);
     }
 
-    fwrite(&length, sizeof(TZrSize), 1, file);
+    writer_binary_write_size(file, length);
     if (length > 0) {
         fwrite(text, sizeof(TZrChar), length, file);
     }
@@ -43,7 +43,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteBinaryFileWithOptions(SZrState *state
     TZrUInt8 instructionSize = ZR_IO_INSTRUCTION_SIZE;
     TZrUInt8 endian = ZR_IO_IS_LITTLE_ENDIAN ? ZR_TRUE : ZR_FALSE;
     TZrUInt8 debug;
-    TZrUInt8 opt[ZR_IO_SOURCE_HEADER_OPT_BYTES] = {ZR_FALSE, ZR_FALSE, ZR_FALSE};
+    TZrUInt8 opt[ZR_IO_SOURCE_HEADER_OPT_BYTES] = {ZR_IO_VALUE_ABI, 0u, 0u};
     TZrUInt64 modulesLength = 1;
     TZrUInt64 importsLength = 0;
     TZrUInt64 declaresLength = 0;

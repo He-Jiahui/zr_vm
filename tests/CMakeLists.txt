@@ -901,6 +901,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cli-repl-physical-line-tests.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native-call-binding-status-tests.cmake")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime-compiler-boundary-tests.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/wasm-runtime-tests.cmake")
 
 if(TARGET zr_vm_cli_executable)
     add_test(NAME strict_manifest_runtime_boundary
