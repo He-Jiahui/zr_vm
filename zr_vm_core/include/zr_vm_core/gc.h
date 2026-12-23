@@ -294,6 +294,8 @@ typedef struct SZrGarbageCollector SZrGarbageCollector;
 /** @brief Non-copyable temporary root token. Initialize empty; release exactly once.
  * Ordinary root leases do not change storage, regions or native pin flags. */
 typedef struct SZrGcRootLease { SZrRawObject *object; } SZrGcRootLease;
+/** @brief Acquire into an empty token. A null object succeeds without a root;
+ * a foreign GC domain is rejected without changing the token or either registry. */
 ZR_CORE_API TZrBool ZrCore_Gc_RootLeaseAcquire(struct SZrState *state, SZrRawObject *object,
                                                SZrGcRootLease *lease);
 ZR_CORE_API void ZrCore_Gc_RootLeaseRelease(struct SZrGlobalState *global, SZrGcRootLease *lease);

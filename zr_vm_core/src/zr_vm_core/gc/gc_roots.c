@@ -43,7 +43,7 @@ TZrBool ZrCore_Gc_AcquireRootReference(SZrState *state, SZrRawObject *object) {
         state->global->garbageCollector == ZR_NULL ||
         state->gcDomain == ZR_NULL) return ZR_FALSE;
     ZrCore_GcDomain_MutationLock(state->gcDomain);
-    succeeded = root_acquire(state, object);
+    succeeded = ZrCore_GcDomain_ObjectBelongsToState(state, object) && root_acquire(state, object);
     ZrCore_GcDomain_MutationUnlock(state->gcDomain);
     return succeeded;
 }
