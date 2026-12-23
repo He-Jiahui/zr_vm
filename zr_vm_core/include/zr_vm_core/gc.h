@@ -376,7 +376,8 @@ ZR_CORE_API TZrBool ZrCore_Gc_NativeCallPinObject(struct SZrState *state,
 ZR_CORE_API TZrBool ZrCore_Gc_NativeCallPinValue(struct SZrState *state,
                                                  const SZrTypeValue *value,
                                                  SZrGcNativeCallPin *pin);
-/** @brief 结束本地调用的临时保活；最后一个共享 pin 凭据才撤销临时 pin 位。 */
+/** @brief 结束本地调用的临时保活；最后一个共享 pin 凭据才撤销临时 pin 位。
+ *  @note 外域 global 不消耗凭据，可用原 global 重试。 */
 ZR_CORE_API void ZrCore_Gc_NativeCallUnpin(struct SZrGlobalState *global, SZrGcNativeCallPin *pin);
 
 /** @brief 对普通对象引用执行当前回收模式的写屏障。 */
