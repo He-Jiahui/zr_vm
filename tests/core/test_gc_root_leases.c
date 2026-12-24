@@ -1381,6 +1381,65 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+/* Writing a result over another domain's owner would lose the only record of its reference. */
+static void foreign_destination(SZrState *owner, EZrOwnershipValueKind kind) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    int resource = kind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE;
+    SZrRawObject *object = resource ? new_resource(owner) : new_object(owner), *candidate = new_object(foreign);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue unique = {0}, shared = {0}, held = {0}, empty = {0}, number = {0}, before;
+    if (failures) goto done;
+    ZrCore_Value_ResetAsNull(&unique);
+    ZrCore_Value_ResetAsNull(&shared);
+    ZrCore_Value_ResetAsNull(&held);
+    ZrCore_Value_ResetAsNull(&empty);
+    ZrCore_Value_InitAsInt(foreign, &number, 7);
+    if (resource) {
+        EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &held, object));
+    } else {
+        EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &unique, object));
+        EXPECT(ZrCore_Ownership_ShareValue(owner, kind == ZR_OWNERSHIP_VALUE_KIND_SHARED ? &held : &shared, &unique));
+        if (kind == ZR_OWNERSHIP_VALUE_KIND_WEAK) EXPECT(ZrCore_Ownership_DegradeValue(owner, &held, &shared));
+    }
+    EXPECT(held.ownershipKind == kind);
+    if (failures) goto done;
+    memcpy(&before, &held, sizeof(before));
+
+    for (int operation = 0; operation < 11 && !failures; ++operation) {
+        TZrBool accepted = ZR_FALSE;
+        switch (operation) {
+            case 0: accepted = ZrCore_Ownership_InitUniqueValue(foreign, &held, candidate); break;
+            case 1: accepted = ZrCore_Ownership_UniqueValue(foreign, &held, &empty); break;
+            case 2: accepted = ZrCore_Ownership_BorrowValue(foreign, &held, &empty); break;
+            case 3: accepted = ZrCore_Ownership_LoanValue(foreign, &held, &empty); break;
+            case 4: accepted = ZrCore_Ownership_ReturnLoanValue(foreign, &held, &empty); break;
+            case 5: accepted = ZrCore_Ownership_ShareValue(foreign, &held, &empty); break;
+            case 6: accepted = ZrCore_Ownership_SharePlainValue(foreign, &held, &empty); break;
+            case 7: accepted = ZrCore_Ownership_DegradeValue(foreign, &held, &empty); break;
+            case 8: accepted = ZrCore_Ownership_WakeValue(foreign, &held, &empty); break;
+            case 9: accepted = ZrCore_Ownership_ReturnToGcValue(foreign, &held, &empty); break;
+            default: ZrCore_Ownership_AssignValue(foreign, &held, &number); break;
+        }
+        EXPECT(!accepted);
+        EXPECT(memcmp(&before, &held, sizeof(before)) == 0);
+        if (failures) fprintf(stderr, "destination operation %d\n", operation);
+    }
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(candidate) == 0);
+    if (failures) goto done;
+
+    EXPECT(retained_after_full_gc(owner, address));
+    ZrCore_Ownership_ReleaseValue(owner, &held);
+    ZrCore_Ownership_ReleaseValue(owner, &shared);
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(held.type) && ZR_VALUE_IS_TYPE_NULL(shared.type));
+    EXPECT(!retained_after_full_gc(owner, address));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2141,6 +2200,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_notify_shared") == 0) foreign_notify_released(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_root_handle_single") == 0) foreign_root_handle_release(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_root_handle_cloned") == 0) foreign_root_handle_release(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_destination_shared") == 0) foreign_destination(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_SHARED);
+        else if (strcmp(argv[1], "foreign_destination_weak") == 0) foreign_destination(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_WEAK);
+        else if (strcmp(argv[1], "foreign_destination_resource") == 0) foreign_destination(global->mainThreadState, ZR_OWNERSHIP_VALUE_KIND_UNIQUE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
