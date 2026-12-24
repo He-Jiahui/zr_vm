@@ -12,14 +12,14 @@ permissions:
 
 jobs:
   gc-sanitizers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       ZR_VM_TEST_TIER: core
       ASAN_OPTIONS: detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Configure ASan, UBSan and forced full GC
@@ -42,7 +42,7 @@ jobs:
           python3 tests/benchmarks/run_interpreter_probes.py
           --cli build-gc-sanitizers/bin/zr_vm_cli
           --work-dir build-gc-sanitizers/probe-results --smoke --repeat 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: interpreter-gc-sanitizers
@@ -52,12 +52,12 @@ jobs:
           if-no-files-found: ignore
 
   performance-evidence:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Only the same-run depth ratio gates (threshold 2.0 in run_interpreter_probes.py).
     # Smoke timings and budget overhead stay evidence-only until pinned-host numbers exist.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Configure Release probes
@@ -85,7 +85,7 @@ jobs:
           build-interpreter-perf/bin/zr_vm_budgeted_loop > build-interpreter-perf/budget-intloop.json
           build-interpreter-perf/bin/zr_vm_budgeted_loop --source tests/benchmarks/probes/interpreter/calls.zr --expected 3000000 > build-interpreter-perf/budget-calls.json
           build-interpreter-perf/bin/zr_vm_budgeted_loop --source tests/benchmarks/probes/interpreter/fib.zr --expected 196418 > build-interpreter-perf/budget-fib.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: interpreter-performance-evidence

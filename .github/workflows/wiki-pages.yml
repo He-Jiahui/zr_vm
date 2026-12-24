@@ -39,7 +39,7 @@ concurrency:
 jobs:
   build:
     name: Validate and build wiki
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -53,7 +53,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - name: Install documentation toolchain
@@ -84,7 +84,7 @@ jobs:
     # PR 只验证源码和产物；main 的 push 或手动触发才发布 Pages。
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -178,7 +178,7 @@ jobs:
 # 选择Python3.x并安装固定Zensical版本及本地Pygments entry point供测试和站点渲染使用。
 #
 # ## Configuration inputs
-# actions/setup-python@v6 的3.x，pip -r requirements-docs.txt；本地docs/pygments_zr的pyproject元数据。
+# actions/setup-python@v7 的3.x，pip -r requirements-docs.txt；本地docs/pygments_zr的pyproject元数据。
 #
 # ## Outputs
 # 安装zensical0.0.59与本地zr-vm-pygments，后者注册pygments.lexers的zr入口；不是生成或编译ZR源码。
