@@ -281,6 +281,9 @@ struct ZR_STRUCT_ALIGN SZrGarbageCollector {
     TZrUInt64 minorNurseryCapBytes;
     TZrUInt64 minorYoungBytesBefore;
     TZrUInt64 nextStepDebtBytes;
+    /* Allocated bytes that start the next automatic incremental cycle. Zero
+     * starts one as soon as a step of allocation debt has built up. */
+    TZrUInt64 incrementalTriggerBytes;
     SZrRawObject *aliveObjectList;
     SZrRawObject *circleMoreObjectList;
     SZrRawObject *circleOnceObjectList;
@@ -363,6 +366,8 @@ ZR_CORE_API TZrBool ZrCore_GarbageCollector_IsSweeping(struct SZrGlobalState *gl
 
 /** @brief 在债务或堆阈值达到条件时启动一轮步骤。 */
 ZR_CORE_API void ZrCore_GarbageCollector_CheckGc(struct SZrState *state);
+/** @brief True while an idle incremental collector should let the heap grow further. */
+ZR_CORE_API TZrBool ZrCore_GarbageCollector_IsWaitingForGrowth(const struct SZrGlobalState *global);
 /** @brief 执行线程暂停轮询及 GC 债务检查，是解释器和 AOT 的合作式安全点。 */
 ZR_CORE_API void ZrCore_Gc_SafePoint(struct SZrState *state);
 /** @brief 对对象字段写入执行增量/分代屏障并计入性能遥测。 */

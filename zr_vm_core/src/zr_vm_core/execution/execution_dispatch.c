@@ -6049,10 +6049,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     do {                                                                                                          \
         SZrGarbageCollector *gc__ = state->global->garbageCollector;                                                \
         if (!gc__->stopGcFlag && (ZrCore_GarbageCollector_IsSweeping(state->global) ||                               \
-            ZrCore_GarbageCollector_GetDebtSpace(gc__) >= (TZrMemoryOffset)(                                        \
+            (ZrCore_GarbageCollector_GetDebtSpace(gc__) >= (TZrMemoryOffset)(                                       \
                     gc__->gcMode == ZR_GARBAGE_COLLECT_MODE_GENERATIONAL && !gc__->concurrentMajorActive &&        \
                     gc__->nextStepDebtBytes != 0u ? gc__->nextStepDebtBytes :                                       \
-                    ((TZrUInt64)1u << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE))))                                         \
+                    ((TZrUInt64)1u << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE)) &&                                        \
+             !ZrCore_GarbageCollector_IsWaitingForGrowth(state->global))))                                         \
         {                                                                                                         \
             execution_admission_suspend(&admission);                                                               \
             admission.mutatorRemaining = 0u;                                                                      \

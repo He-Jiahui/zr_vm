@@ -98,3 +98,7 @@ TZrUInt64 ZrCore_ExecutionBudget_BeginMemory(SZrGlobalState *global) {
 TZrUInt64 ZrCore_ExecutionBudget_MemoryPeak(const SZrGlobalState *global) {
     return memory_load(&global->allocationPeakBytes);
 }
+
+TZrUInt64 ZrCore_ExecutionBudget_MemoryCurrent(const SZrGlobalState *global) {
+    return memory_load(&global->allocatedBytes);
+}
