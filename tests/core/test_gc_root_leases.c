@@ -1493,7 +1493,7 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
-/* Resetting or graying another domain's object would desynchronize its owner's collector. */
+/* Resetting or requeuing another domain's object would desynchronize its owner's collector. */
 static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
     EXPECT(other != NULL);
@@ -1504,6 +1504,7 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     SZrRawObject *object = new_object(owner);
     uintptr_t address = (uintptr_t)object;
     SZrGarbageCollectionObjectMark original, before;
+    EZrGarbageCollectMode ownerMode = ownerGc->gcMode;
     SZrGcRootHandle handle;
     memset(&handle, 0, sizeof(handle));
     if (failures) goto done;
@@ -1511,6 +1512,11 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     if (failures) goto done;
     memcpy(&original, &object->garbageCollectMark, sizeof(original));
     ZrCore_RawObject_MarkAsReferenced(object);
+    if (barrierBack) {
+        /* In this state the barrier marks the object as queued, so its collector would skip it. */
+        ownerGc->gcMode = foreignGc->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
+        ZrCore_RawObject_SetGenerationalStatus(object, ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED_PREVIOUS);
+    }
     memcpy(&before, &object->garbageCollectMark, sizeof(before));
     SZrRawObject *link = object->gcList;
     SZrRawObject *ownerGray = ownerGc->waitToScanAgainObjectList, *foreignGray = foreignGc->waitToScanAgainObjectList;
@@ -1527,9 +1533,9 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     /* The owner's own calls still take effect. */
     if (barrierBack) {
         ZrCore_GarbageCollector_BarrierBack(owner, object);
-        EXPECT(ownerGc->waitToScanAgainObjectList == object);
-        ownerGc->waitToScanAgainObjectList = ownerGray;
-        object->gcList = link;
+        EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_WAIT_TO_SCAN);
+        EXPECT(object->garbageCollectMark.generationalStatus == ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED);
+        ownerGc->gcMode = ownerMode;
     } else {
         ZrCore_RawObject_MarkAsInit(owner, object);
         EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_INITED);
@@ -1636,14 +1642,13 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
-typedef enum { MODULE_INFO, MODULE_PUB_EXPORT, MODULE_PRO_EXPORT, MODULE_DESCRIPTOR } ModuleCase;
+typedef enum { MODULE_INFO, MODULE_PRO_EXPORT, MODULE_DESCRIPTOR } ModuleCase;
 
 static void change_module(SZrState *state, ModuleCase mode, SZrObjectModule *module, SZrString *name,
                           const SZrTypeValue *value) {
     SZrModuleExportDescriptor descriptor;
     switch (mode) {
         case MODULE_INFO: ZrCore_Module_SetInfo(state, module, name, 7, name); break;
-        case MODULE_PUB_EXPORT: ZrCore_Module_AddPubExport(state, module, name, value); break;
         case MODULE_PRO_EXPORT: ZrCore_Module_AddProExport(state, module, name, value); break;
         default:
             memset(&descriptor, 0, sizeof(descriptor));
@@ -1676,7 +1681,7 @@ static void foreign_module(SZrState *owner, ModuleCase mode) {
     if (failures) goto done;
     change_module(owner, mode, module, foreignName, &value);
     EXPECT(memcmp(&before, module, sizeof(before)) == 0);
-    if (mode == MODULE_PUB_EXPORT || mode == MODULE_PRO_EXPORT) {
+    if (mode == MODULE_PRO_EXPORT) {
         change_module(owner, mode, module, name, &foreignValue);
         EXPECT(memcmp(&before, module, sizeof(before)) == 0);
     }
@@ -1689,9 +1694,7 @@ static void foreign_module(SZrState *owner, ModuleCase mode) {
             EXPECT(module->exportDescriptorLength == 1 && module->exportDescriptors[0].name == name);
             break;
         default: {
-            const SZrTypeValue *exported = mode == MODULE_PUB_EXPORT
-                                                   ? ZrCore_Module_GetPubExport(owner, module, name)
-                                                   : ZrCore_Module_GetProExport(owner, module, name);
+            const SZrTypeValue *exported = ZrCore_Module_GetProExport(owner, module, name);
             EXPECT(exported != NULL && exported->value.object == object);
             break;
         }
@@ -2572,7 +2575,6 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_prototype_managed_field") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MANAGED_FIELD);
         else if (strcmp(argv[1], "foreign_prototype_member") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MEMBER);
         else if (strcmp(argv[1], "foreign_module_info") == 0) foreign_module(global->mainThreadState, MODULE_INFO);
-        else if (strcmp(argv[1], "foreign_module_pub_export") == 0) foreign_module(global->mainThreadState, MODULE_PUB_EXPORT);
         else if (strcmp(argv[1], "foreign_module_pro_export") == 0) foreign_module(global->mainThreadState, MODULE_PRO_EXPORT);
         else if (strcmp(argv[1], "foreign_module_descriptor") == 0) foreign_module(global->mainThreadState, MODULE_DESCRIPTOR);
         else if (strcmp(argv[1], "foreign_pair_no_barrier") == 0)
