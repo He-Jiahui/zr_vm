@@ -1,5 +1,6 @@
 #include "zr_vm_core/function.h"
 
+#include "function/function_domain_internal.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
@@ -626,7 +627,8 @@ SZrMetadataTokenBinding *ZrCore_Function_UpsertModuleMetadataBinding(SZrState *s
     TZrUInt32 newCapacity;
     TZrSize newBytes;
 
-    if (state == ZR_NULL || state->global == ZR_NULL || function == ZR_NULL || refToken == 0u) {
+    if (state == ZR_NULL || state->global == ZR_NULL || function == ZR_NULL || refToken == 0u ||
+        function_held_by_other_domain(state, function)) {
         return ZR_NULL;
     }
 
