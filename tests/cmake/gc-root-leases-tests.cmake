@@ -39,7 +39,8 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_release_resource_unique foreign_release_resource_loaned
         foreign_notify_gc_box foreign_notify_shared
         foreign_root_handle_single foreign_root_handle_cloned
-        foreign_destination_shared foreign_destination_weak foreign_destination_resource)
+        foreign_destination_shared foreign_destination_weak foreign_destination_resource
+        foreign_source_unique foreign_source_loaned foreign_source_resource_unique foreign_source_resource_loaned)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()
