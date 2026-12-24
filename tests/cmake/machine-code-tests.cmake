@@ -1,0 +1,84 @@
+# In-tree machine code: the shared encoder layer, the AOTIR lowering, and whole
+# programs through the native object writer.
+
+if (NOT TARGET zr_vm_machine_code_test)
+    foreach (_zr_machine_test IN ITEMS machine_code aot_ir_machine_code)
+        add_executable(zr_vm_${_zr_machine_test}_test
+                ${CMAKE_SOURCE_DIR}/tests/core/test_${_zr_machine_test}.c)
+        zr_vm_apply_common_test_settings(zr_vm_${_zr_machine_test}_test)
+        target_include_directories(zr_vm_${_zr_machine_test}_test PRIVATE
+                ${CMAKE_SOURCE_DIR}/tests
+                ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+                ${CMAKE_SOURCE_DIR}/zr_vm_common/include)
+        target_compile_definitions(zr_vm_${_zr_machine_test}_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        zr_vm_link_core(zr_vm_${_zr_machine_test}_test)
+        add_test(NAME ${_zr_machine_test} COMMAND zr_vm_${_zr_machine_test}_test)
+        set_tests_properties(${_zr_machine_test} PROPERTIES TIMEOUT 300)
+    endforeach ()
+
+    zr_vm_add_support_target(zr_vm_aot_native_module_test
+            ${CMAKE_SOURCE_DIR}/tests/parser/test_aot_native_module.c)
+    target_include_directories(zr_vm_aot_native_module_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/tests
+            ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
+    target_compile_definitions(zr_vm_aot_native_module_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    zr_vm_link_parser_core_plus_library(zr_vm_aot_native_module_test)
+    if (UNIX AND NOT APPLE)
+        target_link_libraries(zr_vm_aot_native_module_test PRIVATE dl)
+    endif ()
+    add_test(NAME aot_native_module_targets COMMAND zr_vm_aot_native_module_test)
+    set_tests_properties(aot_native_module_targets PROPERTIES TIMEOUT 300)
+
+    # The object goes through the host linker only, so this also covers Windows.
+    if (NOT CMAKE_CROSSCOMPILING)
+        set(_zr_native_project "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/$<CONFIG>")
+        set(_zr_native_object "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/main.obj")
+        add_custom_command(OUTPUT "${_zr_native_object}"
+                COMMAND zr_vm_aot_native_module_test emit "${_zr_native_project}"
+                COMMAND ${CMAKE_COMMAND} -E copy "${_zr_native_project}/obj/main.obj" "${_zr_native_object}"
+                DEPENDS zr_vm_aot_native_module_test
+                VERBATIM)
+        set_source_files_properties("${_zr_native_object}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        add_library(zr_vm_aot_native_module SHARED "${_zr_native_object}")
+        set_target_properties(zr_vm_aot_native_module PROPERTIES
+                LINKER_LANGUAGE C
+                PREFIX ""
+                OUTPUT_NAME zrvm_aot_main
+                DEBUG_POSTFIX ""
+                LIBRARY_OUTPUT_DIRECTORY "${_zr_native_project}/bin/aot_native/lib"
+                RUNTIME_OUTPUT_DIRECTORY "${_zr_native_project}/bin/aot_native/lib"
+                ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/implib")
+        if (BUILD_SHARED_LIB)
+            target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_shared zr_vm_core_shared)
+        else ()
+            target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_static zr_vm_core_static)
+        endif ()
+        add_test(NAME aot_native_module_run
+                COMMAND zr_vm_aot_native_module_test run "${_zr_native_project}")
+        set_tests_properties(aot_native_module_run PROPERTIES TIMEOUT 300)
+    endif ()
+
+    # Every LLVM case of the shared-library suite again, through the native writer.
+    if (UNIX)
+        zr_vm_add_unity_test_target(zr_vm_aot_native_shared_library_test
+                ${CMAKE_SOURCE_DIR}/tests/parser/test_aot_receiver_guard_shared_library.c)
+        target_include_directories(zr_vm_aot_native_shared_library_test PRIVATE
+                ${CMAKE_SOURCE_DIR}/tests
+                ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+                ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+                ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
+        target_compile_definitions(zr_vm_aot_native_shared_library_test PRIVATE
+                ZR_VM_TESTS_AOT_NATIVE=1
+                ZR_VM_TESTS_C_COMPILER="${CMAKE_C_COMPILER}"
+                ZR_VM_TESTS_REPO_ROOT="${ZR_VM_TESTS_REPO_ROOT_NORMALIZED}"
+                ZR_VM_TESTS_BUILD_LIB_DIR="${ZR_VM_TESTS_BUILD_LIB_DIR_NORMALIZED}")
+        zr_vm_link_parser_core_plus_library(zr_vm_aot_native_shared_library_test)
+        if (NOT APPLE)
+            target_link_libraries(zr_vm_aot_native_shared_library_test PRIVATE dl)
+        endif ()
+        add_test(NAME aot_native_shared_library COMMAND zr_vm_aot_native_shared_library_test)
+        set_tests_properties(aot_native_shared_library PROPERTIES TIMEOUT 900)
+    endif ()
+endif ()

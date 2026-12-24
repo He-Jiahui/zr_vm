@@ -367,6 +367,20 @@ static void execute_source_backend(const char *source,
     TZrChar libraryDirectory[ZR_TESTS_PATH_MAX];
     char command[4096];
 
+#if defined(ZR_VM_TESTS_AOT_NATIVE)
+    /* This executable runs the LLVM cases through the in-tree object writer. */
+    char nativeArtifactName[128];
+    if (backendKind != ZR_AOT_BACKEND_KIND_LLVM) {
+        ZrTests_Runtime_State_Destroy(state);
+        TEST_IGNORE_MESSAGE("C cases run in the C/LLVM executable");
+    }
+    backendKind = ZR_AOT_BACKEND_KIND_NATIVE;
+    executionMode = ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE;
+    expectedExecutedVia = ZR_LIBRARY_EXECUTED_VIA_AOT_NATIVE;
+    backendDirectory = "aot_native";
+    snprintf(nativeArtifactName, sizeof(nativeArtifactName), "native_%s", artifactName);
+    artifactName = nativeArtifactName;
+#endif
     TEST_ASSERT_NOT_NULL(source);
     TEST_ASSERT_NOT_NULL(state);
     function = compile_source(state, source);
@@ -401,7 +415,9 @@ static void execute_source_backend(const char *source,
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(artifactName,
                                                        generatedDirectory,
                                                        "main",
-                                                       backendKind == ZR_AOT_BACKEND_KIND_C ? ".c" : ".ll",
+                                                       backendKind == ZR_AOT_BACKEND_KIND_C        ? ".c"
+                                                       : backendKind == ZR_AOT_BACKEND_KIND_NATIVE ? ".o"
+                                                                                                   : ".ll",
                                                        generatedPath,
                                                        sizeof(generatedPath)));
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(artifactName,
@@ -450,6 +466,19 @@ static void execute_source_backend(const char *source,
                  ZR_VM_TESTS_REPO_ROOT,
                  ZR_VM_TESTS_REPO_ROOT,
                  ZR_VM_TESTS_REPO_ROOT,
+                 generatedPath,
+                 ZR_VM_TESTS_BUILD_LIB_DIR,
+                 ZR_VM_TESTS_BUILD_LIB_DIR,
+                 sharedLibraryPath);
+    } else if (backendKind == ZR_AOT_BACKEND_KIND_NATIVE) {
+        TEST_ASSERT_TRUE(ZrParser_Writer_WriteAotObjectFileWithOptions(state,
+                                                                      function,
+                                                                      generatedPath,
+                                                                      &aotOptions));
+        snprintf(command,
+                 sizeof(command),
+                 "\"%s\" -shared \"%s\" -L\"%s\" -Wl,-rpath,\"%s\" " ZR_TESTS_AOT_LINK_FLAGS "-o \"%s\"",
+                 ZR_VM_TESTS_C_COMPILER,
                  generatedPath,
                  ZR_VM_TESTS_BUILD_LIB_DIR,
                  ZR_VM_TESTS_BUILD_LIB_DIR,
