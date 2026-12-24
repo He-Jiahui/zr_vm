@@ -76,10 +76,10 @@ static TZrBool checkpoint_object_is_recoverable(const SZrRawObject *raw) {
         case ZR_RAW_OBJECT_TYPE_CLOSURE_VALUE:
             return !raw->isNative && raw->finalizerData == ZR_NULL;
         case ZR_RAW_OBJECT_TYPE_CLOSURE:
-            if (checkpoint_native_closure_is_immortal_stateless(raw)) {
+            if (checkpoint_native_closure_is_rooted_stateless(raw)) {
                 return ZR_TRUE;
             }
-            /* Captured, receiver-bound and nonpermanent native state is not
+            /* Captured, receiver-bound, retired and unrooted native state is not
              * represented by the graph-indexed checkpoint contract. */
             return !raw->isNative && raw->finalizerData == ZR_NULL;
         default:
@@ -383,7 +383,7 @@ static TZrBool checkpoint_capture_native_calls(SZrSessionCheckpoint *checkpoint,
             binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT ||
             binding.target.targetKind != ZR_CALL_BINDING_TARGET_NATIVE) continue;
         SZrRawObject *callable = binding.target.callableObject;
-        if (!checkpoint_native_closure_is_immortal_stateless(callable) ||
+        if (!checkpoint_native_closure_is_rooted_stateless(callable) ||
             ZrCore_CallBinding_Validate(&binding, function->callBindingGeneration, ZR_NULL) != ZR_CALL_BINDING_OK ||
             binding.target.native.function != ((SZrClosureNative *)callable)->nativeFunction) continue;
         SZrObjectPrototype *owner = ((SZrClosureNative *)callable)->nativeBindingOwnerPrototype;
