@@ -1,0 +1,17 @@
+module main;
+
+let host = import("host_demo");
+let score = import("game.score");
+
+var frames = 0;
+
+pub fn update(points: int): string {
+    frames = frames + 1;
+    return "frame " + <string> frames + " score " + <string> score.add(host.scale(points));
+}
+
+pub fn fail(): int {
+    throw "boom";
+}
+
+return 0;
