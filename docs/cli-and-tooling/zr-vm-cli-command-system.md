@@ -170,6 +170,7 @@ doc_type: module-detail
 - `--project ... -m ...` 遇到历史 AOT 执行模式名字会直接报未知模式错误，不做隐式回退。
 - `-e/-c` 只支持 bare global 运行，不支持 compile、debug 或 module 模式 flag。
 - `--run`、`--intermediate`、`--incremental` 仍然从属于 `--compile`。
+- `--emit-aot-object`、`--emit-aot-llvm`、`--aot-target <triple>` 同样从属于 `--compile`（或 `zr build`）；分别写出 `aot_native/src/<module>.o` 与 `aot_llvm/src/<module>.ll`。增量编译时，请求这两种产物的模块总是重新编译，因为 manifest 不记录目标平台。见 [Shared machine code](../core-runtime/shared-machine-code.md)。
 - `--execution-mode`、`--emit-executed-via`、`--debug` 和用户透传参数都要求存在 active run path。
 - `--` 是唯一的用户参数分隔符。之后的内容不再参与 CLI 解析。
 

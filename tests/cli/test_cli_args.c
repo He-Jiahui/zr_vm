@@ -426,6 +426,32 @@ static int test_compile_flag_combinations_parse(void) {
     return 0;
 }
 
+static int test_native_aot_flags_parse(void) {
+    char *both[] = {"zr_vm_cli", "--compile", "demo.zrp", "--emit-aot-object", "--emit-aot-llvm",
+                    "--aot-target", "x86_64-pc-windows-msvc"};
+    char *host[] = {"zr_vm_cli", "build", "demo.zrp", "--emit-aot-object"};
+    char *noCompile[] = {"zr_vm_cli", "demo.zrp", "--emit-aot-object"};
+    char *noOutput[] = {"zr_vm_cli", "--compile", "demo.zrp", "--aot-target", "x86_64-apple-darwin"};
+    char *noTriple[] = {"zr_vm_cli", "--compile", "demo.zrp", "--emit-aot-llvm", "--aot-target"};
+    char error[256];
+    SZrCliCommand command;
+
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(7, both, &command, error, sizeof(error)), "native AOT flags should parse");
+    CLI_ASSERT_TRUE(command.emitAotObject && command.emitAotLlvm && !command.emitAotC, "each flag sets its own output");
+    CLI_ASSERT_TRUE(command.aotTargetTriple != ZR_NULL &&
+                            strcmp(command.aotTargetTriple, "x86_64-pc-windows-msvc") == 0,
+                    "target triple should be kept");
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(4, host, &command, error, sizeof(error)), "zr build should accept object output");
+    CLI_ASSERT_TRUE(command.emitAotObject && command.aotTargetTriple == ZR_NULL, "the host is the default target");
+    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(3, noCompile, &command, error, sizeof(error)), "object output needs compile");
+    CLI_ASSERT_TRUE(strstr(error, "--compile") != ZR_NULL, "error should mention compile");
+    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(5, noOutput, &command, error, sizeof(error)), "a target needs an output");
+    CLI_ASSERT_TRUE(strstr(error, "--emit-aot-object") != ZR_NULL, "error should mention the outputs");
+    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(5, noTriple, &command, error, sizeof(error)), "a missing triple should fail");
+    CLI_ASSERT_TRUE(strstr(error, "<triple>") != ZR_NULL, "error should mention the triple");
+    return 0;
+}
+
 /* 编译后运行再进入交互的串联模式需保持三个动作的解析状态。 */
 static int test_compile_run_interactive_parse(void) {
     char *argv[] = {"zr_vm_cli", "--compile", "demo.zrp", "--run", "-i"};
@@ -945,6 +971,9 @@ int main(void) {
         return 1;
     }
     if (test_compile_flag_combinations_parse() != 0) {
+        return 1;
+    }
+    if (test_native_aot_flags_parse() != 0) {
         return 1;
     }
     if (test_compile_run_interactive_parse() != 0) {

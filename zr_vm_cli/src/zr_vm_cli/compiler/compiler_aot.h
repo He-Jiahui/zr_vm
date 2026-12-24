@@ -58,4 +58,19 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(const SZrCliProjectCo
                                               const TZrChar *aotCPath,
                                               TZrBool *usedFallback);
 
+/** @brief Write the module's object file and/or LLVM text; a null path skips that output.
+ * targetTriple NULL means the host. When the project policy allows bytecode fallback, a
+ * module that cannot be lowered leaves no file and still succeeds.
+ */
+TZrBool ZrCli_Compiler_WriteAotNativeFilesForModule(const SZrCliProjectContext *project,
+                                                    SZrState *state,
+                                                    SZrFunction *function,
+                                                    const TZrChar *moduleName,
+                                                    const TZrChar *sourceHash,
+                                                    const TZrChar *zroHash,
+                                                    const TZrChar *zroPath,
+                                                    const TZrChar *objectPath,
+                                                    const TZrChar *llvmPath,
+                                                    const TZrChar *targetTriple);
+
 #endif

@@ -275,8 +275,10 @@ static TZrBool zr_cli_module_name_to_relative_path(const TZrChar *moduleName,
     return writeIndex > 0;
 }
 
-static TZrBool zr_cli_resolve_aot_c_path_from_binary_path(const TZrChar *binaryPath,
+static TZrBool zr_cli_resolve_aot_path_from_binary_path(const TZrChar *binaryPath,
                                                           const TZrChar *moduleName,
+                                                          const TZrChar *directory,
+                                                          const TZrChar *extension,
                                                           TZrChar *buffer,
                                                           TZrSize bufferSize) {
     TZrChar relativePath[ZR_LIBRARY_MAX_PATH_LENGTH];
@@ -325,7 +327,7 @@ static TZrBool zr_cli_resolve_aot_c_path_from_binary_path(const TZrChar *binaryP
     memcpy(binaryRoot, binaryPath, binaryRootLength);
     binaryRoot[binaryRootLength] = '\0';
 
-    ZrLibrary_File_PathJoin(binaryRoot, "aot_c", aotRoot);
+    ZrLibrary_File_PathJoin(binaryRoot, (TZrNativeString)directory, aotRoot);
     if (aotRoot[0] == '\0') {
         return ZR_FALSE;
     }
@@ -335,7 +337,7 @@ static TZrBool zr_cli_resolve_aot_c_path_from_binary_path(const TZrChar *binaryP
     }
 
     aotSourceRootLength = strlen(aotSourceRoot);
-    cExtensionLength = strlen(".c");
+    cExtensionLength = strlen(extension);
     totalLength = aotSourceRootLength + 1 + relativeLength + cExtensionLength;
     if (totalLength + 1 > bufferSize) {
         return ZR_FALSE;
@@ -344,7 +346,7 @@ static TZrBool zr_cli_resolve_aot_c_path_from_binary_path(const TZrChar *binaryP
     memcpy(buffer, aotSourceRoot, aotSourceRootLength);
     buffer[aotSourceRootLength] = ZR_SEPARATOR;
     memcpy(buffer + aotSourceRootLength + 1, relativePath, relativeLength);
-    memcpy(buffer + aotSourceRootLength + 1 + relativeLength, ".c", cExtensionLength);
+    memcpy(buffer + aotSourceRootLength + 1 + relativeLength, extension, cExtensionLength);
     buffer[totalLength] = '\0';
     return ZR_TRUE;
 }
@@ -511,10 +513,12 @@ TZrBool ZrCli_Project_ResolveIntermediatePath(const SZrCliProjectContext *contex
                                       bufferSize);
 }
 
-TZrBool ZrCli_Project_ResolveAotCPath(const SZrCliProjectContext *context,
-                                      const TZrChar *moduleName,
-                                      TZrChar *buffer,
-                                      TZrSize bufferSize) {
+static TZrBool zr_cli_resolve_aot_path(const SZrCliProjectContext *context,
+                                       const TZrChar *moduleName,
+                                       const TZrChar *directory,
+                                       const TZrChar *extension,
+                                       TZrChar *buffer,
+                                       TZrSize bufferSize) {
     TZrChar binaryPath[ZR_LIBRARY_MAX_PATH_LENGTH];
 
     if (context == ZR_NULL || buffer == ZR_NULL || bufferSize == 0) {
@@ -525,7 +529,28 @@ TZrBool ZrCli_Project_ResolveAotCPath(const SZrCliProjectContext *context,
         return ZR_FALSE;
     }
 
-    return zr_cli_resolve_aot_c_path_from_binary_path(binaryPath, moduleName, buffer, bufferSize);
+    return zr_cli_resolve_aot_path_from_binary_path(binaryPath, moduleName, directory, extension, buffer, bufferSize);
+}
+
+TZrBool ZrCli_Project_ResolveAotCPath(const SZrCliProjectContext *context,
+                                      const TZrChar *moduleName,
+                                      TZrChar *buffer,
+                                      TZrSize bufferSize) {
+    return zr_cli_resolve_aot_path(context, moduleName, "aot_c", ".c", buffer, bufferSize);
+}
+
+TZrBool ZrCli_Project_ResolveAotObjectPath(const SZrCliProjectContext *context,
+                                           const TZrChar *moduleName,
+                                           TZrChar *buffer,
+                                           TZrSize bufferSize) {
+    return zr_cli_resolve_aot_path(context, moduleName, "aot_native", ".o", buffer, bufferSize);
+}
+
+TZrBool ZrCli_Project_ResolveAotLlvmPath(const SZrCliProjectContext *context,
+                                         const TZrChar *moduleName,
+                                         TZrChar *buffer,
+                                         TZrSize bufferSize) {
+    return zr_cli_resolve_aot_path(context, moduleName, "aot_llvm", ".ll", buffer, bufferSize);
 }
 
 TZrBool ZrCli_Project_ResolveAotCompactedMetadataPathFromAotCPath(const TZrChar *aotCPath,

@@ -1,0 +1,92 @@
+---
+related_code:
+  - zr_vm_core/include/zr_vm_core/machine_ir.h
+  - zr_vm_core/include/zr_vm_core/machine_code.h
+  - zr_vm_core/include/zr_vm_core/aot_ir_machine.h
+  - zr_vm_core/src/zr_vm_core/machine_code/
+  - zr_vm_core/src/zr_vm_core/aot/aot_ir_machine.c
+  - zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_native_object.c
+  - zr_vm_parser/src/zr_vm_parser/backend_aot/backend_aot_llvm_emitter.c
+  - zr_vm_jit/src/scalar_provider.cpp
+tests:
+  - tests/core/test_machine_code.c
+  - tests/core/test_aot_ir_machine_code.c
+  - tests/parser/test_aot_native_module.c
+  - tests/parser/test_aot_receiver_guard_shared_library.c
+  - tests/core/test_ssa_host_jit_optional.c
+doc_type: runtime-contract
+status: implemented
+---
+
+# Shared machine code for AOT and JIT
+
+AOT and the host JIT generate machine code through one in-tree layer. It needs neither
+a C compiler nor LLVM. The same input can also be written as LLVM IR for targets the
+in-tree encoders do not cover.
+
+```text
+ExecBC / SemIR ── module lowering ──┬─> LLVM IR text (.ll) ─> any LLVM target
+                                    └─> platform IR ─┐
+AOTIR scalar function ─────────────────> platform IR ─┼─> encoder ─> object file (AOT)
+JIT scalar leaf ───────────────────────> platform IR ─┘          └─> executable memory (JIT)
+```
+
+## Parts
+
+| Part | Role |
+| --- | --- |
+| `machine_ir.h` | Platform IR: typed virtual registers, blocks, calls, globals. `ZrCore_MachineIr_Verify` rejects malformed input before code generation. |
+| `machine_regalloc.c` | Linear-scan allocation, shared by all targets. |
+| `machine_x64.c`, `machine_arm64.c` | Instruction encoders and calling conventions. |
+| `machine_object_*.c` | ELF, COFF and Mach-O relocatable files with unwind data. |
+| `machine_loader.c` | Maps the same image into executable memory for the JIT; pages are never writable and executable together. |
+| `machine_ir_text.c` | Reads the LLVM IR subset that the AOT module lowering writes. |
+| `machine_ir_llvm.c` | Writes platform IR as LLVM IR, used by the ORC provider and by tests. |
+
+## Targets
+
+| Triple | Object file | LLVM IR |
+| --- | --- | --- |
+| `x86_64-*-linux-*`, `aarch64-*-linux-*` | ELF | yes |
+| `x86_64-*-windows-msvc` | COFF | yes |
+| `x86_64-apple-darwin`, `arm64-apple-darwin` | Mach-O | yes |
+| `wasm32-*`, Windows on Arm, other targets | no | yes |
+
+An unsupported target makes `ZrParser_Writer_WriteAotObjectFileWithOptions` fail; it
+does not switch to another backend. LLVM text takes its value layout and pointer width
+from the triple, so `wasm32` output describes the 32-bit runtime structures.
+
+## Whole programs
+
+`zr_vm_cli --compile app.zrp --emit-aot-object [--aot-target <triple>]` writes
+`<binary>/aot_native/src/<module>.o`. `--emit-aot-llvm` writes
+`<binary>/aot_llvm/src/<module>.ll`. The object calls the runtime ABI in
+`zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames, GC
+safepoints, exceptions and native transitions are unchanged. Link it with the platform
+linker into `<binary>/aot_native/lib/`, using the library name the AOT runtime expects
+(`zrvm_aot_<module>`), against the `zr_vm_library` and `zr_vm_core` libraries. Execution
+mode `ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE` loads it and reports
+`aot_native`. The mode is also available on platforms that have a JIT.
+
+The object writer runs the existing LLVM module lowering into a temporary file beside
+the output, reads that text back as platform IR, and removes the file. The text is an
+internal exchange format here: no LLVM tool or library takes part, and one lowering
+keeps both outputs equivalent. The C backend remains as a fallback and reference.
+
+## AOTIR scalar functions
+
+`ZrCore_AotIr_LowerScalarToMachineIr` lowers an AOTIR function made of integer
+arithmetic, comparisons, branches, switches, loops and phis directly to platform IR.
+The entry is `int32_t entry(int64_t *out)`: it returns 1 and stores the result, or 0 on
+overflow or division by zero and leaves `out` unchanged. Functions that need the runtime
+are rejected with `ZR_AOT_IR_UNSUPPORTED`. The generated code has no safepoint poll in
+loops, so callers must not run unbounded loops through it while other threads wait for
+a collection.
+
+## Limits
+
+- The JIT still compiles only the scalar leaves described in
+  [Host baseline JIT](host-baseline-jit.md#callable-integer-leaf).
+- The in-memory loader registers unwind data only on Windows x64. A host debugger on
+  other systems cannot unwind through JIT code.
+- Code quality is baseline: there is no instruction scheduling or loop optimization.

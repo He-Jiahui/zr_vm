@@ -34,7 +34,7 @@ status: implemented-subset
 
 ## 当前实现范围
 
-core 提供 C ABI 的目标、配置、导入与发布声明校验，以及调用方数组内记录的生命周期管理。它不生成机器码，不分配可执行页，不保存入口地址，不执行 GC 或真实图登记。可选 facade 的 provider、proof 与地址资源属于另外的所有者；只有在本机构建启用 LLVM ORC 且提供受支持的函数体时，同步标量路径才能产生入口。
+core 提供 C ABI 的目标、配置、导入与发布声明校验，以及调用方数组内记录的生命周期管理。它不生成机器码，不分配可执行页，不保存入口地址，不执行 GC 或真实图登记。可选 facade 的 provider、proof 与地址资源属于另外的所有者；只有在本机构建启用 native 或 LLVM ORC provider 且提供受支持的函数体时，同步标量路径才能产生入口。
 
 目标、身份与 hash 是不含执行地址的标量见证，但整个 lifetime 对象并非无指针：manifest 借用数组，manager 借用记录数组，HostJitCodeHandle 借用记录位置。输入在调用期间保持稳定，可写输出与输入、manager/records 使用独立存储，共享诊断与输出由调用方串行化。公共 C++ 链接包裹只提供 C 链接名（`zr_vm_core/include/zr_vm_core/host_baseline_jit.h:23`）。
 
@@ -97,20 +97,23 @@ baseline源码覆盖target/选项/导入/发布声明拒绝、重复身份、lea
 
 Release configurations also execute the assertions in the host JIT contract test programs. These exercise the facade and its registration state; they do not imply native code generation. On POSIX, the high-descriptor networking regression raises its soft descriptor limit if possible and restores the previous limit before returning. An insufficient hard limit is reported as a skip.
 
-## Callable integer leaf (optional LLVM build)
+## Callable integer leaf
 
-Configure `ZR_VM_ENABLE_HOST_JIT=ON` and `ZR_VM_JIT_USE_LLVM=ON` with an LLVM 14+
-CMake package on a supported x86-64/AArch64 desktop host. Without LLVM the facade
-still supports metadata and fallback. `ZrJit_Host_CompileInt64` takes a borrowed
+Configure `ZR_VM_ENABLE_HOST_JIT=ON` on a supported x86-64/AArch64 desktop host.
+`ZR_VM_JIT_USE_NATIVE` (default ON) compiles the leaf with the
+[shared machine-code layer](shared-machine-code.md) and needs no LLVM.
+`ZR_VM_JIT_USE_LLVM=ON` adds the ORC provider and needs an LLVM 14+ CMake package. Both
+providers receive the same platform IR. With both options OFF the facade
+supports only metadata and fallback. `ZrJit_Host_CompileInt64` takes a borrowed
 ExecBC function: two signed i64 inputs, `ADD_SIGNED`, `SUB_SIGNED`, or `MUL_SIGNED` from the parameter slots,
-then a single `FUNCTION_RETURN` of the result. ORC generates native code for the actual
-operand selection. Its C ABI returns success and stores the result, or returns zero on
+then a single `FUNCTION_RETURN` of the result. The provider generates native code for the
+actual operand selection. Its C ABI returns success and stores the result, or returns zero on
 signed overflow without changing the output. There are no VM calls or managed roots
 in the generated leaf. This is not automatic VM tiering or a general tagged-value ABI.
 
 Compile prepares a record; publish and acquire before looking up the entry. Eviction
 rejects further lookup; hold the lease for any in-flight native call. Collection
-disposes the ORC instance after the final lease is released. `PrepareWithMaps` alone
+disposes the code after the final lease is released. `PrepareWithMaps` alone
 still publishes **metadata only**. The asynchronous execution-service descriptor and
 legacy compile request contain hashes, not instructions, and cannot compile this leaf.
 

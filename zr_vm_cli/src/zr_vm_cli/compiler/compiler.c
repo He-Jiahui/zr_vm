@@ -1051,6 +1051,7 @@ int ZrCli_Compiler_DispatchStrict(const SZrCliCommand *command) {
     TZrBool binaryOnly = !compile && command->executionMode == ZR_CLI_EXECUTION_MODE_BINARY;
     int result = 1;
     if (command->emitIntermediate || command->emitZrm || command->incremental ||
+        command->emitAotObject || command->emitAotLlvm ||
         command->interactiveAfterRun || command->programArgCount || command->moduleName || command->debugEnabled ||
         command->profileEnabled || command->coverageEnabled || command->dumpBytecodeEnabled || command->heapSummaryEnabled) {
         fprintf(stderr, "This option is not supported by the StrictNoGC execution path.\n");
@@ -1103,6 +1104,38 @@ int ZrCli_Compiler_DispatchStrict(const SZrCliCommand *command) {
 done:
     ZrStrictProgram_Free(&program);
     return result;
+}
+
+static TZrBool zr_cli_write_native_outputs(const SZrCliCommand *command, const SZrCliProjectContext *project,
+                                           SZrState *state, SZrFunction *function, const SZrCliModuleRecord *record) {
+    TZrChar objectPath[ZR_LIBRARY_MAX_PATH_LENGTH];
+    TZrChar llvmPath[ZR_LIBRARY_MAX_PATH_LENGTH];
+
+    if (!command->emitAotObject && !command->emitAotLlvm) {
+        return ZR_TRUE;
+    }
+    if (!ZrCli_Project_ResolveAotObjectPath(project, record->moduleName, objectPath, sizeof(objectPath)) ||
+        !ZrCli_Project_ResolveAotLlvmPath(project, record->moduleName, llvmPath, sizeof(llvmPath))) {
+        return ZR_FALSE;
+    }
+    return ZrCli_Compiler_WriteAotNativeFilesForModule(project, state, function, record->moduleName,
+            record->sourceHash, record->zroHash, record->zroPath,
+            command->emitAotObject ? objectPath : ZR_NULL,
+            command->emitAotLlvm ? llvmPath : ZR_NULL,
+            command->aotTargetTriple);
+}
+
+/* Files that this build did not ask for must not survive it. */
+static TZrBool zr_cli_remove_native_outputs(const SZrCliProjectContext *project, const TZrChar *moduleName,
+                                            TZrBool removeObject, TZrBool removeLlvm) {
+    TZrChar path[ZR_LIBRARY_MAX_PATH_LENGTH];
+
+    if (removeObject && (!ZrCli_Project_ResolveAotObjectPath(project, moduleName, path, sizeof(path)) ||
+                         !ZrCli_Project_RemoveFileIfExists(path))) {
+        return ZR_FALSE;
+    }
+    return !removeLlvm || (ZrCli_Project_ResolveAotLlvmPath(project, moduleName, path, sizeof(path)) &&
+                           ZrCli_Project_RemoveFileIfExists(path));
 }
 
 /* 每个脏模块使用独立项目全局态编译，避免模块间的编译期状态相互污染；
@@ -1206,6 +1239,9 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
                                                             record->aotCPath,
                                                             &record->aotBytecodeFallback);
         }
+        if (success) {
+            success = zr_cli_write_native_outputs(command, project, state, function, record);
+        }
         if (success && useComptimeCache) {
             if (comptimeCache.outputSnapshot == ZR_NULL) {
                 success = ZR_FALSE;
@@ -1240,6 +1276,9 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
                                                             record->zroPath,
                                                             record->aotCPath,
                                                             &record->aotBytecodeFallback);
+        }
+        if (success) {
+            success = zr_cli_write_native_outputs(command, project, state, function, record);
         }
     }
     if (function != ZR_NULL) {
@@ -1578,6 +1617,8 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
 
             record->dirty = !sameTyping || manifestEntry == ZR_NULL ||
                             !zr_cli_manifest_entry_matches_record(manifestEntry, record) ||
+                            /* The manifest records neither the target nor the policy of these files. */
+                            command->emitAotObject || command->emitAotLlvm ||
                             !zr_cli_module_has_required_outputs(&project, record, command->emitIntermediate, command->emitAotC);
         }
     }
@@ -1600,6 +1641,12 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
     for (TZrSize index = 0; index < modules.count; index++) {
         SZrCliModuleRecord *record = &modules.records[index];
 
+        if (!zr_cli_remove_native_outputs(&project, record->moduleName, !command->emitAotObject, !command->emitAotLlvm)) {
+            ZrCore_Log_Error(scanGlobal->mainThreadState, "failed to reconcile native AOT artifacts: %s\n",
+                             record->moduleName);
+            success = ZR_FALSE;
+            goto cleanup;
+        }
         if (!record->dirty) {
             if (!zr_cli_reconcile_optional_outputs(scanGlobal->mainThreadState,
                                                    record,
@@ -1652,6 +1699,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
             ZrCli_Project_RemoveFileIfExists(entry->zriPath);
             ZrCli_Project_RemoveFileIfExists(entry->aotCPath);
             zr_cli_remove_aot_metadata_sidecar_for_c_path(entry->aotCPath);
+            (void)zr_cli_remove_native_outputs(&project, entry->moduleName, ZR_TRUE, ZR_TRUE);
             localSummary.removedCount++;
         }
 

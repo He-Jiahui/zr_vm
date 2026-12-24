@@ -19,6 +19,9 @@ bridges, and interpreter fallback. A runtime bridge is never reported as native
 coverage; callers can disallow bridges or fallback and receive a source-linked
 `ZR_AOT_IR_UNSUPPORTED` diagnostic instead.
 
+Scalar integer functions can also skip both text emitters and go straight to machine
+code; see [Shared machine code for AOT and JIT](shared-machine-code.md).
+
 Emitter options use the same strict boolean contract as the backend adapter;
 noncanonical `TZrBool` values are rejected as `ZR_AOT_IR_INVALID_ARGUMENT`.
 The pointer-free lowering view is valid only when its record count fits within
