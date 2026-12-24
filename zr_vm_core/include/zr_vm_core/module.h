@@ -60,15 +60,15 @@ typedef struct SZrObjectModule SZrObjectModule;
 // 创建模块对象
 ZR_CORE_API struct SZrObjectModule *ZrCore_Module_Create(struct SZrState *state);
 
-// 设置模块信息
+// 设置模块信息；模块、名称或路径不属于 state 的 GC 域时不做处理
 ZR_CORE_API void ZrCore_Module_SetInfo(struct SZrState *state, struct SZrObjectModule *module, SZrString *moduleName,
                                  TZrUInt64 pathHash, SZrString *fullPath);
 
-// 添加 pub 导出（同时添加到 pub 和 pro）
+// 添加 pub 导出（同时添加到 pub 和 pro）；跨 GC 域写入会抛出运行时错误
 ZR_CORE_API void ZrCore_Module_AddPubExport(struct SZrState *state, struct SZrObjectModule *module, SZrString *name,
                                       const SZrTypeValue *value);
 
-// 添加 pro 导出（仅添加到 pro）
+// 添加 pro 导出（仅添加到 pro）；模块、名称或值不属于 state 的 GC 域时不做处理
 ZR_CORE_API void ZrCore_Module_AddProExport(struct SZrState *state, struct SZrObjectModule *module, SZrString *name,
                                       const SZrTypeValue *value);
 
@@ -91,6 +91,7 @@ ZR_CORE_API const SZrModuleExportDescriptor *ZrCore_Module_FindExportDescriptor(
                                                                                 struct SZrString *name);
 ZR_CORE_API SZrModuleExportDescriptor *ZrCore_Module_FindExportDescriptorMutable(struct SZrObjectModule *module,
                                                                                  struct SZrString *name);
+// 模块或名称不属于 state 的 GC 域时返回 false，不修改描述符表
 ZR_CORE_API TZrBool ZrCore_Module_RegisterExportDescriptor(struct SZrState *state,
                                                            struct SZrObjectModule *module,
                                                            const SZrModuleExportDescriptor *descriptor);
