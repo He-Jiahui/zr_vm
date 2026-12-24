@@ -3,8 +3,10 @@
 #include "runtime_support.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/ownership.h"
 #include "zr_vm_core/profile.h"
 #include "zr_vm_core/stack.h"
+#include "zr_vm_core/string.h"
 
 #define REQUIRE(condition) do { if (!(condition)) { \
     fprintf(stderr,"FAIL actual VM consumer:%d: %s\n",__LINE__,#condition); \
@@ -30,12 +32,24 @@ static int layout(SZrState *state, SZrFunction *function, unsigned n, unsigned p
     return 1;
 }
 
+/* Enter a two-parameter callee with caller slots 3 and 4, staged as the interpreter does. */
+static SZrCallInfo *enter_pair(SZrState *state, SZrCallInfo *previous, SZrFunction *caller, SZrFunction *callee,
+                               TZrStackValuePointer callerFrameBase, TZrStackValuePointer callBase) {
+    TZrStackValuePointer packed=callerFrameBase+caller->stackSize+3u;
+    state->callInfoList=previous;
+    state->stackTop.valuePointer=callBase+3;
+    ZrCore_Value_InitAsRawObject(state,&callBase[0].value,ZR_CAST_RAW_OBJECT_AS_SUPER(callee));
+    for(unsigned i=0;i<2;++i) callBase[1u+i].value=packed[i].value;
+    return ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource(
+            state,callBase,callee,2,1,ZR_NULL,callerFrameBase,3);
+}
+
 void setUp(void) {}
 void tearDown(void) {}
 
 int main(void) {
     SZrState *state=ZrTests_Runtime_State_Create(ZR_NULL);
-    SZrFunction *caller,*callee;
+    SZrFunction *caller,*callee,*pairCallee;
     SZrCallInfo *previous,*call;
     SZrProfileRuntime profile={0};
     SZrProfileRuntime *oldProfile;
@@ -45,6 +59,8 @@ int main(void) {
     caller=ZrCore_Function_New(state);callee=ZrCore_Function_New(state);
     REQUIRE(caller != ZR_NULL && callee != ZR_NULL);
     REQUIRE(layout(state,caller,6,0) && layout(state,callee,2,1));
+    pairCallee=ZrCore_Function_New(state);
+    REQUIRE(pairCallee != ZR_NULL && layout(state,pairCallee,3,2));
     callerFunctionBase=ZrCore_Function_CheckStackAndGc(state,40,state->stackTop.valuePointer);
     REQUIRE(callerFunctionBase != ZR_NULL);
     callerFrameBase=callerFunctionBase+1;
@@ -135,6 +151,44 @@ int main(void) {
     REQUIRE(call != ZR_NULL && !call->hasArgumentSourceFrame);
     REQUIRE(((SZrTypeValue *)destinationPlace.address)->value.object == ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
     REQUIRE(callBase[1].value.value.object == ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
+    /* Later arguments that copy bit for bit take the same entry. The callee
+     * frame then holds the reference twice and null in its local slot. */
+    SZrTypeValue *second = &callerFrameBase[caller->stackSize + 4u].value;
+    TZrStackValuePointer calleePacked = callBase + 1 + pairCallee->stackSize;
+    SZrString *text = ZR_STRING_LITERAL(state, "argument");
+    REQUIRE(text != ZR_NULL);
+    ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+    SZrRawObject *references[] = {ZR_CAST_RAW_OBJECT_AS_SUPER(text), ZR_CAST_RAW_OBJECT_AS_SUPER(receiver)};
+    for (unsigned i = 0; i < 2; ++i) {
+        ZrCore_Value_InitAsRawObject(state, second, references[i]);
+        ZrCore_Value_ResetAsNull(&callerFrameBase[4].value);
+        for (unsigned slot = 0; slot < 6; ++slot) ZrCore_Value_InitAsInt(state, &callBase[1u + slot].value, 7);
+        call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
+        REQUIRE(call != ZR_NULL && !call->hasArgumentSourceFrame);
+        REQUIRE(calleePacked[0].value.value.object == ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
+        REQUIRE(calleePacked[1].value.type == second->type && calleePacked[1].value.value.object == references[i]);
+        REQUIRE(callBase[2].value.type == second->type && callBase[2].value.value.object == references[i]);
+        REQUIRE(callBase[3].value.type == ZR_VALUE_TYPE_NULL && calleePacked[2].value.type == ZR_VALUE_TYPE_NULL);
+    }
+    /* Copying a struct object can clone it, so it keeps the checked entry. */
+    SZrObject *structure = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+    REQUIRE(structure != ZR_NULL);
+    ZrCore_Object_Init(state, structure);
+    ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+    call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
+    REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
+    REQUIRE(calleePacked[1].value.type == ZR_VALUE_TYPE_OBJECT);
+    /* An owner left in the dense caller slot is still released on entry. */
+    SZrTypeValue plain;
+    ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
+    ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+    ZrCore_Value_ResetAsNull(&callerFrameBase[4].value);
+    REQUIRE(ZrCore_Ownership_SharePlainValue(state, &callerFrameBase[4].value, &plain));
+    REQUIRE(callerFrameBase[4].value.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED);
+    call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
+    REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
+    REQUIRE(calleePacked[1].value.value.object == ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+    REQUIRE(callerFrameBase[4].value.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE);
     state->global->profileRuntime=oldProfile;
     ZrCore_Profile_SetCurrentState(state);
     ZrTests_Runtime_State_Destroy(state);
