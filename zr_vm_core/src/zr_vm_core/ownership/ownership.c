@@ -853,7 +853,8 @@ void ZrCore_Ownership_NotifyObjectReleased(struct SZrState *state, struct SZrRaw
     SZrOwnershipControl *control;
     TZrUInt32 strongRefCount;
 
-    if (state == ZR_NULL || object == ZR_NULL) {
+    /* 外域调用不得清掉 GC box 标志，否则原域回收时不再执行资源析构。 */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
         return;
     }
 
