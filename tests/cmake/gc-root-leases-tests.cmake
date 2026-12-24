@@ -31,7 +31,24 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_escape_value_fresh foreign_escape_value_rooted foreign_escape_value_closure
         foreign_closure_anchor_open foreign_closure_anchor_closed
         foreign_closure_propagate_open foreign_closure_propagate_closed
-        foreign_closure_native_open foreign_closure_native_closed)
+        foreign_closure_native_open foreign_closure_native_closed
+        foreign_permanent_fresh foreign_permanent_rooted
+        foreign_permanent_leased foreign_permanent_registry_full
+        foreign_barrier_source foreign_barrier_value foreign_barrier_marking
+        foreign_release_unique foreign_release_loaned
+        foreign_release_resource_unique foreign_release_resource_loaned
+        foreign_notify_gc_box foreign_notify_shared
+        foreign_root_handle_single foreign_root_handle_cloned
+        foreign_destination_shared foreign_destination_weak foreign_destination_resource
+        foreign_source_unique foreign_source_loaned foreign_source_resource_unique foreign_source_resource_loaned
+        foreign_mark_init foreign_mark_barrier_back
+        foreign_prototype_super foreign_prototype_meta_table foreign_prototype_field
+        foreign_prototype_meta foreign_prototype_managed_field foreign_prototype_member
+        foreign_module_info foreign_module_pro_export foreign_module_descriptor
+        foreign_pair_no_barrier foreign_pair_after_fast_miss
+        foreign_function_free foreign_function_layout_cache foreign_function_binding foreign_function_link
+        foreign_transfer_source_handle foreign_transfer_source_resource
+        foreign_transfer_target_handle foreign_transfer_target_resource)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()

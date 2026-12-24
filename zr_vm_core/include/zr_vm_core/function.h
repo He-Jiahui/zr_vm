@@ -847,7 +847,8 @@ typedef void (*FZrFunctionFrameGcValueVisitor)(struct SZrState *state,
 ZR_CORE_API SZrFunction *ZrCore_Function_New(struct SZrState *state);
 
 /** Destroys owned buffers and releases the host root, if present. The raw
- * object remains GC-managed. Call only when no VM closure/frame uses it. */
+ * object remains GC-managed. Call only when no VM closure/frame uses it.
+ * Does nothing when the function belongs to another GC domain. */
 ZR_CORE_API void ZrCore_Function_Free(struct SZrState *state, SZrFunction *function);
 
 /** Acquires one idempotent host root for a standalone function. Additional
@@ -992,6 +993,7 @@ ZR_CORE_API const SZrMetadataTokenRecord *ZrCore_Function_FindModuleMetadataSign
         TZrMetadataToken entityToken);
 ZR_CORE_API const SZrMetadataTokenBinding *ZrCore_Function_FindModuleMetadataBinding(const SZrFunction *function,
                                                                                      TZrMetadataToken refToken);
+/** Returns NULL when the function belongs to another GC domain. */
 ZR_CORE_API SZrMetadataTokenBinding *ZrCore_Function_UpsertModuleMetadataBinding(struct SZrState *state,
                                                                                   SZrFunction *function,
                                                                                   TZrMetadataToken refToken);
@@ -1040,6 +1042,7 @@ ZR_CORE_API TZrBool ZrCore_Function_VisitPrototypeFrameFieldLayouts(
         TZrUInt32 typeLayoutId,
         FZrFunctionPrototypeFrameFieldVisitor visitor,
         TZrPtr userData);
+/** Does nothing when the function belongs to another GC domain. */
 ZR_CORE_API void ZrCore_Function_FreePrototypeFrameTypeLayoutCache(struct SZrState *state, SZrFunction *function);
 ZR_CORE_API TZrSize ZrCore_Function_GetFrameStorageSlotCount(const SZrFunction *function);
 ZR_CORE_API TZrBool ZrCore_Function_MakeFrameSlotPlace(struct SZrState *state,

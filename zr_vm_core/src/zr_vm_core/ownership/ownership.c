@@ -200,8 +200,24 @@ static TZrBool ownership_copy_plain_value(SZrState *state, SZrTypeValue *destina
     return ZR_TRUE;
 }
 
+/* 识别 ReleaseValue 拒绝处理的外域 owner；对象已死亡的 weak 不再区分归属。 */
+static TZrBool ownership_value_held_by_other_domain(const SZrState *state, const SZrTypeValue *value) {
+    const SZrRawObject *object = ZR_NULL;
+
+    if (value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    if (value->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_WEAK) {
+        object = ownership_value_has_object(value) ? value->value.object : ZR_NULL;
+    } else if (value->ownershipControl != ZR_NULL) {
+        object = value->ownershipControl->object;
+    }
+    return object != ZR_NULL && !ZrCore_GcDomain_ObjectBelongsToState(state, object);
+}
+
 static TZrBool ownership_prepare_destination(struct SZrState *state, SZrTypeValue *destination) {
-    /* 覆盖前先释放旧 owner，故后续源校验失败也不会恢复目标原值。 */
+    /* 覆盖前先释放旧 owner，故后续源校验失败也不会恢复目标原值。
+     * 目标仍由其他 GC 域持有时返回失败，调用方不得覆盖。 */
     ZR_ASSERT(destination != ZR_NULL);
 
     if (destination->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
@@ -212,7 +228,7 @@ static TZrBool ownership_prepare_destination(struct SZrState *state, SZrTypeValu
     }
 
     ZrCore_Ownership_ReleaseValue(state, destination);
-    return ZR_TRUE;
+    return !ownership_value_held_by_other_domain(state, destination);
 }
 
 TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
@@ -269,9 +285,15 @@ TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
         return ZrCore_Ownership_InitUniqueValue(state, destination, source->value.object);
     }
 
-    ownership_prepare_destination(state, destination);
+    if (!ownership_prepare_destination(state, destination)) {
+        return ZR_FALSE;
+    }
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
+    }
+
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
     }
 
     if (ZrCore_OwnershipResource_IsDirectUniqueValue(source)) {
@@ -296,7 +318,8 @@ TZrBool ZrCore_Ownership_BorrowValue(struct SZrState *state,
         return ZR_TRUE;
     }
 
-    if (!ownership_value_has_object(source)) {
+    if (!ownership_value_has_object(source) ||
+        !ZrCore_GcDomain_ObjectBelongsToState(state, source->value.object)) {
         ownership_reset_value_storage(destination);
         return ZR_FALSE;
     }
@@ -326,6 +349,10 @@ TZrBool ZrCore_Ownership_LoanValue(struct SZrState *state,
 
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
+    }
+
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
     }
 
     if (ZrCore_OwnershipResource_IsDirectUniqueValue(source)) {
@@ -369,6 +396,10 @@ TZrBool ZrCore_Ownership_ReturnLoanValue(struct SZrState *state,
         return ZR_TRUE;
     }
 
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
+    }
+
     if (ZrCore_OwnershipResource_IsDirectLoanedValue(source)) {
         return ZrCore_OwnershipResource_ReturnLoan(state, destination, source);
     }
@@ -408,6 +439,10 @@ TZrBool ZrCore_Ownership_ShareValue(struct SZrState *state,
 
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
+    }
+
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
     }
 
     if (!ownership_value_has_object(source) ||
@@ -657,6 +692,24 @@ TZrBool ZrCore_Ownership_IsGcBoxObject(const SZrRawObject *object) {
            object->resourceLifecycleState == ZR_RESOURCE_LIFECYCLE_ALIVE;
 }
 
+/* 控制块绑定创建它的 state；没有控制块的直接资源以对象所属 GC 域为准。 */
+static TZrBool ownership_value_can_release(const SZrState *state, const SZrTypeValue *value) {
+    switch (value->ownershipKind) {
+        case ZR_OWNERSHIP_VALUE_KIND_SHARED:
+        case ZR_OWNERSHIP_VALUE_KIND_WEAK:
+            return ZrCore_OwnershipShared_IsInIsolationDomain(state, value->ownershipControl);
+        case ZR_OWNERSHIP_VALUE_KIND_UNIQUE:
+        case ZR_OWNERSHIP_VALUE_KIND_LOANED:
+            if (value->ownershipControl != ZR_NULL) {
+                return ZrCore_OwnershipShared_IsInIsolationDomain(state, value->ownershipControl);
+            }
+            return !ownership_value_has_object(value) ||
+                   ZrCore_GcDomain_ObjectBelongsToState(state, value->value.object);
+        default:
+            return ZR_TRUE;
+    }
+}
+
 void ZrCore_Ownership_ReleaseValue(struct SZrState *state, SZrTypeValue *value) {
     SZrOwnershipControl *control;
     EZrOwnershipValueKind kind;
@@ -666,10 +719,8 @@ void ZrCore_Ownership_ReleaseValue(struct SZrState *state, SZrTypeValue *value) 
         return;
     }
 
-    /* shared/weak 控制块绑定原 state；跨域释放不得清空仍由原域持有的值。 */
-    if ((value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED ||
-         value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_WEAK) &&
-        !ZrCore_OwnershipShared_IsInIsolationDomain(state, value->ownershipControl)) {
+    /* 跨域释放不得清空仍由原域持有的值，否则原域再也无法归还引用和根。 */
+    if (!ownership_value_can_release(state, value)) {
         return;
     }
 
@@ -759,8 +810,8 @@ void ZrCore_Ownership_AssignValue(struct SZrState *state,
         return;
     }
 
-    if (destinationNeedsPrepare) {
-        ownership_prepare_destination(state, destination);
+    if (destinationNeedsPrepare && !ownership_prepare_destination(state, destination)) {
+        return;
     }
 
     if (sourceIsPlainValue) {
@@ -837,7 +888,8 @@ void ZrCore_Ownership_NotifyObjectReleased(struct SZrState *state, struct SZrRaw
     SZrOwnershipControl *control;
     TZrUInt32 strongRefCount;
 
-    if (state == ZR_NULL || object == ZR_NULL) {
+    /* 外域调用不得清掉 GC box 标志，否则原域回收时不再执行资源析构。 */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
         return;
     }
 

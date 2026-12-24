@@ -353,6 +353,19 @@ SZrOwnershipTransferEnvelope *ZrCore_OwnershipTransfer_PrepareCrossDomain(
                 0u);
         return ZR_NULL;
     }
+    /* Providers read or consume the source, so it must live in the source domain.
+     * Structured clones check every object while encoding. */
+    if (contract->provider != ZR_NULL && source->isGarbageCollectable &&
+        source->value.object != ZR_NULL &&
+        !ZrCore_GcDomain_ObjectBelongsToState(sourceState, source->value.object)) {
+        ownership_transfer_diagnostic_set(
+                diagnostic,
+                ZR_DOMAIN_TRANSFER_STATUS_SOURCE_GC_EDGE,
+                0u,
+                0u,
+                0u);
+        return ZR_NULL;
+    }
 
     envelope = ownership_transfer_envelope_new(
             sourceState, sourceDomain, targetDomain);

@@ -1,6 +1,7 @@
 #include "zr_vm_core/call_binding.h"
 #include "call/typed_call_binding.h"
 #include "call/call_binding_site.h"
+#include "function/function_domain_internal.h"
 
 #include <string.h>
 
@@ -236,7 +237,7 @@ static TZrBool link_function(SZrFunction *function, void *data) {
 TZrBool ZrCore_CallBinding_LinkFunction(SZrState *state, SZrFunction *function,
                                        SZrCallBindingDiagnostic *diagnostic) {
     SZrCallBindingLinkContext context = {state, diagnostic};
-    if (state == ZR_NULL || function == ZR_NULL) return ZR_FALSE;
+    if (state == ZR_NULL || function == ZR_NULL || function_held_by_other_domain(state, function)) return ZR_FALSE;
     if (diagnostic != ZR_NULL) memset(diagnostic, 0, sizeof(*diagnostic));
     return ZrCore_CallBinding_VisitFunctions(function, link_function, &context);
 }

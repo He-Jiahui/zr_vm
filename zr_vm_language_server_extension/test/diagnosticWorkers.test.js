@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
 
 const deferred = () => {
     let resolve, reject;
@@ -12,6 +14,38 @@ const deferred = () => {
 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const uri = value => ({ toString: () => value });
+
+test('worker stderr is drained quietly, with bounded crash context and opt-in tracing', async t => {
+    const childProcess = require('node:child_process');
+    let child;
+    t.mock.method(childProcess, 'spawn', () => {
+        child = Object.assign(new EventEmitter(), {
+            pid: 123, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+            kill() { this.emit('close', null, 'SIGTERM'); },
+        });
+        return child;
+    });
+    const { startDiagnosticWorker } = require('../out/diagnosticWorkerProcess');
+    const lines = [];
+    const output = { append: s => lines.push(s), appendLine: s => lines.push(s) };
+    const worker = startDiagnosticWorker('server', output, { workspaceFolders: [] });
+    try {
+        await tick(); // Let the JSON-RPC initialize frame finish writing before simulating exit.
+        child.stderr.write('compiler_error\n'.repeat(2000));
+        child.stderr.write('last message');
+        assert.equal(lines.length, 0);
+        child.emit('close', 1, null);
+        assert.equal(lines.length, 1);
+        assert(lines[0].length < 2200 && lines[0].endsWith('last message'));
+    } finally { await worker.dispose(); }
+    const verbose = startDiagnosticWorker('server', output, { workspaceFolders: [], verbose: true });
+    try {
+        await tick();
+        child.stderr.write('trace');
+        assert(lines.includes('trace'));
+    } finally { await verbose.dispose(); }
+});
+
 const token = () => {
     const listeners = new Set();
     return {
@@ -21,7 +55,7 @@ const token = () => {
     };
 };
 
-function harness() {
+function harness(timers = { setTimeout, clearTimeout }) {
     const events = new Map();
     const documents = [{ uri: uri('file:///a.zr'), languageId: 'zr', version: 1, getText: () => 'module a;' }];
     class CancellationError extends Error {}
@@ -34,7 +68,7 @@ function harness() {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     }).outputText;
     const exports = {};
-    vm.runInNewContext(javascript, { exports, console, setTimeout, clearTimeout,
+    vm.runInNewContext(javascript, { exports, console, ...timers,
         require: name => name === 'vscode' ? vscode : name === './diagnosticWorkerProcess' ? {} : require(name),
     }, { filename: file });
     const workers = [], calls = [], logs = [];
@@ -124,6 +158,36 @@ test('editing a dependency cancels stale diagnostics and disposal rejects queued
     assert((await results).every(result => result.status === 'rejected' && result.reason instanceof h.CancellationError));
     assert(h.workers.every(worker => worker.disposals === 1));
     assert.equal(h.events.size, 0);
+});
+
+test('rapid edits start one pull for the newest buffer and release the timer on disposal', async () => {
+    const timers = new Set();
+    const h = harness({ setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); } });
+    const document = h.documents[0];
+    function edit(text) {
+        document.version++;
+        document.getText = () => text;
+        h.events.get('onDidChangeTextDocument')({ document, contentChanges: [{ text }] });
+    }
+    try {
+        edit('a');
+        const stale = assert.rejects(h.middleware.provideDiagnostics(document, undefined, token()), h.CancellationError);
+        edit('ab');
+        await stale;
+        const latest = h.middleware.provideDiagnostics(document, undefined, token());
+        assert.equal(h.workers.length, 0);
+        assert.equal(timers.size, 1);
+        const [fire] = timers;
+        timers.delete(fire);
+        fire();
+        await tick();
+        assert.equal(h.calls.length, 1);
+        assert.equal(h.workers[0].notifications[0].params.textDocument.text, 'ab');
+        h.calls[0].gate.resolve({ kind: 'full', items: [] });
+        await latest;
+        edit('abc');
+    } finally { await h.pool.dispose(); }
+    assert.equal(timers.size, 0);
 });
 
 test('a failed worker stays off the interactive process and the next pull creates a replacement', async () => {

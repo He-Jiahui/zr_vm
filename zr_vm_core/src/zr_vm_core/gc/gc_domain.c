@@ -469,6 +469,11 @@ void ZrCore_GcRootHandle_Release(SZrState *state, SZrGcRootHandle *handle) {
     SZrGcDomainRootSlot *slot = ZR_NULL;
     if (state != ZR_NULL && state->gcDomain != ZR_NULL) {
         ZrCore_GcDomain_Lock(state->gcDomain);
+        /* 句柄属于其他域时原样保留，原域仍可凭它释放根槽。 */
+        if (handle != ZR_NULL && !gc_domain_identity_matches(state->gcDomain, handle->domain)) {
+            ZrCore_GcDomain_Unlock(state->gcDomain);
+            return;
+        }
         slot = gc_domain_resolve_slot(
                 state, handle, ZR_GC_DOMAIN_ROOT_KIND_HANDLE);
     }
