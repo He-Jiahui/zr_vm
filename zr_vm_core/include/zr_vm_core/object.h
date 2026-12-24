@@ -301,6 +301,7 @@ ZR_CORE_API TZrBool ZrCore_Object_TrySetFieldCString(struct SZrState *state, SZr
 ZR_CORE_API void ZrCore_Object_SetValue(struct SZrState *state, SZrObject *object, const SZrTypeValue *key,
                                   const SZrTypeValue *value);
 
+/** Existing-pair writers do nothing unless state, object and value share one GC domain. */
 ZR_CORE_API void ZrCore_Object_SetExistingPairValueUnchecked(struct SZrState *state,
                                                              SZrObject *object,
                                                              SZrHashKeyValuePair *pair,
@@ -317,6 +318,7 @@ ZR_CORE_API const SZrMemberDescriptor *ZrCore_ObjectPrototype_FindMemberDescript
                                                                                     struct SZrString *memberName,
                                                                                     TZrBool includeInherited);
 
+/* Returns false without changes when the prototype or a descriptor reference is outside the state's GC domain. */
 ZR_CORE_API TZrBool ZrCore_ObjectPrototype_AddMemberDescriptor(struct SZrState *state,
                                                                SZrObjectPrototype *prototype,
                                                                const SZrMemberDescriptor *descriptor);
@@ -534,6 +536,8 @@ ZR_CORE_API SZrStructPrototype *ZrCore_StructPrototype_New(struct SZrState *stat
 
 ZR_CORE_API void ZrCore_ObjectPrototype_MarkMutation(SZrObjectPrototype *prototype);
 
+/* The functions below change a prototype only when it and every stored reference
+ * belong to the state's GC domain; otherwise they do nothing. */
 ZR_CORE_API void ZrCore_ObjectPrototype_SetSuper(struct SZrState *state, SZrObjectPrototype *prototype, SZrObjectPrototype *superPrototype);
 
 ZR_CORE_API void ZrCore_ObjectPrototype_InitMetaTable(struct SZrState *state, SZrObjectPrototype *prototype);

@@ -1430,6 +1430,10 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
     /* Root leases can update registry indices on any object, including interned
      * keys, while attached mutators run between collection phases. */
     mutationLocked = exclusive ? ZR_FALSE : ZrCore_GcDomain_SharedMutationBegin(state);
+    /* The remembered set and gray lists are scanned without a domain check. */
+    if (!ZrCore_GcDomain_ValidateWrite(state, object, valueObject)) {
+        goto barrier_done;
+    }
     if (global->garbageCollector->concurrentMajorActive) {
         global->garbageCollector->statsSnapshot.concurrentBarrierCount++;
     }
@@ -1497,6 +1501,11 @@ barrier_done:
 
 void ZrCore_GarbageCollector_BarrierBack(SZrState *state, SZrRawObject *object) {
     SZrGlobalState *global = state->global;
+
+    /* Marking another domain's object as queued would make its own collector skip it. */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        return;
+    }
 
     ZR_ASSERT(ZrCore_RawObject_IsMarkReferenced(object) && !ZrCore_RawObject_IsUnreferenced(state, object));
     ZR_ASSERT((global->garbageCollector->gcMode == ZR_GARBAGE_COLLECT_MODE_GENERATIONAL) ==

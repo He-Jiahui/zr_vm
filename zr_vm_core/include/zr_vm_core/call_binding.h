@@ -187,7 +187,8 @@ ZR_CORE_API TZrBool ZrCore_CallBinding_DecodeContract(
         const TZrByte *bytes, TZrSize length, SZrCallBindingContract *contract);
 /** @brief 由结构化参数、返回值与传参角色计算跨编译器和运行时共用的签名哈希；信息不足返回零。 */
 ZR_CORE_API TZrUInt64 ZrCore_CallBinding_FunctionSignatureHash(const struct SZrFunction *function);
-/** @brief 为函数图建立指令到缓存的映射，并重定位本地、native provider 与延迟模块调用点。 */
+/** @brief 为函数图建立指令到缓存的映射，并重定位本地、native provider 与延迟模块调用点。
+ * @return 函数属于其他 GC 域时返回 false，不修改函数。 */
 ZR_CORE_API TZrBool ZrCore_CallBinding_LinkFunction(
         struct SZrState *state, struct SZrFunction *function, SZrCallBindingDiagnostic *diagnostic);
 /** @brief 计算编译原型布局契约哈希，供编译期记录与导入时校验；无效原型返回零。 */

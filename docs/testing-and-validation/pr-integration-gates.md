@@ -1,12 +1,11 @@
 ---
 related_code:
   - tests/cmake/zr_vm_register_executable_suite.cmake
-  - .github/workflows/pr-regression-validation.yml
-  - .github/workflows/interpreter-gates.yml
+  - .github/workflows/ci.yml
   - tests/CMakeLists.txt
   - tests/cmake/run_executable_suite.cmake
 implementation_files:
-  - .github/workflows/pr-regression-validation.yml
+  - .github/workflows/ci.yml
 plan_sources:
   - user: 2026-11-13 review GitHub PRs and merge eligible changes
 tests:
@@ -25,10 +24,9 @@ doc_type: testing-guide
 
 # PR integration regression gates
 
-The supplemental workflow validates the combination of reviewed parser, core,
-AOT, language-server, and Rust fixes on pull requests to main and pushes to
-main. It complements the interpreter sanitizer/performance workflow. It does
-not change the enabled state of the separate multi-platform CMake workflow.
+GitHub pull requests to main now run one Ubuntu Release build and CTest job in
+`.github/workflows/ci.yml`. The earlier supplemental, sanitizer, multi-platform,
+and swarm workflows are retired. The notes below describe that retired gate.
 
 Linux jobs configure independent GCC and Clang Debug build trees outside the
 checkout and build the registered native test dependencies. Their selected

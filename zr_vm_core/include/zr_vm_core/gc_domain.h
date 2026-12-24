@@ -219,7 +219,8 @@ ZR_CORE_API TZrBool ZrCore_GcRootHandle_Resolve(
         const struct SZrState *state,
         const SZrGcRootHandle *handle,
         struct SZrRawObject **outTarget);
-/** @brief 释放本句柄的根保留份额并清空句柄；须用所属域的 state。 */
+/** @brief 释放本句柄的根保留份额并清空句柄；须用所属域的 state。
+ * @note 用其他域的 state 调用时不释放，句柄保持不变，可用所属域的 state 重试。 */
 ZR_CORE_API void ZrCore_GcRootHandle_Release(
         struct SZrState *state,
         SZrGcRootHandle *handle);

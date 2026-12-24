@@ -817,6 +817,9 @@ typedef struct SZrParserSubmissionResult {
 /* Successful results retain the host root described at Compiler_Compile. */
 // 这是提供给 globalState 的统一接口
 ZR_PARSER_API struct SZrFunction *ZrParser_Source_Compile(struct SZrState *state, const TZrChar *source, TZrSize sourceLength, struct SZrString *sourceName);
+/** Speculative import metadata for editor analysis: no console diagnostics or statement recovery. */
+ZR_PARSER_API struct SZrFunction *ZrParser_Source_CompileImportMetadata(
+        struct SZrState *state, const TZrChar *source, TZrSize sourceLength, struct SZrString *sourceName);
 ZR_PARSER_API struct SZrFunction *ZrParser_Source_CompileTest(struct SZrState *state, const TZrChar *source, TZrSize sourceLength, struct SZrString *sourceName);
 ZR_PARSER_API struct SZrFunction *ZrParser_Source_CompileSubmission(
         struct SZrState *state,

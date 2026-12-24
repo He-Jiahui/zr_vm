@@ -13,6 +13,7 @@ export interface DiagnosticWorker {
 export interface DiagnosticWorkerContext {
     selectedProjectUri?: string;
     workspaceFolders: { uri: string; name: string }[];
+    verbose?: boolean;
 }
 
 /** Hard termination also cancels native analysis that cannot yield to the dispatcher. */
@@ -30,7 +31,19 @@ export function startDiagnosticWorker(
         // Failed spawn still emits close; observe error so Node never treats it as unhandled.
         child.once('error', error => { output.appendLine(`[diagnostics] spawn failed: ${error.message}`); connection.dispose(); });
     });
-    child.stderr.on('data', data => output.appendLine(`[diagnostics ${child.pid}] ${String(data).trimEnd()}`));
+    // Older servers can emit megabytes of compiler recovery text per pull.
+    // Drain the pipe, but keep only a bounded crash tail unless tracing is explicit.
+    let stderrTail = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (data: string) => {
+        if (context.verbose) { output.append(data); }
+        else { stderrTail = (stderrTail + data).slice(-2048); }
+    });
+    child.once('close', (code, signal) => {
+        if (!disposed && child.pid && (signal || code !== 0)) {
+            output.appendLine(`[diagnostics ${child.pid}] exited (${signal ?? code}) ${stderrTail.trimEnd()}`);
+        }
+    });
     connection.onClose(() => connection.dispose());
     connection.listen();
     let initializationTimer: ReturnType<typeof setTimeout>;
@@ -54,7 +67,7 @@ export function startDiagnosticWorker(
     }).finally(() => clearTimeout(initializationTimer));
     // A lazy worker may be cancelled before its first request observes initialization.
     void initialized.catch(() => {});
-    output.appendLine(`[diagnostics] started process ${child.pid}`);
+    if (context.verbose) { output.appendLine(`[diagnostics] started process ${child.pid}`); }
     let disposal: Promise<void> | undefined;
     return {
         async request(method, params, token) {
@@ -78,7 +91,7 @@ export function startDiagnosticWorker(
                     await Promise.race([exit, new Promise<never>((_, reject) => {
                         timer = setTimeout(() => reject(new Error(`Diagnostic process ${child.pid} did not exit`)), 5000);
                     })]);
-                    output.appendLine(`[diagnostics] stopped process ${child.pid}`);
+                    if (context.verbose) { output.appendLine(`[diagnostics] stopped process ${child.pid}`); }
                 } finally { if (timer) { clearTimeout(timer); } }
             })();
         },

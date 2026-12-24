@@ -44,6 +44,8 @@ ZR_CORE_API TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
                                                      SZrTypeValue *destination,
                                                      struct SZrRawObject *object);
 
+/* 下列移动和借用入口要求源对象属于 state 的 GC 域；外域源返回失败并保持原值。 */
+
 /** @brief 将普通 GC 值变为 unique，或移动直接 unique 资源；普通源保持原值，自身赋值无操作。
  *  @note 普通对象已有强引用时返回失败，保留源和目标槽位。 */
 ZR_CORE_API TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
@@ -109,7 +111,8 @@ ZR_CORE_API TZrBool ZrCore_Ownership_IsGcBoxObject(const struct SZrRawObject *ob
 /**
  * @brief 释放值持有的引用并清空槽位；borrowed 仅清槽，weak 减弱引用。
  * @note 最后强引用会 drop 资源或归还普通对象给 GC；资源 drop 失败可继续抛异常。
- *       shared/weak 跨 isolation domain 调用不释放，也不清空原槽位。
+ *       除 borrowed 外，跨 isolation domain 调用不释放，也不清空原槽位；
+ *       直接 unique/loaned 资源按对象所属 GC 域判断。
  */
 ZR_CORE_API void ZrCore_Ownership_ReleaseValue(struct SZrState *state, SZrTypeValue *value);
 
@@ -120,12 +123,14 @@ ZR_CORE_API TZrUInt32 ZrCore_Ownership_GetStrongRefCount(struct SZrRawObject *ob
  * @brief 值复制的慢路径：保留 shared/weak 引用，普通 struct 值按结构布局克隆。
  * @note borrowed 仍是非持有视图；unique 普通对象复制为 shared，loaned 保持 loaned；
  *       直接 unique 资源复制为同一对象的镜像槽，调用方须协调其清理次序。
+ *       目标仍由其他 GC 域的 owner 占用时不复制，两槽保持不变。
  */
 ZR_CORE_API void ZrCore_Ownership_AssignValue(struct SZrState *state,
                                               SZrTypeValue *destination,
                                               const SZrTypeValue *source);
 
-/** @brief GC 释放原始对象时失效控制块，令残存 weak 不再唤醒对象。 */
+/** @brief GC 释放原始对象时失效控制块，令残存 weak 不再唤醒对象。
+ * @note 外域对象不做处理：不执行资源 drop，也不通知强引用观察者。 */
 ZR_CORE_API void ZrCore_Ownership_NotifyObjectReleased(struct SZrState *state,
                                                        struct SZrRawObject *object);
 

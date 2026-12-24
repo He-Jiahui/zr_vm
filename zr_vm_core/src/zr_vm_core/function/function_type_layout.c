@@ -6,6 +6,7 @@
 
 #include <string.h>
 
+#include "function/function_domain_internal.h"
 #include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_common/zr_object_conf.h"
 #include "zr_vm_core/constant_reference.h"
@@ -824,7 +825,7 @@ static TZrBool function_type_layout_member_nested_layout_is_safe(const SZrCompil
 void ZrCore_Function_FreePrototypeFrameTypeLayoutCache(struct SZrState *state, SZrFunction *function) {
     SZrGlobalState *global = state != ZR_NULL ? state->global : ZR_NULL;
 
-    if (function == ZR_NULL || global == ZR_NULL) {
+    if (function == ZR_NULL || global == ZR_NULL || function_held_by_other_domain(state, function)) {
         return;
     }
 
@@ -939,6 +940,10 @@ static TZrBool function_type_layout_ensure_cache(SZrState *state, SZrFunction *f
         function->prototypeFrameTypeLayoutStates != ZR_NULL &&
         function->prototypeFrameTypeLayoutLength == function->prototypeCount) {
         return ZR_TRUE;
+    }
+
+    if (function_held_by_other_domain(state, function)) {
+        return ZR_FALSE;
     }
 
     ZrCore_Function_FreePrototypeFrameTypeLayoutCache(state, function);

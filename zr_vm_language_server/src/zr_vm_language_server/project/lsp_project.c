@@ -15,6 +15,7 @@
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/semantic_relations.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_library/file.h"
@@ -49,6 +50,8 @@ typedef struct SZrLspProjectSourceLoaderContext {
     TZrPtr fallbackSourceLoaderUserData;
     TZrPtr fallbackUserData;
     SZrLspProjectOpenDocumentReader *openReaders;
+    TZrChar failedImports[16][128];
+    TZrSize failedImportCount;
 } SZrLspProjectSourceLoaderContext;
 
 /* 每个内存 IO 独占一个内容引用；调用者侧 Analyze frame 兜底回收未 close 的 reader。 */
@@ -82,6 +85,7 @@ typedef struct SZrLspProjectAnalysisInvocation {
     TZrPtr previousResolverUserData;
     TZrBool installed;
     TZrBool loaderInstalled;
+    TZrBool probeInstalled;
     TZrBool normalCompleted;
     TZrBool result;
 } SZrLspProjectAnalysisInvocation;
@@ -512,6 +516,31 @@ static TZrBool project_source_loader(SZrState *state,
     return project_source_loader_invoke_fallback(state, context, sourcePath, md5, io);
 }
 
+/* Only the outer import has a stable parent here. Nested imports may depend on
+ * the current cycle stack. Never reuse a failure across Analyze invocations. */
+static SZrFunction *project_compile_import(SZrState *state, const TZrChar *source,
+                                          TZrSize length, SZrString *module) {
+    SZrLspProjectSourceLoaderContext *loader = state->global->sourceLoaderUserData;
+    const TZrChar *name = get_string_text(module);
+    if (state->global->sourceLoader != project_source_loader || loader == ZR_NULL ||
+        state->global->importCompileInfoStack.length != 1 || name == ZR_NULL) {
+        return ZrParser_Source_CompileImportMetadata(state, source, length, module);
+    }
+    for (TZrSize i = 0; i < loader->failedImportCount; ++i) {
+        if (strcmp(loader->failedImports[i], name) == 0) { return ZR_NULL; }
+    }
+    // Never truncate a cache key or retain a VM string across the compiler call.
+    TZrSize size = strlen(name) + 1;
+    if (size > sizeof(loader->failedImports[0]) ||
+        loader->failedImportCount == sizeof(loader->failedImports) / sizeof(loader->failedImports[0])) {
+        return ZrParser_Source_CompileImportMetadata(state, source, length, module);
+    }
+    memcpy(loader->failedImports[loader->failedImportCount], name, size);
+    SZrFunction *result = ZrParser_Source_CompileImportMetadata(state, source, length, module);
+    if (result == ZR_NULL) { ++loader->failedImportCount; }
+    return result;
+}
+
 static void project_analysis_call(SZrState *state, TZrPtr arguments) {
     SZrLspProjectAnalysisInvocation *invocation = (SZrLspProjectAnalysisInvocation *)arguments;
     SZrSemanticAnalyzer *analyzer = invocation->analyzer;
@@ -536,6 +565,11 @@ static void project_analysis_call(SZrState *state, TZrPtr arguments) {
         state->global->sourceLoaderUserData = &invocation->loader;
         state->global->sourceLoader = project_source_loader;
         invocation->loaderInstalled = ZR_TRUE;
+        if (invocation->previousSourceLoader == ZR_NULL &&
+            state->global->compileSource == ZrParser_Source_CompileImportMetadata) {
+            state->global->compileSource = project_compile_import;
+            invocation->probeInstalled = ZR_TRUE;
+        }
     }
     invocation->result = ZrLanguageServer_SemanticAnalyzer_Analyze(state, analyzer, invocation->ast);
     invocation->normalCompleted = ZR_TRUE;
@@ -565,6 +599,9 @@ static TZrBool project_analyze_with_source_view(
     invocation.resolver.projectIndex = projectIndex;
     status = ZrCore_Exception_TryRun(state, project_analysis_call, &invocation);
 
+    if (invocation.probeInstalled && state->global->compileSource == project_compile_import) {
+        state->global->compileSource = ZrParser_Source_CompileImportMetadata;
+    }
     if (invocation.loaderInstalled && state->global->sourceLoaderUserData == &invocation.loader) {
         if (state->global->sourceLoader == project_source_loader) {
             state->global->userData = invocation.loader.fallbackUserData;

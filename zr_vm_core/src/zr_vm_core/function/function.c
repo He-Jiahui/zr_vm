@@ -24,6 +24,7 @@
 
 #include "zr_vm_core/call_info.h"
 
+#include "function/function_domain_internal.h"
 #include "function/function_precall_internal.h"
 #include "function/function_ir_owners_internal.h"
 #include "function/function_return_internal.h"
@@ -1390,6 +1391,9 @@ void ZrCore_Function_ReleaseHostRoot(SZrState *state, SZrFunction *function) {
 void ZrCore_Function_Free(struct SZrState *state, SZrFunction *function) {
     SZrGlobalState *global = state->global;
     ZR_ASSERT(function != ZR_NULL);
+    if (function_held_by_other_domain(state, function)) {
+        return;
+    }
     ZrCore_Function_ReleaseIrOwners(function);
     free(function->frameGcSlotBitmap);
     function->frameGcSlotBitmap = ZR_NULL;

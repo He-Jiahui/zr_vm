@@ -18,11 +18,16 @@ static EZrDomainTransferStatus ownership_transfer_commit_provider_failure_status
             return ZR_DOMAIN_TRANSFER_STATUS_PROVIDER_COMMIT_FAILED;
     }
 }
-/* 资源移动只接受目标域的直接 unique 值，避免把无所有权的半成品当作已提交。 */
+/* 目标对象必须属于目标域；资源移动只接受直接 unique 值，避免把无所有权的半成品当作已提交。 */
 static TZrBool ownership_transfer_commit_provider_target_is_valid(
+        const SZrState *targetState,
         EZrDomainTransferKind kind,
         const SZrTypeValue *target) {
     if (target == ZR_NULL || ZR_VALUE_IS_TYPE_NULL(target->type)) {
+        return ZR_FALSE;
+    }
+    if (target->isGarbageCollectable && target->value.object != ZR_NULL &&
+        !ZrCore_GcDomain_ObjectBelongsToState(targetState, target->value.object)) {
         return ZR_FALSE;
     }
     return kind != ZR_DOMAIN_TRANSFER_KIND_RESOURCE_MOVE ||
@@ -73,7 +78,7 @@ TZrBool ZrCore_OwnershipTransfer_InternalCommitProvider(
     providerStatus = provider.commit(
             targetState, &providerPayload, target, provider.userData);
     if (providerStatus == ZR_DOMAIN_TRANSFER_STATUS_OK &&
-        !ownership_transfer_commit_provider_target_is_valid(kind, target)) {
+        !ownership_transfer_commit_provider_target_is_valid(targetState, kind, target)) {
         providerStatus = ZR_DOMAIN_TRANSFER_STATUS_PROVIDER_COMMIT_FAILED;
     }
     result = providerStatus == ZR_DOMAIN_TRANSFER_STATUS_OK;
