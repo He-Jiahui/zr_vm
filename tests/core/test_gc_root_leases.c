@@ -46,6 +46,7 @@ static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
+#include "zr_vm_core/ownership_transfer.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/string.h"
@@ -1799,6 +1800,125 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef struct TransferCalls {
+    int prepared, committed, aborted;
+    SZrTypeValue *target;
+} TransferCalls;
+
+static EZrDomainTransferStatus transfer_prepare(SZrState *state, SZrGcDomainIdentity targetDomain, SZrTypeValue *source,
+                                                SZrDomainTransferProviderToken *token, TZrPtr data) {
+    (void)targetDomain;
+    ((TransferCalls *)data)->prepared++;
+    memset(token, 0, sizeof(*token));
+    token->words[0] = 1;
+    if (source->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE) ZrCore_Ownership_ReleaseValue(state, source);
+    return ZR_DOMAIN_TRANSFER_STATUS_OK;
+}
+
+static EZrDomainTransferStatus transfer_commit(SZrState *state, SZrDomainTransferProviderToken *token,
+                                               SZrTypeValue *target, TZrPtr data) {
+    TransferCalls *calls = data;
+    (void)state;
+    (void)token;
+    calls->committed++;
+    *target = *calls->target;
+    return ZR_DOMAIN_TRANSFER_STATUS_OK;
+}
+
+static void transfer_abort(SZrDomainTransferProviderToken *token, TZrPtr data) {
+    (void)token;
+    ((TransferCalls *)data)->aborted++;
+}
+
+/* A provider must only see values of the source domain and only publish values of the target domain. */
+static void foreign_transfer(SZrState *owner, int resource, int commit) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    TransferCalls calls = {0};
+    SZrDomainTransferProvider provider = {0};
+    SZrDomainTransferContract contract = {0};
+    SZrDomainTransferDiagnostic diagnostic = {0};
+    SZrOwnershipTransferEnvelope *envelope = NULL;
+    SZrTypeValue held = {0}, source = {0}, target = {0}, before;
+    SZrRawObject *object = resource ? new_resource(owner) : new_object(owner);
+    SZrRawObject *local = commit ? (resource ? new_resource(foreign) : new_object(foreign)) : NULL;
+    if (failures) goto done;
+    provider.providerToken = contract.providerToken = 7;
+    provider.providerContractHash = contract.providerContractHash = 11;
+    provider.prepare = transfer_prepare;
+    provider.commit = transfer_commit;
+    provider.abort = transfer_abort;
+    provider.userData = &calls;
+    contract.kind = resource ? ZR_DOMAIN_TRANSFER_KIND_RESOURCE_MOVE : ZR_DOMAIN_TRANSFER_KIND_IMMUTABLE_HANDLE;
+    contract.schemaVersion = 1;
+    contract.schemaHash = 13;
+    contract.flags = ZR_DOMAIN_TRANSFER_FLAG_DROP_ON_FAILURE;
+    contract.provider = &provider;
+    ZrCore_Value_ResetAsNull(&held);
+    ZrCore_Value_ResetAsNull(&source);
+    ZrCore_Value_ResetAsNull(&target);
+    if (resource) EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &held, object));
+    else ZrCore_Value_InitAsRawObject(owner, &held, object);
+    if (commit && resource) EXPECT(ZrCore_Ownership_InitUniqueValue(foreign, &source, local));
+    else if (commit) ZrCore_Value_InitAsRawObject(foreign, &source, local);
+    if (failures) goto done;
+    memcpy(&before, &held, sizeof(before));
+
+    if (!commit) {
+        envelope = ZrCore_OwnershipTransfer_PrepareCrossDomain(
+                foreign, ZrCore_GcDomain_GetIdentity(owner), &contract, &held, &diagnostic);
+        EXPECT(envelope == NULL && calls.prepared == 0 && calls.aborted == 0);
+        EXPECT(diagnostic.status == ZR_DOMAIN_TRANSFER_STATUS_SOURCE_GC_EDGE);
+        EXPECT(memcmp(&before, &held, sizeof(before)) == 0);
+        if (envelope) ZrCore_OwnershipTransfer_Free(foreign, envelope);
+        if (failures) goto done;
+        envelope = ZrCore_OwnershipTransfer_PrepareCrossDomain(
+                owner, ZrCore_GcDomain_GetIdentity(foreign), &contract, &held, &diagnostic);
+        EXPECT(envelope != NULL && calls.prepared == 1);
+        if (envelope) ZrCore_OwnershipTransfer_Free(owner, envelope);
+        EXPECT(calls.aborted == 1);
+        goto done;
+    }
+
+    /* The provider first answers with a value of the source domain, then with one of the target domain. */
+    envelope = ZrCore_OwnershipTransfer_PrepareCrossDomain(
+            owner, ZrCore_GcDomain_GetIdentity(foreign), &contract, &held, &diagnostic);
+    EXPECT(envelope != NULL);
+    if (!envelope) goto done;
+    EXPECT(ZrCore_OwnershipTransfer_Publish(envelope));
+    EXPECT(ZrCore_OwnershipTransfer_Claim(envelope, foreign, 3, 5));
+    SZrRawObject *kept = resource ? new_resource(owner) : new_object(owner);
+    SZrTypeValue wrong = {0};
+    ZrCore_Value_ResetAsNull(&wrong);
+    if (resource) EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &wrong, kept));
+    else ZrCore_Value_InitAsRawObject(owner, &wrong, kept);
+    calls.target = &wrong;
+    if (!failures) {
+        EXPECT(!ZrCore_OwnershipTransfer_CommitCrossDomain(envelope, foreign, 3, 5, &target, &diagnostic));
+        EXPECT(diagnostic.status == ZR_DOMAIN_TRANSFER_STATUS_PROVIDER_COMMIT_FAILED && calls.committed == 1);
+        EXPECT(ZR_VALUE_IS_TYPE_NULL(target.type) == (TZrBool)!resource);
+        if (resource) EXPECT(ZrCore_GcDomain_IsOwnershipRoot(owner, kept));
+    }
+    if (resource) {
+        /* The domain that owns the rejected value can still release it. */
+        ZrCore_Ownership_ReleaseValue(owner, &wrong);
+        EXPECT(kept->resourceLifecycleState == ZR_RESOURCE_LIFECYCLE_DROPPED);
+    }
+    ZrCore_Value_ResetAsNull(&target);
+    if (!failures) {
+        calls.target = &source;
+        EXPECT(ZrCore_OwnershipTransfer_CommitCrossDomain(envelope, foreign, 3, 5, &target, &diagnostic));
+        EXPECT(target.value.object == local && calls.committed == 2 && calls.aborted == 0);
+        ZrCore_Ownership_ReleaseValue(foreign, &target);
+    }
+    ZrCore_OwnershipTransfer_Free(owner, envelope);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2585,6 +2705,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_function_layout_cache") == 0) foreign_function(global->mainThreadState, FUNCTION_LAYOUT_CACHE);
         else if (strcmp(argv[1], "foreign_function_binding") == 0) foreign_function(global->mainThreadState, FUNCTION_BINDING);
         else if (strcmp(argv[1], "foreign_function_link") == 0) foreign_function(global->mainThreadState, FUNCTION_LINK);
+        else if (strcmp(argv[1], "foreign_transfer_source_handle") == 0) foreign_transfer(global->mainThreadState, 0, 0);
+        else if (strcmp(argv[1], "foreign_transfer_source_resource") == 0) foreign_transfer(global->mainThreadState, 1, 0);
+        else if (strcmp(argv[1], "foreign_transfer_target_handle") == 0) foreign_transfer(global->mainThreadState, 0, 1);
+        else if (strcmp(argv[1], "foreign_transfer_target_resource") == 0) foreign_transfer(global->mainThreadState, 1, 1);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
