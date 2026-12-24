@@ -11,12 +11,21 @@ file(STRINGS "${zr_binding_header}" zr_binding_exports REGEX "^ZR_RUST_BINDING_A
 list(TRANSFORM zr_binding_exports REPLACE "^.*(ZrRustBinding_[A-Za-z_]+)\\(.*$" "_\\1")
 list(JOIN zr_binding_exports "," zr_binding_exports)
 
-add_executable(zr_vm_wasm_runtime src/zr_vm_wasm_runtime/wasm_runtime.c)
+# An engine can link its own C code into the module and export its functions.
+set(ZR_WASM_EMBEDDING_SOURCES "" CACHE STRING "C files of an embedding engine to link into the module, separated by semicolons")
+set(ZR_WASM_EMBEDDING_EXPORTS "" CACHE STRING "Names of the functions in those files to export, separated by semicolons")
+set(zr_embedding_exports "")
+foreach (zr_embedding_export IN LISTS ZR_WASM_EMBEDDING_EXPORTS)
+    string(APPEND zr_embedding_exports ",_${zr_embedding_export}")
+endforeach ()
+
+add_executable(zr_vm_wasm_runtime src/zr_vm_wasm_runtime/wasm_runtime.c ${ZR_WASM_EMBEDDING_SOURCES})
 target_include_directories(zr_vm_wasm_runtime PRIVATE
         include
         ${CMAKE_SOURCE_DIR}/zr_vm_common/include)
 target_link_libraries(zr_vm_wasm_runtime PRIVATE
-        zr_vm_rust_binding_static zr_vm_parser_static zr_vm_library_static zr_vm_core_static)
+        zr_vm_rust_binding_static zr_vm_parser_static zr_vm_lib_system_static
+        zr_vm_library_static zr_vm_core_static)
 set_target_properties(zr_vm_wasm_runtime PROPERTIES OUTPUT_NAME zr_vm_runtime SUFFIX .js)
 # The parser recurses on nested source, so the 64 KiB default stack is too small.
 target_link_options(zr_vm_wasm_runtime PRIVATE
@@ -29,7 +38,7 @@ target_link_options(zr_vm_wasm_runtime PRIVATE
         "SHELL:-s ALLOW_TABLE_GROWTH=1"
         "SHELL:-s STACK_SIZE=4194304"
         "SHELL:-s FORCE_FILESYSTEM=1"
-        "SHELL:-s EXPORTED_FUNCTIONS=_malloc,_free,_ZrWasmRuntime_PointerBytes,_ZrWasmRuntime_Compile,_ZrWasmRuntime_RunArtifact,_ZrWasmRuntime_FreeText,${zr_binding_exports}"
+        "SHELL:-s EXPORTED_FUNCTIONS=_malloc,_free,_ZrWasmRuntime_PointerBytes,_ZrWasmRuntime_Compile,_ZrWasmRuntime_RunArtifact,_ZrWasmRuntime_FreeText,${zr_binding_exports}${zr_embedding_exports}"
         "SHELL:-s EXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,FS,HEAPU8,addFunction,removeFunction")
 
 # The reference program comes from an ordinary host build of tests/wasm.
@@ -45,6 +54,12 @@ if (zr_wasm_node)
             COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/wasm_project_test.js"
                     "$<TARGET_FILE:zr_vm_wasm_runtime>")
     set_tests_properties(wasm_runtime_project PROPERTIES TIMEOUT 300)
+endif ()
+if ("zr_wasm_embedding_probe" IN_LIST ZR_WASM_EMBEDDING_EXPORTS AND zr_wasm_node)
+    add_test(NAME wasm_embedding
+            COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/embedding_test.js"
+                    "$<TARGET_FILE:zr_vm_wasm_runtime>")
+    set_tests_properties(wasm_embedding PROPERTIES TIMEOUT 300)
 endif ()
 # tests/wasm/browser_binding is a Cargo project; build it for wasm32-unknown-unknown first.
 set(ZR_WASM_BROWSER_BINDING "" CACHE FILEPATH "Cargo-built zr_vm_browser_binding_test.wasm for the browser binding test")
