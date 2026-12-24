@@ -1772,6 +1772,12 @@ void ZrCore_Object_CommitStoragePair(
     object_bump_member_version(object);
 }
 
+static void object_set_existing_pair_value_after_fast_miss_unchecked_core(SZrState *state,
+                                                                          SZrObject *object,
+                                                                          SZrHashKeyValuePair *pair,
+                                                                          const SZrTypeValue *value,
+                                                                          TZrBool skipWriteBarrier);
+
 void ZrCore_Object_SetExistingPairValueUnchecked(SZrState *state,
                                                  SZrObject *object,
                                                  SZrHashKeyValuePair *pair,
@@ -1795,20 +1801,19 @@ void ZrCore_Object_SetExistingPairValueUnchecked(SZrState *state,
         return;
     }
 
-    ZrCore_Object_SetExistingPairValueAfterFastMissUnchecked(state, object, pair, value);
+    object_set_existing_pair_value_after_fast_miss_unchecked_core(state, object, pair, value, ZR_FALSE);
 }
-
-static void object_set_existing_pair_value_after_fast_miss_unchecked_core(SZrState *state,
-                                                                          SZrObject *object,
-                                                                          SZrHashKeyValuePair *pair,
-                                                                          const SZrTypeValue *value,
-                                                                          TZrBool skipWriteBarrier);
 
 void ZrCore_Object_SetExistingPairValueNoWriteBarrierUnchecked(SZrState *state,
                                                                SZrObject *object,
                                                                SZrHashKeyValuePair *pair,
                                                                const SZrTypeValue *value) {
     if (state == ZR_NULL || object == ZR_NULL || pair == ZR_NULL || value == ZR_NULL) {
+        return;
+    }
+
+    if (!ZrCore_GcDomain_ValidateValueWrite(
+                state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value)) {
         return;
     }
 
@@ -1866,6 +1871,12 @@ void ZrCore_Object_SetExistingPairValueAfterFastMissUnchecked(SZrState *state,
                                                               SZrObject *object,
                                                               SZrHashKeyValuePair *pair,
                                                               const SZrTypeValue *value) {
+    if (state == ZR_NULL || object == ZR_NULL || value == ZR_NULL ||
+        !ZrCore_GcDomain_ValidateValueWrite(
+                state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value)) {
+        return;
+    }
+
     object_set_existing_pair_value_after_fast_miss_unchecked_core(state, object, pair, value, ZR_FALSE);
 }
 

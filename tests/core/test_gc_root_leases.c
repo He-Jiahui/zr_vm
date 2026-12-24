@@ -40,6 +40,7 @@ static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock
 #include "gc/gc_temporary_roots.h"
 #include "gc/gc_domain_internal.h"
 #include "gc/gc_internal.h"
+#include "object/object_internal.h"
 #include "zr_vm_core/gc_domain.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/object.h"
@@ -1701,6 +1702,44 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef void (*PairWrite)(SZrState *, SZrObject *, SZrHashKeyValuePair *, const SZrTypeValue *);
+
+/* The pair writers that skip the fast path must apply the same domain rule as the checked one. */
+static void foreign_pair_write(SZrState *owner, PairWrite write) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    SZrObject *holder = (SZrObject *)new_object(owner);
+    SZrString *name = ZrCore_String_CreateFromNative(owner, "domainGuardPair");
+    SZrRawObject *first = new_object(owner), *second = new_object(owner), *outsider = new_object(foreign);
+    SZrTypeValue key, value, next, foreignValue, before;
+    SZrHashKeyValuePair *pair = NULL;
+    EXPECT(name != NULL);
+    if (failures) goto done;
+    ZrCore_Value_InitAsRawObject(owner, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(name));
+    ZrCore_Value_InitAsRawObject(owner, &value, first);
+    ZrCore_Value_InitAsRawObject(owner, &next, second);
+    ZrCore_Value_InitAsRawObject(foreign, &foreignValue, outsider);
+    EXPECT(ZrCore_Object_TrySetValue(owner, holder, &key, &value));
+    if (!failures) pair = ZrCore_HashSet_Find(owner, &holder->nodeMap, &key);
+    EXPECT(pair != NULL);
+    if (failures) goto done;
+    before = pair->value;
+
+    write(foreign, holder, pair, &next);
+    EXPECT(memcmp(&before, &pair->value, sizeof(before)) == 0);
+    pair->value = before;
+    write(owner, holder, pair, &foreignValue);
+    EXPECT(memcmp(&before, &pair->value, sizeof(before)) == 0);
+    pair->value = before;
+    write(owner, holder, pair, &next);
+    EXPECT(pair->value.value.object == second);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2479,6 +2518,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_module_info") == 0) foreign_module(global->mainThreadState, MODULE_INFO);
         else if (strcmp(argv[1], "foreign_module_pro_export") == 0) foreign_module(global->mainThreadState, MODULE_PRO_EXPORT);
         else if (strcmp(argv[1], "foreign_module_descriptor") == 0) foreign_module(global->mainThreadState, MODULE_DESCRIPTOR);
+        else if (strcmp(argv[1], "foreign_pair_no_barrier") == 0)
+            foreign_pair_write(global->mainThreadState, ZrCore_Object_SetExistingPairValueNoWriteBarrierUnchecked);
+        else if (strcmp(argv[1], "foreign_pair_after_fast_miss") == 0)
+            foreign_pair_write(global->mainThreadState, ZrCore_Object_SetExistingPairValueAfterFastMissUnchecked);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
