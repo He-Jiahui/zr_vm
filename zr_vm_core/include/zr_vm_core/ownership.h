@@ -121,6 +121,7 @@ ZR_CORE_API TZrUInt32 ZrCore_Ownership_GetStrongRefCount(struct SZrRawObject *ob
  * @brief 值复制的慢路径：保留 shared/weak 引用，普通 struct 值按结构布局克隆。
  * @note borrowed 仍是非持有视图；unique 普通对象复制为 shared，loaned 保持 loaned；
  *       直接 unique 资源复制为同一对象的镜像槽，调用方须协调其清理次序。
+ *       目标仍由其他 GC 域的 owner 占用时不复制，两槽保持不变。
  */
 ZR_CORE_API void ZrCore_Ownership_AssignValue(struct SZrState *state,
                                               SZrTypeValue *destination,

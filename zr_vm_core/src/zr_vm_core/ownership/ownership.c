@@ -200,8 +200,24 @@ static TZrBool ownership_copy_plain_value(SZrState *state, SZrTypeValue *destina
     return ZR_TRUE;
 }
 
+/* 识别 ReleaseValue 拒绝处理的外域 owner；对象已死亡的 weak 不再区分归属。 */
+static TZrBool ownership_value_held_by_other_domain(const SZrState *state, const SZrTypeValue *value) {
+    const SZrRawObject *object = ZR_NULL;
+
+    if (value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    if (value->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_WEAK) {
+        object = ownership_value_has_object(value) ? value->value.object : ZR_NULL;
+    } else if (value->ownershipControl != ZR_NULL) {
+        object = value->ownershipControl->object;
+    }
+    return object != ZR_NULL && !ZrCore_GcDomain_ObjectBelongsToState(state, object);
+}
+
 static TZrBool ownership_prepare_destination(struct SZrState *state, SZrTypeValue *destination) {
-    /* 覆盖前先释放旧 owner，故后续源校验失败也不会恢复目标原值。 */
+    /* 覆盖前先释放旧 owner，故后续源校验失败也不会恢复目标原值。
+     * 目标仍由其他 GC 域持有时返回失败，调用方不得覆盖。 */
     ZR_ASSERT(destination != ZR_NULL);
 
     if (destination->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
@@ -212,7 +228,7 @@ static TZrBool ownership_prepare_destination(struct SZrState *state, SZrTypeValu
     }
 
     ZrCore_Ownership_ReleaseValue(state, destination);
-    return ZR_TRUE;
+    return !ownership_value_held_by_other_domain(state, destination);
 }
 
 TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
@@ -269,7 +285,9 @@ TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
         return ZrCore_Ownership_InitUniqueValue(state, destination, source->value.object);
     }
 
-    ownership_prepare_destination(state, destination);
+    if (!ownership_prepare_destination(state, destination)) {
+        return ZR_FALSE;
+    }
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
     }
@@ -775,8 +793,8 @@ void ZrCore_Ownership_AssignValue(struct SZrState *state,
         return;
     }
 
-    if (destinationNeedsPrepare) {
-        ownership_prepare_destination(state, destination);
+    if (destinationNeedsPrepare && !ownership_prepare_destination(state, destination)) {
+        return;
     }
 
     if (sourceIsPlainValue) {
