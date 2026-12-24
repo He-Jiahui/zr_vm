@@ -45,6 +45,7 @@ fn retained_export_execution_budget_regressions() -> Result<(), Box<dyn std::err
             "let host = import(\"budget_host\");\n",
             "var caught: int = 0;\n",
             "pub fn ping(): int { return 123; }\n",
+            "pub fn hot(): int { var i = 0; while (i < 400000) { i = i + 1; } return i; }\n",
             "pub fn spin(): int { while (true) { } return 0; }\n",
             "pub fn signalledSpin(): int { host.started(); return spin(); }\n",
             "pub fn protectedSpin(): int {\n",
@@ -94,6 +95,13 @@ fn retained_export_execution_budget_regressions() -> Result<(), Box<dyn std::err
         )
         .build()?;
     let mut runtime = RuntimeBuilder::standard().build()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var_os("ZR_TEST_REQUIRE_JIT").is_some() {
+        runtime.set_jit(zr_vm_rust_binding::JitOptions {
+            mode: zr_vm_rust_binding::JitMode::Tiered,
+            ..Default::default()
+        })?;
+    }
     let _registration = runtime.register_native_module(module)?;
     workspace.compile(&mut runtime, &CompileOptions::default())?;
 
@@ -108,6 +116,31 @@ fn retained_export_execution_budget_regressions() -> Result<(), Box<dyn std::err
         )?;
         // Resolve lazy module initialization before measuring repeatable export work.
         assert_recovered(&mut session)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::env::var_os("ZR_TEST_REQUIRE_JIT").is_some() {
+            let mut ran_native = false;
+            for _ in 0..20 {
+                assert_eq!(
+                    session.call_module_export("main", "hot", &[])?.as_int()?,
+                    400000
+                );
+                if session.jit_stats()?.native_instructions > 0 {
+                    ran_native = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(ran_native);
+            let before = session.jit_stats()?;
+            let limited = CallBudget {
+                max_instructions: Some(1025),
+                ..CallBudget::default()
+            };
+            let error = call_error(&mut session, "hot", &limited);
+            assert_eq!(error.usage.executed_instructions, 1025);
+            assert_termination(error, CallTermination::InstructionLimit);
+            assert_eq!(session.jit_stats()?.calls, before.calls);
+        }
         let unlimited = CallBudget::default();
         let measured = session.call_module_export_with_budget("main", "ping", &[], &unlimited)?;
         let exact = measured.usage.executed_instructions;

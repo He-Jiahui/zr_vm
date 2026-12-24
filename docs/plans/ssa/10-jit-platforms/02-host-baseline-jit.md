@@ -20,6 +20,8 @@ status: planned
 
 # 10.02 x86-64 与 AArch64 最小 JIT
 
+> **2026-12-24 update.** The [opt-in tiered JIT](../../../core-runtime/tiered-jit.md) now develops independently of the historical AOT performance prerequisite. Both native tiers compile on workers. The older gate remains relevant to default activation and broader rollout. Historical capability statements below describe their recorded revisions.
+
 > 执行时使用 `executing-plans` 逐项推进；本文件是重构计划，未勾选项不代表已实现。代码段是算法/接口草案；新增符号由本任务实现，现有接口必须复用实际声明。
 
 > **当前状态（2026-11-23 按 `18d902d6c` 核对）：已交付 contract-only 子集，里程碑未完成。** 已实现的部分有两块。一是 core C11 的 target/options/imports/publication 声明校验与 records/lease manager（`ssa_host_baseline_jit`）。二是默认关闭的可选 C++17 facade `zr_vm_jit`（`-DZR_VM_ENABLE_HOST_JIT=ON`，`ssa_host_jit_optional`）。target 检查要求 execution ABI 18。facade 的 `machineCodeAvailable` 固定为 false，compile 在请求、注册与目标校验通过后，按 fallback 策略返回 `BACKEND_UNAVAILABLE` 或 `FALLBACK_EXECBC`；entry lookup 不产生机器码入口地址。参数或状态无效时，调用仍可先返回对应错误，也未链接 ORC/JITLink。见[模块说明](../../../core-runtime/host-baseline-jit.md)与[验收](../../../../tests/acceptance/ssa-host-baseline-jit.md)。下列复选框（含批次 1）仍按原含义保持未勾选；本说明不改变任何复选框的含义。front-matter 的整叶标签仍为 `planned`，与 [SSA 索引](../index.md)的整叶登记口径一致。

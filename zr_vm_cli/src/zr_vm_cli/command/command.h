@@ -44,6 +44,8 @@ typedef enum EZrCliExecutionMode {
 typedef struct SZrCliCommand {
     EZrCliMode mode;
     EZrCliExecutionMode executionMode;
+    TZrUInt32 jitMode;
+    TZrBool jitStats;
     const TZrChar *projectPath;
     const TZrChar *helpVerb;
     const TZrChar *inlineCode;

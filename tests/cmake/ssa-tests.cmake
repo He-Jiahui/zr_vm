@@ -1353,6 +1353,20 @@ if (ZR_VM_ENABLE_HOST_JIT AND NOT TARGET zr_vm_ssa_host_jit_optional_test)
             target_link_libraries(zr_vm_jit_callable_test PRIVATE zr_vm_library_static)
         endif()
         add_test(NAME host_jit_callable_int64 COMMAND zr_vm_jit_callable_test)
+        add_executable(zr_vm_tiered_jit_test ${CMAKE_SOURCE_DIR}/tests/core/test_tiered_jit.cpp)
+        target_include_directories(zr_vm_tiered_jit_test PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_jit/src)
+        target_link_libraries(zr_vm_tiered_jit_test PRIVATE zr_vm_jit)
+        add_test(NAME host_jit_tiered_lifecycle COMMAND zr_vm_tiered_jit_test)
+        set_tests_properties(host_jit_tiered_lifecycle PROPERTIES TIMEOUT 90)
+        if (TARGET zr_vm_cli_executable)
+            add_test(NAME host_jit_tiered_project COMMAND ${CMAKE_COMMAND}
+                -DCLI=$<TARGET_FILE:zr_vm_cli_executable> -DROOT=${CMAKE_CURRENT_BINARY_DIR}/tiered-project
+                -P ${CMAKE_SOURCE_DIR}/tests/cmake/run_tiered_project.cmake)
+            add_test(NAME host_jit_tiered_regions COMMAND ${CMAKE_COMMAND}
+                -DCLI=$<TARGET_FILE:zr_vm_cli_executable> -DROOT=${CMAKE_CURRENT_BINARY_DIR}/tiered-regions
+                -P ${CMAKE_SOURCE_DIR}/tests/cmake/run_tiered_regions.cmake)
+            set_tests_properties(host_jit_tiered_regions PROPERTIES TIMEOUT 420)
+        endif()
     endif()
     add_test(NAME ssa_host_jit_optional
             COMMAND zr_vm_ssa_host_jit_optional_test)

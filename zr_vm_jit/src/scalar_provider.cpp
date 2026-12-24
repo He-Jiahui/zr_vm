@@ -65,9 +65,9 @@ bool build_binary(const ZrJitBinaryBody &body, SZrMirModule &ir) {
 #include <llvm-c/Core.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/LLJIT.h>
-#include <llvm-c/Support.h>
 #include <llvm-c/Target.h>
 #include <llvm/Config/llvm-config.h>
+#include <llvm/IR/LLVMContext.h>
 
 static bool succeeded(LLVMErrorRef error) {
     if (!error) return true;
@@ -86,15 +86,6 @@ bool zr_jit_scalar_available(EZrHostJitArchitecture arch) {
     if (arch != ZR_HOST_JIT_ARCH_AARCH64) return false;
 #else
     return false;
-#endif
-#if LLVM_VERSION_MAJOR < 15
-    /* The IR text uses opaque pointers, which LLVM 14 only reads behind this option. */
-    static const bool opaquePointers = [] {
-        const char *const arguments[] = {"zr_vm_jit", "-opaque-pointers"};
-        LLVMParseCommandLineOptions(2, arguments, nullptr);
-        return true;
-    }();
-    (void)opaquePointers;
 #endif
     return LLVMInitializeNativeTarget() == 0 && LLVMInitializeNativeAsmPrinter() == 0;
 }
@@ -117,6 +108,10 @@ std::shared_ptr<ZrJitScalarCode> zr_jit_compile_binary(const ZrJitBinaryBody &bo
     code->engine = jit;
     auto owner = LLVMOrcCreateNewThreadSafeContext();
     auto ctx = LLVMOrcThreadSafeContextGetContext(owner);
+#if LLVM_VERSION_MAJOR < 15
+    /* The IR text uses opaque pointers. Other LLVM 14 contexts in the process keep typed ones. */
+    llvm::unwrap(ctx)->enableOpaquePointers();
+#endif
     LLVMModuleRef module = nullptr;
     char *message = nullptr;
     /* Parsing consumes the buffer whether or not it succeeds. */

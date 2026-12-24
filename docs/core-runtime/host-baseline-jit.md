@@ -32,6 +32,8 @@ status: implemented-subset
 
 # Host baseline JIT：声明校验与记录生命周期
 
+> **2026-12-24 update.** The [opt-in tiered JIT](tiered-jit.md) now develops independently of the historical AOT performance prerequisite. Both native tiers compile on workers. The older gate remains relevant to default activation and broader rollout. Historical capability statements below describe their recorded revisions.
+
 ## 当前实现范围
 
 core 提供 C ABI 的目标、配置、导入与发布声明校验，以及调用方数组内记录的生命周期管理。它不生成机器码，不分配可执行页，不保存入口地址，不执行 GC 或真实图登记。可选 facade 的 provider、proof 与地址资源属于另外的所有者；只有在本机构建启用 native 或 LLVM ORC provider 且提供受支持的函数体时，同步标量路径才能产生入口。

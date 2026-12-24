@@ -301,7 +301,6 @@ EZrExecutionBackendStatus ZrCore_ExecutionBackendService_CompileAsync(
     ++service->nextTicketId;
     descriptor = service->registrations[registrationSlot].descriptor;
 /* 先占作业槽并复制请求，再锁外 queryTarget；该临时 QUEUED 状态及回调计数参与注销和关闭屏障。 */
-/* TODO: 同一 QUEUED 槽在 queryTarget 返回前已可被 ProcessNext 看到；下一步在 test_ssa_backend_service 加入阻塞查询及并发调度场景，核对宿主是否约束提交与 worker 时序。 */
     memset(&service->jobs[jobSlot], 0, sizeof(service->jobs[jobSlot]));
     service->jobs[jobSlot].request = *request;
     service->jobs[jobSlot].request.generationKey = candidateKey;
@@ -314,6 +313,7 @@ EZrExecutionBackendStatus ZrCore_ExecutionBackendService_CompileAsync(
     candidateTicket.fallback = ZR_EXECUTION_BACKEND_FALLBACK_NONE;
     candidateTicket.state = ZR_EXECUTION_BACKEND_JOB_QUEUED;
     service->jobs[jobSlot].ticket = candidateTicket;
+    service->jobs[jobSlot].validatingTarget = ZR_TRUE;
     service->jobs[jobSlot].lastStatus = ZR_EXECUTION_BACKEND_STATUS_PENDING;
     service->jobs[jobSlot].registrationSlot = registrationSlot;
     service->jobs[jobSlot].codeSlot = UINT32_MAX;
@@ -341,18 +341,18 @@ EZrExecutionBackendStatus ZrCore_ExecutionBackendService_CompileAsync(
     zr_execution_backend_lock(service);
     if (service->queryTargetInFlight != 0u) --service->queryTargetInFlight;
     zr_execution_backend_callback_leave_locked(service);
+    SZrExecutionCompileJob *validated = zr_execution_backend_find_job_locked(service, &candidateTicket, ZR_NULL);
+    if (!validated || validated->ticket.state != ZR_EXECUTION_BACKEND_JOB_QUEUED || service->shuttingDown) {
+        status = ZR_EXECUTION_BACKEND_STATUS_CANCELLED;
+    } else {
+        validated->validatingTarget = ZR_FALSE;
+        if (status != ZR_EXECUTION_BACKEND_STATUS_OK) {
+            validated->ticket.state = ZR_EXECUTION_BACKEND_JOB_FAILED;
+            validated->lastStatus = status;
+        }
+    }
     zr_execution_backend_unlock(service);
     if (status != ZR_EXECUTION_BACKEND_STATUS_OK) {
-        zr_execution_backend_lock(service);
-        {
-            SZrExecutionCompileJob *job =
-                    zr_execution_backend_find_job_locked(service, &candidateTicket, ZR_NULL);
-            if (job != ZR_NULL && job->ticket.state == ZR_EXECUTION_BACKEND_JOB_QUEUED) {
-                job->ticket.state = ZR_EXECUTION_BACKEND_JOB_FAILED;
-                job->lastStatus = status;
-            }
-        }
-        zr_execution_backend_unlock(service);
         fallback = zr_execution_backend_choose_fallback(request);
         zr_execution_backend_fill_fallback(request, fallback, status,
                                             ticket, diagnostic);
@@ -449,8 +449,9 @@ static EZrExecutionBackendStatus zr_execution_backend_code_mismatch_status(
     return ZR_EXECUTION_BACKEND_STATUS_CODE_INVALID;
 }
 
-EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessNext(
+static EZrExecutionBackendStatus process_queued_job(
         SZrExecutionBackendService *service,
+        const SZrExecutionCompileTicket *wanted,
         SZrExecutionBackendDiagnostic *diagnostic) {
     TZrUInt32 index;
     TZrUInt32 jobSlot = UINT32_MAX;
@@ -475,10 +476,17 @@ EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessNext(
                 ZR_EXECUTION_BACKEND_STATUS_SHUTTING_DOWN, diagnostic,
                 0u, 0u, 0u, 0u, 0u, 0u);
     }
-    for (index = 0u; index < service->jobCapacity; ++index) {
-        if (service->jobs[index].ticket.state == ZR_EXECUTION_BACKEND_JOB_QUEUED) {
-            jobSlot = index;
-            break;
+    if (wanted) {
+        SZrExecutionCompileJob *candidate = zr_execution_backend_find_job_locked(service, wanted, &index);
+        if (candidate && candidate->ticket.state == ZR_EXECUTION_BACKEND_JOB_QUEUED &&
+            !candidate->validatingTarget) jobSlot = index;
+    } else {
+        for (index = 0u; index < service->jobCapacity; ++index) {
+            if (service->jobs[index].ticket.state == ZR_EXECUTION_BACKEND_JOB_QUEUED &&
+                !service->jobs[index].validatingTarget) {
+                jobSlot = index;
+                break;
+            }
         }
     }
     if (jobSlot == UINT32_MAX) {
@@ -874,4 +882,37 @@ EZrExecutionBackendStatus ZrCore_ExecutionBackendService_QueryTicket(
         diagnostic->codeIdentity = view->codeIdentity;
     }
     return ZR_EXECUTION_BACKEND_STATUS_OK;
+}
+
+EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessNext(
+        SZrExecutionBackendService *service, SZrExecutionBackendDiagnostic *diagnostic) {
+    return process_queued_job(service, ZR_NULL, diagnostic);
+}
+
+EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessTicket(
+        SZrExecutionBackendService *service, const SZrExecutionCompileTicket *ticket,
+        SZrExecutionBackendDiagnostic *diagnostic) {
+    if (!ticket) return ZR_EXECUTION_BACKEND_STATUS_INVALID_ARGUMENT;
+    return process_queued_job(service, ticket, diagnostic);
+}
+
+EZrExecutionBackendStatus ZrCore_ExecutionBackendService_Withdraw(
+        SZrExecutionBackendService *service, const SZrExecutionCompileTicket *ticket) {
+    if (!ticket || !zr_execution_backend_service_shape_valid(service))
+        return ZR_EXECUTION_BACKEND_STATUS_INVALID_ARGUMENT;
+    zr_execution_backend_lock(service);
+    TZrUInt32 index;
+    SZrExecutionCompileJob *job = zr_execution_backend_find_job_locked(service, ticket, &index);
+    EZrExecutionBackendStatus status = job ? ZR_EXECUTION_BACKEND_STATUS_INVALID_STATE
+                                           : ZR_EXECUTION_BACKEND_STATUS_STALE_TICKET;
+    if (job && job->codeSlot < service->codeCapacity) {
+        SZrExecutionCodeRecord *code = &service->codes[job->codeSlot];
+        if (code->jobSlot == index && (code->state == ZR_EXECUTION_BACKEND_CODE_PUBLISHED ||
+                                      code->state == ZR_EXECUTION_BACKEND_CODE_READY)) {
+            code->state = ZR_EXECUTION_BACKEND_CODE_RETIRED;
+            status = ZR_EXECUTION_BACKEND_STATUS_OK;
+        }
+    }
+    zr_execution_backend_unlock(service);
+    return status;
 }

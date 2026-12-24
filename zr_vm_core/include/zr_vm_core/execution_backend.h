@@ -416,7 +416,8 @@ typedef struct SZrExecutionCompileJob {
     TZrUInt32 codeSlot;
     TZrBool cancelRequested;
     TZrBool resultValid;
-    TZrUInt16 reserved;
+    TZrBool validatingTarget; /* Not claimable until queryTarget completes. */
+    TZrUInt8 reserved;
 } SZrExecutionCompileJob;
 
 /** @brief 代码表保存产物和清理进度；双租约计数及 mapsRegistered 决定何时、从哪一步重试撤图退休。
@@ -549,6 +550,15 @@ ZR_CORE_API EZrExecutionBackendStatus ZrCore_ExecutionBackendService_CompileAsyn
 ZR_CORE_API EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessNext(
         SZrExecutionBackendService *service,
         SZrExecutionBackendDiagnostic *diagnostic);
+/* Worker-only exact claim. A validating, cancelled or stale job cannot run. */
+ZR_CORE_API EZrExecutionBackendStatus ZrCore_ExecutionBackendService_ProcessTicket(
+        SZrExecutionBackendService *service,
+        const SZrExecutionCompileTicket *ticket,
+        SZrExecutionBackendDiagnostic *diagnostic);
+/* Withdraw one READY or PUBLISHED version. Existing leases remain valid.
+ * Unlike a generation tombstone, this permits new loads of identical code. */
+ZR_CORE_API EZrExecutionBackendStatus ZrCore_ExecutionBackendService_Withdraw(
+        SZrExecutionBackendService *service, const SZrExecutionCompileTicket *ticket);
 /** @brief 接收 worker 产物并校验完整代次、执行契约、输入 hash 与图声明，建立尚未发布的 READY 记录。
  * @note 被取消、失配或重复身份的结果走后端清理；过期 ticket 仅在仍能找到注册时尝试清理。失败后通过 QueryTicket 读取实际作业状态，不能仅依赖传入 ticket.state。
  */

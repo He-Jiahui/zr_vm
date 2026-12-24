@@ -85,8 +85,9 @@ a collection.
 
 ## Limits
 
-- The JIT still compiles only the scalar leaves described in
-  [Host baseline JIT](host-baseline-jit.md#callable-integer-leaf).
+- On the JIT side only the scalar leaves described in
+  [Host baseline JIT](host-baseline-jit.md#callable-integer-leaf) use this layer. The
+  opt-in [tiered JIT](tiered-jit.md) builds LLVM IR through the LLVM C++ API and needs LLVM.
 - The in-memory loader registers unwind data only on Windows x64. A host debugger on
   other systems cannot unwind through JIT code.
 - Code quality is baseline: there is no instruction scheduling or loop optimization.

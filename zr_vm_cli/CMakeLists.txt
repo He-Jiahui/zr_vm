@@ -153,3 +153,8 @@ if (EMSCRIPTEN)
             "SHELL:-s ALLOW_MEMORY_GROWTH=1"
             "SHELL:-s STACK_SIZE=4194304")
 endif ()
+
+if (TARGET zr_vm_jit)
+    target_link_libraries(${zr_curr_module_exec} PRIVATE zr_vm_jit)
+    target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_HAS_JIT=1)
+endif ()

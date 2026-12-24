@@ -351,6 +351,9 @@ void ZrCore_Module_RemoveFromCache(SZrState *state, SZrString *path) {
     module = ZrCore_Module_GetFromCache(state, path);
     function = ZrCore_CallBinding_GetModuleFunction(state, module);
     if (function != ZR_NULL && !ZrCore_CallBinding_AdvanceGeneration(function)) return;
+    /* Child prototypes can lack a module signature. Flush this runtime's
+     * scalar entries conservatively when unloading a module graph. */
+    if (module && state->global->jitFlush) state->global->jitFlush(state->global->jitRuntime);
     zr_module_init_string_key(state, &key, path);
     object_reset_hot_field_pair_cache(registry);
     ZrCore_HashSet_Remove(state, &registry->nodeMap, &key);

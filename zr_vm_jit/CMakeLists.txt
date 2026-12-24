@@ -1,11 +1,26 @@
 # The host facade can be built without LLVM. An explicit provider build must
 # find a usable LLVM installation; do not silently run contract-only tests.
-option(ZR_VM_JIT_USE_LLVM "Compile checked integer leaves with LLVM ORC LLJIT" OFF)
+option(ZR_VM_JIT_USE_LLVM "Enable LLVM ORC scalar and tiered JIT" OFF)
 # Used when the LLVM provider is off: the machine-code layer in core, shared with AOT.
 # Turn both off for a metadata-only facade.
 option(ZR_VM_JIT_USE_NATIVE "Compile checked integer leaves with the in-tree encoders" ON)
 if (ZR_VM_JIT_USE_LLVM)
     find_package(LLVM REQUIRED CONFIG)
+    # Some relocatable LLVM Windows SDKs export the build machine's absolute
+    # DIA path. Repair only a missing dependency using the active VS toolchain.
+    if (MSVC AND TARGET LLVMDebugInfoPDB AND DEFINED ENV{VSINSTALLDIR})
+        get_target_property(zr_pdb_libs LLVMDebugInfoPDB INTERFACE_LINK_LIBRARIES)
+        file(TO_CMAKE_PATH "$ENV{VSINSTALLDIR}" zr_vs_root)
+        foreach(zr_dep IN LISTS zr_pdb_libs)
+            if (zr_dep MATCHES "/DIA SDK/lib/([^/]+)/diaguids[.]lib$" AND NOT EXISTS "${zr_dep}")
+                set(zr_dia "${zr_vs_root}/DIA SDK/lib/${CMAKE_MATCH_1}/diaguids.lib")
+                if (EXISTS "${zr_dia}")
+                    string(REPLACE "${zr_dep}" "${zr_dia}" zr_pdb_libs "${zr_pdb_libs}")
+                    set_property(TARGET LLVMDebugInfoPDB PROPERTY INTERFACE_LINK_LIBRARIES "${zr_pdb_libs}")
+                endif()
+            endif()
+        endforeach()
+    endif()
     if (LLVM_PACKAGE_VERSION VERSION_LESS 14)
         message(FATAL_ERROR "The scalar ORC provider requires LLVM 14 or newer")
     endif()
@@ -14,7 +29,8 @@ endif()
 add_library(zr_vm_jit STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/orc_backend.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/jit_state_maps.cpp
-        src/scalar_body.c src/scalar_provider.cpp)
+        src/scalar_body.c src/scalar_provider.cpp src/tiered_bridge.c
+        src/tiered_runtime.cpp src/tiered_codegen.cpp src/tiered_ssa.cpp)
 add_library(zr_vm_jit::zr_vm_jit ALIAS zr_vm_jit)
 
 # 消费者通过 C ABI 头文件调用；私有编译定义记录 package 探测结果，不等同于 provider 注册成功。
@@ -23,11 +39,13 @@ target_compile_definitions(zr_vm_jit PRIVATE
         ZR_VM_JIT_HAS_ORC=$<BOOL:${ZR_VM_JIT_USE_LLVM}>
         ZR_VM_JIT_HAS_NATIVE=$<BOOL:${ZR_VM_JIT_USE_NATIVE}>)
 if (ZR_VM_JIT_USE_LLVM)
+    find_package(Threads REQUIRED)
+    target_link_libraries(zr_vm_jit PRIVATE Threads::Threads)
     target_include_directories(zr_vm_jit SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
     if (TARGET LLVM)
         target_link_libraries(zr_vm_jit PRIVATE LLVM)
     else()
-        llvm_map_components_to_libnames(zr_jit_llvm_libs orcjit irreader native)
+        llvm_map_components_to_libnames(zr_jit_llvm_libs orcjit irreader native passes)
         target_link_libraries(zr_vm_jit PRIVATE ${zr_jit_llvm_libs})
     endif()
 endif()
@@ -45,7 +63,8 @@ target_include_directories(zr_vm_jit
 # 非 MSVC 编译时抑制这两类既有兼容性告警，保留其余 adapter 告警检查；
 # MSVC 使用 /W4 并启用标准 C++ 异常处理。
 if (MSVC)
-    target_compile_options(zr_vm_jit PRIVATE /W4 /EHsc)
+    target_compile_options(zr_vm_jit PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>"
+                           PRIVATE /W4 "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 else ()
     target_compile_options(zr_vm_jit PRIVATE
             $<$<COMPILE_LANGUAGE:CXX>:-Wno-pedantic>
