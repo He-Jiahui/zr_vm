@@ -1546,6 +1546,99 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum {
+    PROTOTYPE_SUPER,
+    PROTOTYPE_META_TABLE,
+    PROTOTYPE_FIELD,
+    PROTOTYPE_META,
+    PROTOTYPE_MANAGED_FIELD,
+    PROTOTYPE_MEMBER
+} PrototypeCase;
+
+typedef struct {
+    SZrStructPrototype *prototype;
+    SZrObjectPrototype *super;
+    SZrString *name;
+    SZrFunction *function;
+} PrototypeFixture;
+
+static PrototypeFixture new_prototype_fixture(SZrState *state) {
+    PrototypeFixture fixture = {0};
+    SZrString *superName = ZrCore_String_CreateFromNative(state, "DomainGuardSuper");
+    SZrClosureNative *closure = ZrCore_ClosureNative_New(state, 0);
+    fixture.name = ZrCore_String_CreateFromNative(state, "domainGuardMember");
+    fixture.prototype = fixture.name ? ZrCore_StructPrototype_New(state, fixture.name) : NULL;
+    fixture.super = superName ? ZrCore_ObjectPrototype_New(state, superName, ZR_OBJECT_PROTOTYPE_TYPE_CLASS) : NULL;
+    fixture.function = ZR_CAST(SZrFunction *, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+    EXPECT(fixture.prototype != NULL && fixture.super != NULL && closure != NULL);
+    if (failures) return fixture;
+    closure->nativeFunction = count_destructor;
+    ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+    return fixture;
+}
+
+static void change_prototype(SZrState *state, PrototypeCase mode, SZrStructPrototype *target,
+                             const PrototypeFixture *source) {
+    SZrObjectPrototype *prototype = &target->super;
+    SZrMemberDescriptor descriptor;
+    switch (mode) {
+        case PROTOTYPE_SUPER: ZrCore_ObjectPrototype_SetSuper(state, prototype, source->super); break;
+        case PROTOTYPE_META_TABLE: ZrCore_ObjectPrototype_InitMetaTable(state, prototype); break;
+        case PROTOTYPE_FIELD: ZrCore_StructPrototype_AddField(state, target, source->name, 8); break;
+        case PROTOTYPE_META:
+            ZrCore_ObjectPrototype_AddMeta(state, prototype, ZR_META_DESTRUCTOR, source->function);
+            break;
+        case PROTOTYPE_MANAGED_FIELD:
+            ZrCore_ObjectPrototype_AddManagedField(state, prototype, source->name, 0, sizeof(SZrTypeValue), 0,
+                                                   ZR_FALSE, ZR_FALSE, 0);
+            break;
+        default:
+            memset(&descriptor, 0, sizeof(descriptor));
+            descriptor.name = source->name;
+            descriptor.kind = ZR_MEMBER_DESCRIPTOR_KIND_METHOD;
+            descriptor.methodFunction = source->function;
+            (void)ZrCore_ObjectPrototype_AddMemberDescriptor(state, prototype, &descriptor);
+            break;
+    }
+}
+
+/* A prototype's tables belong to its owner's allocator and are scanned only by its owner's collector. */
+static void foreign_prototype(SZrState *owner, PrototypeCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    PrototypeFixture mine = new_prototype_fixture(owner), theirs = new_prototype_fixture(foreign);
+    SZrStructPrototype before;
+    if (failures) goto done;
+    memcpy(&before, mine.prototype, sizeof(before));
+
+    change_prototype(foreign, mode, mine.prototype, &mine);
+    EXPECT(memcmp(&before, mine.prototype, sizeof(before)) == 0);
+    if (failures || mode == PROTOTYPE_META_TABLE) goto done;
+    change_prototype(owner, mode, mine.prototype, &theirs);
+    EXPECT(memcmp(&before, mine.prototype, sizeof(before)) == 0);
+    if (failures) goto done;
+
+    change_prototype(owner, mode, mine.prototype, &mine);
+    EXPECT(mine.prototype->super.shapeGeneration != before.super.shapeGeneration);
+    switch (mode) {
+        case PROTOTYPE_SUPER: EXPECT(mine.prototype->super.superPrototype == mine.super); break;
+        case PROTOTYPE_FIELD:
+            EXPECT(mine.prototype->keyOffsetMap.elementCount == before.keyOffsetMap.elementCount + 1);
+            break;
+        case PROTOTYPE_META:
+            EXPECT(mine.prototype->super.metaTable.metas[ZR_META_DESTRUCTOR] != NULL &&
+                   mine.prototype->super.metaTable.metas[ZR_META_DESTRUCTOR]->function == mine.function);
+            break;
+        case PROTOTYPE_MANAGED_FIELD: EXPECT(mine.prototype->super.managedFieldCount == 1); break;
+        default: EXPECT(mine.prototype->super.memberDescriptorCount == 1); break;
+    }
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2315,6 +2408,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_source_resource_loaned") == 0) foreign_source(global->mainThreadState, 1, 1);
         else if (strcmp(argv[1], "foreign_mark_init") == 0) foreign_mark_reset(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_mark_barrier_back") == 0) foreign_mark_reset(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_prototype_super") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_SUPER);
+        else if (strcmp(argv[1], "foreign_prototype_meta_table") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_META_TABLE);
+        else if (strcmp(argv[1], "foreign_prototype_field") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_FIELD);
+        else if (strcmp(argv[1], "foreign_prototype_meta") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_META);
+        else if (strcmp(argv[1], "foreign_prototype_managed_field") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MANAGED_FIELD);
+        else if (strcmp(argv[1], "foreign_prototype_member") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MEMBER);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
