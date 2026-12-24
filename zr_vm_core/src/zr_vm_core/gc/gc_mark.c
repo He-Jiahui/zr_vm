@@ -1496,6 +1496,11 @@ barrier_done:
 void ZrCore_GarbageCollector_BarrierBack(SZrState *state, SZrRawObject *object) {
     SZrGlobalState *global = state->global;
 
+    /* Marking another domain's object as queued would make its own collector skip it. */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        return;
+    }
+
     ZR_ASSERT(ZrCore_RawObject_IsMarkReferenced(object) && !ZrCore_RawObject_IsUnreferenced(state, object));
     ZR_ASSERT((global->garbageCollector->gcMode == ZR_GARBAGE_COLLECT_MODE_GENERATIONAL) ==
               (ZrCore_RawObject_IsGenerationalThroughBarrier(object) &&

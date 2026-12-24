@@ -387,7 +387,7 @@ ZR_CORE_API void ZrCore_Gc_NativeCallUnpin(struct SZrGlobalState *global, SZrGcN
  * @note 两端对象都须属于 state 的 GC 域；否则不登记记忆集，也不标记任何对象。 */
 ZR_CORE_API void ZrCore_GarbageCollector_Barrier(struct SZrState *state, SZrRawObject *object, SZrRawObject *valueObject);
 
-/** @brief 对容器既有边执行回溯屏障以维持增量扫描队列。 */
+/** @brief 对容器既有边执行回溯屏障以维持增量扫描队列；外域对象不做处理。 */
 ZR_CORE_API void ZrCore_GarbageCollector_BarrierBack(struct SZrState *state, SZrRawObject *object);
 
 /** @brief 原始对象字段写入时使用的 GC 屏障入口。 */
@@ -495,7 +495,8 @@ ZR_CORE_API SZrRawObject *ZrCore_RawObject_New(struct SZrState *state, EZrValueT
 /** @brief 按当前标记状态、代号与显式保活登记判断对象是否视为不可达。 */
 ZR_CORE_API TZrBool ZrCore_RawObject_IsUnreferenced(struct SZrState *state, SZrRawObject *object);
 
-/** @brief 初始化对象的增量标记状态，供分配后的登记路径使用。 */
+/** @brief 初始化对象的增量标记状态，供分配后的登记路径使用。
+ * @note 对象须已登记到 state 的 GC 域；外域对象不做处理。 */
 ZR_CORE_API void ZrCore_RawObject_MarkAsInit(struct SZrState *state, SZrRawObject *object);
 
 /** @brief 将本域对象转入永久集合；调用方须保证其生命周期与全局状态相同。

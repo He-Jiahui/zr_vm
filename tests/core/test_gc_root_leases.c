@@ -1490,6 +1490,62 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+/* Resetting or requeuing another domain's object would desynchronize its owner's collector. */
+static void foreign_mark_reset(SZrState *owner, int barrierBack) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *ownerGc = owner->global->garbageCollector, *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrGarbageCollectionObjectMark original, before;
+    EZrGarbageCollectMode ownerMode = ownerGc->gcMode;
+    SZrGcRootHandle handle;
+    memset(&handle, 0, sizeof(handle));
+    if (failures) goto done;
+    EXPECT(ZrCore_GcRootHandle_Create(owner, object, &handle));
+    if (failures) goto done;
+    memcpy(&original, &object->garbageCollectMark, sizeof(original));
+    ZrCore_RawObject_MarkAsReferenced(object);
+    if (barrierBack) {
+        /* In this state the barrier marks the object as queued, so its collector would skip it. */
+        ownerGc->gcMode = foreignGc->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
+        ZrCore_RawObject_SetGenerationalStatus(object, ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED_PREVIOUS);
+    }
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    SZrRawObject *link = object->gcList;
+    SZrRawObject *ownerGray = ownerGc->waitToScanAgainObjectList, *foreignGray = foreignGc->waitToScanAgainObjectList;
+
+    if (barrierBack) ZrCore_GarbageCollector_BarrierBack(foreign, object);
+    else ZrCore_RawObject_MarkAsInit(foreign, object);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(object->gcList == link);
+    EXPECT(ownerGc->waitToScanAgainObjectList == ownerGray);
+    EXPECT(foreignGc->waitToScanAgainObjectList == foreignGray);
+    foreignGc->waitToScanAgainObjectList = foreignGray;
+    if (failures) goto done;
+
+    /* The owner's own calls still take effect. */
+    if (barrierBack) {
+        ZrCore_GarbageCollector_BarrierBack(owner, object);
+        EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_WAIT_TO_SCAN);
+        EXPECT(object->garbageCollectMark.generationalStatus == ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED);
+        ownerGc->gcMode = ownerMode;
+    } else {
+        ZrCore_RawObject_MarkAsInit(owner, object);
+        EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_INITED);
+        EXPECT(object->garbageCollectMark.generation == ownerGc->gcGeneration);
+    }
+    memcpy(&object->garbageCollectMark, &original, sizeof(original));
+    EXPECT(retained_after_full_gc(owner, address));
+    ZrCore_GcRootHandle_Release(owner, &handle);
+    EXPECT(!retained_after_full_gc(owner, address));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2257,6 +2313,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_source_loaned") == 0) foreign_source(global->mainThreadState, 0, 1);
         else if (strcmp(argv[1], "foreign_source_resource_unique") == 0) foreign_source(global->mainThreadState, 1, 0);
         else if (strcmp(argv[1], "foreign_source_resource_loaned") == 0) foreign_source(global->mainThreadState, 1, 1);
+        else if (strcmp(argv[1], "foreign_mark_init") == 0) foreign_mark_reset(global->mainThreadState, 0);
+        else if (strcmp(argv[1], "foreign_mark_barrier_back") == 0) foreign_mark_reset(global->mainThreadState, 1);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
