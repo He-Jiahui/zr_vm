@@ -7,11 +7,13 @@ var frames = 0;
 
 pub fn update(points: int): string {
     frames = frames + 1;
-    return "frame " + <string> frames + " score " + <string> score.add(host.scale(points));
+    var total: int = score.add(host.scale(points));
+    return "frame " + <string> frames + " score " + <string> total;
 }
 
 pub fn fail(): int {
-    throw "boom";
+    let exception = import("zr.system.exception");
+    throw new exception.RuntimeError("boom");
 }
 
 return 0;
