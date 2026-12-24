@@ -302,14 +302,22 @@ static void test_incremental_linked_graph_survives_interpreter_churn(void) {
 }
 static void test_idle_incremental_collector_waits_for_heap_growth(void) {
     SZrGarbageCollector *collector = state->global->garbageCollector;
-    TZrUInt64 live;
-    TZrPtr native;
+    TZrUInt64 live, before;
     run_incremental_cycle();
     live = ZrCore_ExecutionBudget_MemoryCurrent(state->global);
     TEST_ASSERT_TRUE(collector->incrementalTriggerBytes >= live + live / 100u * 99u);
+    before = collections();
     collector->gcDebtSize = 1024 * 1024;
     ZrCore_GarbageCollector_CheckGc(state);
+#if defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
+    /* Forced-GC builds never wait, and finish the cycle they start. */
+    TEST_ASSERT_FALSE(ZrCore_GarbageCollector_IsWaitingForGrowth(state->global));
+    TEST_ASSERT_TRUE(collections() > before);
+#else
+    TZrPtr native;
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IsWaitingForGrowth(state->global));
     TEST_ASSERT_EQUAL_INT(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED, collector->gcRunningStatus);
+    TEST_ASSERT_EQUAL_UINT64(before, collections());
     /* Native buffers count as growth even though they carry no object debt. */
     native = ZrCore_Memory_RawMalloc(state->global, (TZrSize)(live * 2u));
     TEST_ASSERT_NOT_NULL(native);
@@ -318,12 +326,11 @@ static void test_idle_incremental_collector_waits_for_heap_growth(void) {
     ZrCore_Memory_RawFree(state->global, native, (TZrSize)(live * 2u));
     ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
     /* A host request does not wait for growth. */
-    collector->gcDebtSize = 0;
-    ZrCore_GarbageCollector_CheckGc(state);
-    TEST_ASSERT_EQUAL_INT(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED, collector->gcRunningStatus);
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IsWaitingForGrowth(state->global));
     ZrCore_GarbageCollector_ScheduleCollection(state->global, ZR_GARBAGE_COLLECT_COLLECTION_KIND_MINOR);
     ZrCore_GarbageCollector_CheckGc(state);
     TEST_ASSERT_TRUE(collector->gcRunningStatus != ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
+#endif
 }
 static void test_incremental_cycles_follow_the_live_heap(void) {
     SZrFunction *function = compile(
@@ -334,7 +341,9 @@ static void test_incremental_cycles_follow_the_live_heap(void) {
     expect_int(function, 60000);
     /* Three heaps of garbage: a fixed 128 KiB step would start dozens of cycles. */
     TEST_ASSERT_TRUE(collections() > before);
+#if !defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
     TEST_ASSERT_TRUE(collections() - before < 20u);
+#endif
     TEST_ASSERT_TRUE(state->global->allocationPeakBytes < 128u * 1024u * 1024u);
     ZrCore_Function_Free(state, function);
 }

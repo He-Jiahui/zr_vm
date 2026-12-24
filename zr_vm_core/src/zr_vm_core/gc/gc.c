@@ -1080,12 +1080,18 @@ void garbage_collector_set_incremental_trigger(SZrGlobalState *global) {
 }
 
 TZrBool ZrCore_GarbageCollector_IsWaitingForGrowth(const SZrGlobalState *global) {
+#if defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
+    /* These builds collect as often as they can to expose missing roots. */
+    ZR_UNUSED_PARAMETER(global);
+    return ZR_FALSE;
+#else
     const SZrGarbageCollector *collector = global->garbageCollector;
 
     return (TZrBool)(collector->incrementalTriggerBytes != 0u &&
                      collector->gcMode == ZR_GARBAGE_COLLECT_MODE_INCREMENTAL &&
                      collector->gcRunningStatus == ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED &&
                      ZrCore_ExecutionBudget_MemoryCurrent(global) < collector->incrementalTriggerBytes);
+#endif
 }
 
 /* 安全点按堆压力/债务触发回收；请求与实际完成之间可能跨多个步骤。 */
