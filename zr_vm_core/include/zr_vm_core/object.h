@@ -301,6 +301,7 @@ ZR_CORE_API TZrBool ZrCore_Object_TrySetFieldCString(struct SZrState *state, SZr
 ZR_CORE_API void ZrCore_Object_SetValue(struct SZrState *state, SZrObject *object, const SZrTypeValue *key,
                                   const SZrTypeValue *value);
 
+/** Existing-pair writers do nothing unless state, object and value share one GC domain. */
 ZR_CORE_API void ZrCore_Object_SetExistingPairValueUnchecked(struct SZrState *state,
                                                              SZrObject *object,
                                                              SZrHashKeyValuePair *pair,
