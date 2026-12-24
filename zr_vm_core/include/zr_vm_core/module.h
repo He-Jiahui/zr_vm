@@ -60,6 +60,7 @@ typedef struct SZrObjectModule SZrObjectModule;
 // 创建模块对象
 ZR_CORE_API struct SZrObjectModule *ZrCore_Module_Create(struct SZrState *state);
 
+// 以下写入入口只修改 state 所属 GC 域的模块；名称或值来自外域时不做处理
 // 设置模块信息
 ZR_CORE_API void ZrCore_Module_SetInfo(struct SZrState *state, struct SZrObjectModule *module, SZrString *moduleName,
                                  TZrUInt64 pathHash, SZrString *fullPath);
@@ -91,6 +92,7 @@ ZR_CORE_API const SZrModuleExportDescriptor *ZrCore_Module_FindExportDescriptor(
                                                                                 struct SZrString *name);
 ZR_CORE_API SZrModuleExportDescriptor *ZrCore_Module_FindExportDescriptorMutable(struct SZrObjectModule *module,
                                                                                  struct SZrString *name);
+// 模块或名称不属于 state 的 GC 域时返回 false，不修改描述符表
 ZR_CORE_API TZrBool ZrCore_Module_RegisterExportDescriptor(struct SZrState *state,
                                                            struct SZrObjectModule *module,
                                                            const SZrModuleExportDescriptor *descriptor);

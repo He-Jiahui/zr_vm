@@ -10,6 +10,7 @@
 #include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/module_call_binding.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/gc_domain.h"
 #include "object/object_internal.h"
 
 #if defined(ZR_PLATFORM_WIN)
@@ -131,13 +132,27 @@ struct SZrObjectModule *ZrCore_Module_Create(SZrState *state) {
     return module;
 }
 
+/* Module tables use the owner's allocator and collector, so the caller, the stored name and
+ * the stored value must share the module's GC domain. */
+static TZrBool zr_module_can_store(const SZrState *state,
+                                   struct SZrObjectModule *module,
+                                   SZrString *name,
+                                   const SZrTypeValue *value) {
+    const SZrRawObject *owner = ZR_CAST_RAW_OBJECT_AS_SUPER(module);
+
+    return ZrCore_GcDomain_ValidateWrite(state, owner, (const SZrRawObject *)name) &&
+           ZrCore_GcDomain_ValidateValueWrite(state, owner, value);
+}
+
 /* 加载器、AOT 和项目模块共同设置可追踪的模块身份；字符串仍归 GC 管理。 */
 void ZrCore_Module_SetInfo(SZrState *state,
                            struct SZrObjectModule *module,
                            SZrString *moduleName,
                            TZrUInt64 pathHash,
                            SZrString *fullPath) {
-    if (state == ZR_NULL || module == ZR_NULL) {
+    if (state == ZR_NULL || module == ZR_NULL ||
+        !zr_module_can_store(state, module, moduleName, ZR_NULL) ||
+        !zr_module_can_store(state, module, fullPath, ZR_NULL)) {
         return;
     }
 
@@ -156,7 +171,8 @@ void ZrCore_Module_AddPubExport(SZrState *state,
     SZrTypeValue key;
     SZrHashKeyValuePair *pair;
 
-    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL) {
+    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL ||
+        !zr_module_can_store(state, module, name, value)) {
         return;
     }
 
@@ -187,7 +203,8 @@ void ZrCore_Module_AddProExport(SZrState *state,
     SZrTypeValue key;
     SZrHashKeyValuePair *pair;
 
-    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL) {
+    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL ||
+        !zr_module_can_store(state, module, name, value)) {
         return;
     }
 
@@ -371,7 +388,8 @@ TZrBool ZrCore_Module_RegisterExportDescriptor(SZrState *state,
     TZrUInt32 newLength;
     TZrUInt32 index;
 
-    if (state == ZR_NULL || module == ZR_NULL || descriptor == ZR_NULL || descriptor->name == ZR_NULL) {
+    if (state == ZR_NULL || module == ZR_NULL || descriptor == ZR_NULL || descriptor->name == ZR_NULL ||
+        !zr_module_can_store(state, module, descriptor->name, ZR_NULL)) {
         return ZR_FALSE;
     }
 
