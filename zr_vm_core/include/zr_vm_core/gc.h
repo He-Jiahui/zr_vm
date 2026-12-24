@@ -497,7 +497,8 @@ ZR_CORE_API TZrBool ZrCore_RawObject_IsUnreferenced(struct SZrState *state, SZrR
 /** @brief 初始化对象的增量标记状态，供分配后的登记路径使用。 */
 ZR_CORE_API void ZrCore_RawObject_MarkAsInit(struct SZrState *state, SZrRawObject *object);
 
-/** @brief 将对象转入永久集合；调用方须保证其生命周期与全局状态相同。
+/** @brief 将本域对象转入永久集合；调用方须保证其生命周期与全局状态相同。
+ * @note 外域对象不做处理，不改动其标记，也不登记到调用方的永久根表。
  * BUG: 永久区段登记 OOM 时已改变状态和存储类别，regionId 留零且 void 入口不报告失败。 */
 ZR_CORE_API void ZrCore_RawObject_MarkAsPermanent(struct SZrState *state, SZrRawObject *object);
 

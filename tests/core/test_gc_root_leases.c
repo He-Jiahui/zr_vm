@@ -431,6 +431,104 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum { PERMANENT_FRESH, PERMANENT_ROOTED, PERMANENT_LEASED, PERMANENT_REGISTRY_FULL } PermanentCase;
+
+/* A foreign permanent mark would leave the caller's collector scanning another domain's object. */
+static void foreign_permanent(SZrState *owner, PermanentCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *collectors[] = {owner->global->garbageCollector, other->garbageCollector};
+    SZrGarbageCollector *ownerGc = collectors[0], *foreignGc = collectors[1];
+    SZrGarbageCollectRegionDescriptor *regions[2] = {0};
+    SZrGarbageCollector saved[2];
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *object = new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrGarbageCollectionObjectMark before;
+    SZrGcRootLease lease = {0};
+    SZrState worker = {0};
+    if (failures) goto done;
+    EXPECT(ZrCore_GcDomain_ObjectBelongsToState(owner, object));
+    EXPECT(!ZrCore_GcDomain_ObjectBelongsToState(foreign, object));
+    if (mode == PERMANENT_ROOTED) EXPECT(ZrCore_GarbageCollector_IgnoreObject(owner, object));
+    if (mode == PERMANENT_LEASED) EXPECT(ZrCore_Gc_RootLeaseAcquire(owner, object, &lease));
+    if (mode == PERMANENT_REGISTRY_FULL) {
+        /* The next accepted mark has to grow the caller's registry. */
+        while (!failures && foreignGc->permanentRootCount < foreignGc->permanentRootCapacity) {
+            SZrRawObject *filler = new_object(foreign);
+            if (filler) ZrCore_RawObject_MarkAsPermanent(foreign, filler);
+        }
+    }
+    if (failures) goto done;
+
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+    for (unsigned i = 0; i < 2; ++i) {
+        memcpy(&saved[i], collectors[i], sizeof(saved[i]));
+        size_t bytes = saved[i].regionCount * sizeof(*regions[i]);
+        if (!bytes) continue;
+        regions[i] = malloc(bytes);
+        EXPECT(regions[i] != NULL);
+        if (!regions[i]) goto done;
+        memcpy(regions[i], saved[i].regions, bytes);
+    }
+    ZrCore_RawObject_MarkAsPermanent(foreign, object);
+    EXPECT(!ZrCore_RawObject_IsPermanent(owner, object));
+    EXPECT(object->garbageCollectMark.regionId == before.regionId);
+    EXPECT(object->garbageCollectMark.pinFlags == before.pinFlags);
+    EXPECT(object->garbageCollectMark.escapeFlags == before.escapeFlags);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        SZrGarbageCollector *gc = collectors[i];
+        EXPECT(gc->permanentRootCount == saved[i].permanentRootCount);
+        EXPECT(gc->permanentRootCapacity == saved[i].permanentRootCapacity);
+        EXPECT(gc->permanentRoots == saved[i].permanentRoots);
+        EXPECT(gc->permanentRootRegistryComplete == saved[i].permanentRootRegistryComplete);
+        EXPECT(gc->ignoredObjectCount == saved[i].ignoredObjectCount);
+        EXPECT(gc->regionCount == saved[i].regionCount && gc->regions == saved[i].regions);
+        EXPECT(gc->nextRegionId == saved[i].nextRegionId);
+        if (regions[i] && gc->regionCount == saved[i].regionCount)
+            EXPECT(memcmp(regions[i], gc->regions, gc->regionCount * sizeof(*regions[i])) == 0);
+        for (TZrSize root = 0; root < gc->permanentRootCount; ++root)
+            EXPECT(gc->permanentRoots[root] != object);
+    }
+    if (failures) goto done;
+
+    /* Any state attached to the owner's domain may still make the object permanent. */
+    ZrCore_RawObject_Construct(&worker.super, ZR_RAW_OBJECT_TYPE_THREAD);
+    worker.global = owner->global;
+    TZrBool attached = ZrCore_GcDomain_MutatorAttach(owner, &worker);
+    EXPECT(attached);
+    if (!attached) goto done;
+    ZrCore_RawObject_MarkAsPermanent(&worker, object);
+    ZrCore_GcDomain_MutatorDetach(&worker);
+    EXPECT(ZrCore_RawObject_IsPermanent(owner, object));
+    EXPECT(object->garbageCollectMark.regionKind == ZR_GARBAGE_COLLECT_REGION_KIND_PERMANENT);
+    EXPECT(object->garbageCollectMark.regionId != 0);
+    EXPECT(object->garbageCollectMark.pinFlags & ZR_GARBAGE_COLLECT_PIN_KIND_PERSISTENT_ROOT);
+    EXPECT(object->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_GLOBAL_ROOT);
+    EXPECT(ownerGc->permanentRootCount == saved[0].permanentRootCount + 1);
+    if (failures) goto done;
+    EXPECT(ownerGc->permanentRoots[ownerGc->permanentRootCount - 1] == object);
+    /* Repeating the request, from either domain, adds no second entry. */
+    ZrCore_RawObject_MarkAsPermanent(owner, object);
+    ZrCore_RawObject_MarkAsPermanent(foreign, object);
+    EXPECT(ownerGc->permanentRootCount == saved[0].permanentRootCount + 1);
+    EXPECT(foreignGc->permanentRootCount == saved[1].permanentRootCount);
+
+    /* Permanence, not the earlier root, keeps the object alive. */
+    if (mode == PERMANENT_ROOTED) EXPECT(ZrCore_GarbageCollector_UnignoreObject(owner->global, object));
+    if (mode == PERMANENT_LEASED) ZrCore_Gc_RootLeaseRelease(owner->global, &lease);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(retained_after_full_gc(owner, address));
+    EXPECT(!retained_after_full_gc(foreign, address));
+done:
+    free(regions[0]);
+    free(regions[1]);
+    ZrCore_GlobalState_Free(other);
+}
+
 typedef enum { ESCAPE_FRESH, ESCAPE_ROOTED, ESCAPE_CLOSURE } EscapeCase;
 
 static void mark_escape(SZrState *state, SZrTypeValue *value, int byValue) {
@@ -1787,6 +1885,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_closure_propagate_closed") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_PROPAGATE, 0);
         else if (strcmp(argv[1], "foreign_closure_native_open") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_NATIVE, 1);
         else if (strcmp(argv[1], "foreign_closure_native_closed") == 0) foreign_closure_escape(global->mainThreadState, CLOSURE_NATIVE, 0);
+        else if (strcmp(argv[1], "foreign_permanent_fresh") == 0) foreign_permanent(global->mainThreadState, PERMANENT_FRESH);
+        else if (strcmp(argv[1], "foreign_permanent_rooted") == 0) foreign_permanent(global->mainThreadState, PERMANENT_ROOTED);
+        else if (strcmp(argv[1], "foreign_permanent_leased") == 0) foreign_permanent(global->mainThreadState, PERMANENT_LEASED);
+        else if (strcmp(argv[1], "foreign_permanent_registry_full") == 0) foreign_permanent(global->mainThreadState, PERMANENT_REGISTRY_FULL);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);

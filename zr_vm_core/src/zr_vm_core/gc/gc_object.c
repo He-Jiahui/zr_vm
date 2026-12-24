@@ -1219,7 +1219,9 @@ void ZrCore_RawObject_MarkAsPermanent(SZrState *state, SZrRawObject *object) {
 #endif
 
     ZrCore_GcDomain_MutationLock(state->gcDomain);
-    if (object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_PERMANENT) {
+    /* The registry is scanned without a domain check, so a foreign object must never enter it. */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object) ||
+        object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_PERMANENT) {
         ZrCore_GcDomain_MutationUnlock(state->gcDomain);
         return;
     }
