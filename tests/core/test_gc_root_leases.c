@@ -32,6 +32,7 @@ static void allocation_lock(void) { (void)pthread_mutex_lock(&allocationLock); }
 static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock); }
 #endif
 
+#include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
@@ -1740,6 +1741,64 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum { FUNCTION_FREE, FUNCTION_LAYOUT_CACHE, FUNCTION_BINDING, FUNCTION_LINK } FunctionCase;
+
+static TZrBool change_function(SZrState *state, FunctionCase mode, SZrFunction *function) {
+    switch (mode) {
+        case FUNCTION_FREE: ZrCore_Function_Free(state, function); return ZR_TRUE;
+        case FUNCTION_LAYOUT_CACHE: ZrCore_Function_FreePrototypeFrameTypeLayoutCache(state, function); return ZR_TRUE;
+        case FUNCTION_BINDING: return ZrCore_Function_UpsertModuleMetadataBinding(state, function, 5) != NULL;
+        default: return ZrCore_CallBinding_LinkFunction(state, function, NULL);
+    }
+}
+
+/* A function's buffers come from its owner's allocator, so another domain must not free or grow them. */
+static void foreign_function(SZrState *owner, FunctionCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    SZrFunction *function = ZrCore_Function_New(owner), before;
+    EXPECT(function != NULL);
+    if (failures) goto done;
+    if (mode == FUNCTION_LINK) {
+        function->callBindingInstructionMap = ZrCore_Memory_RawMallocWithType(
+                owner->global, sizeof(TZrUInt32), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        EXPECT(function->callBindingInstructionMap != NULL);
+        if (failures) goto done;
+        function->callBindingInstructionMap[0] = 0;
+        function->callBindingInstructionMapLength = 1;
+    } else if (mode == FUNCTION_BINDING) {
+        for (TZrMetadataToken token = 1; token <= 4; token++) {
+            SZrMetadataTokenBinding *binding = ZrCore_Function_UpsertModuleMetadataBinding(owner, function, token);
+            EXPECT(binding != NULL);
+            if (failures) goto done;
+            binding->refToken = token;
+        }
+    } else {
+        function->prototypeFrameTypeLayoutStates = ZrCore_Memory_RawMallocWithType(
+                owner->global, sizeof(TZrUInt8), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        EXPECT(function->prototypeFrameTypeLayoutStates != NULL);
+        if (failures) goto done;
+        function->prototypeFrameTypeLayoutStates[0] = 0;
+        function->prototypeFrameTypeLayoutLength = 1;
+    }
+    memcpy(&before, function, sizeof(before));
+
+    TZrBool changed = change_function(foreign, mode, function);
+    EXPECT(memcmp(&before, function, sizeof(before)) == 0);
+    if (mode == FUNCTION_BINDING || mode == FUNCTION_LINK) EXPECT(!changed);
+    if (failures) goto done;
+
+    EXPECT(change_function(owner, mode, function));
+    if (mode == FUNCTION_BINDING) EXPECT(function->moduleMetadataBindingLength == 5);
+    else if (mode == FUNCTION_LINK) EXPECT(function->callBindingInstructionMap == NULL);
+    else EXPECT(function->prototypeFrameTypeLayoutStates == NULL);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2522,6 +2581,10 @@ int main(int argc, char **argv) {
             foreign_pair_write(global->mainThreadState, ZrCore_Object_SetExistingPairValueNoWriteBarrierUnchecked);
         else if (strcmp(argv[1], "foreign_pair_after_fast_miss") == 0)
             foreign_pair_write(global->mainThreadState, ZrCore_Object_SetExistingPairValueAfterFastMissUnchecked);
+        else if (strcmp(argv[1], "foreign_function_free") == 0) foreign_function(global->mainThreadState, FUNCTION_FREE);
+        else if (strcmp(argv[1], "foreign_function_layout_cache") == 0) foreign_function(global->mainThreadState, FUNCTION_LAYOUT_CACHE);
+        else if (strcmp(argv[1], "foreign_function_binding") == 0) foreign_function(global->mainThreadState, FUNCTION_BINDING);
+        else if (strcmp(argv[1], "foreign_function_link") == 0) foreign_function(global->mainThreadState, FUNCTION_LINK);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
