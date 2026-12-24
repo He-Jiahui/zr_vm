@@ -383,7 +383,8 @@ ZR_CORE_API TZrBool ZrCore_Gc_NativeCallPinValue(struct SZrState *state,
  *  @note 外域 global 不消耗凭据，可用原 global 重试。 */
 ZR_CORE_API void ZrCore_Gc_NativeCallUnpin(struct SZrGlobalState *global, SZrGcNativeCallPin *pin);
 
-/** @brief 对普通对象引用执行当前回收模式的写屏障。 */
+/** @brief 对普通对象引用执行当前回收模式的写屏障。
+ * @note 两端对象都须属于 state 的 GC 域；否则不登记记忆集，也不标记任何对象。 */
 ZR_CORE_API void ZrCore_GarbageCollector_Barrier(struct SZrState *state, SZrRawObject *object, SZrRawObject *valueObject);
 
 /** @brief 对容器既有边执行回溯屏障以维持增量扫描队列。 */

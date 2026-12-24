@@ -529,6 +529,62 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum { BARRIER_FOREIGN_SOURCE, BARRIER_FOREIGN_VALUE, BARRIER_FOREIGN_MARKING } BarrierCase;
+
+/* A barrier across domains must not remember, link or mark an object in the wrong collector. */
+static void foreign_barrier(SZrState *owner, BarrierCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    SZrGarbageCollector *ownerGc = owner->global->garbageCollector, *foreignGc = other->garbageCollector;
+    foreignGc->stopGcFlag = ZR_TRUE;
+    SZrRawObject *parent = new_object(owner), *value = new_object(owner), *outsider = new_object(foreign);
+    uintptr_t parentAddress = (uintptr_t)parent, valueAddress = (uintptr_t)value;
+    if (failures) goto done;
+    /* Pinned storage makes each source an old-to-young edge without running a collection. */
+    ZrCore_GarbageCollector_PinObject(owner, parent, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
+    if (mode == BARRIER_FOREIGN_VALUE)
+        ZrCore_GarbageCollector_PinObject(foreign, outsider, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
+    SZrRawObject *source = mode == BARRIER_FOREIGN_SOURCE ? parent : outsider;
+    EZrGarbageCollectRunningStatus running = foreignGc->gcRunningStatus;
+    if (mode == BARRIER_FOREIGN_MARKING) {
+        ZrCore_RawObject_MarkAsReferenced(outsider);
+        foreignGc->gcRunningStatus = ZR_GARBAGE_COLLECT_RUNNING_STATUS_FLAG_PROPAGATION;
+        EXPECT(ZrCore_GarbageCollector_IsInvariant(other));
+    }
+    /* Differing generations would end the barrier early and hide the defect. */
+    EXPECT(ownerGc->gcGeneration == foreignGc->gcGeneration);
+    EXPECT(ownerGc->rememberedObjectCount == 0 && foreignGc->rememberedObjectCount == 0);
+    SZrGarbageCollectionObjectMark sourceBefore, valueBefore;
+    SZrRawObject *valueLink = value->gcList, *gray = foreignGc->waitToScanObjectList;
+    memcpy(&sourceBefore, &source->garbageCollectMark, sizeof(sourceBefore));
+    memcpy(&valueBefore, &value->garbageCollectMark, sizeof(valueBefore));
+
+    ZrCore_GarbageCollector_Barrier(foreign, source, value);
+    ZrCore_RawObject_Barrier(foreign, source, value);
+    EXPECT(ownerGc->rememberedObjectCount == 0 && foreignGc->rememberedObjectCount == 0);
+    EXPECT(source->garbageCollectMark.rememberedRegistryIndex == sourceBefore.rememberedRegistryIndex);
+    EXPECT(value->garbageCollectMark.status == valueBefore.status && value->gcList == valueLink);
+    EXPECT(memcmp(&sourceBefore, &source->garbageCollectMark, sizeof(sourceBefore)) == 0);
+    EXPECT(memcmp(&valueBefore, &value->garbageCollectMark, sizeof(valueBefore)) == 0);
+    EXPECT(foreignGc->waitToScanObjectList == gray);
+    foreignGc->gcRunningStatus = running;
+    if (mode == BARRIER_FOREIGN_MARKING) ZrCore_RawObject_MarkAsInit(foreign, outsider);
+    if (failures) goto done;
+
+    /* The owner's barrier still records the edge, and collection clears it. */
+    ZrCore_GarbageCollector_Barrier(owner, parent, value);
+    EXPECT(ownerGc->rememberedObjectCount == 1 && ownerGc->rememberedObjects[0] == parent);
+    EXPECT(ZrCore_GarbageCollector_HasRememberedObject(owner->global, parent));
+    EXPECT(value->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_PINNED_REFERENCE);
+    EXPECT(foreignGc->rememberedObjectCount == 0);
+    EXPECT(!retained_after_full_gc(owner, parentAddress) && !retained_after_full_gc(owner, valueAddress));
+    EXPECT(ownerGc->rememberedObjectCount == 0);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 typedef enum { ESCAPE_FRESH, ESCAPE_ROOTED, ESCAPE_CLOSURE } EscapeCase;
 
 static void mark_escape(SZrState *state, SZrTypeValue *value, int byValue) {
@@ -1889,6 +1945,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_permanent_rooted") == 0) foreign_permanent(global->mainThreadState, PERMANENT_ROOTED);
         else if (strcmp(argv[1], "foreign_permanent_leased") == 0) foreign_permanent(global->mainThreadState, PERMANENT_LEASED);
         else if (strcmp(argv[1], "foreign_permanent_registry_full") == 0) foreign_permanent(global->mainThreadState, PERMANENT_REGISTRY_FULL);
+        else if (strcmp(argv[1], "foreign_barrier_source") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_SOURCE);
+        else if (strcmp(argv[1], "foreign_barrier_value") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_VALUE);
+        else if (strcmp(argv[1], "foreign_barrier_marking") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_MARKING);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
