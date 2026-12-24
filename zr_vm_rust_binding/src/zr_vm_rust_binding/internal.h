@@ -60,6 +60,8 @@ struct ZrRustBindingRuntime {
     TZrPtr allocatorContext;
     ZrRustBindingRuntimeNativeRegistry *nativeRegistry;
     TZrBool standardProfile;
+    uint32_t jitMode, jitThreshold, jitQueueCapacity, jitWorkers;
+    uint64_t jitCodeBudget;
 };
 
 struct ZrRustBindingProjectWorkspace {

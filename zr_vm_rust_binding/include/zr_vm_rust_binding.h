@@ -349,6 +349,43 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewBare(const ZrRu
                                                                       ZrRustBindingRuntime **outRuntime);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewStandard(const ZrRustBindingRuntimeOptions *options,
                                                                           ZrRustBindingRuntime **outRuntime);
+/* Configures future project globals. Mode 0 = off, 1 = quick, 2 = tiered. */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_SetJit(
+        ZrRustBindingRuntime *runtime, uint32_t mode, uint32_t threshold,
+        uint32_t queueCapacity, uint32_t workers, uint64_t codeBudget);
+
+/* Version 1 snapshots belong to the execution global retained by the handle. */
+typedef struct ZrRustBindingJitStatsV1 {
+    uint64_t submitted[2];
+    uint64_t published[2];
+    uint64_t calls[2];
+    uint64_t compileMicros[2];
+    uint64_t fallbacks;
+    uint64_t failures;
+    uint64_t guardExits;
+    uint64_t polls;
+    uint64_t codeBytes;
+    uint64_t branches;
+    uint64_t backedges;
+    uint64_t nativeInstructions;
+    uint64_t promotionMicros;
+    uint64_t rejected;
+    uint64_t interpretedInstructions;
+    uint64_t osrEntries;
+    uint64_t nativeResumes;
+    uint64_t fieldHits;
+    uint64_t fieldMisses;
+    uint64_t callResumes;
+    uint64_t queueWaitMicros;
+    uint64_t cacheEvictions;
+    uint64_t pending;
+    uint64_t unsupported;
+    uint64_t tierInstructions[2];
+} ZrRustBindingJitStatsV1;
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Value_JitStatsV1(
+        const ZrRustBindingValue *value, ZrRustBindingJitStatsV1 *out);
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_ProjectSession_JitStatsV1(
+        const ZrRustBindingProjectSession *session, ZrRustBindingJitStatsV1 *out);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_Free(ZrRustBindingRuntime *runtime);
 
 /** @brief 按项目模板创建 .zrp 和入口源码，再打开 workspace；已有文件由 overwriteExisting 决定是否覆盖。
