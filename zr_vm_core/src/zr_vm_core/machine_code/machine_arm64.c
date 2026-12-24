@@ -431,9 +431,9 @@ static void emit_copy(SZrMachineEmitter *e, const SZrMirInstruction *ins) {
             memory(e, ZR_TRUE, ZR_FALSE, shift, X17, source);
             memory(e, ZR_FALSE, ZR_FALSE, shift, X17, destination);
         }
-        source.offset += 1 << shift;
-        destination.offset += 1 << shift;
-        remaining -= 1 << shift;
+        source.offset += (TZrInt64)1 << shift;
+        destination.offset += (TZrInt64)1 << shift;
+        remaining -= (TZrInt64)1 << shift;
     }
 }
 

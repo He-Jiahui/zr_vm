@@ -32,7 +32,8 @@ if (NOT TARGET zr_vm_machine_code_test)
     set_tests_properties(aot_native_module_targets PROPERTIES TIMEOUT 300)
 
     # The object goes through the host linker only, so this also covers Windows.
-    if (NOT CMAKE_CROSSCOMPILING)
+    # Module and host must share one copy of the runtime, hence the shared build.
+    if (BUILD_SHARED_LIB AND NOT CMAKE_CROSSCOMPILING)
         set(_zr_native_project "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/$<CONFIG>")
         set(_zr_native_object "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/main.obj")
         add_custom_command(OUTPUT "${_zr_native_object}"
@@ -50,11 +51,7 @@ if (NOT TARGET zr_vm_machine_code_test)
                 LIBRARY_OUTPUT_DIRECTORY "${_zr_native_project}/bin/aot_native/lib"
                 RUNTIME_OUTPUT_DIRECTORY "${_zr_native_project}/bin/aot_native/lib"
                 ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/implib")
-        if (BUILD_SHARED_LIB)
-            target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_shared zr_vm_core_shared)
-        else ()
-            target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_static zr_vm_core_static)
-        endif ()
+        target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_shared zr_vm_core_shared)
         add_test(NAME aot_native_module_run
                 COMMAND zr_vm_aot_native_module_test run "${_zr_native_project}")
         set_tests_properties(aot_native_module_run PROPERTIES TIMEOUT 300)

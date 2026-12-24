@@ -25,7 +25,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/writer.h"
 
-#define EXPECTED_RESULT 6061
+#define EXPECTED_RESULT 6161 /* 1111 from run() plus 5050 from sumTo(100) */
 
 static const char PROJECT[] =
         "{\"name\":\"aot-native-module\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}";
