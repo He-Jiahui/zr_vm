@@ -1420,7 +1420,7 @@ static struct SZrFunction *zr_parser_source_compile_mode(
         return ZR_NULL;
     }
 
-    if (state->global->scriptPreludeEnabled && !submissionContext && !emitTestManifest &&
+    if (state->global->scriptPreludeEnabled && !submissionContext && mode != ZR_SCRIPT_TEST &&
         !compiler_script_entry_prepare(state,ast,sourceName,currentModuleKey)) {
         zr_parser_source_report_failure(diagnostic,ZR_SOURCE_STAGE_COMPILE,ZR_SOURCE_RESULT_COMPILE_FAILED);
         zr_parser_source_compile_discard_cache(state,comptimeCache);
