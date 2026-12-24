@@ -45,6 +45,7 @@ static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
 #include "zr_vm_core/state.h"
+#include "zr_vm_core/module.h"
 #include "zr_vm_core/string.h"
 
 typedef struct Allocation { void *pointer; TZrSize size; TZrInt64 flag; } Allocation;
@@ -1639,6 +1640,67 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+typedef enum { MODULE_INFO, MODULE_PRO_EXPORT, MODULE_DESCRIPTOR } ModuleCase;
+
+static void change_module(SZrState *state, ModuleCase mode, SZrObjectModule *module, SZrString *name,
+                          const SZrTypeValue *value) {
+    SZrModuleExportDescriptor descriptor;
+    switch (mode) {
+        case MODULE_INFO: ZrCore_Module_SetInfo(state, module, name, 7, name); break;
+        case MODULE_PRO_EXPORT: ZrCore_Module_AddProExport(state, module, name, value); break;
+        default:
+            memset(&descriptor, 0, sizeof(descriptor));
+            descriptor.name = name;
+            (void)ZrCore_Module_RegisterExportDescriptor(state, module, &descriptor);
+            break;
+    }
+}
+
+/* A module's export tables belong to its owner's allocator and are scanned only by its owner's collector. */
+static void foreign_module(SZrState *owner, ModuleCase mode) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    SZrObjectModule *module = ZrCore_Module_Create(owner), before;
+    SZrString *name = ZrCore_String_CreateFromNative(owner, "domainGuardExport");
+    SZrString *foreignName = ZrCore_String_CreateFromNative(foreign, "domainGuardExport");
+    SZrRawObject *object = new_object(owner), *outsider = new_object(foreign);
+    SZrTypeValue value, foreignValue;
+    EXPECT(module != NULL && name != NULL && foreignName != NULL);
+    if (failures) goto done;
+    ZrCore_Value_InitAsRawObject(owner, &value, object);
+    ZrCore_Value_InitAsRawObject(foreign, &foreignValue, outsider);
+    memcpy(&before, module, sizeof(before));
+
+    change_module(foreign, mode, module, name, &value);
+    EXPECT(memcmp(&before, module, sizeof(before)) == 0);
+    if (failures) goto done;
+    change_module(owner, mode, module, foreignName, &value);
+    EXPECT(memcmp(&before, module, sizeof(before)) == 0);
+    if (mode == MODULE_PRO_EXPORT) {
+        change_module(owner, mode, module, name, &foreignValue);
+        EXPECT(memcmp(&before, module, sizeof(before)) == 0);
+    }
+    if (failures) goto done;
+
+    change_module(owner, mode, module, name, &value);
+    switch (mode) {
+        case MODULE_INFO: EXPECT(module->moduleName == name && module->fullPath == name && module->pathHash == 7); break;
+        case MODULE_DESCRIPTOR:
+            EXPECT(module->exportDescriptorLength == 1 && module->exportDescriptors[0].name == name);
+            break;
+        default: {
+            const SZrTypeValue *exported = ZrCore_Module_GetProExport(owner, module, name);
+            EXPECT(exported != NULL && exported->value.object == object);
+            break;
+        }
+    }
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2414,6 +2476,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_prototype_meta") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_META);
         else if (strcmp(argv[1], "foreign_prototype_managed_field") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MANAGED_FIELD);
         else if (strcmp(argv[1], "foreign_prototype_member") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MEMBER);
+        else if (strcmp(argv[1], "foreign_module_info") == 0) foreign_module(global->mainThreadState, MODULE_INFO);
+        else if (strcmp(argv[1], "foreign_module_pro_export") == 0) foreign_module(global->mainThreadState, MODULE_PRO_EXPORT);
+        else if (strcmp(argv[1], "foreign_module_descriptor") == 0) foreign_module(global->mainThreadState, MODULE_DESCRIPTOR);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
