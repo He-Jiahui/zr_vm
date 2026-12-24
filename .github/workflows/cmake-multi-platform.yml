@@ -9,9 +9,9 @@ on:
 
 jobs:
   thread-sanitizer:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Configure thread sanitizer
@@ -55,13 +55,13 @@ jobs:
             cpp_compiler: clang++
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
       with:
         submodules: recursive
 
     - name: Set up MSVC developer command prompt
       if: runner.os == 'Windows'
-      uses: ilammy/msvc-dev-cmd@v1
+      uses: ./.github/actions/setup-msvc
       with:
         arch: x64
 
@@ -191,7 +191,7 @@ jobs:
 # @unit GHWF-006 thread-sanitizer configure
 #
 # ## Summary
-# 在独立Ubuntu22.04 job建立Debug GCC线程sanitizer静态构建树，关闭不需要的部分产品入口。
+# 在独立Ubuntu24.04 job建立Debug GCC线程sanitizer静态构建树，关闭不需要的部分产品入口。
 #
 # ## Configuration inputs
 # cmake -S . -B build-tsan；C_FLAGS包含-fsanitize=thread、-fno-omit-frame-pointer和-g；静态ON/sharedOFF，network/debug/Rust/LSP/CLI OFF。

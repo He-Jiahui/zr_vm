@@ -1,0 +1,50 @@
+name: Set up MSVC
+description: Import the Visual Studio x64 developer environment into later workflow steps.
+inputs:
+  arch:
+    description: Target architecture. Only x64 is supported.
+    default: x64
+runs:
+  using: composite
+  steps:
+    - name: Import vcvars64
+      shell: pwsh
+      env:
+        ZR_MSVC_ARCH: ${{ inputs.arch }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:ZR_MSVC_ARCH -ne 'x64') {
+          throw "Only x64 is supported, got $($env:ZR_MSVC_ARCH)"
+        }
+
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (-not (Test-Path $vswhere)) {
+          throw "vswhere.exe not found at $vswhere"
+        }
+
+        $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vsPath) {
+          throw 'Visual Studio with MSVC x64 tools was not found'
+        }
+        $vsPath = ($vsPath | Select-Object -First 1).ToString().Trim()
+
+        $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+        if (-not (Test-Path $vcvars)) {
+          throw "vcvars64.bat not found at $vcvars"
+        }
+
+        $envDump = Join-Path $env:RUNNER_TEMP 'zr-msvc-env.txt'
+        cmd.exe /c "`"$vcvars`" >nul && set" | Out-File -FilePath $envDump -Encoding ascii
+        if ($LASTEXITCODE -ne 0) {
+          throw "vcvars64.bat failed with exit code $LASTEXITCODE"
+        }
+
+        Get-Content $envDump | ForEach-Object {
+          $eq = $_.IndexOf('=')
+          if ($eq -lt 1) { return }
+          $name = $_.Substring(0, $eq)
+          if ($name -like 'GITHUB_*' -or $name -like 'RUNNER_*') { return }
+          Add-Content -Path $env:GITHUB_ENV -Value $_
+        }
+
+        Write-Host "MSVC environment imported from $vsPath"
