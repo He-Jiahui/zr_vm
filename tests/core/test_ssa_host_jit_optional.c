@@ -11,6 +11,13 @@
 
 #include "host_jit_fixture.h"
 
+/* Hosts covered by the in-tree encoders. */
+#if defined(__x86_64__) || defined(_M_X64) || (defined(__aarch64__) && !defined(_WIN32))
+#define ZR_TEST_HAS_ENCODER 1
+#else
+#define ZR_TEST_HAS_ENCODER 0
+#endif
+
 /* 从已注册 facade 取得 C ABI descriptor，再实际调用 queryTarget 核对无 provider 的不可用状态。
  * info 来自 QueryInfo；不调用 descriptor 编译回调，不能据此宣称生成机器码。 */
 static void test_descriptor_unavailable(const SZrJitHostBackendInfo *info) {
@@ -186,7 +193,8 @@ int main(void) {
     assert(ZrJit_Host_Register(&options, &executionDiagnostic) == ZR_TRUE);
     assert(executionDiagnostic.code == ZR_EXECUTION_DIAGNOSTIC_NONE);
     assert(ZrJit_Host_IsRegistered() == ZR_TRUE);
-    assert(ZrJit_Host_IsMachineCodeAvailable() == (ZR_TEST_EXPECT_ORC ? ZR_TRUE : ZR_FALSE));
+    assert(ZrJit_Host_IsMachineCodeAvailable() ==
+           (ZR_TEST_EXPECT_ORC || (ZR_TEST_EXPECT_NATIVE && ZR_TEST_HAS_ENCODER) ? ZR_TRUE : ZR_FALSE));
     ZrJit_Host_DiagnosticInit(&diagnostic);
     assert(ZrJit_Host_QueryInfo(&info, &diagnostic) == ZR_JIT_HOST_STATUS_OK);
     assert(info.state == ZR_JIT_HOST_STATE_REGISTERED);

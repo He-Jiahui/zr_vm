@@ -13,8 +13,8 @@ TZrBool zr_jit_decode_binary(const struct SZrFunction *function, ZrJitBinaryBody
 }
 #include <memory>
 struct ZrJitScalarCode {
-    void *engine;
-    TZrNativePtr entry;
+    void *engine = nullptr; /* ORC LLJIT or in-tree executable image */
+    TZrNativePtr entry{};
     ~ZrJitScalarCode();
 };
 bool zr_jit_scalar_available(EZrHostJitArchitecture arch);

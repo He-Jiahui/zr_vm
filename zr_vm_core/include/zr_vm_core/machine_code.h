@@ -11,6 +11,10 @@
 
 #include "zr_vm_core/machine_ir.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum EZrMachineArch {
     ZR_MACHINE_ARCH_NONE = 0,
     ZR_MACHINE_ARCH_X86_64,
@@ -133,5 +137,9 @@ ZR_CORE_API TZrPtr ZrCore_MachineExecutable_Find(const SZrMachineExecutable *exe
                                                  const TZrChar *name);
 /* No call into the image may be active. */
 ZR_CORE_API void ZrCore_MachineExecutable_Free(SZrMachineExecutable *executable);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ZR_VM_CORE_MACHINE_CODE_H */

@@ -17,6 +17,10 @@
 
 #include "zr_vm_core/conf.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define ZR_MIR_ID_NONE ((TZrUInt32)0xFFFFFFFFu)
 
 typedef enum EZrMirType {
@@ -310,5 +314,9 @@ ZR_CORE_API EZrMachineStatus ZrCore_MachineIr_WriteLlvm(const SZrMirModule *modu
                                                         TZrChar **text,
                                                         TZrSize *length,
                                                         SZrMachineDiagnostic *diagnostic);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ZR_VM_CORE_MACHINE_IR_H */
