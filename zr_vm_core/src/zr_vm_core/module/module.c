@@ -171,8 +171,7 @@ void ZrCore_Module_AddPubExport(SZrState *state,
     SZrTypeValue key;
     SZrHashKeyValuePair *pair;
 
-    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL ||
-        !zr_module_can_store(state, module, name, value)) {
+    if (state == ZR_NULL || module == ZR_NULL || name == ZR_NULL || value == ZR_NULL) {
         return;
     }
 
