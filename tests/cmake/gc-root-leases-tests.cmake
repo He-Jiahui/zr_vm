@@ -43,7 +43,8 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_source_unique foreign_source_loaned foreign_source_resource_unique foreign_source_resource_loaned
         foreign_mark_init foreign_mark_barrier_back
         foreign_prototype_super foreign_prototype_meta_table foreign_prototype_field
-        foreign_prototype_meta foreign_prototype_managed_field foreign_prototype_member)
+        foreign_prototype_meta foreign_prototype_managed_field foreign_prototype_member
+        foreign_module_info foreign_module_pub_export foreign_module_pro_export foreign_module_descriptor)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()
