@@ -2044,9 +2044,15 @@ SZrStructPrototype *ZrCore_StructPrototype_New(SZrState *state, SZrString *name)
 }
 
 // 设置继承关系
+/* Prototype tables use the owner's allocator and collector, so the caller and every stored
+ * reference must share the prototype's GC domain. */
+static TZrBool prototype_can_store(const SZrState *state, SZrObjectPrototype *prototype, const void *reference) {
+    return ZrCore_GcDomain_ValidateWrite(
+            state, ZR_CAST_RAW_OBJECT_AS_SUPER(prototype), (const SZrRawObject *)reference);
+}
+
 void ZrCore_ObjectPrototype_SetSuper(SZrState *state, SZrObjectPrototype *prototype, SZrObjectPrototype *superPrototype) {
-    ZR_UNUSED_PARAMETER(state);
-    if (prototype == ZR_NULL) {
+    if (prototype == ZR_NULL || !prototype_can_store(state, prototype, superPrototype)) {
         return;
     }
     prototype->superPrototype = superPrototype;
@@ -2055,8 +2061,7 @@ void ZrCore_ObjectPrototype_SetSuper(SZrState *state, SZrObjectPrototype *protot
 
 // 初始化元表
 void ZrCore_ObjectPrototype_InitMetaTable(SZrState *state, SZrObjectPrototype *prototype) {
-    ZR_UNUSED_PARAMETER(state);
-    if (prototype == ZR_NULL) {
+    if (prototype == ZR_NULL || !prototype_can_store(state, prototype, ZR_NULL)) {
         return;
     }
     ZrCore_MetaTable_Construct(&prototype->metaTable);
@@ -2065,7 +2070,8 @@ void ZrCore_ObjectPrototype_InitMetaTable(SZrState *state, SZrObjectPrototype *p
 
 // 向 StructPrototype 添加字段
 void ZrCore_StructPrototype_AddField(SZrState *state, SZrStructPrototype *prototype, SZrString *fieldName, TZrSize offset) {
-    if (state == ZR_NULL || prototype == ZR_NULL || fieldName == ZR_NULL) {
+    if (state == ZR_NULL || prototype == ZR_NULL || fieldName == ZR_NULL ||
+        !prototype_can_store(state, &prototype->super, fieldName)) {
         return;
     }
     
@@ -2092,7 +2098,8 @@ void ZrCore_StructPrototype_AddField(SZrState *state, SZrStructPrototype *protot
 
 // 向 Prototype 添加元函数
 void ZrCore_ObjectPrototype_AddMeta(SZrState *state, SZrObjectPrototype *prototype, EZrMetaType metaType, SZrFunction *function) {
-    if (state == ZR_NULL || prototype == ZR_NULL || function == ZR_NULL) {
+    if (state == ZR_NULL || prototype == ZR_NULL || function == ZR_NULL ||
+        !prototype_can_store(state, prototype, function)) {
         return;
     }
     
@@ -2126,7 +2133,8 @@ void ZrCore_ObjectPrototype_AddManagedField(SZrState *state,
                                       TZrUInt32 declarationOrder) {
     SZrManagedFieldInfo *fieldInfo;
 
-    if (state == ZR_NULL || prototype == ZR_NULL || fieldName == ZR_NULL) {
+    if (state == ZR_NULL || prototype == ZR_NULL || fieldName == ZR_NULL ||
+        !prototype_can_store(state, prototype, fieldName)) {
         return;
     }
 
@@ -2209,7 +2217,15 @@ TZrBool ZrCore_ObjectPrototype_AddMemberDescriptor(struct SZrState *state,
     TZrUInt32 newCapacity;
     TZrSize bytes;
 
-    if (state == ZR_NULL || prototype == ZR_NULL || descriptor == ZR_NULL) {
+    if (state == ZR_NULL || prototype == ZR_NULL || descriptor == ZR_NULL ||
+        !prototype_can_store(state, prototype, descriptor->name) ||
+        !prototype_can_store(state, prototype, descriptor->getterFunction) ||
+        !prototype_can_store(state, prototype, descriptor->setterFunction) ||
+        !prototype_can_store(state, prototype, descriptor->initializerFunction) ||
+        !prototype_can_store(state, prototype, descriptor->methodFunction) ||
+        !prototype_can_store(state, prototype, descriptor->ownerTypeName) ||
+        !prototype_can_store(state, prototype, descriptor->baseDefinitionOwnerTypeName) ||
+        !prototype_can_store(state, prototype, descriptor->baseDefinitionName)) {
         return ZR_FALSE;
     }
 
