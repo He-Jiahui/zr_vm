@@ -34,7 +34,9 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_closure_native_open foreign_closure_native_closed
         foreign_permanent_fresh foreign_permanent_rooted
         foreign_permanent_leased foreign_permanent_registry_full
-        foreign_barrier_source foreign_barrier_value foreign_barrier_marking)
+        foreign_barrier_source foreign_barrier_value foreign_barrier_marking
+        foreign_release_unique foreign_release_loaned
+        foreign_release_resource_unique foreign_release_resource_loaned)
     add_test(NAME core_gc_root_leases_${case} COMMAND zr_vm_gc_root_leases_test ${case})
     set_tests_properties(core_gc_root_leases_${case} PROPERTIES TIMEOUT 30)
 endforeach()
