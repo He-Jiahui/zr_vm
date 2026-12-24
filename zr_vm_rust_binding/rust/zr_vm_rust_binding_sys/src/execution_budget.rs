@@ -46,6 +46,7 @@ pub struct ZrRustBindingCallUsage {
     pub gcMicros: TZrUInt64,
 }
 
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 extern "C" {
     pub fn ZrRustBinding_ExecutionNowMicros() -> TZrUInt64;
     pub fn ZrRustBinding_CancellationToken_New() -> *mut ZrRustBindingCancellationToken;

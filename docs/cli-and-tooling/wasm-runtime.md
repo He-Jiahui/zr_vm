@@ -7,10 +7,13 @@ related_code:
 implementation_files:
   - zr_vm_wasm_runtime/CMakeLists.txt
   - zr_vm_wasm_runtime/src/zr_vm_wasm_runtime/wasm_runtime.c
+  - zr_vm_rust_binding/rust/zr_vm_rust_binding_sys/src/web/mod.rs
+  - zr_vm_rust_binding/web/zr_vm_browser.js
 tests:
   - tests/wasm/test_wasm_runtime.c
   - tests/wasm/wasm_runtime_parity_test.js
   - tests/wasm/wasm_project_test.js
+  - tests/wasm/browser_binding_test.js
 doc_type: module-detail
 ---
 
@@ -44,10 +47,24 @@ runtime.FS.writeFile('/game/bin/main.zro', mainBytes);
 
 Start the session in binary mode; sources aren't needed. Pointers and structures use the module's own memory with wasm32 layouts, and 64-bit integers are `BigInt`. To add a host function, put a JavaScript function in the table with `addFunction` and pass its index as the callback. The `zr.ffi` module imports, but calls to native symbols report that they are unavailable.
 
+## Rust modules in the same page
+
+A Rust program built for `wasm32-unknown-unknown` uses the ordinary `zr_vm_rust_binding` crate. No native library is linked. The low-level crate imports its functions from `./zr_vm_browser.js`, which forwards them to the VM module. Serve [zr_vm_browser.js](../../zr_vm_rust_binding/web/zr_vm_browser.js) next to the program's own script and connect the modules once:
+
+```js
+import init from './game.js';
+import { connect } from './zr_vm_browser.js';
+
+const rust = await init();
+connect(await createZrRuntimeModule(), rust);
+```
+
+`browser::write_file` puts project files into the VM's file system from Rust, and `browser::is_connected` tells whether the page has done its part. Strings, structures and results are copied between the two memories on every call; handles aren't. Two things differ from a native build: a Rust allocator for the VM's heap is unsupported, and string visitors see a copy. A panic in a host function aborts the Rust module, because that target has no unwinding.
+
 ## Artifacts and pointer width
 
 Compiled frame layouts depend on the pointer width, so a `.zro` runs only on a build with the same width. The header records it, and loading the wrong kind reports `this .zro was compiled for 64-bit pointers` instead of running. Compile scripts for the browser with this module: `ZrRustBinding_Project_Compile` for a project, `ZrWasmRuntime_Compile` for one file. Lengths in the file are always 64-bit, and existing 64-bit artifacts keep their format.
 
 ## Tests
 
-The CTest `wasm_runtime` runs the entry points natively. `wasm_runtime_parity` runs the same scripts in the module under Node and in a native reference program, then compares results, uncaught errors and behaviour across garbage collections. `wasm_runtime_project` compiles a project with two modules and a host function, then runs only its compiled files in a fresh module. For the parity test, set `ZR_WASM_REFERENCE_EXE` to a host-built `zr_vm_wasm_runtime_reference` to register it.
+The CTest `wasm_runtime` runs the entry points natively. `wasm_runtime_parity` runs the same scripts in the module under Node and in a native reference program, then compares results, uncaught errors and behaviour across garbage collections. `wasm_runtime_project` compiles a project with two modules and a host function, then runs only its compiled files in a fresh module. `wasm_browser_binding` runs the Rust crate `tests/wasm/browser_binding` against the module and prints the cost of one host call. Build it with `cargo build --release --target wasm32-unknown-unknown` and set `ZR_WASM_BROWSER_BINDING` to the `.wasm` file to register it. For the parity test, set `ZR_WASM_REFERENCE_EXE` to a host-built `zr_vm_wasm_runtime_reference` to register it.

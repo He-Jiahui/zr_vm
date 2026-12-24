@@ -4,6 +4,7 @@ pub struct ZrRustBindingProjectSessionCheckpoint {
     _private: [u8; 0],
 }
 
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 extern "C" {
     pub fn ZrRustBinding_ProjectSession_Checkpoint(
         session: *mut super::ZrRustBindingProjectSession,

@@ -27,9 +27,13 @@ pub struct ZrRustBindingRuntimeOptionsEx {
 mod execution_budget;
 mod native;
 mod project_session_checkpoint;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod web;
 pub use execution_budget::*;
 pub use native::*;
 pub use project_session_checkpoint::*;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub use web::*;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +165,7 @@ pub struct ZrRustBindingValue {
 }
 
 // 原始函数声明只表达 ABI；返回句柄的释放函数与调用先后由安全层配对。
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 extern "C" {
     pub fn ZrRustBinding_GetLastErrorInfo(outErrorInfo: *mut ZrRustBindingErrorInfo);
 

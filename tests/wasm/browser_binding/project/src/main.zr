@@ -1,0 +1,42 @@
+module main;
+
+let host = import("host_demo");
+
+var frames = 0;
+
+pub fn update(points: int): string {
+    frames = frames + 1;
+    return host.label("frame " + <string> frames + " score " + <string> host.scale(points));
+}
+
+pub fn measure(text: string): int {
+    return host.measure(text);
+}
+
+pub fn twice(value: int): int {
+    return host.Counter.mul(value, 2);
+}
+
+pub fn refuse(): int {
+    return host.refuse();
+}
+
+pub fn spin(): int {
+    var count = 0;
+    while (true) {
+        count = count + 1;
+    }
+    return count;
+}
+
+pub fn calls(count: int): int {
+    var total = 0;
+    var index = 0;
+    while (index < count) {
+        total = total + host.scale(index);
+        index = index + 1;
+    }
+    return total;
+}
+
+return 0;

@@ -6,6 +6,8 @@ use std::ptr;
 
 use zr_vm_rust_binding_sys as sys;
 
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub mod browser;
 mod execution_budget;
 mod gc;
 mod native;
