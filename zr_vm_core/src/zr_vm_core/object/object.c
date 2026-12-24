@@ -2043,7 +2043,6 @@ SZrStructPrototype *ZrCore_StructPrototype_New(SZrState *state, SZrString *name)
     return prototype;
 }
 
-// 设置继承关系
 /* Prototype tables use the owner's allocator and collector, so the caller and every stored
  * reference must share the prototype's GC domain. */
 static TZrBool prototype_can_store(const SZrState *state, SZrObjectPrototype *prototype, const void *reference) {
@@ -2051,6 +2050,7 @@ static TZrBool prototype_can_store(const SZrState *state, SZrObjectPrototype *pr
             state, ZR_CAST_RAW_OBJECT_AS_SUPER(prototype), (const SZrRawObject *)reference);
 }
 
+// 设置继承关系
 void ZrCore_ObjectPrototype_SetSuper(SZrState *state, SZrObjectPrototype *prototype, SZrObjectPrototype *superPrototype) {
     if (prototype == ZR_NULL || !prototype_can_store(state, prototype, superPrototype)) {
         return;
