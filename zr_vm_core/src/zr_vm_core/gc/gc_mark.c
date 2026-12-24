@@ -1496,7 +1496,7 @@ barrier_done:
 void ZrCore_GarbageCollector_BarrierBack(SZrState *state, SZrRawObject *object) {
     SZrGlobalState *global = state->global;
 
-    /* The gray list is intrusive and must hold only this collector's objects. */
+    /* Marking another domain's object as queued would make its own collector skip it. */
     if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
         return;
     }
