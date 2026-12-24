@@ -409,7 +409,7 @@ static TZrBool checkpoint_resolve_optional_plan_object(
     return ZR_TRUE;
 }
 
-/* 原型上的 callable 既可以是 VM 函数，也可以是内置永久原生闭包。 */
+/* 原型上的 callable 既可以是 VM 函数，也可以是内置永久或由注册表租约保活的原生闭包。 */
 static TZrBool checkpoint_resolve_optional_callable(
         const ZrCheckpointRestorePlan *plan,
         TZrSize objectCount,
@@ -426,7 +426,7 @@ static TZrBool checkpoint_resolve_optional_callable(
         return ZR_FALSE;
     }
     if ((*outObject)->type == ZR_RAW_OBJECT_TYPE_FUNCTION ||
-        checkpoint_native_closure_is_immortal_stateless(*outObject)) {
+        checkpoint_native_closure_is_rooted_stateless(*outObject)) {
         return ZR_TRUE;
     }
     *outObject = ZR_NULL;
@@ -442,7 +442,7 @@ static TZrBool checkpoint_validate_native_calls(const SZrSessionCheckpoint *chec
         SZrRawObject *callable;
         if (saved->cacheIndex >= function->callSiteCacheLength || !function->callSiteCaches ||
             !checkpoint_resolve_plan_object(plan, checkpoint->objectCount, saved->callableIndex, &callable) ||
-            !checkpoint_native_closure_is_immortal_stateless(callable)) return ZR_FALSE;
+            !checkpoint_native_closure_is_rooted_stateless(callable)) return ZR_FALSE;
         const SZrClosureNative *closure = (const SZrClosureNative *)callable;
         const SZrFunctionCallSiteCacheEntry *site = &function->callSiteCaches[saved->cacheIndex];
         if (site->instructionIndex != saved->instructionIndex ||
@@ -1103,7 +1103,7 @@ TZrBool checkpoint_prepare_restore_plan(
             SZrClosure *closure = (SZrClosure *)prepared->object;
             if (closure->super.isNative) {
                 SZrRawObject *owner = ZR_NULL;
-                if (!checkpoint_native_closure_is_immortal_stateless(prepared->object)) goto failure;
+                if (!checkpoint_native_closure_is_rooted_stateless(prepared->object)) goto failure;
                 if (snapshot->nativeBindingOwnerIndex != ZR_CHECKPOINT_NO_INDEX) {
                     if (!checkpoint_resolve_plan_object(plan, checkpoint->objectCount,
                             snapshot->nativeBindingOwnerIndex, &owner) ||

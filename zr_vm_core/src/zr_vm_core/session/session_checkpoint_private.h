@@ -292,16 +292,20 @@ struct SZrSessionCheckpoint {
 /* 未登记的可选引用不能与对象图中的零号节点混淆。 */
 #define ZR_CHECKPOINT_NO_INDEX ((TZrSize)-1)
 
-/* Permanent registry callables contain immutable descriptors and no captured
- * VM state. Their type-owner prototype is a normal graph edge captured below.
+/* Rooted native callables contain immutable descriptors and no captured VM state.
+ * Built-in closures are permanent; registry closures hold their provider's root
+ * lease. Retiring the provider clears the descriptors, so a retired closure is
+ * rejected. Their type-owner prototype is a normal graph edge captured below.
  * Host-side effects remain outside the logical VM snapshot. */
-static ZR_FORCE_INLINE TZrBool checkpoint_native_closure_is_immortal_stateless(const SZrRawObject *raw) {
+static ZR_FORCE_INLINE TZrBool checkpoint_native_closure_is_rooted_stateless(const SZrRawObject *raw) {
     const SZrClosureNative *closure;
     if (raw == ZR_NULL || raw->type != ZR_RAW_OBJECT_TYPE_CLOSURE || !raw->isNative ||
         raw->resourceLifecycleState != ZR_RESOURCE_LIFECYCLE_NONE ||
-        raw->finalizerData != ZR_NULL ||
-        !ZrCore_RawObject_IsPermanent(ZR_NULL, (SZrRawObject *)raw)) return ZR_FALSE;
+        raw->finalizerData != ZR_NULL) return ZR_FALSE;
     closure = (const SZrClosureNative *)raw;
+    if (!ZrCore_RawObject_IsPermanent(ZR_NULL, (SZrRawObject *)raw) &&
+        (closure->nativeBindingDescriptor == ZR_NULL ||
+         raw->garbageCollectMark.temporaryRootRefCount == 0u)) return ZR_FALSE;
     if (closure->closureValueCount != 0u || closure->nativeFunction == ZR_NULL ||
         closure->aotShimFunction != ZR_NULL) return ZR_FALSE;
     if (closure->nativeBindingDescriptor == ZR_NULL) {
