@@ -1333,6 +1333,54 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+/* A foreign release must leave the handle usable, or the owner can never drop its root slot. */
+static void foreign_root_handle_release(SZrState *owner, int cloned) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    TZrSize ownerRoots = ZrCore_GcDomain_GetRootCount(owner), foreignRoots = ZrCore_GcDomain_GetRootCount(foreign);
+    SZrRawObject *object = new_object(owner), *sentinel = new_object(foreign), *resolved = NULL;
+    uintptr_t address = (uintptr_t)object, sentinelAddress = (uintptr_t)sentinel;
+    SZrGcRootHandle handle, clone, guard, before;
+    memset(&handle, 0, sizeof(handle));
+    memset(&clone, 0, sizeof(clone));
+    memset(&guard, 0, sizeof(guard));
+    if (failures) goto done;
+    EXPECT(ZrCore_GcRootHandle_Create(owner, object, &handle));
+    if (cloned) EXPECT(ZrCore_GcRootHandle_Clone(owner, &handle, &clone));
+    EXPECT(ZrCore_GcRootHandle_Create(foreign, sentinel, &guard));
+    if (failures) goto done;
+    memcpy(&before, &handle, sizeof(before));
+
+    ZrCore_GcRootHandle_Release(foreign, &handle);
+    EXPECT(memcmp(&before, &handle, sizeof(before)) == 0);
+    EXPECT(ZrCore_GcRootHandle_Resolve(owner, &handle, &resolved) && resolved == object);
+    EXPECT(ZrCore_GcRootHandle_Resolve(foreign, &guard, &resolved) && resolved == sentinel);
+    EXPECT(ZrCore_GcDomain_GetRootCount(owner) == ownerRoots + 1);
+    EXPECT(ZrCore_GcDomain_GetRootCount(foreign) == foreignRoots + 1);
+    if (failures) goto done;
+
+    EXPECT(retained_after_full_gc(owner, address));
+    ZrCore_GcRootHandle_Release(owner, &handle);
+    EXPECT(memcmp(&before, &handle, sizeof(before)) != 0);
+    EXPECT(!ZrCore_GcRootHandle_Resolve(owner, &handle, &resolved));
+    if (cloned) {
+        EXPECT(ZrCore_GcDomain_GetRootCount(owner) == ownerRoots + 1);
+        EXPECT(retained_after_full_gc(owner, address));
+        ZrCore_GcRootHandle_Release(owner, &clone);
+    }
+    EXPECT(ZrCore_GcDomain_GetRootCount(owner) == ownerRoots);
+    EXPECT(!retained_after_full_gc(owner, address));
+    EXPECT(retained_after_full_gc(foreign, sentinelAddress));
+    ZrCore_GcRootHandle_Release(foreign, &guard);
+    EXPECT(ZrCore_GcDomain_GetRootCount(foreign) == foreignRoots);
+    EXPECT(!retained_after_full_gc(foreign, sentinelAddress));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2091,6 +2139,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_release_resource_loaned") == 0) foreign_release_exclusive(global->mainThreadState, 1, 1);
         else if (strcmp(argv[1], "foreign_notify_gc_box") == 0) foreign_notify_released(global->mainThreadState, 1);
         else if (strcmp(argv[1], "foreign_notify_shared") == 0) foreign_notify_released(global->mainThreadState, 0);
+        else if (strcmp(argv[1], "foreign_root_handle_single") == 0) foreign_root_handle_release(global->mainThreadState, 0);
+        else if (strcmp(argv[1], "foreign_root_handle_cloned") == 0) foreign_root_handle_release(global->mainThreadState, 1);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
