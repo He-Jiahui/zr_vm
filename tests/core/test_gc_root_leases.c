@@ -1634,14 +1634,13 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
-typedef enum { MODULE_INFO, MODULE_PUB_EXPORT, MODULE_PRO_EXPORT, MODULE_DESCRIPTOR } ModuleCase;
+typedef enum { MODULE_INFO, MODULE_PRO_EXPORT, MODULE_DESCRIPTOR } ModuleCase;
 
 static void change_module(SZrState *state, ModuleCase mode, SZrObjectModule *module, SZrString *name,
                           const SZrTypeValue *value) {
     SZrModuleExportDescriptor descriptor;
     switch (mode) {
         case MODULE_INFO: ZrCore_Module_SetInfo(state, module, name, 7, name); break;
-        case MODULE_PUB_EXPORT: ZrCore_Module_AddPubExport(state, module, name, value); break;
         case MODULE_PRO_EXPORT: ZrCore_Module_AddProExport(state, module, name, value); break;
         default:
             memset(&descriptor, 0, sizeof(descriptor));
@@ -1674,7 +1673,7 @@ static void foreign_module(SZrState *owner, ModuleCase mode) {
     if (failures) goto done;
     change_module(owner, mode, module, foreignName, &value);
     EXPECT(memcmp(&before, module, sizeof(before)) == 0);
-    if (mode == MODULE_PUB_EXPORT || mode == MODULE_PRO_EXPORT) {
+    if (mode == MODULE_PRO_EXPORT) {
         change_module(owner, mode, module, name, &foreignValue);
         EXPECT(memcmp(&before, module, sizeof(before)) == 0);
     }
@@ -1687,9 +1686,7 @@ static void foreign_module(SZrState *owner, ModuleCase mode) {
             EXPECT(module->exportDescriptorLength == 1 && module->exportDescriptors[0].name == name);
             break;
         default: {
-            const SZrTypeValue *exported = mode == MODULE_PUB_EXPORT
-                                                   ? ZrCore_Module_GetPubExport(owner, module, name)
-                                                   : ZrCore_Module_GetProExport(owner, module, name);
+            const SZrTypeValue *exported = ZrCore_Module_GetProExport(owner, module, name);
             EXPECT(exported != NULL && exported->value.object == object);
             break;
         }
@@ -2474,7 +2471,6 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_prototype_managed_field") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MANAGED_FIELD);
         else if (strcmp(argv[1], "foreign_prototype_member") == 0) foreign_prototype(global->mainThreadState, PROTOTYPE_MEMBER);
         else if (strcmp(argv[1], "foreign_module_info") == 0) foreign_module(global->mainThreadState, MODULE_INFO);
-        else if (strcmp(argv[1], "foreign_module_pub_export") == 0) foreign_module(global->mainThreadState, MODULE_PUB_EXPORT);
         else if (strcmp(argv[1], "foreign_module_pro_export") == 0) foreign_module(global->mainThreadState, MODULE_PRO_EXPORT);
         else if (strcmp(argv[1], "foreign_module_descriptor") == 0) foreign_module(global->mainThreadState, MODULE_DESCRIPTOR);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
