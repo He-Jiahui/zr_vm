@@ -292,6 +292,10 @@ TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
         return ZR_TRUE;
     }
 
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
+    }
+
     if (ZrCore_OwnershipResource_IsDirectUniqueValue(source)) {
         return ZrCore_OwnershipResource_MoveUnique(state, destination, source);
     }
@@ -314,7 +318,8 @@ TZrBool ZrCore_Ownership_BorrowValue(struct SZrState *state,
         return ZR_TRUE;
     }
 
-    if (!ownership_value_has_object(source)) {
+    if (!ownership_value_has_object(source) ||
+        !ZrCore_GcDomain_ObjectBelongsToState(state, source->value.object)) {
         ownership_reset_value_storage(destination);
         return ZR_FALSE;
     }
@@ -344,6 +349,10 @@ TZrBool ZrCore_Ownership_LoanValue(struct SZrState *state,
 
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
+    }
+
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
     }
 
     if (ZrCore_OwnershipResource_IsDirectUniqueValue(source)) {
@@ -387,6 +396,10 @@ TZrBool ZrCore_Ownership_ReturnLoanValue(struct SZrState *state,
         return ZR_TRUE;
     }
 
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
+    }
+
     if (ZrCore_OwnershipResource_IsDirectLoanedValue(source)) {
         return ZrCore_OwnershipResource_ReturnLoan(state, destination, source);
     }
@@ -426,6 +439,10 @@ TZrBool ZrCore_Ownership_ShareValue(struct SZrState *state,
 
     if (ZR_VALUE_IS_TYPE_NULL(source->type)) {
         return ZR_TRUE;
+    }
+
+    if (ownership_value_held_by_other_domain(state, source)) {
+        return ZR_FALSE;
     }
 
     if (!ownership_value_has_object(source) ||

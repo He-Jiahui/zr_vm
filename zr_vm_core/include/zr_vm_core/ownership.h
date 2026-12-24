@@ -44,6 +44,8 @@ ZR_CORE_API TZrBool ZrCore_Ownership_InitUniqueValue(struct SZrState *state,
                                                      SZrTypeValue *destination,
                                                      struct SZrRawObject *object);
 
+/* 下列移动和借用入口要求源对象属于 state 的 GC 域；外域源返回失败并保持原值。 */
+
 /** @brief 将普通 GC 值变为 unique，或移动直接 unique 资源；普通源保持原值，自身赋值无操作。
  *  @note 普通对象已有强引用时返回失败，保留源和目标槽位。 */
 ZR_CORE_API TZrBool ZrCore_Ownership_UniqueValue(struct SZrState *state,
