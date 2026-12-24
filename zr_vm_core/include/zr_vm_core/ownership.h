@@ -109,7 +109,8 @@ ZR_CORE_API TZrBool ZrCore_Ownership_IsGcBoxObject(const struct SZrRawObject *ob
 /**
  * @brief 释放值持有的引用并清空槽位；borrowed 仅清槽，weak 减弱引用。
  * @note 最后强引用会 drop 资源或归还普通对象给 GC；资源 drop 失败可继续抛异常。
- *       shared/weak 跨 isolation domain 调用不释放，也不清空原槽位。
+ *       除 borrowed 外，跨 isolation domain 调用不释放，也不清空原槽位；
+ *       直接 unique/loaned 资源按对象所属 GC 域判断。
  */
 ZR_CORE_API void ZrCore_Ownership_ReleaseValue(struct SZrState *state, SZrTypeValue *value);
 
