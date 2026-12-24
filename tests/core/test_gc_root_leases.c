@@ -1490,7 +1490,7 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
-/* Resetting or graying another domain's object would desynchronize its owner's collector. */
+/* Resetting or requeuing another domain's object would desynchronize its owner's collector. */
 static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
     EXPECT(other != NULL);
@@ -1501,6 +1501,7 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     SZrRawObject *object = new_object(owner);
     uintptr_t address = (uintptr_t)object;
     SZrGarbageCollectionObjectMark original, before;
+    EZrGarbageCollectMode ownerMode = ownerGc->gcMode;
     SZrGcRootHandle handle;
     memset(&handle, 0, sizeof(handle));
     if (failures) goto done;
@@ -1508,6 +1509,11 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     if (failures) goto done;
     memcpy(&original, &object->garbageCollectMark, sizeof(original));
     ZrCore_RawObject_MarkAsReferenced(object);
+    if (barrierBack) {
+        /* In this state the barrier marks the object as queued, so its collector would skip it. */
+        ownerGc->gcMode = foreignGc->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
+        ZrCore_RawObject_SetGenerationalStatus(object, ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED_PREVIOUS);
+    }
     memcpy(&before, &object->garbageCollectMark, sizeof(before));
     SZrRawObject *link = object->gcList;
     SZrRawObject *ownerGray = ownerGc->waitToScanAgainObjectList, *foreignGray = foreignGc->waitToScanAgainObjectList;
@@ -1524,9 +1530,9 @@ static void foreign_mark_reset(SZrState *owner, int barrierBack) {
     /* The owner's own calls still take effect. */
     if (barrierBack) {
         ZrCore_GarbageCollector_BarrierBack(owner, object);
-        EXPECT(ownerGc->waitToScanAgainObjectList == object);
-        ownerGc->waitToScanAgainObjectList = ownerGray;
-        object->gcList = link;
+        EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_WAIT_TO_SCAN);
+        EXPECT(object->garbageCollectMark.generationalStatus == ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SCANNED);
+        ownerGc->gcMode = ownerMode;
     } else {
         ZrCore_RawObject_MarkAsInit(owner, object);
         EXPECT(object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_INITED);
