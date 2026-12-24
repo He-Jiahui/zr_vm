@@ -358,6 +358,125 @@ static void inspect_finalizer_graph(SZrState *vm, SZrRawObject *raw) {
                        value->value.nativeObject.nativeInt64 == 42;
     ++finalizerCalls;
 }
+static void start_incremental_cycle(void) {
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    collector->gcPauseBudget = 1u;
+    collector->gcSweepSliceBudget = 1u;
+    collector->gcWeakStringSliceBudget = 1u;
+    ZrCore_GarbageCollector_ScheduleCollection(state->global, ZR_GARBAGE_COLLECT_COLLECTION_KIND_MINOR);
+    ZrCore_GarbageCollector_GcStep(state);
+}
+static void step_until_status(EZrGarbageCollectRunningStatus status) {
+    unsigned steps = 0u;
+    while (state->global->garbageCollector->gcRunningStatus != status) {
+        TEST_ASSERT_TRUE(++steps < 1000000u);
+        ZrCore_GarbageCollector_GcStep(state);
+    }
+}
+static SZrString *numbered_string(const char *prefix, unsigned index) {
+    char text[64];
+    snprintf(text, sizeof(text), "%s-%u", prefix, index);
+    SZrString *string = ZrCore_String_CreateFromNative(state, text);
+    TEST_ASSERT_NOT_NULL(string);
+    return string;
+}
+static void test_lookup_revives_a_string_the_cleanup_has_not_reached(void) {
+    enum { COUNT = 32 };
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    SZrString *before[COUNT], *after[COUNT];
+    unsigned revived = 0u;
+    run_incremental_cycle();
+    for (unsigned i = 0u; i < COUNT; ++i) before[i] = numbered_string("revived", i);
+    start_incremental_cycle();
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS);
+    TEST_ASSERT_TRUE(collector->weakStringPruneActive);
+    ZrCore_GarbageCollector_GcStep(state);
+    TEST_ASSERT_TRUE(collector->weakStringPruneActive);
+    for (unsigned i = 0u; i < COUNT; ++i) {
+        after[i] = numbered_string("revived", i);
+        if (after[i] == before[i]) revived++;
+    }
+    TEST_ASSERT_TRUE(revived > 0u);
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
+    TEST_ASSERT_FALSE(collector->weakStringPruneActive);
+    for (unsigned i = 0u; i < COUNT; ++i) {
+        TEST_ASSERT_TRUE(heap_contains(&after[i]->super));
+        TEST_ASSERT_EQUAL_PTR(after[i], numbered_string("revived", i));
+    }
+}
+static void test_string_cleanup_restarts_when_the_table_grows(void) {
+    enum { DEAD = 256 };
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    SZrHashSet *set = &state->global->stringTable->stringHashSet;
+    SZrString *dead[DEAD];
+    TZrSize capacity;
+    unsigned added = 0u;
+    run_incremental_cycle();
+    for (unsigned i = 0u; i < DEAD; ++i) dead[i] = numbered_string("dropped", i);
+    start_incremental_cycle();
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS);
+    /* Stop part way through the buckets, then make the table rehash. */
+    while (collector->weakStringPruneBucket < set->capacity / 2u) ZrCore_GarbageCollector_GcStep(state);
+    TEST_ASSERT_TRUE(collector->weakStringPruneActive);
+    capacity = set->capacity;
+    while (set->capacity == capacity) {
+        TEST_ASSERT_TRUE(added < 1000000u);
+        (void)numbered_string("added", added++);
+    }
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
+    for (unsigned i = 0u; i < DEAD; ++i) TEST_ASSERT_FALSE(heap_contains(&dead[i]->super));
+    for (TZrSize bucket = 0u; bucket < set->capacity; ++bucket)
+        for (SZrHashKeyValuePair *pair = set->buckets[bucket]; pair != ZR_NULL; pair = pair->next)
+            for (unsigned i = 0u; i < DEAD; ++i)
+                TEST_ASSERT_TRUE(pair->key.value.object != &dead[i]->super);
+    for (SZrString *string = state->global->stringTable->shortStringListHead; string != ZR_NULL;
+         string = string->nextShortString)
+        for (unsigned i = 0u; i < DEAD; ++i) TEST_ASSERT_TRUE(string != dead[i]);
+    (void)numbered_string("added", 0u);
+}
+static void count_finalizer(SZrState *vm, SZrRawObject *raw) {
+    (void)vm;
+    (void)raw;
+    ++finalizerCalls;
+}
+static void test_finalizers_found_while_marking_run_before_the_sweep(void) {
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    SZrGcRootLease liveLease = {0};
+    SZrObject *live = new_initialized_object();
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, &live->super, &liveLease));
+    live->super.scanMarkGcFunction = count_finalizer;
+    /* More than one growth of the candidate array. */
+    for (unsigned i = 0u; i < 200u; ++i) new_initialized_object()->super.scanMarkGcFunction = count_finalizer;
+    finalizerCalls = 0u;
+    start_incremental_cycle();
+    TEST_ASSERT_EQUAL_INT(ZR_GARBAGE_COLLECT_RUNNING_STATUS_FLAG_PROPAGATION, collector->gcRunningStatus);
+    new_initialized_object()->super.scanMarkGcFunction = count_finalizer;
+    TEST_ASSERT_EQUAL_UINT(0u, finalizerCalls);
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS);
+    TEST_ASSERT_EQUAL_UINT(201u, finalizerCalls);
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
+    TEST_ASSERT_EQUAL_UINT(201u, finalizerCalls);
+    TEST_ASSERT_TRUE(heap_contains(&live->super));
+    ZrCore_Gc_RootLeaseRelease(state->global, &liveLease);
+    run_incremental_cycle();
+    TEST_ASSERT_EQUAL_UINT(202u, finalizerCalls);
+}
+static void test_full_collection_replaces_an_unfinished_string_cleanup(void) {
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    SZrGcRootLease lease = {0};
+    SZrString *kept;
+    run_incremental_cycle();
+    kept = numbered_string("kept", 0u);
+    TEST_ASSERT_TRUE(ZrCore_Gc_RootLeaseAcquire(state, &kept->super, &lease));
+    start_incremental_cycle();
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS);
+    TEST_ASSERT_TRUE(collector->weakStringPruneActive);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TEST_ASSERT_EQUAL_INT(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED, collector->gcRunningStatus);
+    TEST_ASSERT_FALSE(collector->weakStringPruneActive);
+    TEST_ASSERT_EQUAL_PTR(kept, numbered_string("kept", 0u));
+    ZrCore_Gc_RootLeaseRelease(state->global, &lease);
+}
 static void test_finalizers_run_with_their_object_graph_intact(void) {
     for (unsigned minor = 0u; minor < 2u; ++minor) {
         SZrObject *owner = ZrCore_Object_New(state, ZR_NULL);
@@ -530,6 +649,10 @@ int main(void) {
     RUN_TEST(test_idle_incremental_collector_waits_for_heap_growth);
     RUN_TEST(test_incremental_cycles_follow_the_live_heap);
     RUN_TEST(test_finalizers_run_with_their_object_graph_intact);
+    RUN_TEST(test_lookup_revives_a_string_the_cleanup_has_not_reached);
+    RUN_TEST(test_string_cleanup_restarts_when_the_table_grows);
+    RUN_TEST(test_finalizers_found_while_marking_run_before_the_sweep);
+    RUN_TEST(test_full_collection_replaces_an_unfinished_string_cleanup);
     RUN_TEST(test_allocation_debt_is_repaid_at_interpreter_boundaries);
     RUN_TEST(test_user_disable_defers_automatic_collection);
     RUN_TEST(test_native_reentry_defers_automatic_collection);

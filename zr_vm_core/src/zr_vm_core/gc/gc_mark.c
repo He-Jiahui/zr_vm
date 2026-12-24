@@ -1293,15 +1293,21 @@ ZR_CORE_API void ZrGarbageCollectorRestartCollection(SZrState *state) {
     global->garbageCollector->waitToScanAgainObjectList = ZR_NULL;
     global->garbageCollector->waitToReleaseObjectList = ZR_NULL;
 
-    object = global->garbageCollector->gcObjectList;
-    while (object != ZR_NULL) {
-        SZrRawObject *next = object->next;
+    /* Any slices left from an abandoned cycle refer to marks being replaced. */
+    global->garbageCollector->weakStringPruneActive = ZR_FALSE;
+    global->garbageCollector->finalizerCandidateCount = 0u;
+    global->garbageCollector->finalizerScanHead = global->garbageCollector->finalizerScanCursor =
+            global->garbageCollector->gcMode == ZR_GARBAGE_COLLECT_MODE_INCREMENTAL
+                    ? global->garbageCollector->gcObjectList : ZR_NULL;
 
-        if (object->garbageCollectMark.status ==
-            ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_PERMANENT) {
-            garbage_collector_mark_object(state, object);
-        }
-        object = next;
+    if (global->garbageCollector->permanentRootRegistryComplete) {
+        for (TZrSize index = 0u; index < global->garbageCollector->permanentRootCount; ++index)
+            garbage_collector_mark_object(state, global->garbageCollector->permanentRoots[index]);
+    } else {
+        /* Registration ran out of memory, so find them in the heap. */
+        for (object = global->garbageCollector->gcObjectList; object != ZR_NULL; object = object->next)
+            if (object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_PERMANENT)
+                garbage_collector_mark_object(state, object);
     }
 
     stateObject = ZR_CAST_RAW_OBJECT_AS_SUPER(state);
