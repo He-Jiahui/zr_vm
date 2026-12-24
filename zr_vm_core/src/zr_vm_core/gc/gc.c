@@ -459,6 +459,7 @@ void ZrCore_GarbageCollector_New(SZrGlobalState *global) {
     gc->regionCapacity = 0;
     gc->gcPauseBudget = ZR_GC_DEFAULT_PAUSE_BUDGET;
     gc->gcSweepSliceBudget = ZR_GC_DEFAULT_SWEEP_SLICE_BUDGET;
+    gc->gcWeakStringSliceBudget = ZR_GC_DEFAULT_WEAK_STRING_SLICE_BUDGET;
     gc->gcLastStepWork = 0;
     gc->gcLastCompletedRunningStatus = ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED;
 
@@ -569,6 +570,12 @@ void ZrCore_GarbageCollector_New(SZrGlobalState *global) {
     gc->permanentRoots = ZR_NULL;
     gc->permanentRootCount = gc->permanentRootCapacity = 0u;
     gc->permanentRootRegistryComplete = ZR_TRUE;
+    gc->finalizerScanHead = gc->finalizerScanCursor = ZR_NULL;
+    gc->finalizerCandidates = ZR_NULL;
+    gc->finalizerCandidateCount = gc->finalizerCandidateCapacity = 0u;
+    gc->weakStringPruneActive = ZR_FALSE;
+    gc->weakStringPruneBucket = gc->weakStringPruneCapacity = 0u;
+    gc->weakStringPruneLink = ZR_NULL;
     gc->minorOldBoundary = ZR_NULL;
     gc->minorRewriteObjects = ZR_NULL;
     gc->minorRewriteCount = gc->minorRewriteCapacity = 0u;
@@ -681,6 +688,10 @@ void ZrCore_GarbageCollector_Free(SZrGlobalState *global, SZrGarbageCollector *c
     if (collector->permanentRoots != ZR_NULL) {
         ZrCore_Memory_RawFreeWithType(global, collector->permanentRoots,
                 collector->permanentRootCapacity * sizeof(*collector->permanentRoots), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
+    if (collector->finalizerCandidates != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(global, collector->finalizerCandidates,
+                collector->finalizerCandidateCapacity * sizeof(*collector->finalizerCandidates), ZR_MEMORY_NATIVE_TYPE_ARRAY);
     }
     if (collector->minorRewriteObjects != ZR_NULL) {
         ZrCore_Memory_RawFreeWithType(global, collector->minorRewriteObjects,
