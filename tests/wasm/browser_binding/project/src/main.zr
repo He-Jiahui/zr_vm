@@ -6,7 +6,8 @@ var frames = 0;
 
 pub fn update(points: int): string {
     frames = frames + 1;
-    return host.label("frame " + <string> frames + " score " + <string> host.scale(points));
+    var score: int = host.scale(points);
+    return host.label("frame " + <string> frames + " score " + <string> score);
 }
 
 pub fn measure(text: string): int {
@@ -33,7 +34,8 @@ pub fn calls(count: int): int {
     var total = 0;
     var index = 0;
     while (index < count) {
-        total = total + host.scale(index);
+        var scaled: int = host.scale(index);
+        total = total + scaled;
         index = index + 1;
     }
     return total;
