@@ -308,6 +308,101 @@ static void test_tail_reuse_drops_inline_frame_values_before_reusing_storage(voi
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* A typed frame keeps values both in dense slots and in frame storage. Reuse has
+ * to release each of them once and leave every old slot null. */
+static void check_tail_reuse_releases_typed_frame(TZrUInt32 slotCount) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *currentFunction;
+    SZrFunction *nextFunction;
+    SZrFunctionFrameSlotLayout *layouts;
+    SZrString *text;
+    TZrStackValuePointer callBase;
+    TZrStackValuePointer frameBase;
+    SZrTypeValue *callableValue;
+    SZrTypeValue plain;
+    SZrTypeValue retained;
+    SZrCallInfo *callInfo;
+
+    TEST_ASSERT_NOT_NULL(state);
+    currentFunction = ZrCore_Function_New(state);
+    nextFunction = ZrCore_Function_New(state);
+    text = ZrCore_String_CreateFromNative(state, "tail-reuse-typed-frame");
+    TEST_ASSERT_NOT_NULL(currentFunction);
+    TEST_ASSERT_NOT_NULL(nextFunction);
+    TEST_ASSERT_NOT_NULL(text);
+
+    layouts = (SZrFunctionFrameSlotLayout *)ZrCore_Memory_RawMallocWithType(
+            state->global, slotCount * sizeof(*layouts), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    TEST_ASSERT_NOT_NULL(layouts);
+    memset(layouts, 0, slotCount * sizeof(*layouts));
+    for (TZrUInt32 index = 0u; index < slotCount; index++) {
+        layouts[index].stackSlot = index;
+        layouts[index].byteOffset = (slotCount + index) * (TZrUInt32)sizeof(SZrTypeValueOnStack);
+        layouts[index].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+        layouts[index].byteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+        layouts[index].slotKind = ZR_FUNCTION_FRAME_SLOT_KIND_VALUE;
+    }
+    test_tail_reuse_assign_owned_instructions(state, currentFunction);
+    currentFunction->stackSize = slotCount;
+    currentFunction->parameterCount = 0;
+    currentFunction->frameSlotLayouts = layouts;
+    currentFunction->frameSlotLayoutLength = slotCount;
+    currentFunction->frameByteSize = 2u * slotCount * (TZrUInt32)sizeof(SZrTypeValueOnStack);
+    currentFunction->frameByteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+    ZrCore_Function_FinalizeDirectFrameValueSlots(currentFunction);
+    TEST_ASSERT_TRUE(ZrCore_Function_IsDirectFrameValueSlot(currentFunction, slotCount - 1u));
+
+    test_tail_reuse_assign_owned_instructions(state, nextFunction);
+    nextFunction->stackSize = 1;
+    nextFunction->parameterCount = 0;
+
+    callBase = ZrCore_Function_CheckStackAndGc(
+            state,
+            1u + ZrCore_Function_GetFrameStorageSlotCount(currentFunction),
+            state->stackTop.valuePointer);
+    callableValue = ZrCore_Stack_GetValue(callBase);
+    ZrCore_Value_InitAsRawObject(state, callableValue, ZR_CAST_RAW_OBJECT_AS_SUPER(currentFunction));
+    state->callInfoList = &state->baseCallInfo;
+    state->stackTop.valuePointer = callBase + 1;
+    callInfo = ZrCore_Function_PreCallKnownValue(state, callBase, callableValue, 1, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(callInfo);
+
+    frameBase = callInfo->functionBase.valuePointer + 1;
+    ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+    plain.type = ZR_VALUE_TYPE_STRING;
+    ZrCore_Value_ResetAsNull(&retained);
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &retained, &plain));
+    ZrCore_Value_Copy(state, ZrCore_Stack_GetValue(frameBase + slotCount - 1u), &retained);
+    ZrCore_Value_Copy(state, ZrCore_Stack_GetValue(frameBase + slotCount), &retained);
+    ZrCore_Value_Copy(state, ZrCore_Stack_GetValue(frameBase + 2u * slotCount - 1u), &retained);
+    TEST_ASSERT_EQUAL_UINT32(4u, ZrCore_Ownership_GetStrongRefCount(&text->super));
+
+    ZrCore_Value_InitAsRawObject(state, ZrCore_Stack_GetValue(frameBase),
+                                 ZR_CAST_RAW_OBJECT_AS_SUPER(nextFunction));
+    state->stackTop.valuePointer = frameBase + 1;
+    callInfo->callStatus = ZR_CALL_STATUS_TAIL_CALL;
+    TEST_ASSERT_TRUE(ZrCore_Function_TryReuseTailVmCall(state, callInfo, frameBase));
+
+    frameBase = callInfo->functionBase.valuePointer + 1;
+    TEST_ASSERT_EQUAL_UINT32(1u, ZrCore_Ownership_GetStrongRefCount(&text->super));
+    for (TZrUInt32 index = 0u; index < 2u * slotCount; index++) {
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, frameBase[index].value.type);
+    }
+
+    ZrCore_Ownership_ReleaseValue(state, &retained);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_tail_reuse_releases_typed_frame_values_once(void) {
+    check_tail_reuse_releases_typed_frame(4u);
+    check_tail_reuse_releases_typed_frame(64u);
+}
+
+/* Frames past the reuse bitmap take the per-slot path. */
+static void test_tail_reuse_releases_large_typed_frame_values_once(void) {
+    check_tail_reuse_releases_typed_frame(300u);
+}
+
 // 已存在的零捕获闭包仍有独立对象身份；复用帧不能把它替换成函数缓存的另一个对象。
 static void test_tail_reuse_with_existing_vm_closure_keeps_callable_object_and_cache_state(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -461,6 +556,8 @@ int main(void) {
 
     RUN_TEST(test_tail_reuse_reinitializes_reused_callinfo_state);
     RUN_TEST(test_tail_reuse_drops_inline_frame_values_before_reusing_storage);
+    RUN_TEST(test_tail_reuse_releases_typed_frame_values_once);
+    RUN_TEST(test_tail_reuse_releases_large_typed_frame_values_once);
     RUN_TEST(test_tail_reuse_with_existing_vm_closure_keeps_callable_object_and_cache_state);
     RUN_TEST(test_tail_reuse_declines_inline_parameter_callee_until_layout_move_is_available);
 

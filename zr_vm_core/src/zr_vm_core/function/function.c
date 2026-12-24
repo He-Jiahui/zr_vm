@@ -2625,6 +2625,73 @@ static ZR_FORCE_INLINE TZrBool function_stack_slot_intersects_value_frame_slot(
     return ZR_FALSE;
 }
 
+#define FUNCTION_REUSE_SLOT_WORD_BITS 64u
+#define FUNCTION_REUSE_SLOT_WORDS 8u
+
+static ZR_FORCE_INLINE void function_mark_reused_slots(TZrUInt64 *typedSlots,
+                                                       TZrSize slotCount,
+                                                       TZrUInt64 start,
+                                                       TZrUInt64 end,
+                                                       TZrSize slotExtent) {
+    for (TZrUInt64 slot = start / sizeof(SZrTypeValueOnStack);
+         slot < slotCount && slot * sizeof(SZrTypeValueOnStack) < end;
+         slot++) {
+        if (start < slot * sizeof(SZrTypeValueOnStack) + slotExtent) {
+            typedSlots[slot / FUNCTION_REUSE_SLOT_WORD_BITS] |=
+                    (TZrUInt64)1u << (slot % FUNCTION_REUSE_SLOT_WORD_BITS);
+        }
+    }
+}
+
+/* Mark every dense slot whose bytes belong to typed frame storage, in one walk
+ * over the layouts. Answers exactly what the two per-slot queries answer.
+ * Returns false when the caller has to ask them instead: a value alias resolves
+ * through a binding held in the frame that is being cleared. */
+static ZR_FORCE_INLINE TZrBool function_try_mark_typed_frame_slots(struct SZrState *state,
+                                                                   const SZrFunction *function,
+                                                                   TZrStackValuePointer frameBase,
+                                                                   TZrSize slotCount,
+                                                                   TZrUInt64 *typedSlots) {
+    if (slotCount > FUNCTION_REUSE_SLOT_WORDS * FUNCTION_REUSE_SLOT_WORD_BITS) {
+        return ZR_FALSE;
+    }
+    if (function == ZR_NULL || function->frameSlotLayouts == ZR_NULL) {
+        return ZR_TRUE;
+    }
+
+    for (TZrUInt32 index = 0u; index < function->frameSlotLayoutLength; index++) {
+        const SZrFunctionFrameSlotLayout *slotLayout = &function->frameSlotLayouts[index];
+        TZrUInt64 start = slotLayout->byteOffset;
+
+        if (slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+            function_mark_reused_slots(typedSlots, slotCount, start, start + slotLayout->byteSize,
+                                       sizeof(SZrTypeValueOnStack));
+            continue;
+        }
+        if (slotLayout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE ||
+            slotLayout->byteSize < (TZrUInt32)sizeof(SZrTypeValue)) {
+            continue;
+        }
+        if ((slotLayout->reserved0 & (ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS |
+                                      ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS |
+                                      ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS)) != 0u) {
+            return ZR_FALSE;
+        }
+        if (!ZrCore_Function_IsDirectFrameValueSlotLayout(function, slotLayout)) {
+            SZrStackFramePlace place;
+
+            if (!ZrCore_Function_MakeFrameSlotPlace(
+                        state, function, frameBase, slotLayout->stackSlot, &place)) {
+                continue;
+            }
+            start = (TZrUInt64)((const TZrByte *)place.address - (const TZrByte *)frameBase);
+        }
+        function_mark_reused_slots(typedSlots, slotCount, start, start + sizeof(SZrTypeValue),
+                                   sizeof(SZrTypeValue));
+    }
+    return ZR_TRUE;
+}
+
 static ZR_FORCE_INLINE void function_reuse_vm_frame_slots(struct SZrState *state,
                                                           TZrStackValuePointer functionBase,
                                                           const SZrFunction *previousFunction,
@@ -2632,6 +2699,8 @@ static ZR_FORCE_INLINE void function_reuse_vm_frame_slots(struct SZrState *state
                                                           TZrSize previousStackSize,
                                                           TZrSize nextStackSize) {
     TZrSize slotIndex;
+    TZrUInt64 typedSlots[FUNCTION_REUSE_SLOT_WORDS] = {0};
+    TZrBool hasTypedSlots;
 
     ZR_ASSERT(state != ZR_NULL);
     ZR_ASSERT(functionBase != ZR_NULL);
@@ -2639,16 +2708,21 @@ static ZR_FORCE_INLINE void function_reuse_vm_frame_slots(struct SZrState *state
     if (preservedArgumentCount > previousStackSize) {
         preservedArgumentCount = previousStackSize;
     }
+    hasTypedSlots = function_try_mark_typed_frame_slots(
+            state, previousFunction, functionBase + 1, previousStackSize, typedSlots);
 
     for (slotIndex = preservedArgumentCount; slotIndex < previousStackSize; slotIndex++) {
         TZrStackValuePointer stackSlot = functionBase + 1 + slotIndex;
+        TZrBool isTyped =
+                hasTypedSlots
+                        ? (TZrBool)((typedSlots[slotIndex / FUNCTION_REUSE_SLOT_WORD_BITS] >>
+                                     (slotIndex % FUNCTION_REUSE_SLOT_WORD_BITS)) & 1u)
+                        : (TZrBool)(ZrCore_Function_FrameStackSlotIntersectsInlineStruct(
+                                            previousFunction, functionBase + 1, stackSlot) ||
+                                    function_stack_slot_intersects_value_frame_slot(
+                                            state, previousFunction, functionBase + 1, stackSlot));
 
-        if (ZrCore_Function_FrameStackSlotIntersectsInlineStruct(previousFunction, functionBase + 1, stackSlot)) {
-            *stackSlot = CZrFunctionNullStackSlotTemplate;
-            continue;
-        }
-
-        if (function_stack_slot_intersects_value_frame_slot(state, previousFunction, functionBase + 1, stackSlot)) {
+        if (isTyped) {
             *stackSlot = CZrFunctionNullStackSlotTemplate;
             continue;
         }
