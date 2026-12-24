@@ -1206,6 +1206,11 @@ void ZrCore_RawObject_MarkAsInit(SZrState *state, SZrRawObject *object) {
     SZrGlobalState *global = state->global;
     EZrGarbageCollectGeneration generation = global->garbageCollector->gcGeneration;
 
+    /* Generations are per collector, so another domain's epoch could make a live object look dead. */
+    if (!ZrCore_GcDomain_ObjectBelongsToState(state, object)) {
+        return;
+    }
+
     object->garbageCollectMark.status = ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_INITED;
     object->garbageCollectMark.generation = generation;
 }
