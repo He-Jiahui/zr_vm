@@ -32,7 +32,8 @@ typedef enum EZrAotArithmeticFault {
 typedef enum EZrAotBackendKind {
     ZR_AOT_BACKEND_KIND_NONE = 0,
     ZR_AOT_BACKEND_KIND_C = 1,
-    ZR_AOT_BACKEND_KIND_LLVM = 2
+    ZR_AOT_BACKEND_KIND_LLVM = 2,
+    ZR_AOT_BACKEND_KIND_NATIVE = 3 /* object code from the in-tree machine-code layer */
 } EZrAotBackendKind;
 
 /** @brief 生成输入的来源，供加载器决定应比对源文件还是二进制模块哈希。 */

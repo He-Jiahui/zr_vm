@@ -10,6 +10,8 @@ void backend_aot_write_llvm_contracts(FILE *file, TZrUInt32 runtimeContracts);
 void backend_aot_write_runtime_contract_array_llvm(FILE *file, TZrUInt32 runtimeContracts);
 void backend_aot_write_runtime_contract_globals_llvm(FILE *file, TZrUInt32 runtimeContracts);
 void backend_aot_write_embedded_blob_llvm(FILE *file, const TZrByte *blob, TZrSize blobLength);
+/** @brief 写出 c"..." 常量的内容，转义引号、反斜杠与不可打印字节。 */
+void backend_aot_llvm_write_escaped(FILE *file, const TZrChar *text);
 void backend_aot_write_llvm_runtime_helper_decls(FILE *file);
 void backend_aot_llvm_write_module_prelude(FILE *file,
                                            const SZrAotExecIrModule *module,

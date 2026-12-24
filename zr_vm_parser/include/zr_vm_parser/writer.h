@@ -89,6 +89,10 @@ typedef struct SZrAotWriterOptions {
     EZrAotUnsupportedPolicy unsupportedPolicy;
     /* Optional synchronous output, true only for a deliberate bytecode fallback. */
     TZrBool *bytecodeFallbackRequested;
+    /* Optional LLVM triple for the LLVM and native object writers; null means the host.
+     * The LLVM writer accepts any triple, including wasm32; the native writer accepts
+     * x86-64 (Linux, macOS, Windows) and AArch64 (Linux, macOS). */
+    const TZrChar *targetTriple;
 } SZrAotWriterOptions;
 
 // 写入二进制文件 (.zro)
@@ -142,6 +146,15 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
 ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFile(SZrState *state,
                                                        SZrFunction *function,
                                                        const TZrChar *filename);
+
+// 写入 AOT 目标文件（ELF、Mach-O 或 COFF）：机器码由与 JIT 共用的树内后端直接生成，不经过 C 或 LLVM 工具
+ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotObjectFileWithOptions(SZrState *state,
+                                                                    SZrFunction *function,
+                                                                    const TZrChar *filename,
+                                                                    const SZrAotWriterOptions *options);
+ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotObjectFile(SZrState *state,
+                                                         SZrFunction *function,
+                                                         const TZrChar *filename);
 
 #endif //ZR_VM_PARSER_WRITER_H
 

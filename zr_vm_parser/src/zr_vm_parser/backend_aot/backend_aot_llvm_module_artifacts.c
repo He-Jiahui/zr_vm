@@ -4,6 +4,8 @@
 
 #include "backend_aot/backend_aot_c_native_imports.h"
 #include "backend_aot/backend_aot_function_table.h"
+#include "backend_aot/backend_aot_llvm_module_prelude.h"
+#include "backend_aot/backend_aot_llvm_target.h"
 #include "backend_aot/backend_aot_llvm_text_emit.h"
 #include "zr_vm_common/zr_aot_abi.h"
 #include "zr_vm_common/zr_ffi_contract.h"
@@ -381,6 +383,7 @@ static void backend_aot_llvm_write_reflection_invoker(FILE *file) {
 }
 
 void backend_aot_llvm_write_module_exports(FILE *file,
+                                           EZrAotBackendKind backendKind,
                                            const TZrChar *moduleName,
                                            TZrUInt32 inputKind,
                                            const TZrChar *inputHash,
@@ -427,7 +430,7 @@ void backend_aot_llvm_write_module_exports(FILE *file,
     fprintf(file, "}\n");
     fprintf(file, "@zr_aot_module = private constant %%ZrAotCompiledModule {\n");
     fprintf(file, "  i32 %u,\n", (unsigned)ZR_VM_AOT_ABI_VERSION);
-    fprintf(file, "  i32 %u,\n", (unsigned)ZR_AOT_BACKEND_KIND_LLVM);
+    fprintf(file, "  i32 %u,\n", (unsigned)backendKind);
     fprintf(file, "  ptr @zr_aot_module_name,\n");
     fprintf(file, "  i32 %u,\n", (unsigned)inputKind);
     fprintf(file, "  ptr @zr_aot_input_hash,\n");
@@ -438,7 +441,8 @@ void backend_aot_llvm_write_module_exports(FILE *file,
                     ? "ptr @zr_aot_embedded_module_blob"
                     : "ptr null");
     fprintf(file,
-            "  i64 %llu,\n",
+            "  i%u %llu,\n",
+            (unsigned)backend_aot_llvm_target_layout()->pointerSize * 8u,
             (unsigned long long)((options != ZR_NULL) ? options->embeddedModuleBlobLength : 0));
     fprintf(file, "  ptr @zr_aot_function_thunks,\n");
     fprintf(file, "  i32 %u,\n", (unsigned)functionTable->count);
@@ -471,10 +475,16 @@ void backend_aot_llvm_write_module_exports(FILE *file,
     fprintf(file, "}\n");
     fprintf(file, "\n");
     fprintf(file, "; export-symbol: ZrVm_GetAotCompiledModule\n");
-    fprintf(file, "; descriptor.moduleName = %s\n", moduleName);
+    fprintf(file, "; descriptor.moduleName = ");
+    backend_aot_llvm_write_escaped(file, moduleName);
+    fprintf(file, "\n");
     fprintf(file, "; descriptor.inputKind = %u\n", (unsigned)inputKind);
-    fprintf(file, "; descriptor.inputHash = %s\n", inputHash);
-    fprintf(file, "; descriptor.backendKind = llvm\n");
+    fprintf(file, "; descriptor.inputHash = ");
+    backend_aot_llvm_write_escaped(file, inputHash);
+    fprintf(file, "\n");
+    fprintf(file,
+            "; descriptor.backendKind = %s\n",
+            backendKind == ZR_AOT_BACKEND_KIND_NATIVE ? "native" : "llvm");
     backend_aot_write_llvm_runtime_helper_decls(file);
     fprintf(file, "define ptr @ZrVm_GetAotCompiledModule() {\n");
     fprintf(file, "entry_export:\n");

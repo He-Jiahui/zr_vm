@@ -1,4 +1,4 @@
-/* lowering 上下文与值字段定位共用宿主 ABI 布局，所有生成指令使用同一临时编号。 */
+/* lowering 上下文与值字段定位共用目标布局（默认宿主），所有生成指令使用同一临时编号。 */
 #ifndef ZR_VM_PARSER_BACKEND_AOT_LLVM_EMITTER_H
 #define ZR_VM_PARSER_BACKEND_AOT_LLVM_EMITTER_H
 
@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "backend_aot/backend_aot_internal.h"
+#include "backend_aot/backend_aot_llvm_target.h"
 #include "backend_aot/backend_aot_llvm_text_flow.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/value.h"
@@ -26,6 +27,14 @@ typedef struct SZrAotLlvmLoweringContext {
     TZrBool stripGeneratedSymbols;
 } SZrAotLlvmLoweringContext;
 
+/** @brief 把整个模块以 LLVM 汇编文本写入 file；LLVM 产物与树内机器码产物共用这一次降级。
+ * @return 写出完整模块且未被 unsupported 策略拒绝时为真；file 始终归调用方。 */
+TZrBool backend_aot_llvm_write_module(FILE *file,
+                                      SZrState *state,
+                                      SZrFunction *function,
+                                      const SZrAotWriterOptions *options,
+                                      EZrAotBackendKind backendKind);
+
 /** @brief 将当前指令操作数与下一基本块标签固定后传给分层 lowering。 */
 typedef struct SZrAotLlvmInstructionContext {
     TZrUInt32 instructionIndex;
@@ -41,29 +50,13 @@ typedef struct SZrAotLlvmInstructionContext {
 } SZrAotLlvmInstructionContext;
 
 static ZR_FORCE_INLINE TZrSize backend_aot_llvm_value_field_offset(TZrUInt32 fieldIndex) {
-    switch (fieldIndex) {
-        case 0:
-            return offsetof(SZrTypeValue, type);
-        case 1:
-            return offsetof(SZrTypeValue, value);
-        case 2:
-            return offsetof(SZrTypeValue, isGarbageCollectable);
-        case 3:
-            return offsetof(SZrTypeValue, isNative);
-        case 4:
-            return offsetof(SZrTypeValue, ownershipKind);
-        case 5:
-            return offsetof(SZrTypeValue, ownershipControl);
-        case 6:
-            return offsetof(SZrTypeValue, ownershipWeakRef);
-        default:
-            ZR_ASSERT(ZR_FALSE && "unexpected SZrTypeValue field index");
-            return 0u;
-    }
+    ZR_ASSERT(fieldIndex < 7u && "unexpected SZrTypeValue field index");
+    return fieldIndex < 7u ? backend_aot_llvm_target_layout()->valueFieldOffsets[fieldIndex] : 0u;
 }
 
+/* The real alignment of a slot: max_align_t would let LLVM use faulting vector moves. */
 static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_type_value_alignment(void) {
-    return (TZrUInt32)ZR_ALIGN_SIZE;
+    return backend_aot_llvm_target_layout()->valueAlignment;
 }
 
 static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_value_field_alignment(TZrUInt32 fieldIndex) {
@@ -72,9 +65,10 @@ static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_value_field_alignment(TZrUInt3
         case 4:
             return 4u;
         case 1:
+            return backend_aot_llvm_target_layout()->valueAlignment;
         case 5:
         case 6:
-            return 8u;
+            return backend_aot_llvm_target_layout()->pointerSize;
         case 2:
         case 3:
             return 1u;
@@ -114,11 +108,15 @@ static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_emit_frame_slot_pointer(FILE *
     fprintf(file,
             "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 3\n",
             (unsigned)slotBasePtrTemp);
-    fprintf(file, "  %%t%u = load ptr, ptr %%t%u, align 8\n", (unsigned)slotBaseTemp, (unsigned)slotBasePtrTemp);
+    fprintf(file,
+            "  %%t%u = load ptr, ptr %%t%u, align %u\n",
+            (unsigned)slotBaseTemp,
+            (unsigned)slotBasePtrTemp,
+            (unsigned)backend_aot_llvm_target_layout()->pointerSize);
     return backend_aot_llvm_emit_byte_offset_pointer(file,
                                                      tempCounter,
                                                      slotBaseTemp,
-                                                     (TZrSize)slotIndex * sizeof(SZrTypeValueOnStack));
+                                                     (TZrSize)slotIndex * backend_aot_llvm_target_layout()->slotSize);
 }
 
 static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_emit_stack_value_pointer(FILE *file,
@@ -129,7 +127,7 @@ static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_emit_stack_value_pointer(FILE 
     return backend_aot_llvm_emit_byte_offset_pointer(file,
                                                      tempCounter,
                                                      slotPointerTemp,
-                                                     offsetof(SZrTypeValueOnStack, value));
+                                                     backend_aot_llvm_target_layout()->slotValueOffset);
 }
 
 static ZR_FORCE_INLINE TZrUInt32 backend_aot_llvm_emit_value_field_pointer(FILE *file,
