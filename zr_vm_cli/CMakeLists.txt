@@ -135,3 +135,21 @@ else()
 endif()
 
 target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_STANDALONE_RUN=1)
+
+# An engine's own modules, for a compiler that can't load them as shared libraries. The
+# files define TZrBool ZrCli_RegisterHostModules(SZrGlobalState *global).
+set(ZR_CLI_HOST_SOURCES "" CACHE STRING "C files that register an engine's native modules, separated by semicolons")
+if (ZR_CLI_HOST_SOURCES)
+    target_sources(${zr_curr_module_exec} PRIVATE ${ZR_CLI_HOST_SOURCES})
+    target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_HAS_HOST_MODULES=1)
+endif ()
+
+if (EMSCRIPTEN)
+    # A Node program that compiles scripts for 32-bit pointers and reads the real disk.
+    target_link_options(${zr_curr_module_exec} PRIVATE
+            "SHELL:-s ENVIRONMENT=node"
+            "SHELL:-s NODERAWFS=1"
+            "SHELL:-s EXIT_RUNTIME=1"
+            "SHELL:-s ALLOW_MEMORY_GROWTH=1"
+            "SHELL:-s STACK_SIZE=4194304")
+endif ()

@@ -1,0 +1,6 @@
+{
+  "name": "tool",
+  "source": "src",
+  "binary": "bin",
+  "entry": "main"
+}

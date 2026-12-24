@@ -61,6 +61,13 @@ if ("zr_wasm_embedding_probe" IN_LIST ZR_WASM_EMBEDDING_EXPORTS AND zr_wasm_node
                     "$<TARGET_FILE:zr_vm_wasm_runtime>")
     set_tests_properties(wasm_embedding PROPERTIES TIMEOUT 300)
 endif ()
+if ("${CMAKE_SOURCE_DIR}/tests/wasm/fixtures/cli_host.c" IN_LIST ZR_CLI_HOST_SOURCES
+        AND TARGET zr_vm_cli_executable AND zr_wasm_node)
+    add_test(NAME wasm_cli
+            COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/cli_test.js"
+                    "$<TARGET_FILE:zr_vm_cli_executable>" "$<TARGET_FILE:zr_vm_wasm_runtime>")
+    set_tests_properties(wasm_cli PROPERTIES TIMEOUT 300)
+endif ()
 # tests/wasm/browser_binding is a Cargo project; build it for wasm32-unknown-unknown first.
 set(ZR_WASM_BROWSER_BINDING "" CACHE FILEPATH "Cargo-built zr_vm_browser_binding_test.wasm for the browser binding test")
 if (ZR_WASM_BROWSER_BINDING AND zr_wasm_node)
