@@ -28,18 +28,29 @@ async function main() {
         const artifact = fs.readFileSync(path.join(directory, 'bin', 'main.zro'));
         assert(fs.existsSync(path.join(directory, 'bin', 'main.zri')));
 
-        // Only the compiled file is left, and the page's module accepts its pointer width.
+        // Only the compiled file is left.
         fs.rmSync(path.join(directory, 'src'), { recursive: true });
         assert.match(run(directory, '--project', project, '-m', 'main', '--execution-mode', 'binary'), /scaled 70/);
+
+        // The page's module has no host_demo, so it gets a script that needs no host module.
+        const plain = path.join(directory, 'plain');
+        const source = fs.readFileSync(path.join(__dirname, 'fixtures', 'result.zr'), 'utf8');
+        fs.mkdirSync(path.join(plain, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(plain, 'src', 'result.zr'), `module result;\n${source}`);
+        fs.writeFileSync(path.join(plain, 'plain.zrp'),
+            JSON.stringify({ name: 'plain', source: 'src', binary: 'bin', entry: 'result' }));
+        run(plain, '--compile', path.join(plain, 'plain.zrp'));
+        const compiled = fs.readFileSync(path.join(plain, 'bin', 'result.zro'));
+
         const vm = await require(runtime)();
         assert.equal(vm._ZrWasmRuntime_PointerBytes(), 4);
-        const bytes = vm._malloc(artifact.length);
-        vm.HEAPU8.set(artifact, bytes);
+        const bytes = vm._malloc(compiled.length);
+        vm.HEAPU8.set(compiled, bytes);
         const text = vm.ccall('ZrWasmRuntime_RunArtifact', 'number', ['number', 'number', 'string'],
-            [bytes, artifact.length, 'main']);
+            [bytes, compiled.length, 'result']);
         const result = JSON.parse(vm.UTF8ToString(text));
-        // This module has no host_demo, so the script can't finish, but its file must load.
-        assert.notEqual(result.status, 'load_error', JSON.stringify(result));
+        assert.equal(result.status, 'ok', JSON.stringify(result));
+        assert.equal(result.value, 'fib=610 total=16 spare=2 wide=12884901888');
         console.log(`PASS cli: main.zro=${artifact.length} bytes`);
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
