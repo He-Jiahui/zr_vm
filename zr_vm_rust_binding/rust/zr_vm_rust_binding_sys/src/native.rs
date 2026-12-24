@@ -2,8 +2,10 @@ use std::ffi::c_char;
 
 use super::{
     TZrBool, TZrFloat64, TZrInt64, TZrPtr, TZrSize, TZrUInt16, TZrUInt32, TZrUInt64,
-    ZrRustBindingRuntime, ZrRustBindingStatus, ZrRustBindingValue, ZrRustBindingValueKind,
+    ZrRustBindingStatus, ZrRustBindingValue,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use super::{ZrRustBindingRuntime, ZrRustBindingValueKind};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -35,6 +35,11 @@
 
 #define ZR_CLI_MANIFEST_FORMAT_VERSION 3U
 
+#if defined(ZR_CLI_HAS_HOST_MODULES)
+/* Defined by ZR_CLI_HOST_SOURCES. */
+TZrBool ZrCli_RegisterHostModules(SZrGlobalState *global);
+#endif
+
 /* 无项目隔离环境交给核心全局态的分配回调；低地址哨兵不属于堆所有权。 */
 static TZrPtr zr_cli_allocator(TZrPtr userData, TZrPtr pointer, TZrSize originalSize, TZrSize newSize, TZrInt64 flag) {
     TZrBool canReleasePointer;
@@ -380,6 +385,9 @@ TZrBool ZrCli_Project_RegisterStandardModulesWithBootstrap(SZrGlobalState *globa
            ZrVmThread_Register(global) &&
 #endif
            ZrCore_TaskRuntime_RegisterBuiltins(global) &&
+#if defined(ZR_CLI_HAS_HOST_MODULES)
+           ZrCli_RegisterHostModules(global) &&
+#endif
            (bootstrap == ZR_NULL || bootstrap(global, userData));
 }
 

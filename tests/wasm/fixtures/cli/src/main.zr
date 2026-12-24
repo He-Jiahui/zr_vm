@@ -1,0 +1,7 @@
+module main;
+
+let system = import("zr.system");
+let host = import("host_demo");
+
+system.console.printLine("scaled " + <string> host.scale(7));
+return 0;
