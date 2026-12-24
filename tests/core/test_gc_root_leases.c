@@ -1258,6 +1258,81 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+static int destructorCalls;
+
+static TZrInt64 count_destructor(SZrState *state) {
+    (void)state;
+    ++destructorCalls;
+    return 0;
+}
+
+static void count_strong_ref_change(SZrState *state, SZrRawObject *object, TZrInt32 delta, TZrPtr data) {
+    (void)state;
+    (void)object;
+    (void)delta;
+    ++*(int *)data;
+}
+
+static void notify_released_call(SZrState *state, TZrPtr data) {
+    ZrCore_Ownership_NotifyObjectReleased(state, (SZrRawObject *)data);
+}
+
+/* A foreign notification must not cancel a pending resource drop or report references it does not hold. */
+static void foreign_notify_released(SZrState *owner, int gcBox) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    int observed = 0;
+    SZrRawObject *object = gcBox ? new_resource(owner) : new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue unique = {0}, held = {0};
+    SZrGarbageCollectionObjectMark before;
+    if (failures) goto done;
+    if (gcBox) {
+        SZrClosureNative *destructor = ZrCore_ClosureNative_New(owner, 0);
+        EXPECT(destructor != NULL);
+        if (!destructor) goto done;
+        destructor->nativeFunction = count_destructor;
+        ZrCore_RawObject_MarkAsPermanent(owner, ZR_CAST_RAW_OBJECT_AS_SUPER(destructor));
+        ZrCore_ObjectPrototype_AddMeta(owner, ((SZrObject *)object)->prototype, ZR_META_DESTRUCTOR,
+                                       ZR_CAST(SZrFunction *, ZR_CAST_RAW_OBJECT_AS_SUPER(destructor)));
+    }
+    EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &unique, object));
+    EXPECT(gcBox ? ZrCore_Ownership_IntoGcBoxValue(owner, &held, &unique)
+                 : ZrCore_Ownership_ShareValue(owner, &held, &unique));
+    EXPECT(ZrCore_Ownership_IsGcBoxObject(object) == (TZrBool)gcBox);
+    if (failures) goto done;
+    SZrOwnershipControl *control = object->ownershipControl;
+    ZrCore_GlobalState_SetOwnershipStrongRefObserver(other, count_strong_ref_change, &observed);
+    memcpy(&before, &object->garbageCollectMark, sizeof(before));
+
+    EXPECT(ZrCore_Exception_TryRun(foreign, notify_released_call, object) == ZR_THREAD_STATUS_FINE);
+    EXPECT(ZrCore_Ownership_IsGcBoxObject(object) == (TZrBool)gcBox);
+    EXPECT(observed == 0 && destructorCalls == 0);
+    EXPECT(memcmp(&before, &object->garbageCollectMark, sizeof(before)) == 0);
+    EXPECT(object->ownershipControl == control);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == (TZrUInt32)!gcBox);
+    EXPECT(!ZrCore_GcDomain_IsOwnershipRoot(owner, object) && !ZrCore_GcDomain_IsOwnershipRoot(foreign, object));
+    if (failures) goto done;
+
+    if (gcBox) {
+        /* The owner's collector still runs the destructor of an unreachable box. */
+        ZrCore_Value_ResetAsNull(&held);
+        (void)retained_after_full_gc(owner, address);
+        EXPECT(destructorCalls == 1);
+    } else {
+        EXPECT(retained_after_full_gc(owner, address));
+        ZrCore_Ownership_ReleaseValue(owner, &held);
+        EXPECT(ZR_VALUE_IS_TYPE_NULL(held.type));
+    }
+    EXPECT(!retained_after_full_gc(owner, address));
+    EXPECT(destructorCalls == gcBox && observed == 0);
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -2014,6 +2089,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_release_loaned") == 0) foreign_release_exclusive(global->mainThreadState, 0, 1);
         else if (strcmp(argv[1], "foreign_release_resource_unique") == 0) foreign_release_exclusive(global->mainThreadState, 1, 0);
         else if (strcmp(argv[1], "foreign_release_resource_loaned") == 0) foreign_release_exclusive(global->mainThreadState, 1, 1);
+        else if (strcmp(argv[1], "foreign_notify_gc_box") == 0) foreign_notify_released(global->mainThreadState, 1);
+        else if (strcmp(argv[1], "foreign_notify_shared") == 0) foreign_notify_released(global->mainThreadState, 0);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
