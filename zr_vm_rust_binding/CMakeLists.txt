@@ -89,13 +89,20 @@ zr_link_library_for_module(${zr_curr_module_name} "zr_vm_library")
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_parser")
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_math")
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_system")
-zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_network")
+if (TARGET zr_vm_lib_network_shared OR TARGET zr_vm_lib_network_static)
+    zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_network")
+endif ()
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_container")
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_ffi")
 zr_link_library_for_module(${zr_curr_module_name} "zr_vm_lib_iteration")
 
 if (TARGET zr_vm_thread_shared OR TARGET zr_vm_thread_static)
     zr_link_library_for_module(${zr_curr_module_name} "zr_vm_thread")
+endif ()
+
+# The browser runtime links this library itself; Cargo cannot build for that target.
+if (BUILD_WASM_RUNTIME)
+    return()
 endif ()
 
 # 优先从用户 cargo 安装目录找工具；校验入口随后按当前 shared/static native target 选择。

@@ -1,0 +1,19 @@
+module main;
+
+let host = import("host_demo");
+let score = import("game.score");
+
+var frames = 0;
+
+pub fn update(points: int): string {
+    frames = frames + 1;
+    var total: int = score.add(host.scale(points));
+    return "frame " + <string> frames + " score " + <string> total;
+}
+
+pub fn fail(): int {
+    let exception = import("zr.system.exception");
+    throw new exception.RuntimeError("boom");
+}
+
+return 0;

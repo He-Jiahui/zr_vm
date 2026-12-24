@@ -179,7 +179,9 @@ else ()
 endif ()
 
 # Rust 绑定当前链接 network 目标；无该目标时跳过，以免暴露缺失依赖的构建入口。
-if (BUILD_RUST_BINDING AND (TARGET zr_vm_lib_network_shared OR TARGET zr_vm_lib_network_static))
+# The browser runtime has no network library and needs the binding to open projects.
+if (BUILD_WASM_RUNTIME OR
+        (BUILD_RUST_BINDING AND (TARGET zr_vm_lib_network_shared OR TARGET zr_vm_lib_network_static)))
     add_subdirectory("zr_vm_rust_binding")
 elseif (BUILD_RUST_BINDING)
     message(STATUS "Skipping zr_vm_rust_binding: zr_vm_lib_network target is unavailable")
