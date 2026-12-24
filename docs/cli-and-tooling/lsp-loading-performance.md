@@ -67,6 +67,18 @@ AST node pointers while preserving arrival order and first-handle identity.
 
 ## Diagnostic worker lifetime
 
+The stdio VM uses a quiet mode for speculative source imports. A failed import
+cannot produce metadata, so the probe stops at its first failed statement instead
+of compiling the remaining statements and logging recovery errors. This does not
+change CLI error recovery or the editor's structured diagnostic reports. A project
+analysis remembers up to 16 failed direct module names shorter than 128 bytes;
+nested probes, custom loaders, and subsequent analyses do not reuse those failures.
+
+Desktop edits cancel stale work immediately but wait for 150 ms of quiet before
+dispatching fresh pulls. Initial opens are not delayed. Set
+`zr.languageServer.trace.server` to `verbose` to see worker stderr and lifecycle
+events. Otherwise only unexpected exits include a bounded stderr tail.
+
 The desktop client starts one interactive native server and up to two lazy native
 diagnostic workers. Each process has its own VM, parser and cache. Both process
 roles negotiate `zrDeferDiagnostics`, so document synchronization never runs

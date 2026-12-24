@@ -105,7 +105,8 @@ typedef EZrDomainTransferStatus (*FZrDomainTransferProviderPrepare)(
  * @brief 在已认领的目标域中把 provider token 物化为目标值。
  *
  * core 在不持有信封状态锁时同步调用此回调。失败时 core 会对非空 target 调用
- * ReleaseValue；成功时 target 必须为非空值，RESOURCE_MOVE 还必须是直接 unique 值。
+ * ReleaseValue；成功时 target 必须为非空值，其对象须属于目标域，RESOURCE_MOVE 还必须是
+ * 直接 unique 值。仍由其他域持有的 target 不会被释放，由该域负责归还。
  *
  * @pre core 已验证当前目标域中的认领上下文；回调参数 targetState/token 有效，target
  *      指向可写的 null 初始化值。
@@ -231,6 +232,8 @@ ZrCore_OwnershipTransfer_PrepareSameDomain(
  * @return sourceState/source/contract 为空，或域身份、contract、载荷、provider 不符合所选
  *         kind 时返回 null；仅 diagnostic 非空时写入失败原因。
  * @warning RESOURCE_MOVE 的部分准备失败路径会消费或释放 source。
+ * @note provider 类移交的 source 对象不属于 sourceState 的 GC 域时返回 SOURCE_GC_EDGE，
+ *       不调用 provider，也不修改 source。
  */
 ZR_CORE_API SZrOwnershipTransferEnvelope *
 ZrCore_OwnershipTransfer_PrepareCrossDomain(

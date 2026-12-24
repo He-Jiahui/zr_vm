@@ -1,4 +1,5 @@
 #include "zr_vm_language_server_stdio_internal.h"
+#include "zr_vm_parser/compiler.h"
 
 /* 把 VM 的分配回调接到宿主堆；全局状态销毁时仍须使用同一回调。 */
 static TZrPtr stdio_server_allocator(TZrPtr userData,
@@ -109,6 +110,7 @@ SZrStdioServer *ZrLanguageServer_StdioServer_New(const SZrStdioServerOptions *op
         return ZR_NULL;
     }
     ZrCore_GlobalState_InitRegistry(server->state, server->global);
+    ZrCore_GlobalState_SetCompileSource(server->global, ZrParser_Source_CompileImportMetadata);
     server->context = ZrLanguageServer_LspContext_New(server->state);
     if (server->context == ZR_NULL || faultPoint == ZR_STDIO_SERVER_FAULT_AFTER_CONTEXT) {
         ZrLanguageServer_StdioServer_Free(server);
