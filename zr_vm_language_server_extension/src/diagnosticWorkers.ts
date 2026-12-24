@@ -6,6 +6,7 @@ export type { DiagnosticWorker } from './diagnosticWorkerProcess';
 export interface DiagnosticWorkerOptions {
     workerFactory?: (serverPath: string, output: vscode.OutputChannel, context: DiagnosticWorkerContext) => DiagnosticWorker;
     maxWorkers?: number;
+    verbose?: boolean;
 }
 type BufferSnapshot = { uri: string; languageId: string; version: number; text: string };
 type Slot = {
@@ -39,6 +40,7 @@ export function createDiagnosticWorkers(
     let workspaceSnapshot: { items: vsdiag.WorkspaceDocumentDiagnosticReport[]; expiresAt: number } | undefined;
     let disposed = false;
     let disposal: Promise<void> | undefined;
+    let editTimer: ReturnType<typeof setTimeout> | undefined;
 
     function finish(job: Job, error?: unknown, result?: unknown): void {
         if (job.settled) { return; }
@@ -80,7 +82,11 @@ export function createDiagnosticWorkers(
     const subscriptions = [
         vscode.workspace.onDidOpenTextDocument(document => { if (isZrDocument(document)) { invalidate(); } }),
         vscode.workspace.onDidChangeTextDocument(event => {
-            if (isZrDocument(event.document) && event.contentChanges.length) { invalidate(); }
+            if (!isZrDocument(event.document) || !event.contentChanges.length) { return; }
+            // Invalidate immediately, but don't spawn a replacement for every keystroke.
+            clearTimeout(editTimer);
+            editTimer = setTimeout(() => { editTimer = undefined; pump(); }, 150);
+            invalidate();
         }),
         vscode.workspace.onDidCloseTextDocument(document => { if (isZrDocument(document)) { invalidate(); } }),
     ];
@@ -143,14 +149,15 @@ export function createDiagnosticWorkers(
     }
 
     function pump(): void {
-        if (disposed) { return; }
+        if (disposed || editTimer !== undefined) { return; }
         while (queue.length) {
             const job = queue[0];
             const preferred = affinity.get(job.key);
             let slot = preferred && !preferred.job && !preferred.retiring ? preferred : slots.find(item => !item.job && !item.retiring);
             if (!slot && slots.length < limit) {
                 try {
-                    const context = { selectedProjectUri, workspaceFolders: (vscode.workspace.workspaceFolders ?? []).map(folder => ({ uri: folder.uri.toString(), name: folder.name })) };
+                    const context = { selectedProjectUri, verbose: options.verbose,
+                        workspaceFolders: (vscode.workspace.workspaceFolders ?? []).map(folder => ({ uri: folder.uri.toString(), name: folder.name })) };
                     slot = { worker: factory(serverPath, output, context), documents: new Map(), notifications: Promise.resolve() };
                     slots.push(slot);
                     if (configuration !== undefined) {
@@ -263,6 +270,7 @@ export function createDiagnosticWorkers(
         dispose(): Promise<void> {
             return disposal ??= (async () => {
                 disposed = true;
+                clearTimeout(editTimer);
                 for (const subscription of subscriptions) { subscription.dispose(); }
                 invalidate();
                 await Promise.all(slots.map(retire));

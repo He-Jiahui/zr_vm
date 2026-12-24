@@ -250,7 +250,9 @@ async function startClient(
 
     // 握手只使用记忆中的选择，避免全工作区扫描耗尽服务端启动期限。
     const selectedProjectUri = rememberedSelectedProjectUri(context);
-    const diagnosticWorkers = createDiagnosticWorkers(serverPath, outputChannel, () => rememberedSelectedProjectUri(context));
+    const diagnosticWorkers = createDiagnosticWorkers(serverPath, outputChannel, () => rememberedSelectedProjectUri(context), {
+        verbose: config.get<string>('trace.server', 'off') === 'verbose',
+    });
     session.addCleanup(() => diagnosticWorkers.dispose());
 
     const clientOptions: LanguageClientOptions = {

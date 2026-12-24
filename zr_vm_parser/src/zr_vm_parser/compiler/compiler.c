@@ -623,6 +623,7 @@ static void compiler_compile_top_level_statement(SZrCompilerState *cs, SZrAstNod
             compile_union_declaration(cs, statement);
             break;
         default:
+            if (cs->suppressErrorOutput) { break; }
             ZrCore_Log_Diagnosticf(cs->state,
                                    ZR_LOG_LEVEL_WARNING,
                                    ZR_OUTPUT_CHANNEL_STDERR,
@@ -724,8 +725,13 @@ static void compiler_predeclare_attribute_schemas(
     }
 }
 
-// 编译脚本
-ZR_PARSER_API void compile_script(SZrCompilerState *cs, SZrAstNode *node) {
+typedef enum EZrScriptCompileMode {
+    ZR_SCRIPT_NORMAL,
+    ZR_SCRIPT_TEST,
+    ZR_SCRIPT_IMPORT_METADATA
+} EZrScriptCompileMode;
+
+static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScriptCompileMode mode) {
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
     }
@@ -810,6 +816,9 @@ ZR_PARSER_API void compile_script(SZrCompilerState *cs, SZrAstNode *node) {
                                         (int)stmt->type);
                 compiler_compile_top_level_statement(cs, stmt);
 
+                // A failed metadata probe cannot publish a function. Recovering later
+                // statements would retry the same failed imports for each use site.
+                if (cs->hasError && mode == ZR_SCRIPT_IMPORT_METADATA) { return; }
                 if (cs->hasCompileTimeError) {
                     cs->hasError = ZR_TRUE;
                     return;
@@ -1058,6 +1067,10 @@ ZR_PARSER_API void compile_script(SZrCompilerState *cs, SZrAstNode *node) {
     cs->isScriptLevel = ZR_FALSE;
 }
 
+ZR_PARSER_API void compile_script(SZrCompilerState *cs, SZrAstNode *node) {
+    compile_script_mode(cs, node, ZR_SCRIPT_NORMAL);
+}
+
 /**
  * @brief 将借用的 AST 编译成可交给 VM 使用的函数，并收束本轮临时编译状态。
  * @note 仅由阶段包装入口调用；AST、模块键与 submissionContext 须覆盖本次调用。
@@ -1069,7 +1082,7 @@ static SZrFunction *zr_parser_compiler_compile_mode_active(
         SZrState *state,
         SZrAstNode *ast,
         SZrString *currentModuleKey,
-        TZrBool emitTestManifest,
+        EZrScriptCompileMode mode,
         const SZrParserSubmissionContext *submissionContext,
         SZrParserSubmissionResult *outSubmissionResult,
         EZrSourceRetention retention,
@@ -1080,7 +1093,8 @@ static SZrFunction *zr_parser_compiler_compile_mode_active(
 
     SZrCompilerState cs;
     ZrParser_CompilerState_Init(&cs, state);
-    cs.emitTestManifest = emitTestManifest;
+    cs.suppressErrorOutput = mode == ZR_SCRIPT_IMPORT_METADATA;
+    cs.emitTestManifest = mode == ZR_SCRIPT_TEST;
     cs.preserveSourceLiteralPool = retention != ZR_SOURCE_RETENTION_NONE;
     cs.currentAst = ast;
     cs.currentModuleKey = currentModuleKey;
@@ -1124,7 +1138,7 @@ static SZrFunction *zr_parser_compiler_compile_mode_active(
 
     // 编译脚本
     zr_parser_compile_trace("compile_script start ast=%p", (void *)ast);
-    compile_script(&cs, ast);
+    compile_script_mode(&cs, ast, mode);
     zr_parser_compile_trace("compile_script done ast=%p hasError=%d", (void *)ast, (int)cs.hasError);
 
     if (!cs.hasError && !compiler_test_finalize_manifest(&cs)) {
@@ -1133,7 +1147,7 @@ static SZrFunction *zr_parser_compiler_compile_mode_active(
 
     if (cs.hasError) {
         // 错误信息已在 ZrParser_Compiler_Error 中输出（包含行列号）
-        compiler_log_failure_summary(&cs);
+        if (mode != ZR_SCRIPT_IMPORT_METADATA) { compiler_log_failure_summary(&cs); }
         if (cs.currentFunction != ZR_NULL) {
             ZrCore_Function_Free(state, cs.currentFunction);
         }
@@ -1235,7 +1249,7 @@ static SZrFunction *zr_parser_compiler_compile_mode(
         SZrState *state,
         SZrAstNode *ast,
         SZrString *currentModuleKey,
-        TZrBool emitTestManifest,
+        EZrScriptCompileMode mode,
         const SZrParserSubmissionContext *submissionContext,
         SZrParserSubmissionResult *outSubmissionResult,
         EZrSourceRetention retention,
@@ -1250,14 +1264,14 @@ static SZrFunction *zr_parser_compiler_compile_mode(
     previousPhase = ZrLibrary_State_GetProviderPhase(state);
     ZrLibrary_State_SetProviderPhase(
             state,
-            emitTestManifest
+            mode == ZR_SCRIPT_TEST
                     ? ZR_LIBRARY_PROVIDER_PHASE_TEST
                     : ZR_LIBRARY_PROVIDER_PHASE_RUNTIME);
     result = zr_parser_compiler_compile_mode_active(
             state,
             ast,
             currentModuleKey,
-            emitTestManifest,
+            mode,
             submissionContext,
             outSubmissionResult,
             retention,
@@ -1275,7 +1289,7 @@ ZR_PARSER_API SZrFunction *ZrParser_Compiler_CompileWithCurrentModuleKey(
         SZrAstNode *ast,
         SZrString *currentModuleKey) {
     return zr_parser_compiler_compile_mode(
-            state, ast, currentModuleKey, ZR_FALSE, ZR_NULL, ZR_NULL,
+            state, ast, currentModuleKey, ZR_SCRIPT_NORMAL, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
@@ -1285,7 +1299,7 @@ SZrFunction *ZrParser_Compiler_Compile(SZrState *state, SZrAstNode *ast) {
 
 SZrFunction *ZrParser_Compiler_CompileTest(SZrState *state, SZrAstNode *ast) {
     return zr_parser_compiler_compile_mode(
-            state, ast, ZR_NULL, ZR_TRUE, ZR_NULL, ZR_NULL,
+            state, ast, ZR_NULL, ZR_SCRIPT_TEST, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
@@ -1307,7 +1321,7 @@ static struct SZrFunction *zr_parser_source_compile_mode(
         const TZrChar *source,
         TZrSize sourceLength,
         struct SZrString *sourceName,
-        TZrBool emitTestManifest,
+        EZrScriptCompileMode mode,
         SZrParserSourceComptimeCache *comptimeCache,
         const SZrParserSubmissionContext *submissionContext,
         SZrParserSubmissionResult *outSubmissionResult,
@@ -1348,6 +1362,7 @@ static struct SZrFunction *zr_parser_source_compile_mode(
                             (unsigned long long)sourceLength);
 
     ZrParser_State_Init(&parserState, state, source, sourceLength, sourceName);
+    parserState.suppressErrorOutput = mode == ZR_SCRIPT_IMPORT_METADATA;
     parserState.errorCallback = zr_parser_source_compile_capture_error;
     parserState.errorUserData = &errorCapture;
     ast = ZrParser_ParseWithState(&parserState);
@@ -1396,11 +1411,10 @@ static struct SZrFunction *zr_parser_source_compile_mode(
                                                  &importErrorLocation)) {
         zr_parser_source_report_failure(diagnostic, ZR_SOURCE_STAGE_COMPILE,
                                          ZR_SOURCE_RESULT_COMPILE_FAILED);
-        ZrCore_Log_Diagnosticf(state,
-                               ZR_LOG_LEVEL_ERROR,
-                               ZR_OUTPUT_CHANNEL_STDERR,
-                               "%s\n",
-                               importError[0] != '\0' ? importError : "failed to canonicalize project imports");
+        if (mode != ZR_SCRIPT_IMPORT_METADATA) {
+            ZrCore_Log_Diagnosticf(state, ZR_LOG_LEVEL_ERROR, ZR_OUTPUT_CHANNEL_STDERR, "%s\n",
+                                   importError[0] != '\0' ? importError : "failed to canonicalize project imports");
+        }
         zr_parser_source_compile_discard_cache(state, comptimeCache);
         ZrParser_Ast_Free(state, ast);
         return ZR_NULL;
@@ -1430,7 +1444,7 @@ static struct SZrFunction *zr_parser_source_compile_mode(
             state,
             ast,
             currentModuleKey,
-            emitTestManifest,
+            mode,
             submissionContext,
             outSubmissionResult,
             retention,
@@ -1462,7 +1476,14 @@ struct SZrFunction *ZrParser_Source_Compile(
         TZrSize sourceLength,
         struct SZrString *sourceName) {
     return zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_FALSE, ZR_NULL, ZR_NULL, ZR_NULL,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_NORMAL, ZR_NULL, ZR_NULL, ZR_NULL,
+            ZR_SOURCE_RETENTION_NONE, ZR_NULL);
+}
+
+struct SZrFunction *ZrParser_Source_CompileImportMetadata(
+        struct SZrState *state, const TZrChar *source, TZrSize sourceLength, struct SZrString *sourceName) {
+    return zr_parser_source_compile_mode(
+            state, source, sourceLength, sourceName, ZR_SCRIPT_IMPORT_METADATA, ZR_NULL, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
@@ -1473,7 +1494,7 @@ struct SZrFunction *ZrParser_Source_CompileWithOptions(
     EZrSourceRetention retention = options != ZR_NULL
             ? options->retention : ZR_SOURCE_RETENTION_NONE;
     return zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_FALSE, ZR_NULL, ZR_NULL, ZR_NULL,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_NORMAL, ZR_NULL, ZR_NULL, ZR_NULL,
             retention, diagnostic);
 }
 
@@ -1481,7 +1502,7 @@ struct SZrFunction *ZrParser_StrictNoGc_CompileScalarIr(
         SZrState *state, const TZrChar *source, TZrSize sourceLength, SZrString *sourceName) {
     SZrSourceCompileDiagnostic diagnostic;
     SZrFunction *function = zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_FALSE, ZR_NULL, ZR_NULL, ZR_NULL,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_NORMAL, ZR_NULL, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_REQUIRE_SCALAR_EXECIR, &diagnostic);
     if (!function) {
         zr_parser_compile_trace("StrictNoGC scalar retention refused: stage=%u result=%u execIr=%u source=%u expected=%llu actual=%llu",
@@ -1500,7 +1521,7 @@ struct SZrFunction *ZrParser_Source_CompileWithComptimeCache(
         struct SZrString *sourceName,
         SZrParserSourceComptimeCache *cache) {
     return zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_FALSE, cache, ZR_NULL, ZR_NULL,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_NORMAL, cache, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
@@ -1510,7 +1531,7 @@ struct SZrFunction *ZrParser_Source_CompileTest(
         TZrSize sourceLength,
         struct SZrString *sourceName) {
     return zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_TRUE, ZR_NULL, ZR_NULL, ZR_NULL,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_TEST, ZR_NULL, ZR_NULL, ZR_NULL,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
@@ -1526,7 +1547,7 @@ struct SZrFunction *ZrParser_Source_CompileSubmission(
     }
 
     return zr_parser_source_compile_mode(
-            state, source, sourceLength, sourceName, ZR_FALSE, ZR_NULL, context, outResult,
+            state, source, sourceLength, sourceName, ZR_SCRIPT_NORMAL, ZR_NULL, context, outResult,
             ZR_SOURCE_RETENTION_NONE, ZR_NULL);
 }
 
