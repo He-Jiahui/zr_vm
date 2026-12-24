@@ -1,0 +1,15 @@
+[package]
+name = "zr_vm_browser_binding_test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+zr_vm_rust_binding = { path = "../../../zr_vm_rust_binding/rust/zr_vm_rust_binding" }
+
+# Built only for wasm32-unknown-unknown, so it stays outside the native workspace.
+[workspace]

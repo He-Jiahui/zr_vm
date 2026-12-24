@@ -15,6 +15,10 @@ a separately built native SDK. Its runtime library directory must be available
 to the operating system's loader. This explicit mode also supports cross
 compilation; automatic source builds require matching host and target triples.
 
+For `wasm32-unknown-unknown` nothing is built or linked. The functions come from
+`../../web/zr_vm_browser.js` and run in the VM's own Emscripten module; see
+`docs/cli-and-tooling/wasm-runtime.md`.
+
 `CMAKE` can select the CMake executable. CMake's usual generator environment
 variables select the native build system. The build uses one native worker so
 it stays within the parent Cargo build slot.

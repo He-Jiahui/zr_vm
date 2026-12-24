@@ -266,6 +266,7 @@ pub struct ZrRustBindingNativeTypeDescriptor {
 }
 
 // 与 C builder 和 callback visitor 对应；回调参数指针只在同步调用栈中有效。
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 extern "C" {
     pub fn ZrRustBinding_NativeModuleBuilder_New(
         moduleName: *const c_char,

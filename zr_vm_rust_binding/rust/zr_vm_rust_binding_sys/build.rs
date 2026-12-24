@@ -13,6 +13,12 @@ const STATIC_SYSTEM_LIBRARIES_ENV: &str = "ZR_VM_RUST_BINDING_STATIC_SYSTEM_LIBR
 // closure.  Keeping that choice explicit prevents a static SDK from silently
 // falling back to the shared library name.
 fn main() {
+    let target = |name| env::var(name).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_ARCH") == "wasm32" && target("CARGO_CFG_TARGET_OS") == "unknown" {
+        // The VM is a separate Emscripten module there; see src/web/mod.rs.
+        println!("cargo:rerun-if-changed=build.rs");
+        return;
+    }
     validate_output_environment();
     println!("cargo:rerun-if-env-changed=ZR_VM_RUST_BINDING_LIB_DIR");
     println!("cargo:rerun-if-env-changed=ZR_VM_CARGO_TARGET_ROOT");

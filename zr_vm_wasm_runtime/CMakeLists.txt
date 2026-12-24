@@ -46,6 +46,14 @@ if (zr_wasm_node)
                     "$<TARGET_FILE:zr_vm_wasm_runtime>")
     set_tests_properties(wasm_runtime_project PROPERTIES TIMEOUT 300)
 endif ()
+# tests/wasm/browser_binding is a Cargo project; build it for wasm32-unknown-unknown first.
+set(ZR_WASM_BROWSER_BINDING "" CACHE FILEPATH "Cargo-built zr_vm_browser_binding_test.wasm for the browser binding test")
+if (ZR_WASM_BROWSER_BINDING AND zr_wasm_node)
+    add_test(NAME wasm_browser_binding
+            COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/browser_binding_test.js"
+                    "$<TARGET_FILE:zr_vm_wasm_runtime>" "${ZR_WASM_BROWSER_BINDING}")
+    set_tests_properties(wasm_browser_binding PROPERTIES TIMEOUT 300)
+endif ()
 if (ZR_WASM_REFERENCE_EXE AND zr_wasm_node)
     add_test(NAME wasm_runtime_parity
             COMMAND ${zr_wasm_node} "${CMAKE_SOURCE_DIR}/tests/wasm/wasm_runtime_parity_test.js"
