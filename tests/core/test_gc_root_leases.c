@@ -45,6 +45,7 @@ static void allocation_unlock(void) { (void)pthread_mutex_unlock(&allocationLock
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
 #include "zr_vm_core/state.h"
+#include "zr_vm_core/string.h"
 
 typedef struct Allocation { void *pointer; TZrSize size; TZrInt64 flag; } Allocation;
 static Allocation allocations[32768];
@@ -1196,6 +1197,67 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+static SZrRawObject *new_resource(SZrState *state) {
+    SZrString *name = ZrCore_String_CreateFromNative(state, "DomainGuardResource");
+    SZrObjectPrototype *prototype =
+            name ? ZrCore_ObjectPrototype_New(state, name, ZR_OBJECT_PROTOTYPE_TYPE_CLASS) : NULL;
+    EXPECT(prototype != NULL);
+    if (prototype == NULL) return NULL;
+    prototype->modifierFlags |= ZR_TYPE_MODIFIER_FLAG_RESOURCE;
+    SZrObject *object = ZrCore_Object_New(state, prototype);
+    EXPECT(object != NULL);
+    if (object != NULL) ZrCore_Object_Init(state, object);
+    return (SZrRawObject *)object;
+}
+
+static void release_value_call(SZrState *state, TZrPtr data) {
+    ZrCore_Ownership_ReleaseValue(state, (SZrTypeValue *)data);
+}
+
+/* A foreign release must not empty the slot: the owner would lose its only way to release the object. */
+static void foreign_release_exclusive(SZrState *owner, int resource, int loaned) {
+    SZrGlobalState *other = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);
+    EXPECT(other != NULL);
+    if (!other) return;
+    SZrState *foreign = other->mainThreadState;
+    other->garbageCollector->stopGcFlag = ZR_TRUE;
+    TZrSize roots = ZrCore_GcDomain_GetOwnershipRootCount(owner);
+    SZrRawObject *object = resource ? new_resource(owner) : new_object(owner);
+    uintptr_t address = (uintptr_t)object;
+    SZrTypeValue held = {0}, loan = {0}, before;
+    if (failures) goto done;
+    EXPECT(ZrCore_Ownership_InitUniqueValue(owner, &held, object));
+    if (loaned) {
+        EXPECT(ZrCore_Ownership_LoanValue(owner, &loan, &held));
+        held = loan;
+    }
+    EXPECT(held.ownershipKind == (loaned ? ZR_OWNERSHIP_VALUE_KIND_LOANED : ZR_OWNERSHIP_VALUE_KIND_UNIQUE));
+    EXPECT((held.ownershipControl == NULL) == resource);
+    if (failures) goto done;
+    memcpy(&before, &held, sizeof(before));
+
+    EXPECT(ZrCore_Exception_TryRun(foreign, release_value_call, &held) == ZR_THREAD_STATUS_FINE);
+    EXPECT(held.value.object == object && held.ownershipKind == before.ownershipKind);
+    EXPECT(memcmp(&before, &held, sizeof(before)) == 0);
+    EXPECT(object->ownershipControl == before.ownershipControl);
+    EXPECT(ZrCore_Ownership_GetStrongRefCount(object) == (TZrUInt32)!resource);
+    EXPECT(ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object) == (TZrBool)!resource);
+    EXPECT(ZrCore_GcDomain_IsOwnershipRoot(owner, object) == (TZrBool)resource);
+    if (resource) EXPECT(object->resourceLifecycleState == ZR_RESOURCE_LIFECYCLE_ALIVE);
+    if (failures) goto done;
+
+    EXPECT(retained_after_full_gc(owner, address));
+    if (failures) goto done;
+    EXPECT(ZrCore_Exception_TryRun(owner, release_value_call, &held) == ZR_THREAD_STATUS_FINE);
+    EXPECT(ZR_VALUE_IS_TYPE_NULL(held.type) && !held.ownershipControl && !object->ownershipControl);
+    EXPECT(!ZrCore_GarbageCollector_IsObjectIgnored(owner->global, object));
+    EXPECT(ZrCore_GcDomain_GetOwnershipRootCount(owner) == roots);
+    if (resource) EXPECT(object->resourceLifecycleState == ZR_RESOURCE_LIFECYCLE_DROPPED);
+    EXPECT(!retained_after_full_gc(owner, address));
+done:
+    ZrCore_GlobalState_Free(other);
+}
+
 static void unique_acquire_with_shared_owners(SZrState *state, unsigned count) {
     SZrGarbageCollector *gc = state->global->garbageCollector;
     TZrSize baseline = gc->ignoredObjectCount;
@@ -1948,6 +2010,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_barrier_source") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_SOURCE);
         else if (strcmp(argv[1], "foreign_barrier_value") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_VALUE);
         else if (strcmp(argv[1], "foreign_barrier_marking") == 0) foreign_barrier(global->mainThreadState, BARRIER_FOREIGN_MARKING);
+        else if (strcmp(argv[1], "foreign_release_unique") == 0) foreign_release_exclusive(global->mainThreadState, 0, 0);
+        else if (strcmp(argv[1], "foreign_release_loaned") == 0) foreign_release_exclusive(global->mainThreadState, 0, 1);
+        else if (strcmp(argv[1], "foreign_release_resource_unique") == 0) foreign_release_exclusive(global->mainThreadState, 1, 0);
+        else if (strcmp(argv[1], "foreign_release_resource_loaned") == 0) foreign_release_exclusive(global->mainThreadState, 1, 1);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_host") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_fresh_native") == 0) foreign_public_pin(global->mainThreadState, 0, ZR_GARBAGE_COLLECT_PIN_KIND_NATIVE_HANDLE);
         else if (strcmp(argv[1], "foreign_public_pin_pinned_host") == 0) foreign_public_pin(global->mainThreadState, 1, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
