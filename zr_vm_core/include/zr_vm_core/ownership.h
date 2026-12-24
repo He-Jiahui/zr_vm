@@ -126,7 +126,8 @@ ZR_CORE_API void ZrCore_Ownership_AssignValue(struct SZrState *state,
                                               SZrTypeValue *destination,
                                               const SZrTypeValue *source);
 
-/** @brief GC 释放原始对象时失效控制块，令残存 weak 不再唤醒对象。 */
+/** @brief GC 释放原始对象时失效控制块，令残存 weak 不再唤醒对象。
+ * @note 外域对象不做处理：不执行资源 drop，也不通知强引用观察者。 */
 ZR_CORE_API void ZrCore_Ownership_NotifyObjectReleased(struct SZrState *state,
                                                        struct SZrRawObject *object);
 
