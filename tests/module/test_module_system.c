@@ -4576,6 +4576,10 @@ static void test_native_binding_inline_label_inspector_keeps_raw_layout_without_
                 ZrCore_String_CreateFromNative(state, "prime_analysis_cache.zr"));
         TEST_ASSERT_NOT_NULL(entryFunction);
         ZrCore_Function_Free(state, entryFunction);
+        /* The registry roots a native module and its closures for as long as the
+         * provider lives. Load the module first, so that only the roots of the
+         * compiled function are measured below. */
+        TEST_ASSERT_NOT_NULL(import_native_module(state, "probe.native_shapes"));
         ignoredBeforeCompile = state->global->garbageCollector->ignoredObjectCount;
         sourceName = ZrCore_String_Create(state, "probe_native_inline_label_inspector_test.zr", 43);
         entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
