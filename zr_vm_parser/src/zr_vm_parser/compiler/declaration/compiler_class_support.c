@@ -1168,7 +1168,8 @@ static TZrBool analyze_constructor_const_field_expression(SZrCompilerState *cs,
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,
                                                          SZrString *fieldName,
-                                                         SZrAstNode *expression) {
+                                                         SZrAstNode *expression,
+                                                         TZrUInt8 memberFlags) {
     TZrUInt32 memberId;
 
     if (cs == ZR_NULL || fieldName == ZR_NULL || expression == ZR_NULL || cs->hasError) {
@@ -1181,7 +1182,7 @@ void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
     }
 
     TZrUInt32 valueSlot = (TZrUInt32)(cs->stackSlotCount - 1);
-    memberId = compiler_get_or_add_member_entry(cs, fieldName);
+    memberId = compiler_get_or_add_member_entry_with_flags(cs, fieldName, memberFlags);
     if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
         return;
     }
@@ -1215,7 +1216,8 @@ void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *cl
         SZrClassField *field = &member->data.classField;
         if (!field->isStatic && field->init != ZR_NULL && field->name != ZR_NULL) {
             emit_object_field_assignment_from_expression(
-                    cs, receiverSlot, field->name->name, field->init);
+                    cs, receiverSlot, field->name->name, field->init,
+                    field->isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
         }
     }
     if (!cs->hasError && savedSlotCount > 0u) {
@@ -1252,7 +1254,7 @@ void emit_class_static_field_initializers(SZrCompilerState *cs, SZrAstNode *clas
             }
         }
 
-        emit_object_field_assignment_from_expression(cs, prototypeSlot, field->name->name, field->init);
+        emit_object_field_assignment_from_expression(cs, prototypeSlot, field->name->name, field->init, 0u);
         if (cs->hasError) {
             return;
         }

@@ -101,6 +101,26 @@ TZrBool compiler_type_has_constructor(SZrCompilerState *cs, SZrString *typeName)
     return ZR_FALSE;
 }
 
+/* A class without a constructor can only call a base constructor that takes no arguments.
+ * Constructor calls to an imported base are not supported yet. */
+TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName) {
+    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+
+    if (info == ZR_NULL || info->isImportedNative) {
+        return ZR_FALSE;
+    }
+
+    for (TZrSize index = 0u; index < info->members.length; index++) {
+        const SZrTypeMemberInfo *member =
+                (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
+
+        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR) {
+            return (TZrBool)(member->parameterCount == 0u);
+        }
+    }
+    return ZR_FALSE;
+}
+
 void emit_constant_to_slot(SZrCompilerState *cs, TZrUInt32 slot, const SZrTypeValue *value) {
     if (cs == ZR_NULL || value == ZR_NULL || cs->hasError) {
         return;

@@ -1,0 +1,97 @@
+// A class without a constructor starts with its base class's default field values.
+class Count {
+    pub static var made: int = 0;
+}
+
+class Base {
+    pub var a: int = 7;
+}
+
+class Empty : Base {
+}
+
+class WithField : Base {
+    pub var b: int = this.a + 1;
+}
+
+class Last : WithField {
+}
+
+class Counted {
+    pub var c: int = 3;
+    pub @constructor() {
+        Count.made = Count.made + 1;
+    }
+}
+
+class CountedMiddle : Counted {
+}
+
+class CountedLast : CountedMiddle {
+    pub var d: int = 4;
+}
+
+class Box<T> {
+    pub var size: int = 9;
+    pub var item: T;
+}
+
+class IntBox : Box<int> {
+}
+
+abstract class Shape {
+    pub var side: int = 6;
+    pub abstract fn area(): int;
+}
+
+class Square : Shape {
+    pub override fn area(): int {
+        return this.side * this.side;
+    }
+}
+
+class Fixed {
+    pub const limit: int = 11;
+}
+
+class FixedChild : Fixed {
+}
+
+class Sized {
+    pub var size: int;
+    pub @constructor(size: int) {
+        this.size = size;
+    }
+}
+
+// The base constructor needs an argument, so it is not called.
+class Unsized : Sized {
+    pub var tag: int = 5;
+}
+
+var empty = new Empty();
+if (empty.a != 7) { throw "empty derived class"; }
+
+var withField = new WithField();
+if (withField.a != 7 || withField.b != 8) { throw "derived class with a field"; }
+
+var last = new Last();
+if (last.a != 7 || last.b != 8) { throw "two levels"; }
+
+var counted = new CountedLast();
+if (counted.c != 3 || counted.d != 4) { throw "base with a constructor"; }
+if (Count.made != 1) { throw "base constructor runs once"; }
+
+var box = new IntBox();
+if (box.size != 9) { throw "generic base"; }
+
+var square = new Square();
+if (square.area() != 36) { throw "abstract base"; }
+
+var fixed = new FixedChild();
+if (fixed.limit != 11) { throw "constant base field"; }
+
+var unsized = new Unsized();
+if (unsized.tag != 5) { throw "base constructor with a parameter"; }
+
+return 42;
