@@ -1054,6 +1054,63 @@ static ZR_NO_INLINE void execution_stage_frame_layout_call_values(SZrState *stat
     }
 }
 
+/* General call window. Kept apart from the packed path below, which needs no snapshot
+ * buffer and serves most calls. */
+static ZR_NO_INLINE TZrStackValuePointer execution_prepare_staged_call_window(
+        SZrState *state,
+        SZrCallInfo *callInfo,
+        SZrFunction *function,
+        TZrStackValuePointer *ioFrameBase,
+        TZrUInt32 functionSlot,
+        TZrSize valueCount,
+        TZrSize allocationCount) {
+    SZrTypeValue stackSnapshot[16];
+    SZrTypeValue *snapshot = stackSnapshot;
+    SZrFunctionStackAnchor frameBaseAnchor;
+    TZrStackValuePointer frameBase = *ioFrameBase;
+    TZrStackValuePointer callWindowBase;
+    TZrStackValuePointer callWindow;
+
+    if (valueCount > (sizeof(stackSnapshot) / sizeof(stackSnapshot[0]))) {
+        snapshot = (SZrTypeValue *)malloc(sizeof(*snapshot) * valueCount);
+        if (snapshot == ZR_NULL) {
+            return ZR_NULL;
+        }
+    }
+
+    execution_snapshot_frame_call_values(state, function, frameBase, functionSlot, valueCount, snapshot);
+
+    ZrCore_Function_StackAnchorInit(state, frameBase, &frameBaseAnchor);
+    callWindowBase = ZrCore_Function_GetCallInfoFrameStorageTop(state, callInfo);
+    if (callWindowBase == ZR_NULL || callWindowBase < state->stackTop.valuePointer) {
+        callWindowBase = state->stackTop.valuePointer;
+    }
+    callWindow = ZrCore_Function_CheckStackAndGc(
+            state,
+            allocationCount,
+            callWindowBase);
+    frameBase = ZrCore_Function_StackAnchorRestore(state, &frameBaseAnchor);
+    *ioFrameBase = frameBase;
+    if (callWindow == ZR_NULL) {
+        if (snapshot != stackSnapshot) {
+            free(snapshot);
+        }
+        return ZR_NULL;
+    }
+
+    for (TZrSize offset = 0u; offset < valueCount; offset++) {
+        execution_copy_frame_staging_value_to_fresh_slot_no_profile(state, &callWindow[offset].value, &snapshot[offset]);
+    }
+    for (TZrSize offset = valueCount; offset < allocationCount; offset++) {
+        ZrCore_Value_ResetAsNullNoProfile(&callWindow[offset].value);
+    }
+
+    if (snapshot != stackSnapshot) {
+        free(snapshot);
+    }
+    return callWindow;
+}
+
 static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window_with_extra(
         SZrState *state,
         SZrCallInfo *callInfo,
@@ -1062,8 +1119,6 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_win
         TZrUInt32 functionSlot,
         TZrSize parametersCount,
         TZrSize extraSlotCount) {
-    SZrTypeValue stackSnapshot[16];
-    SZrTypeValue *snapshot = stackSnapshot;
     SZrFunctionStackAnchor frameBaseAnchor;
     TZrStackValuePointer frameBase;
     TZrStackValuePointer callWindowBase;
@@ -1114,44 +1169,8 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_win
             return callWindow;
         }
     }
-    if (valueCount > (sizeof(stackSnapshot) / sizeof(stackSnapshot[0]))) {
-        snapshot = (SZrTypeValue *)malloc(sizeof(*snapshot) * valueCount);
-        if (snapshot == ZR_NULL) {
-            return ZR_NULL;
-        }
-    }
-
-    execution_snapshot_frame_call_values(state, function, frameBase, functionSlot, valueCount, snapshot);
-
-    ZrCore_Function_StackAnchorInit(state, frameBase, &frameBaseAnchor);
-    callWindowBase = ZrCore_Function_GetCallInfoFrameStorageTop(state, callInfo);
-    if (callWindowBase == ZR_NULL || callWindowBase < state->stackTop.valuePointer) {
-        callWindowBase = state->stackTop.valuePointer;
-    }
-    callWindow = ZrCore_Function_CheckStackAndGc(
-            state,
-            allocationCount,
-            callWindowBase);
-    frameBase = ZrCore_Function_StackAnchorRestore(state, &frameBaseAnchor);
-    *ioFrameBase = frameBase;
-    if (callWindow == ZR_NULL) {
-        if (snapshot != stackSnapshot) {
-            free(snapshot);
-        }
-        return ZR_NULL;
-    }
-
-    for (TZrSize offset = 0u; offset < valueCount; offset++) {
-        execution_copy_frame_staging_value_to_fresh_slot_no_profile(state, &callWindow[offset].value, &snapshot[offset]);
-    }
-    for (TZrSize offset = valueCount; offset < allocationCount; offset++) {
-        ZrCore_Value_ResetAsNullNoProfile(&callWindow[offset].value);
-    }
-
-    if (snapshot != stackSnapshot) {
-        free(snapshot);
-    }
-    return callWindow;
+    return execution_prepare_staged_call_window(
+            state, callInfo, function, ioFrameBase, functionSlot, valueCount, allocationCount);
 }
 
 static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window(
