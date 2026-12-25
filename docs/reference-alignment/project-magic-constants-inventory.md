@@ -254,6 +254,8 @@ doc_type: inventory
 | `ZR_GC_SWEEP_SLICE_BUDGET_MAX` | `zr_vm_core/src/zr_vm_core/gc/gc_internal.h` | sweep 单步最大 slice 预算 | `zr_gc_internal_conf.h` | 是 |
 | `ZR_GC_DEFAULT_PAUSE_BUDGET` | `zr_vm_core/src/zr_vm_core/gc/gc_internal.h` | 默认 pause budget | `zr_gc_internal_conf.h` | 是 |
 | `ZR_GC_DEFAULT_SWEEP_SLICE_BUDGET` | `zr_vm_core/src/zr_vm_core/gc/gc_internal.h` | 默认 sweep slice budget | `zr_gc_internal_conf.h` | 是 |
+| `ZR_GC_DEFAULT_WEAK_STRING_SLICE_BUDGET` | `zr_vm_core/src/zr_vm_core/gc/gc.c` | 弱驻留字符串表单步清理的默认访问数 | `zr_gc_internal_conf.h` | 是 |
+| `ZR_GC_FINALIZER_SCAN_PER_MARK_STEP` | `zr_vm_core/src/zr_vm_core/gc/gc_cycle.c` | 每个标记步顺带查找 finalizer 的对象数 | `zr_gc_internal_conf.h` | 是 |
 | `ZR_GC_FINALIZER_BATCH_MAX` | `zr_vm_core/src/zr_vm_core/gc/gc_internal.h` | 单批 finalizer 最大个数 | `zr_gc_internal_conf.h` | 是 |
 | `ZR_GC_FINALIZER_WORK_COST` | `zr_vm_core/src/zr_vm_core/gc/gc_internal.h` | finalizer work 成本折算 | `zr_gc_internal_conf.h` | 是 |
 | `ZR_GC_DEBT_CREDIT_BYTES` | `zr_vm_core/src/zr_vm_core/gc/gc.c`, `zr_vm_core/src/zr_vm_core/gc/gc_cycle.c` | 增量/idle GC 步进后回冲 debt 的字节额度 | `zr_gc_internal_conf.h` | 是 |
