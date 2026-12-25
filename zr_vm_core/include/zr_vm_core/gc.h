@@ -199,6 +199,7 @@ struct ZR_STRUCT_ALIGN SZrGarbageCollector {
     TZrUInt64 gcPauseThresholdPercent;
     TZrUInt64 gcPauseBudget;
     TZrUInt64 gcSweepSliceBudget;
+    TZrUInt64 gcWeakStringSliceBudget;
 
     TZrMemoryOffset managedMemories;
     TZrMemoryOffset gcDebtSize;
@@ -272,6 +273,18 @@ struct ZR_STRUCT_ALIGN SZrGarbageCollector {
     TZrSize permanentRootCount;
     TZrSize permanentRootCapacity;
     TZrBool permanentRootRegistryComplete;
+    /* Objects with finalizers found while an incremental cycle marks, so the
+     * atomic pause need not walk the heap. A null head means no search ran. */
+    SZrRawObject *finalizerScanHead;
+    SZrRawObject *finalizerScanCursor;
+    SZrRawObject **finalizerCandidates;
+    TZrSize finalizerCandidateCount;
+    TZrSize finalizerCandidateCapacity;
+    /* Weak intern-table cleanup that runs in slices before the object sweep. */
+    TZrBool weakStringPruneActive;
+    TZrSize weakStringPruneBucket;
+    TZrSize weakStringPruneCapacity;
+    struct SZrString **weakStringPruneLink;
     SZrRawObject *minorOldBoundary;
     SZrRawObject **minorRewriteObjects;
     TZrSize minorRewriteCount;

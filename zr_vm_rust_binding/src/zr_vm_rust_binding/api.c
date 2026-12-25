@@ -1,4 +1,7 @@
 #include "internal.h"
+#if ZR_BINDING_HAS_JIT
+#include "zr_vm_jit/tiered.h"
+#endif
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_library/conf.h"
@@ -395,6 +398,13 @@ static void zr_rust_binding_apply_runtime_options(const ZrRustBindingRuntime *ru
         return;
     }
 
+#if ZR_BINDING_HAS_JIT
+    if (runtime->jitMode) {
+        SZrJitOptions jit = {ZR_JIT_ENTRY_ABI, runtime->jitMode, runtime->jitThreshold,
+                            runtime->jitQueueCapacity, runtime->jitWorkers, runtime->jitCodeBudget};
+        (void)ZrJit_Configure(global, &jit);
+    }
+#endif
     if (runtime->options.heapLimitBytes > 0U) {
         ZrCore_GarbageCollector_SetHeapLimitBytes(global, (TZrMemoryOffset)runtime->options.heapLimitBytes);
     }
@@ -492,6 +502,71 @@ ZrRustBindingStatus ZrRustBinding_Runtime_NewStandardEx(const ZrRustBindingRunti
     ZrRustBindingStatus status = ZrRustBinding_Runtime_NewBareEx(options, outRuntime);
     if (status == ZR_RUST_BINDING_STATUS_OK) (*outRuntime)->standardProfile = ZR_TRUE;
     return status;
+}
+
+ZrRustBindingStatus ZrRustBinding_Runtime_SetJit(ZrRustBindingRuntime *runtime, uint32_t mode,
+        uint32_t threshold, uint32_t queueCapacity, uint32_t workers, uint64_t codeBudget) {
+    if (!runtime || mode > 2 || (mode && (!threshold || !queueCapacity || queueCapacity > 4096 ||
+        !workers || workers > 16 || !codeBudget)))
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "invalid JIT configuration");
+#if !ZR_BINDING_HAS_JIT
+    if (mode) return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_UNSUPPORTED, "JIT provider unavailable");
+#endif
+    runtime->jitMode = mode;
+    runtime->jitThreshold = threshold;
+    runtime->jitQueueCapacity = queueCapacity;
+    runtime->jitWorkers = workers;
+    runtime->jitCodeBudget = codeBudget;
+    zr_rust_binding_clear_error();
+    return ZR_RUST_BINDING_STATUS_OK;
+}
+
+static ZrRustBindingStatus zr_rust_binding_jit_stats(ZrRustBindingExecutionOwner *owner, ZrRustBindingJitStatsV1 *out) {
+    if (!out) return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT, "missing JIT statistics output");
+    memset(out, 0, sizeof(*out));
+#if ZR_BINDING_HAS_JIT
+    SZrJitStats stats;
+    if (owner && ZrJit_Stats(owner->global, &stats)) {
+        memcpy(out->submitted, stats.submitted, sizeof(out->submitted));
+        memcpy(out->published, stats.published, sizeof(out->published));
+        memcpy(out->calls, stats.calls, sizeof(out->calls));
+        memcpy(out->compileMicros, stats.compileMicros, sizeof(out->compileMicros));
+        out->fallbacks = stats.fallbacks;
+        out->failures = stats.failures;
+        out->guardExits = stats.guardExits;
+        out->polls = stats.polls;
+        out->codeBytes = stats.codeBytes;
+        out->branches = stats.branches;
+        out->backedges = stats.backedges;
+        out->nativeInstructions = stats.nativeInstructions;
+        out->promotionMicros = stats.promotionMicros;
+        out->rejected = stats.rejected;
+        out->interpretedInstructions = stats.interpretedInstructions;
+        out->osrEntries = stats.osrEntries;
+        out->nativeResumes = stats.nativeResumes;
+        out->fieldHits = stats.fieldHits;
+        out->fieldMisses = stats.fieldMisses;
+        out->callResumes = stats.callResumes;
+        out->queueWaitMicros = stats.queueWaitMicros;
+        out->cacheEvictions = stats.cacheEvictions;
+        out->pending = stats.pending;
+        out->unsupported = stats.unsupported;
+        memcpy(out->tierInstructions, stats.tierInstructions, sizeof(out->tierInstructions));
+        zr_rust_binding_clear_error();
+        return ZR_RUST_BINDING_STATUS_OK;
+    }
+#else
+    (void)owner;
+#endif
+    return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_UNSUPPORTED, "no active JIT for this handle");
+}
+
+ZrRustBindingStatus ZrRustBinding_Value_JitStatsV1(const ZrRustBindingValue *value, ZrRustBindingJitStatsV1 *out) {
+    return zr_rust_binding_jit_stats(value && value->storageKind == ZR_RUST_BINDING_VALUE_STORAGE_VM
+                                      ? value->storage.vmValue.owner : NULL, out);
+}
+ZrRustBindingStatus ZrRustBinding_ProjectSession_JitStatsV1(const ZrRustBindingProjectSession *session, ZrRustBindingJitStatsV1 *out) {
+    return zr_rust_binding_jit_stats(session ? session->owner : NULL, out);
 }
 
 ZrRustBindingStatus ZrRustBinding_Runtime_Free(ZrRustBindingRuntime *runtime) {

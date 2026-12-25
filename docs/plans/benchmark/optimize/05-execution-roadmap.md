@@ -52,6 +52,8 @@ doc_type: milestone-detail
 
 # 性能优化执行路线图
 
+> **2026-12-24 update.** The [opt-in tiered JIT](../../../core-runtime/tiered-jit.md) now develops independently of the historical AOT performance prerequisite. Both native tiers compile on workers. The experimental implementation now supports loop OSR, poll continuation, guarded integer fields and known-call recovery. Default activation remains pending stable throughput measurements. The older gate remains relevant to default activation and broader rollout. Historical capability statements below describe their recorded revisions.
+
 > **Goal:** 以依赖顺序执行性能工作，确保每一阶段都有可重复基线、失败测试、收益门禁和安全回归。
 >
 > **Architecture:** M0 修正测量，M1 完成解释器帧/标量热路径，M2 优化对象/内存/GC，M3 推进 AOT parity，M4 依据门禁决定 JIT。

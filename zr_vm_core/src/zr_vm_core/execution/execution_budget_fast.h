@@ -17,6 +17,9 @@ typedef struct SZrExecutionAdmission {
     TZrUInt32 window;
     TZrUInt32 mutatorRemaining;
     TZrUInt32 resourceRemaining;
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+    TZrUInt64 interpreted;
+#endif
 } SZrExecutionAdmission;
 
 static inline void execution_admission_flush(SZrExecutionAdmission *admission) {
@@ -24,6 +27,9 @@ static inline void execution_admission_flush(SZrExecutionAdmission *admission) {
         TZrUInt32 delta = admission->window - *admission->remaining;
         if (delta != 0u) {
             admission->mutatorRemaining -= delta;
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+            admission->interpreted += delta;
+#endif
             if (admission->budget != ZR_NULL) {
                 TZrUInt64 count = admission->budget->executedInstructions;
                 admission->budget->executedInstructions = (TZrUInt64)-1 - count < delta

@@ -185,6 +185,8 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "\n"
             "Modifiers:\n"
             "  -i, --interactive                Run the selected mode, then enter a fresh REPL.\n"
+            "  --jit off|quick|tiered           Request background native compilation (default off).\n"
+            "  --jit-stats                      Report native execution counts on stderr.\n"
             "  --execution-mode <mode>          Select interp or binary for active run paths.\n"
             "  --emit-executed-via              Print executed_via=<mode> after a successful run.\n"
             "  --debug                          Start the project under the ZR debugger agent.\n"
@@ -280,6 +282,8 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "\n"
              "Modifiers:\n"
              "  -i, --interactive                Run the selected mode, then enter a fresh REPL.\n"
+             "  --jit off|quick|tiered           Request background native compilation (default off).\n"
+             "  --jit-stats                      Report native execution counts on stderr.\n"
              "  --execution-mode <mode>          Select interp or binary for active run paths.\n"
              "  --emit-executed-via              Print executed_via=<mode> after a successful run.\n"
              "  --debug                          Start the project under the ZR debugger agent.\n"
@@ -372,6 +376,7 @@ TZrBool ZrCli_Command_Parse(int argc,
     TZrBool testJobsSeen = ZR_FALSE;
     TZrBool testTimeoutSeen = ZR_FALSE;
     TZrBool executionModeSpecified = ZR_FALSE;
+    TZrBool jitSpecified = ZR_FALSE;
     const TZrChar *compilePath = ZR_NULL;
     const TZrChar *explicitProjectPath = ZR_NULL;
     const TZrChar *positionalPath = ZR_NULL;
@@ -920,6 +925,20 @@ TZrBool ZrCli_Command_Parse(int argc,
             continue;
         }
 
+        if (!strcmp(argument, "--jit-stats")) {
+            outCommand->jitStats = ZR_TRUE;
+            continue;
+        }
+        if (!strcmp(argument, "--jit")) {
+            if (jitSpecified || ++index >= argc || (strcmp(argv[index], "off") &&
+                strcmp(argv[index], "quick") && strcmp(argv[index], "tiered"))) {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "Expected one --jit off|quick|tiered");
+                return ZR_FALSE;
+            }
+            jitSpecified = ZR_TRUE;
+            outCommand->jitMode = !strcmp(argv[index], "quick") ? 1u : !strcmp(argv[index], "tiered") ? 2u : 0u;
+            continue;
+        }
         if (strcmp(argument, "--execution-mode") == 0) {
             if (index + 1 >= argc) {
                 zr_cli_write_error(errorBuffer, errorBufferSize, "Missing execution mode after --execution-mode");
@@ -970,6 +989,12 @@ TZrBool ZrCli_Command_Parse(int argc,
         return ZR_TRUE;
     }
 
+    if ((jitSpecified || outCommand->jitStats) && primaryMode != ZR_CLI_PRIMARY_MODE_PROJECT &&
+        primaryMode != ZR_CLI_PRIMARY_MODE_POSITIONAL_PROJECT &&
+        !(primaryMode == ZR_CLI_PRIMARY_MODE_COMPILE && outCommand->runAfterCompile)) {
+        zr_cli_write_error(errorBuffer, errorBufferSize, "JIT options require a project run");
+        return ZR_FALSE;
+    }
     if (outCommand->requireStrictNoGc && primaryMode != ZR_CLI_PRIMARY_MODE_COMPILE &&
         primaryMode != ZR_CLI_PRIMARY_MODE_PROJECT && primaryMode != ZR_CLI_PRIMARY_MODE_POSITIONAL_PROJECT) {
         zr_cli_write_error(errorBuffer, errorBufferSize,

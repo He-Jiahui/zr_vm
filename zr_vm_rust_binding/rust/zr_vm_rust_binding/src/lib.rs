@@ -334,6 +334,53 @@ pub struct Runtime {
     raw: *mut sys::ZrRustBindingRuntime,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum JitMode {
+    #[default]
+    Off,
+    Quick,
+    Tiered,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct JitOptions {
+    pub mode: JitMode,
+    pub threshold: u32,
+    pub queue_capacity: u32,
+    pub workers: u32,
+    pub code_budget: u64,
+}
+
+impl Default for JitOptions {
+    fn default() -> Self {
+        Self {
+            mode: JitMode::Off,
+            threshold: 30,
+            queue_capacity: 256,
+            workers: 1,
+            code_budget: 64 << 20,
+        }
+    }
+}
+
+impl Runtime {
+    /// Applies to new project runs and sessions. Existing sessions keep their own provider.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn set_jit(&mut self, options: JitOptions) -> Result<(), Error> {
+        check_status(unsafe {
+            sys::ZrRustBinding_Runtime_SetJit(
+                self.raw,
+                options.mode as u32,
+                options.threshold,
+                options.queue_capacity,
+                options.workers,
+                options.code_budget,
+            )
+        })
+    }
+}
+
 impl Drop for Runtime {
     fn drop(&mut self) {
         if !self.raw.is_null() {
@@ -634,7 +681,19 @@ pub struct ProjectSession {
     raw: *mut sys::ZrRustBindingProjectSession,
 }
 
+pub use sys::ZrRustBindingJitStatsV1 as JitStats;
+
 impl ProjectSession {
+    /// Cumulative counters for the retained VM. Returns Unsupported when JIT is off.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn jit_stats(&self) -> Result<JitStats, Error> {
+        let mut stats = JitStats::default();
+        check_status(unsafe {
+            sys::ZrRustBinding_ProjectSession_JitStatsV1(self.raw, &mut stats)
+        })?;
+        Ok(stats)
+    }
+
     pub fn call_module_export(
         &mut self,
         module_name: &str,
@@ -678,6 +737,14 @@ pub struct Value {
 }
 
 impl Value {
+    /// Cumulative counters for the retained VM. Returns Unsupported when JIT is off.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn jit_stats(&self) -> Result<JitStats, Error> {
+        let mut stats = JitStats::default();
+        check_status(unsafe { sys::ZrRustBinding_Value_JitStatsV1(self.raw, &mut stats) })?;
+        Ok(stats)
+    }
+
     pub fn new_null() -> Result<Self, Error> {
         let mut raw = ptr::null_mut();
         check_status(unsafe { sys::ZrRustBinding_Value_NewNull(&mut raw) })?;

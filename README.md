@@ -8,6 +8,8 @@ ZR 是面向模块化应用、原生互操作与多后端执行的静态语言�
 
 Run `zr hello.zr` to start a script or `zr new demo` to create a project. The [Tour of ZR](examples/tour/README.md) takes you from values and functions to tasks and a local package. 中文读者可从[八站入门](examples/tour/README.zh-CN.md)开始，或查阅[语言指南](docs/wiki/language-guide.md)。
 
+See [experimental tiered JIT](docs/core-runtime/tiered-jit.md) for optional background compilation on x86-64 and ARM64 hosts.
+
 ## Reference and internals
 
 See the [language specification](docs/zr_language_specification.md), [support matrix](docs/wiki/06-reference/status-matrix.md) and [contributor build instructions](docs/wiki/04-tools/build-validation.md).

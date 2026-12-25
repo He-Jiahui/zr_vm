@@ -740,6 +740,7 @@ const TZrChar *ZrCore_GlobalState_GetModuleLoadDiagnostic(const SZrGlobalState *
 
 
 void ZrCore_GlobalState_Free(SZrGlobalState *global) {
+    if (global->jitCleanup) global->jitCleanup(global, global->jitRuntime);
     FZrAllocator allocator = global->upstreamAllocator;
     TZrPtr allocatorArguments = global->upstreamAllocationArguments;
 

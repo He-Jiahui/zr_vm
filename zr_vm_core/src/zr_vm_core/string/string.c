@@ -1,3 +1,4 @@
+#include "gc/gc_internal.h"
 #include "gc/gc_temporary_roots.h"
 //
 // Created by HeJiahui on 2025/6/15.
@@ -650,6 +651,9 @@ static SZrString *string_create_short(SZrState *state, TZrNativeString string, T
             ZrCore_Memory_RawCompare(ZrCore_String_GetNativeStringShort(stringObject), string, length * sizeof(TZrChar)) == 0) {
             if (ZrCore_RawObject_IsReleased(ZR_CAST_RAW_OBJECT_AS_SUPER(stringObject))) {
                 ZrCore_RawObject_MarkAsReferenced(ZR_CAST_RAW_OBJECT_AS_SUPER(stringObject));
+            }
+            if (global->garbageCollector->weakStringPruneActive) {
+                garbage_collector_revive_weak_string(global->garbageCollector, rawObject);
             }
             return stringObject;
         }

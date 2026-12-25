@@ -79,6 +79,7 @@ option(ZR_VM_ENABLE_HOST_JIT
 # host JIT 在顶层启用 C++17；语言服务器 WASM 分支会在自己的子目录按需另行启用 C++。
 if (ZR_VM_ENABLE_HOST_JIT)
     enable_language(CXX)
+    add_compile_definitions(ZR_VM_HOST_JIT_DISPATCH=1)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)

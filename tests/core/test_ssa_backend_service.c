@@ -10,11 +10,15 @@
 #include "zr_vm_core/execution_backend.h"
 #include "zr_vm_core/exec_ir_state_map.h"
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <string.h>
 
 /* 保存 mock 回调计数、顺序和可控编译结果；栈上 fixture 生命周期覆盖 service；只供串行测试，无锁。 */
 typedef struct SZrBackendFixture {
+    SZrExecutionBackendService *probeService;
     TZrUInt32 compileCalls;
     TZrUInt32 cancelCalls;
     TZrUInt32 unregisterCalls;
@@ -62,6 +66,11 @@ static EZrExecutionBackendStatus test_query_target(
     (void)diagnostic;
     assert(fixture != ZR_NULL);
     assert(target != ZR_NULL);
+    if (fixture->probeService) {
+        assert(ZrCore_ExecutionBackendService_ProcessNext(fixture->probeService, NULL) ==
+               ZR_EXECUTION_BACKEND_STATUS_CODE_NOT_FOUND);
+        fixture->probeService = NULL;
+    }
     assert(requiredOperations == ZR_EXECUTION_BACKEND_OPERATION_TYPED_SCALAR);
     return target->kind == ZR_EXECUTION_BACKEND_TARGET_HOST_JIT
             ? ZR_EXECUTION_BACKEND_STATUS_OK
@@ -340,6 +349,7 @@ static void test_queue_complete_publish_and_lease(void) {
                    &service, &descriptor, &registration, &diagnostic) ==
            ZR_EXECUTION_BACKEND_STATUS_OK);
 
+    fixture.probeService = &service;
     request = test_request(11u, 12u, 13u);
     assert(ZrCore_ExecutionBackendService_CompileAsync(
                    &service, &request, &ticket, &diagnostic) ==
