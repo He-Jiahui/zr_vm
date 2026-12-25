@@ -1039,6 +1039,52 @@ static void test_inline_struct_returns_reach_boxed_destinations_with_debug_hooks
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void expect_script_int(const char *source, const char *name, TZrInt64 expected) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function = compile_source(state, source, name);
+    TZrInt64 result = 0;
+    TEST_ASSERT_NOT_NULL_MESSAGE(function, source);
+    TEST_ASSERT_TRUE_MESSAGE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result), source);
+    TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, result, source);
+    ZrCore_Function_Free(state, function);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_one_struct_argument_reaches_a_class_method(void) {
+    static const char *const calls[] = {"let r = reader.read(p); return r;", "return reader.read(p);",
+                                        "let r = p.plus(q); return r;", "return p.plus(q);"};
+    for (TZrSize index = 0u; index < sizeof(calls) / sizeof(calls[0]); index++) {
+        char source[640];
+        snprintf(source, sizeof(source),
+                 "struct Point { pub var x: int; pub @constructor(x: int) { this.x = x; }\n"
+                 "pub fn plus(other: Point): int { return this.x + other.x; } }\n"
+                 "class Reader { pub fn read(p: Point): int { return p.x + 3; } }\n"
+                 "fn run(): int { let p = init Point(39); let q = init Point(3); let reader = new Reader(); %s }\n"
+                 "return run();",
+                 calls[index]);
+        expect_script_int(source, "one_struct_argument.zr", 42);
+    }
+}
+
+static void test_a_returned_member_chain_runs_past_its_first_call(void) {
+    static const char *const chains[] = {"made().read()", "made().n", "made().self().read()", "made().self().n",
+                                         "one(made().self()).read()", "point().n"};
+    for (TZrSize index = 0u; index < sizeof(chains) / sizeof(chains[0]); index++) {
+        char source[768];
+        snprintf(source, sizeof(source),
+                 "class Box { pub var n: int = 42; pub fn self(): Box { return this; }\n"
+                 "pub fn read(): int { return this.n; } }\n"
+                 "struct Point { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+                 "fn made(): Box { return new Box(); }\n"
+                 "fn one(box: Box): Box { return box; }\n"
+                 "fn point(): Point { return init Point(42); }\n"
+                 "fn run(): int { return %s; }\n"
+                 "return run();",
+                 chains[index]);
+        expect_script_int(source, "returned_member_chain.zr", 42);
+    }
+}
+
 // 独立 Unity 入口覆盖局部、参数、返回、嵌套布局和 GC 根扫描路径。
 int main(void) {
     UNITY_BEGIN();
@@ -1060,6 +1106,8 @@ int main(void) {
     RUN_TEST(test_type_layout_visit_gc_values_uses_metadata_offsets_when_available);
     RUN_TEST(test_uncached_class_struct_member_read_populates_inline_destination);
     RUN_TEST(test_inline_struct_returns_reach_boxed_destinations_with_debug_hooks);
+    RUN_TEST(test_one_struct_argument_reaches_a_class_method);
+    RUN_TEST(test_a_returned_member_chain_runs_past_its_first_call);
     RUN_TEST(test_inline_frame_reference_load_store_rejects_incompatible_values);
     return UNITY_END();
 }

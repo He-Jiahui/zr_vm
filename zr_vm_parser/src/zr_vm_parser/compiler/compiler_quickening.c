@@ -256,6 +256,7 @@ static TZrBool compiler_quicken_member_slot_accesses(SZrState *state, SZrFunctio
 static TZrBool compiler_quickening_fuse_known_native_member_calls(SZrFunction *function);
 static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunction *function);
 static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunction *function);
+static TZrBool compiler_quickening_slot_has_inline_struct_layout(const SZrFunction *function, TZrUInt32 stackSlot);
 static TZrBool compiler_quickening_rewrite_null_constant_loads(SZrFunction *function);
 static TZrBool compiler_quickening_try_fold_direct_result_store(SZrFunction *function,
                                                                 const TZrBool *blockStarts,
@@ -3733,7 +3734,9 @@ static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunc
         if (receiverDestinationSlot != resultSlot + 1u ||
             (TZrUInt32)receiverStage->instruction.operand.operand2[0] != resultSlot ||
             resultSlot > UINT16_MAX ||
-            receiverSourceSlot > 0xFFu) {
+            receiverSourceSlot > 0xFFu ||
+            compiler_quickening_slot_has_inline_struct_layout(function, receiverSourceSlot) ||
+            compiler_quickening_slot_has_inline_struct_layout(function, receiverDestinationSlot)) {
             continue;
         }
 
@@ -3780,6 +3783,19 @@ static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunc
     success = ZR_TRUE;
     free(blockStarts);
     return success;
+}
+
+/* The fused calls copy dense slots only. An inline struct has its payload
+ * elsewhere in the frame, so its loads stay separate instructions. */
+static TZrBool compiler_quickening_call_window_copies_inline_struct(const SZrFunction *function,
+                                                                    TZrUInt32 receiverSourceSlot,
+                                                                    TZrUInt32 receiverDestinationSlot,
+                                                                    TZrUInt32 argumentSourceSlot,
+                                                                    TZrUInt32 argumentDestinationSlot) {
+    return compiler_quickening_slot_has_inline_struct_layout(function, receiverSourceSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, receiverDestinationSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, argumentSourceSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, argumentDestinationSlot);
 }
 
 static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunction *function) {
@@ -3840,7 +3856,10 @@ static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunctio
                 resultSlot <= UINT16_MAX &&
                 cacheIndex <= 0xFFu &&
                 receiverSourceSlot <= 0xFFu &&
-                argumentSourceSlot <= 0xFFu) {
+                argumentSourceSlot <= 0xFFu &&
+                !compiler_quickening_call_window_copies_inline_struct(
+                        function, receiverSourceSlot, receiverDestinationSlot,
+                        argumentSourceSlot, argumentDestinationSlot)) {
                 *stagedCallInstruction = create_instruction_4(
                         ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8),
                         (TZrUInt16)resultSlot,
@@ -3878,7 +3897,10 @@ static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunctio
             resultSlot > UINT16_MAX ||
             cacheIndex > 0xFFu ||
             receiverSourceSlot > 0xFFu ||
-            argumentSourceSlot > 0xFFu) {
+            argumentSourceSlot > 0xFFu ||
+            compiler_quickening_call_window_copies_inline_struct(
+                    function, receiverSourceSlot, receiverDestinationSlot,
+                    argumentSourceSlot, argumentDestinationSlot)) {
             continue;
         }
 
