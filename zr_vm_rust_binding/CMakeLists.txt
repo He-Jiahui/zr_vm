@@ -42,6 +42,7 @@ set(zr_vm_rust_binding_cli_support_sources
         ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/startup_probe.c
         ${CMAKE_SOURCE_DIR}/zr_vm_cli/src/zr_vm_cli/runtime/runtime.c
         ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_rust_binding/native.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_rust_binding/interface.c
         ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_rust_binding/native_argument_view.c
 )
 

@@ -530,10 +530,13 @@ TODO: 在raw native结果复用槽沿Core覆盖协议配对旧owner；成功发�
 短路，否则仅左OBJECT/ARRAY调用equals，且只接受BOOL结果，不尝试反向方法。
 Map/Set通用路径先hash后equals，要求自定义协议兼容、键在查找期间稳定。
 整数needle快路不回退stored object.equals(int)，过大unsigned也可在raw-int搜索
-中直接未命中。TODO: 核定这些跨标签行为的设计意图，并逐caller核回调后借用槽、
-entry和游标的保活/地址稳定；尚无完整合法UAF链，不能标为已证实释放或移动缺陷。
-hashCode失败或返回非整数时回退Core hash，但不清threadStatus；后备读取的借用值
-同样需要核查，哈希结果不保证跨运行稳定。
+中直接未命中。TODO: 核定这些跨标签行为的设计意图，并逐caller核回调后entry和游标
+的保活。用户hashCode/equals加深调用会让VM栈扩容搬移，原栈槽指针随即悬空（ASan已
+证实Map写入路径）。Map的查找与写入因此在回调后按栈偏移重取接收者、键和待写值。
+TODO: 只读内联GET的result若为栈槽，对象键回调后同样会悬空；目前方法闭包不是permanent，
+该快路径不启用，启用前须先处理。Set、Array、LinkedList的其它回调caller仍待逐一核查。
+hashCode失败或返回非整数时回退Core hash，但不清threadStatus；后备读取前同样重取值，
+哈希结果不保证跨运行稳定。
 
 本批沿用实际r157配置/277依赖基线，只编译真实TU一次；不增加运行、GC、OOM、
 并发、全模块或跨仓捕获信用。代码与原有空白/EOL保留，所有数字References同步迁移。

@@ -29,6 +29,8 @@ void test_w2_load_typed_arithmetic_probe_reports_residual_candidates(void);
 void test_w2_scalar_self_alias_stores_preserve_loop_results(void);
 void test_w2_numeric_literal_folding_preserves_runtime_overflow(void);
 void test_w2_scalar_arguments_load_directly_into_call_window(void);
+void test_w2_result_moves_respect_owners_and_live_temps(void);
+void test_w2_result_moves_preserve_struct_copies_and_conditions(void);
 
 void test_w2_dispatch_loops_materialized_constant_signed_arithmetic_fuses(void);
 void test_w2_signed_equality_branch_fuses_slot_operands(void);
@@ -1863,4 +1865,135 @@ void test_w2_stack_load_const_add_fuses_only_representable_operands(void) {
     timer.endTime = clock();
     ZR_TEST_PASS(timer, "W2 Stack Load Const Add Fuses Only Representable Operands");
     ZR_TEST_DIVIDER();
+}
+
+typedef struct SZrW2ResultMoveCase {
+    const char *name;
+    EZrInstructionCode producer;
+    TZrUInt32 expectedStores;
+    TZrUInt32 expectedProducerSlot;
+    TZrUInt32 expectedBranchSlot;
+    TZrUInt32 instructionCount;
+    TZrInstruction code[10];
+} SZrW2ResultMoveCase;
+
+/* Slot 0 is an untyped parameter, slot 3 the temp. */
+void test_w2_result_moves_respect_owners_and_live_temps(void) {
+    enum { W2_MOVE_CONSTANT_COUNT = 2, W2_NO_BRANCH = 0xFFFF };
+    const EZrInstructionCode less = ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT);
+    const EZrInstructionCode copy = ZR_INSTRUCTION_ENUM(GET_STACK);
+    const TZrInstruction left = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), 1u, 0);
+    const TZrInstruction right = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), 2u, 1);
+    const TZrInstruction compare = create_instruction_2(less, 3u, 1u, 2u);
+    const TZrInstruction copyParameter = create_instruction_1(copy, 3u, 0);
+    const TZrInstruction storeLocal = create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), 4u, 3);
+    const TZrInstruction storeParameter = create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), 0u, 3);
+    const TZrInstruction branchOnTemp = create_instruction_1(ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE), 3u, 1);
+    const TZrInstruction returnLocal = create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN), 1u, 4u, 0u);
+    const TZrInstruction returnParameter = create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN), 1u, 0u, 0u);
+    const TZrInstruction returnTemp = create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN), 1u, 3u, 0u);
+    const SZrW2ResultMoveCase cases[] = {
+            {"a comparison writes a fresh local, and its branch reads that local", less, 0u, 4u, 4u, 7u,
+             {left, right, compare, storeLocal, branchOnTemp, returnLocal, returnLocal}},
+            {"a parameter could hold an owner that a comparison would not release", less, 1u, 3u, W2_NO_BRANCH, 5u,
+             {left, right, compare, storeParameter, returnParameter}},
+            {"a cleared parameter holds no owner", less, 0u, 0u, W2_NO_BRANCH, 6u,
+             {left, right, create_instruction_1(ZR_INSTRUCTION_ENUM(RESET_STACK_NULL), 0u, 0), compare,
+              storeParameter, returnParameter}},
+            {"an unknown value from the previous iteration could be an owner", less, 1u, 3u, 1u, 8u,
+             {left, right, compare, storeLocal, create_instruction_1(ZR_INSTRUCTION_ENUM(GETUPVAL), 4u, 0),
+              create_instruction_1(ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE), 1u, 1),
+              create_instruction_1(ZR_INSTRUCTION_ENUM(JUMP), 0u, -5), returnLocal}},
+            {"a temp that is read again keeps its store", less, 1u, 3u, W2_NO_BRANCH, 5u,
+             {left, right, compare, storeLocal, returnTemp}},
+            {"a copy releases the old destination itself", copy, 0u, 4u, W2_NO_BRANCH, 3u,
+             {copyParameter, storeLocal, returnLocal}},
+            {"a slot registered for closing keeps its store", copy, 1u, 3u, W2_NO_BRANCH, 4u,
+             {copyParameter, storeLocal, create_instruction_0(ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED), 4u),
+              returnLocal}},
+    };
+
+    for (TZrUInt32 index = 0u; index < ZR_ARRAY_COUNT(cases); index++) {
+        const SZrW2ResultMoveCase *testCase = &cases[index];
+        SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+        SZrFunction *function;
+        SZrTypeValue *constants;
+        const TZrInstruction *producer;
+        const TZrInstruction *branch;
+        TZrUInt32 producerSlot;
+        TZrUInt32 branchSlot;
+        TZrUInt32 stores;
+        TZrBool quickened;
+
+        TEST_ASSERT_NOT_NULL_MESSAGE(state, testCase->name);
+        ZrParser_ToGlobalState_Register(state);
+        function = ZrCore_Function_New(state);
+        TEST_ASSERT_NOT_NULL_MESSAGE(function, testCase->name);
+        function->instructionsList = (TZrInstruction *)ZrCore_Memory_RawMallocWithType(
+                state->global, sizeof(TZrInstruction) * testCase->instructionCount, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        constants = (SZrTypeValue *)ZrCore_Memory_RawMallocWithType(
+                state->global, sizeof(*constants) * W2_MOVE_CONSTANT_COUNT, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        TEST_ASSERT_NOT_NULL_MESSAGE(function->instructionsList, testCase->name);
+        TEST_ASSERT_NOT_NULL_MESSAGE(constants, testCase->name);
+        memcpy(function->instructionsList, testCase->code, sizeof(TZrInstruction) * testCase->instructionCount);
+        ZrCore_Value_InitAsFloat(state, &constants[0], 1.5);
+        ZrCore_Value_InitAsFloat(state, &constants[1], 2.5);
+        function->instructionsLength = testCase->instructionCount;
+        function->constantValueList = constants;
+        function->constantValueLength = W2_MOVE_CONSTANT_COUNT;
+        function->parameterCount = 1u;
+        function->stackSize = 5u;
+
+        quickened = compiler_quicken_execbc_function(state, function);
+        stores = count_opcode_recursive(function, ZR_INSTRUCTION_ENUM(SET_STACK));
+        producer = find_first_opcode(function, testCase->producer);
+        producerSlot = producer != ZR_NULL ? producer->instruction.operandExtra : UINT32_MAX;
+        branch = find_first_opcode(function, ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE));
+        branchSlot = branch != ZR_NULL ? branch->instruction.operandExtra : (TZrUInt32)W2_NO_BRANCH;
+        ZrCore_Function_Free(state, function);
+        ZrTests_Runtime_State_Destroy(state);
+
+        TEST_ASSERT_TRUE_MESSAGE(quickened, testCase->name);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(testCase->expectedStores, stores, testCase->name);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(testCase->expectedProducerSlot, producerSlot, testCase->name);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(testCase->expectedBranchSlot, branchSlot, testCase->name);
+    }
+}
+
+void test_w2_result_moves_preserve_struct_copies_and_conditions(void) {
+    const char *source =
+            "struct Point {\n"
+            "    pub var x: int;\n"
+            "    pub var y: int;\n"
+            "    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }\n"
+            "}\n"
+            "class Box {\n"
+            "    pub var point: Point;\n"
+            "    pub @constructor() { this.point = init Point(1, 2); }\n"
+            "}\n"
+            "fn within(box, limit) {\n"
+            "    var inside = box.point.x < limit && box.point.y < limit;\n"
+            "    if (inside) { return 1; }\n"
+            "    return 0;\n"
+            "}\n"
+            "fn change(box: Box) {\n"
+            "    var member = box.point;\n"
+            "    var second = member;\n"
+            "    member.x = 7;\n"
+            "    second.y = 8;\n"
+            "    return box.point.x * 100000 + box.point.y * 10000 + member.x * 1000 + member.y * 100 + "
+            "second.x * 10 + second.y;\n"
+            "}\n"
+            "var box = new Box();\n"
+            "return change(box) * 100 + within(box, 3) * 10 + within(box, 2);";
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(state);
+    function = w2_compile_scalar_fixture(state, source);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(12721810, result);
+    ZrTests_Runtime_State_Destroy(state);
 }

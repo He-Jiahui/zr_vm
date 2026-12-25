@@ -10,11 +10,15 @@ use zr_vm_rust_binding_sys as sys;
 pub mod browser;
 mod execution_budget;
 mod gc;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+mod interface;
 mod native;
 mod native_argument_view;
 mod project_session_checkpoint;
 pub use execution_budget::*;
 pub use gc::GcStepResult;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub use interface::*;
 pub use native::*;
 pub use native_argument_view::*;
 pub use project_session_checkpoint::*;

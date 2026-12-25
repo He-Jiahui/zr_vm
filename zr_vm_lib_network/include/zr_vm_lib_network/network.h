@@ -88,6 +88,13 @@ ZR_NETWORK_API TZrBool ZrNetwork_StreamWrite(SZrNetworkStream *stream,
                                              TZrSize length,
                                              TZrSize *outWritten);
 
+/** @brief 在 timeoutMs 内写完全部字节；对端不读取时按时返回，供不能被慢客户端阻塞的服务使用。
+ *  @return 超时或写错误返回 ZR_FALSE，此时可能已写出部分字节，调用方应关闭流。 */
+ZR_NETWORK_API TZrBool ZrNetwork_StreamWriteTimed(SZrNetworkStream *stream,
+                                                  const TZrByte *bytes,
+                                                  TZrSize length,
+                                                  TZrUInt32 timeoutMs);
+
 /** @brief 等待可读后执行一次 recv，返回本次实际收到的字节数。
  *  @return 等待超时、EOF 或读错误返回 ZR_FALSE；此函数不会自动关闭流。 */
 ZR_NETWORK_API TZrBool ZrNetwork_StreamRead(SZrNetworkStream *stream,

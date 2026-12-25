@@ -19,6 +19,7 @@
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/hash_set.h"
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
 
@@ -3703,6 +3704,36 @@ static TZrBool zr_container_call_method(SZrState *state,
 
 static TZrUInt64 zr_container_value_hash(SZrState *state, const SZrTypeValue *value);
 
+/*
+ * equals/hashCode/compareTo 可执行 VM 代码并让值栈扩容搬移，指向栈槽的借用指针随即失效。
+ * 回调前捕获，回调后用 load 重取；非栈指针原样返回。只恢复地址，不延长堆内值的生命周期。
+ */
+typedef struct ZrContainerValueRef {
+    const SZrTypeValue *value;
+    TZrMemoryOffset stackOffset;
+    TZrBool onStack;
+} ZrContainerValueRef;
+
+static ZR_FORCE_INLINE ZrContainerValueRef zr_container_value_ref_capture(SZrState *state, const SZrTypeValue *value) {
+    ZrContainerValueRef ref;
+    TZrStackValuePointer slot = ZR_CAST(TZrStackValuePointer, value);
+
+    ref.value = value;
+    ref.stackOffset = 0;
+    ref.onStack = (TZrBool)(value != ZR_NULL && slot >= state->stackBase.valuePointer &&
+                            slot < state->stackTail.valuePointer);
+    if (ref.onStack) {
+        ref.stackOffset = ZrCore_Stack_SavePointerAsOffset(state, slot);
+    }
+    return ref;
+}
+
+static ZR_FORCE_INLINE const SZrTypeValue *zr_container_value_ref_load(SZrState *state,
+                                                                       const ZrContainerValueRef *ref) {
+    return ref->onStack ? ZrCore_Stack_GetValue(ZrCore_Stack_LoadOffsetToPointer(state, ref->stackOffset))
+                        : ref->value;
+}
+
 /**
  * ## Summary
  * 为Pair、Map/Set、Array和LinkedList的通用比较/搜索提供方向明确的相等协议；Core直接值规则先判，随后仅尝试左值对象equals(rhs)。
@@ -3736,9 +3767,12 @@ static TZrBool zr_container_values_equal(SZrState *state, const SZrTypeValue *lh
         return ZR_TRUE;
     }
 
-    if ((lhs->type == ZR_VALUE_TYPE_OBJECT || lhs->type == ZR_VALUE_TYPE_ARRAY) && lhs->value.object != ZR_NULL) {
-        SZrObject *receiver = ZR_CAST_OBJECT(state, lhs->value.object);
-        if (zr_container_call_method(state, receiver, "equals", rhs, 1, &result) && result.type == ZR_VALUE_TYPE_BOOL) {
+    /* 上面的比较也可能执行元方法，此后只用副本，不再读取可能已失效的 lhs/rhs。 */
+    if ((lhsCopy.type == ZR_VALUE_TYPE_OBJECT || lhsCopy.type == ZR_VALUE_TYPE_ARRAY) &&
+        lhsCopy.value.object != ZR_NULL) {
+        SZrObject *receiver = ZR_CAST_OBJECT(state, lhsCopy.value.object);
+        if (zr_container_call_method(state, receiver, "equals", &rhsCopy, 1, &result) &&
+            result.type == ZR_VALUE_TYPE_BOOL) {
             return (TZrBool)(result.value.nativeObject.nativeBool != 0);
         }
     }
@@ -4144,8 +4178,12 @@ static TZrUInt64 zr_container_value_hash(SZrState *state, const SZrTypeValue *va
     }
 
     if ((value->type == ZR_VALUE_TYPE_OBJECT || value->type == ZR_VALUE_TYPE_ARRAY) && value->value.object != ZR_NULL) {
+        ZrContainerValueRef valueRef = zr_container_value_ref_capture(state, value);
         SZrObject *receiver = ZR_CAST_OBJECT(state, value->value.object);
-        if (zr_container_call_method(state, receiver, "hashCode", ZR_NULL, 0, &result)) {
+        TZrBool called = zr_container_call_method(state, receiver, "hashCode", ZR_NULL, 0, &result);
+
+        value = zr_container_value_ref_load(state, &valueRef);
+        if (called) {
             if (ZR_VALUE_IS_TYPE_SIGNED_INT(result.type)) {
                 return (TZrUInt64)result.value.nativeObject.nativeInt64;
             }
@@ -4854,6 +4892,7 @@ static TZrBool zr_container_map_find_index(SZrState *state,
                                            const SZrTypeValue *key,
                                            TZrSize *outIndex,
                                            SZrObject **outEntryObject) {
+    ZrContainerValueRef keyRef;
     TZrUInt64 wantedHash;
     TZrSize length;
 
@@ -4948,6 +4987,7 @@ static TZrBool zr_container_map_find_index(SZrState *state,
         return ZR_FALSE;
     }
 
+    keyRef = zr_container_value_ref_capture(state, key);
     wantedHash = zr_container_value_hash(state, key);
     length = zr_container_array_length_fast(entries);
     for (TZrSize index = 0; index < length; index++) {
@@ -4960,7 +5000,7 @@ static TZrBool zr_container_map_find_index(SZrState *state,
 
         entryKey = zr_container_map_entry_get_first_value_fast(state, entryObject);
         if (entryKey != ZR_NULL && zr_container_value_hash(state, entryKey) == wantedHash &&
-            zr_container_values_equal(state, entryKey, key)) {
+            zr_container_values_equal(state, entryKey, zr_container_value_ref_load(state, &keyRef))) {
             if (outIndex != ZR_NULL) {
                 *outIndex = index;
             }
@@ -4995,6 +5035,7 @@ static TZrBool zr_container_map_find_index(SZrState *state,
 static ZR_FORCE_INLINE SZrObject *zr_container_map_find_entry_object_fast(SZrState *state,
                                                                           SZrObject *entries,
                                                                           const SZrTypeValue *key) {
+    ZrContainerValueRef keyRef;
     TZrUInt64 wantedHash;
     TZrSize length;
 
@@ -5059,6 +5100,7 @@ static ZR_FORCE_INLINE SZrObject *zr_container_map_find_entry_object_fast(SZrSta
         return ZR_NULL;
     }
 
+    keyRef = zr_container_value_ref_capture(state, key);
     wantedHash = zr_container_value_hash(state, key);
     length = zr_container_array_length_fast(entries);
     for (TZrSize index = 0; index < length; index++) {
@@ -5071,12 +5113,37 @@ static ZR_FORCE_INLINE SZrObject *zr_container_map_find_entry_object_fast(SZrSta
 
         entryKey = zr_container_map_entry_get_first_value_fast(state, entryObject);
         if (entryKey != ZR_NULL && zr_container_value_hash(state, entryKey) == wantedHash &&
-            zr_container_values_equal(state, entryKey, key)) {
+            zr_container_values_equal(state, entryKey, zr_container_value_ref_load(state, &keyRef))) {
             return entryObject;
         }
     }
 
     return ZR_NULL;
+}
+
+/* 写入前查找：键不是字符串时用户回调可能搬移 VM 栈，返回前把接收者、键和待写值重新指向当前栈槽。 */
+static ZR_FORCE_INLINE SZrObject *zr_container_map_find_entry_for_set(SZrState *state,
+                                                                      SZrObject *entries,
+                                                                      const SZrTypeValue **selfValue,
+                                                                      const SZrTypeValue **keyValue,
+                                                                      const SZrTypeValue **mappedValue) {
+    ZrContainerValueRef selfRef;
+    ZrContainerValueRef keyRef;
+    ZrContainerValueRef mappedRef;
+    SZrObject *entryObject;
+
+    if ((*keyValue)->type == ZR_VALUE_TYPE_STRING) {
+        return zr_container_map_find_entry_object_fast(state, entries, *keyValue);
+    }
+
+    selfRef = zr_container_value_ref_capture(state, *selfValue);
+    keyRef = zr_container_value_ref_capture(state, *keyValue);
+    mappedRef = zr_container_value_ref_capture(state, *mappedValue);
+    entryObject = zr_container_map_find_entry_object_fast(state, entries, *keyValue);
+    *selfValue = zr_container_value_ref_load(state, &selfRef);
+    *keyValue = zr_container_value_ref_load(state, &keyRef);
+    *mappedValue = zr_container_value_ref_load(state, &mappedRef);
+    return entryObject;
 }
 
 /**
@@ -6686,7 +6753,7 @@ static ZR_FORCE_INLINE TZrBool zr_container_map_set_item_core(SZrState *state,
     }
 
     entries = zr_container_ensure_entries_array_fast(state, self);
-    entryObject = zr_container_map_find_entry_object_fast(state, entries, keyValue);
+    entryObject = zr_container_map_find_entry_for_set(state, entries, &selfValue, &keyValue, &mappedValue);
     if (entryObject != ZR_NULL) {
         if (!zr_container_map_entry_set_second_value_fast(state, entryObject, mappedValue)) {
             return ZR_FALSE;
@@ -6796,7 +6863,7 @@ static ZR_FORCE_INLINE TZrBool zr_container_map_set_item_readonly_inline_no_resu
 
     entries = zr_container_get_entries_array_cached_fast(state, self);
     if (entries != ZR_NULL) {
-        entryObject = zr_container_map_find_entry_object_fast(state, entries, keyValue);
+        entryObject = zr_container_map_find_entry_for_set(state, entries, &selfValue, &keyValue, &mappedValue);
     }
     if (entryObject != ZR_NULL) {
         return zr_container_map_entry_set_second_value_fast(state, entryObject, mappedValue);
