@@ -144,7 +144,8 @@ and compares each result with the runtime helper.
 A generated frame keeps its values in dense slots, followed by the physical storage of the
 same slots. The runtime copies a callable and its arguments to a window above both before it
 calls. A callee must never start inside the caller's frame, because entering a native
-function clears the stack above its arguments. `aot_runtime_call_window` tests this.
+function clears the stack above its arguments. `aot_runtime_call_window` tests this. A script callee
+reads a struct argument from the caller's frame storage. A library function gets it as an object.
 
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct

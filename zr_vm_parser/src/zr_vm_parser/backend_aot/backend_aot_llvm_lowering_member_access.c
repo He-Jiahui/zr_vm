@@ -122,6 +122,13 @@ TZrBool backend_aot_llvm_lower_member_value_family(const SZrAotLlvmLoweringConte
                                                                   instruction,
                                                                   "ZrLibrary_AotRuntime_SetMemberSlot",
                                                                   ZR_FALSE);
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT_NULL):
+            return backend_aot_llvm_lower_pair_slot_property_reference_call(context,
+                                                                            instruction,
+                                                                            "ZrLibrary_AotRuntime_SetMemberSlotNull",
+                                                                            instruction->operandA1,
+                                                                            instruction->operandB1,
+                                                                            ZR_FALSE);
         default:
             return ZR_FALSE;
     }

@@ -111,8 +111,8 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
                 const SZrFunction *callee =
                         ZrCore_Closure_GetMetadataFunctionFromValue(state, ZrCore_Stack_GetValue(window));
 
-                /* A rest array holds structs as objects. */
-                if (callee != ZR_NULL && callee->hasVariableArguments && offset > callee->parameterCount) {
+                /* A library function and a rest array take structs as objects. */
+                if (callee == ZR_NULL || (callee->hasVariableArguments && offset > callee->parameterCount)) {
                     if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(state,
                                                                           caller,
                                                                           callInfo->functionBase.valuePointer + 1,
