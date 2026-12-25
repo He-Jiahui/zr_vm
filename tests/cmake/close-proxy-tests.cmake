@@ -53,11 +53,14 @@ zr_vm_link_parser_core_plus_library(zr_vm_close_proxy_aot_runtime_test)
 add_test(NAME close_proxy_aot_runtime COMMAND $<TARGET_FILE:zr_vm_close_proxy_aot_runtime_test>)
 set_tests_properties(close_proxy_aot_runtime PROPERTIES LABELS "ssa;aot" TIMEOUT 30)
 
-# Generated code must not start a callee inside the caller's own frame storage.
+# Generated code must not start a callee inside the caller's own frame storage. The plain call paths are
+# internal to the library, so the test compiles them itself.
 zr_vm_add_unity_test_target(zr_vm_aot_runtime_call_window_test
-        ${CMAKE_SOURCE_DIR}/tests/library/test_aot_runtime_call_window.c)
+        ${CMAKE_SOURCE_DIR}/tests/library/test_aot_runtime_call_window.c
+        ${CMAKE_SOURCE_DIR}/zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_plain_call.c)
 target_include_directories(zr_vm_aot_runtime_call_window_test PRIVATE
         ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/zr_vm_library/src/zr_vm_library
         ${CMAKE_SOURCE_DIR}/zr_vm_core/include
         ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
 zr_vm_link_parser_core_plus_library(zr_vm_aot_runtime_call_window_test)

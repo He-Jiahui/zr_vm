@@ -1745,6 +1745,28 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
     return ZR_NULL;
 }
 
+/* Generated code passes its own table index, so an exact match needs no search. */
+static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_entry(SZrLibraryAotRuntimeState *runtimeState,
+                                                                    const SZrFunction *function,
+                                                                    TZrUInt32 functionIndex,
+                                                                    TZrUInt32 *outFunctionIndex) {
+    SZrLibraryAotLoadedModule *record;
+
+    if (runtimeState != ZR_NULL && function != ZR_NULL) {
+        for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
+            record = &runtimeState->records[recordIndex];
+            if (record->functionTable != ZR_NULL && functionIndex < record->functionCount &&
+                record->functionTable[functionIndex] == function) {
+                *outFunctionIndex = functionIndex;
+                return record;
+            }
+        }
+    }
+    record = aot_runtime_find_record_for_function(runtimeState, function);
+    *outFunctionIndex = aot_runtime_find_function_index_in_record(record, function);
+    return record;
+}
+
 /* 为已链接AOT调用目标确认methodInfo与thunk来自同一注册表；要求两种指针和索引都匹配；不退到仅名称相似的函数。 */
 static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_bound_target(
         SZrLibraryAotRuntimeState *runtimeState, const SZrCallBindingTarget *target) {
@@ -2124,6 +2146,17 @@ static TZrBool aot_runtime_materialize_static_direct_call_base(
     }
 
     captureCount = metadataFunction->closureValueLength;
+    /* A closure made by generated code already has this entry and shares its capture cells. */
+    callValue = ZrCore_Stack_GetValue(*callBase);
+    if (callValue != ZR_NULL && callValue->type == ZR_VALUE_TYPE_CLOSURE && callValue->isNative &&
+        callValue->isGarbageCollectable && callValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+        callValue->value.object != ZR_NULL) {
+        closure = ZR_CAST_NATIVE_CLOSURE(state, callValue->value.object);
+        if (closure->nativeFunction == (FZrNativeFunction)nativeThunk &&
+            closure->aotShimFunction == metadataFunction && closure->closureValueCount == captureCount) {
+            return ZR_TRUE;
+        }
+    }
     ZrCore_Function_StackAnchorInit(state, *callBase, &callBaseAnchor);
     closure = ZrCore_ClosureNative_New(state, captureCount);
     *callBase = ZrCore_Function_StackAnchorRestore(state, &callBaseAnchor);
@@ -2179,6 +2212,25 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
 
     if (directCall != ZR_NULL) {
         memset(directCall, 0, sizeof(*directCall));
+    }
+    if (state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL && metadataFunction != ZR_NULL &&
+        aot_runtime_record_try_get_generated_slot_count(record, calleeFunctionIndex, &generatedFrameSlotCount)) {
+        callerCallInfo = state->callInfoList;
+        callInfo = aot_runtime_try_enter_plain_call(state,
+                                                    frame,
+                                                    destinationSlot,
+                                                    functionSlot,
+                                                    argumentCount,
+                                                    metadataFunction,
+                                                    staticNativeThunk,
+                                                    generatedFrameSlotCount);
+        if (callInfo != ZR_NULL) {
+            directCall->callerCallInfo = callerCallInfo;
+            directCall->calleeCallInfo = callInfo;
+            aot_runtime_record_direct_call_context(frame, calleeFunctionIndex, directCall);
+            directCall->prepared = ZR_TRUE;
+            return ZR_TRUE;
+        }
     }
 
     runtimeState =
@@ -3834,13 +3886,12 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
     runtimeState = aot_runtime_get_state_from_global(state->global);
     callInfo = state->callInfoList;
     metadataFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
-    record = aot_runtime_find_record_for_function(runtimeState, metadataFunction);
+    record = aot_runtime_find_record_for_entry(runtimeState, metadataFunction, functionIndex, &resolvedIndex);
     if (runtimeState == ZR_NULL || callInfo == ZR_NULL || metadataFunction == ZR_NULL || record == ZR_NULL) {
         aot_runtime_fail(state, runtimeState, "generated AOT function invoked without matching runtime record");
         return ZR_FALSE;
     }
 
-    resolvedIndex = aot_runtime_find_function_index_in_record(record, metadataFunction);
     if (resolvedIndex == UINT32_MAX || resolvedIndex != functionIndex) {
         aot_runtime_fail(state,
                          runtimeState,
@@ -3864,18 +3915,20 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
         return ZR_FALSE;
     }
 
-    ZrCore_Function_StackAnchorInit(state, functionBase, &baseAnchor);
-    hasReturnAnchor = callInfo->hasReturnDestination && callInfo->returnDestination != ZR_NULL;
-    if (hasReturnAnchor) {
-        ZrCore_Function_StackAnchorInit(state, callInfo->returnDestination, &returnAnchor);
-    }
-
     frameSlotCount = generatedFrameSlotCount;
-    slotBase = ZrCore_Function_CheckStackAndGc(state, frameSlotCount, functionBase + 1);
-    functionBase = ZrCore_Function_StackAnchorRestore(state, &baseAnchor);
-    callInfo->functionBase.valuePointer = functionBase;
-    if (hasReturnAnchor) {
-        callInfo->returnDestination = ZrCore_Function_StackAnchorRestore(state, &returnAnchor);
+    /* Only growing the stack can move these pointers. */
+    if (state->stackTail.valuePointer - (functionBase + 1) < (TZrMemoryOffset)frameSlotCount) {
+        ZrCore_Function_StackAnchorInit(state, functionBase, &baseAnchor);
+        hasReturnAnchor = callInfo->hasReturnDestination && callInfo->returnDestination != ZR_NULL;
+        if (hasReturnAnchor) {
+            ZrCore_Function_StackAnchorInit(state, callInfo->returnDestination, &returnAnchor);
+        }
+        ZrCore_Function_CheckStackAndGc(state, frameSlotCount, functionBase + 1);
+        functionBase = ZrCore_Function_StackAnchorRestore(state, &baseAnchor);
+        callInfo->functionBase.valuePointer = functionBase;
+        if (hasReturnAnchor) {
+            callInfo->returnDestination = ZrCore_Function_StackAnchorRestore(state, &returnAnchor);
+        }
     }
     slotBase = functionBase + 1;
 
@@ -9407,7 +9460,8 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
         }
     }
 
-    if (state->threadStatus == ZR_THREAD_STATUS_FINE && callInfo->functionBase.valuePointer != ZR_NULL) {
+    if (state->threadStatus == ZR_THREAD_STATUS_FINE && callInfo->functionBase.valuePointer != ZR_NULL &&
+        aot_runtime_frame_has_open_values(state, callInfo->functionBase.valuePointer + 1)) {
         TZrMemoryOffset returnTop = ZrCore_Stack_SavePointerAsOffset(state, state->stackTop.valuePointer);
         if (state->stackTop.valuePointer < callInfo->functionTop.valuePointer) {
             state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
@@ -9431,7 +9485,11 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
     frame->slotBase = state->callInfoList->functionBase.valuePointer + 1;
     state->stackTop.valuePointer = state->callInfoList->functionTop.valuePointer;
     /* PostCall 可能把返回 owner 放入物理 VALUE 槽；生成代码读取稠密槽，须先快照再清物理 owner，避免重叠存储破坏值。 */
-    if (hasGeneratedResultSlot) {
+    if (hasGeneratedResultSlot &&
+        !(ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function) &&
+          resultSlot < frame->function->frameSlotLayoutLength &&
+          ZrCore_Stack_GetValueNoProfile(frame->slotBase + frame->function->stackSize + resultSlot)->ownershipKind ==
+                  ZR_OWNERSHIP_VALUE_KIND_NONE)) {
         const SZrFunctionFrameSlotLayout *layout =
                 ZrCore_Function_FindFrameSlotLayout(frame->function, resultSlot);
         SZrStackFramePlace place;
@@ -11390,6 +11448,10 @@ TZrInt64 ZrLibrary_AotRuntime_Return(SZrState *state,
     TZrStackValuePointer sourcePointer;
     SZrTypeValue *resultValue;
     SZrTypeValue *callerResultValue;
+
+    if (!publishExports && aot_runtime_try_return_plain(state, frame, sourceSlot)) {
+        return 1;
+    }
 
     runtimeState = state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     callInfo = frame != ZR_NULL && frame->callInfo != ZR_NULL ? frame->callInfo : (state != ZR_NULL ? state->callInfoList : ZR_NULL);

@@ -48,6 +48,26 @@ void aot_runtime_copy_direct_call_staging_value(struct SZrState *state,
                                                 SZrTypeValue *destination,
                                                 const SZrTypeValue *source);
 
+/* Enter a callee whose frame, caller frame, callable and arguments hold only plain values. Returns null
+ * with nothing changed when the call needs the general path. */
+struct SZrCallInfo *aot_runtime_try_enter_plain_call(struct SZrState *state,
+                                                     const ZrAotGeneratedFrame *frame,
+                                                     TZrUInt32 destinationSlot,
+                                                     TZrUInt32 functionSlot,
+                                                     TZrUInt32 argumentCount,
+                                                     struct SZrFunction *callee,
+                                                     FZrAotEntryThunk calleeThunk,
+                                                     TZrSize calleeSlotCount);
+
+/* Store a plain return value for the caller when the frame has nothing to close, publish or unwind.
+ * Returns false with nothing changed when the return needs the general path. */
+TZrBool aot_runtime_try_return_plain(struct SZrState *state,
+                                     const ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 sourceSlot);
+
+/* Whether an open capture or a value waiting to be closed lies at or above frameBase. */
+TZrBool aot_runtime_frame_has_open_values(const struct SZrState *state, TZrStackValuePointer frameBase);
+
 /* Release the owners left in a call window and set its slots to null. */
 void aot_runtime_discard_direct_call_window(struct SZrState *state,
                                             TZrStackValuePointer callBase,

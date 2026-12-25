@@ -81,29 +81,29 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
-Loops over plain values now run faster than the interpreter. Programs that mostly call functions
-or read and write object members are still **slower**, because those still go through the runtime.
-One run, GCC 11 Release under WSL2, median of 3, on 2026-12-25:
+Loops and most calls over plain values now run faster than the interpreter, or close to it.
+Programs that mostly read and write object members, or call native functions in a loop, are still
+**slower**, because those still go through the runtime. One run each on 2026-12-25, median of 3,
+GCC 11 Release under WSL2 and MSVC Release on Windows:
 
-| Probe | Interpreter | Native AOT | Speedup | Before direct paths |
-| --- | ---: | ---: | ---: | ---: |
-| `calls` | 391 ms | 2,566 ms | 0.15 | 0.15 |
-| `fib` | 107 ms | 521 ms | 0.21 | 0.20 |
-| `fields` | 338 ms | 860 ms | 0.39 | 0.34 |
-| `methods` | 683 ms | 1,667 ms | 0.41 | 0.36 |
-| `strdrop` | 788 ms | 1,409 ms | 0.56 | 0.49 |
-| `objauto` | 2,254 ms | 2,800 ms | 0.80 | 0.71 |
-| `closure` | 884 ms | 1,013 ms | 0.87 | 0.83 |
-| `strcat` | 150 ms | 157 ms | 0.96 | 0.89 |
-| `intloop` | 272 ms | 150 ms | 1.81 | 0.50 |
-| `arrays` | 277 ms | 115 ms | 2.41 | 1.15 |
-| `floatloop` | 139 ms | 47 ms | 2.96 | 0.54 |
-| `loop_lt` | 297 ms | 79 ms | 3.74 | 0.52 |
+| Probe | WSL interpreter | WSL native AOT | WSL speedup | Before plain calls | Windows speedup | Before plain calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `fields` | 339 ms | 850 ms | 0.40 | 0.39 | 0.74 | 0.80 |
+| `strdrop` | 640 ms | 1,041 ms | 0.62 | 0.56 | 0.59 | 0.51 |
+| `objauto` | 1,829 ms | 2,651 ms | 0.69 | 0.80 | 1.19 | 1.28 |
+| `methods` | 666 ms | 957 ms | 0.70 | 0.41 | 1.04 | 0.62 |
+| `calls` | 406 ms | 468 ms | 0.87 | 0.15 | 1.31 | 0.35 |
+| `strcat` | 159 ms | 158 ms | 1.01 | 0.96 | 1.18 | 1.19 |
+| `fib` | 108 ms | 98 ms | 1.10 | 0.21 | 1.27 | 0.42 |
+| `intloop` | 278 ms | 154 ms | 1.80 | 1.81 | 4.76 | 4.98 |
+| `closure` | 869 ms | 408 ms | 2.13 | 0.87 | 2.07 | 1.03 |
+| `arrays` | 275 ms | 112 ms | 2.46 | 2.41 | 3.47 | 3.64 |
+| `floatloop` | 146 ms | 47 ms | 3.09 | 2.96 | 9.70 | 9.15 |
+| `loop_lt` | 297 ms | 83 ms | 3.60 | 3.74 | 13.08 | 13.27 |
+| Geometric mean | | | 1.23 | 0.82 | 2.02 | 1.50 |
 
-The geometric mean is 0.82, up from 0.48. The same run with MSVC Release gave 1.50, up from 0.76:
-`calls` 0.35, `fib` 0.42, `strdrop` 0.51, `methods` 0.62, `fields` 0.80, `closure` 1.03,
-`strcat` 1.19, `objauto` 1.28, `arrays` 3.64, `intloop` 4.98, `floatloop` 9.15 and
-`loop_lt` 13.27. The MSVC interpreter is slower in these loops, so its ratios are higher.
+The MSVC interpreter is slower in these loops, so its ratios are higher. `objauto` varies between
+runs: its interpreter time was 2,254 ms in the earlier WSL run and its native time 2,800 ms.
 
 ## Direct paths
 
@@ -140,6 +140,15 @@ A generated frame keeps its values in dense slots, followed by the physical stor
 same slots. The runtime copies a callable and its arguments to a window above both before it
 calls. A callee must never start inside the caller's frame, because entering a native
 function clears the stack above its arguments. `aot_runtime_call_window` tests this.
+
+A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
+both frames hold only value slots and the callable and arguments are plain: no owner and no struct
+object that a copy may clone. It copies the values once, keeps the caller's closure instead of
+allocating one, and enters the callee through the interpreter's exact-argument entry. A plain result
+returns the same way when the frame has no open capture, value to close, exception handler or escaping
+reference. Each path checks before it writes and otherwise leaves the call to the general path, which
+also handles debug hooks, variable arguments and stack growth. The same test covers both paths.
+
 `ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
 array can run into that storage.
 
