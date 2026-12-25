@@ -665,14 +665,23 @@ static void test_aot_c_member_index_heap_stores_use_public_gc_write_barrier(void
             "TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,",
             "TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,",
             "TZrBool ZrLibrary_AotRuntime_SuperArraySetInt(SZrState *state,",
-            "!ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)",
-            "!ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)",
+            /* SetMember and SetMemberSlot share one store helper, which writes through the barriered object API. */
+            "!aot_runtime_store_member(state, frame, memberId, sourceSlot, receiverSlot, memberSymbol)",
+            "!aot_runtime_store_member(state, frame, function->callSiteCaches[cacheIndex].memberEntryIndex,"
+            " sourceSlot, receiverSlot, memberSymbol)",
+            "stored = isInitialization ? ZrCore_Object_InitializeMember(state, receiver, memberName, source.value)"
+            " : ZrCore_Object_SetMember(state, receiver, memberName, source.value);",
             "ZrCore_Object_SetByIndex(state, &stableReceiver, &stableKey, &stableValue)",
             "ZrCore_Object_SuperArraySetInt(state, receiverValue, keyValue, sourceValue)",
     };
     static const char *const objectSourceNeedles[] = {
             "ZrCore_Gc_WriteBarrier(state, &object->super, &pair->key);",
             "ZrCore_Gc_WriteBarrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), &pair->value);",
+            /* The public member stores pass skipWriteBarrier = false. */
+            "return object_set_member_with_key_unchecked_core("
+            "state, receiver, memberName, memberKey, value, ZR_FALSE, ZR_FALSE);",
+            "return ZrCore_Object_TrySetValueWithStorageOptions("
+            "state, object, &key, value, ZR_FALSE, ZR_FALSE, ZR_FALSE, ZR_FALSE);",
     };
     static const char *const objectInternalNeedles[] = {
             "ZrCore_Gc_WriteBarrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), &pair->value);",
