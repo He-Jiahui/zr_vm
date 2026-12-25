@@ -208,6 +208,14 @@ Frame storage also mirrors value slots, but generated code writes only the dense
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
 
+## Fields
+
+A field instruction shares the interpreter's member cache at its call site. If the site saw the same object
+last time, `ZrCore_Execution_TryReadRepeatedField` and `ZrCore_Execution_TryWriteRepeatedField` copy the
+value without entering the general lookup. They refuse everything else: another receiver, a bound method, an
+owned value, a constant field or an active profiler. The caller then takes the general path.
+`tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers at a site.
+
 ## Async functions
 
 A native `async` function starts its body as a task and returns the task. The scheduler runs the body in

@@ -1,0 +1,40 @@
+// Field reads and writes where one call site sees one object, a few objects or many.
+class Node {
+    pub var value: int;
+    pub var name: string;
+    pub var next: Node? = null;
+    pri var hidden: int = 1;
+    pub @constructor(value: int) { this.value = value; this.name = "n"; }
+    pub property twice: int {
+        get { return this.value * 2; }
+        set { this.value = value; this.hidden = this.hidden + 1; }
+    }
+    pub fn count(): int { return this.hidden; }
+}
+fn bump(node: Node, by: int): int { node.value = node.value + by; return node.value; }
+fn grow(node: Node, i: int) { node.name = node.name + (i % 10); if (node.name.length > 20) { node.name = "r"; } }
+fn run(): int {
+    var head = new Node(1);
+    var i = 0;
+    while (i < 50) { var node = new Node(i); node.next = head; head = node; i = i + 1; }
+    var total = 0;
+    var round = 0;
+    while (round < 40) {
+        var at: Node? = head;
+        while (at != null) { total = total + at.value; at.value = at.value + 1; at = at.next; }
+        round = round + 1;
+    }
+    var a = new Node(0);
+    var b = new Node(1000);
+    i = 0;
+    while (i < 300) {
+        total = total + bump(a, 1) + bump(b, 2) + bump(a, 3);
+        grow(a, i);
+        a.twice = i * 3 - a.twice / 2;
+        a.next = b;
+        b.next = a;
+        i = i + 1;
+    }
+    return total * 100 + a.name.length + a.count() + b.count();
+}
+return run();
