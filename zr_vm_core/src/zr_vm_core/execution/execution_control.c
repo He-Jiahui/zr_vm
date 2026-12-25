@@ -735,6 +735,7 @@ TZrBool execution_resume_pending_via_outer_finally(SZrState *state, SZrCallInfo 
 
 TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioCallInfo) {
     SZrCallInfo *callInfo;
+    TZrBool onlyGeneratedFrames = ZR_TRUE;
 
     if (state == ZR_NULL || ioCallInfo == ZR_NULL || *ioCallInfo == ZR_NULL || !state->hasCurrentException) {
         return ZR_FALSE;
@@ -742,7 +743,12 @@ TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioC
 
     callInfo = *ioCallInfo;
     while (callInfo != ZR_NULL) {
-        if (!ZR_CALL_INFO_IS_VM(callInfo)) {
+        /* A native caller marks the frame of a compiled function as native, but its handlers still count.
+         * Below an interpreted frame they do not: the interpreter cannot resume generated code. */
+        onlyGeneratedFrames = (TZrBool)(onlyGeneratedFrames &&
+                                        (callInfo->callStatus & ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT) != 0u);
+        if (!ZR_CALL_INFO_IS_VM(callInfo) &&
+            (!onlyGeneratedFrames || execution_find_top_handler_for_callinfo(state, callInfo) == ZR_NULL)) {
             state->callInfoList = callInfo;
             if (callInfo->functionTop.valuePointer != ZR_NULL) {
                 state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
@@ -831,6 +837,10 @@ TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioC
             }
         }
 
+        if (!ZR_CALL_INFO_IS_VM(callInfo)) {
+            /* No handler took the error, so stop at this native frame. */
+            continue;
+        }
         execution_discard_exception_handlers_for_callinfo_fast(state, callInfo);
         state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
         {
