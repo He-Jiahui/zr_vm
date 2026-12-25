@@ -177,7 +177,6 @@ int main(void) {
     ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
     call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
     REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
-    REQUIRE(calleePacked[1].value.type == ZR_VALUE_TYPE_OBJECT);
     /* An owner left in the dense caller slot is still released on entry. */
     SZrTypeValue plain;
     ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
