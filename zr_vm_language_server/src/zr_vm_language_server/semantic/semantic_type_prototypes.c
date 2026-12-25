@@ -538,6 +538,8 @@ static TZrBool semantic_type_prototypes_try_parser_conversion(
     TZrBool savedHasError;
     TZrBool savedHadRecoverableError;
     const TZrChar *savedErrorMessage;
+    TZrChar *savedErrorMessageStorage;
+    TZrSize savedErrorMessageStorageCapacity;
     SZrFileRange savedErrorLocation;
     TZrBool savedHasStructuredError;
     SZrStructuredDiagnostic savedStructuredError;
@@ -555,27 +557,44 @@ static TZrBool semantic_type_prototypes_try_parser_conversion(
     savedHasError = compilerState->hasError;
     savedHadRecoverableError = compilerState->hadRecoverableError;
     savedErrorMessage = compilerState->errorMessage;
+    savedErrorMessageStorage = compilerState->errorMessageStorage;
+    savedErrorMessageStorageCapacity = compilerState->errorMessageStorageCapacity;
     savedErrorLocation = compilerState->errorLocation;
     savedHasStructuredError = compilerState->hasStructuredError;
     savedStructuredError = compilerState->structuredError;
     savedHasFatalError = compilerState->hasFatalError;
     savedHasCompileTimeError = compilerState->hasCompileTimeError;
 
+    /* A pending error owns its text. The trial reports into its own storage so that it cannot free that text. */
+    compilerState->errorMessage = ZR_NULL;
+    compilerState->errorMessageStorage = ZR_NULL;
+    compilerState->errorMessageStorageCapacity = 0;
+    compilerState->hasStructuredError = ZR_FALSE;
+    ZrParser_StructuredDiagnostic_Init(&compilerState->structuredError);
+
     /* 只探测 parser 权威转换，语义引用由本文件在确认解析度后发布一次。 */
     compilerState->semanticContext = ZR_NULL;
     converted = ZrParser_AstTypeToInferredType_Convert(compilerState, typeNode, outType);
     compilerState->semanticContext = savedSemanticContext;
 
-    if (!converted) {
-        compilerState->hasError = savedHasError;
-        compilerState->hadRecoverableError = savedHadRecoverableError;
-        compilerState->errorMessage = savedErrorMessage;
-        compilerState->errorLocation = savedErrorLocation;
-        compilerState->hasStructuredError = savedHasStructuredError;
-        compilerState->structuredError = savedStructuredError;
-        compilerState->hasFatalError = savedHasFatalError;
-        compilerState->hasCompileTimeError = savedHasCompileTimeError;
+    ZrParser_Compiler_ClearStructuredError(compilerState);
+    if (compilerState->errorMessageStorage != ZR_NULL) {
+        ZrCore_Memory_Allocate(compilerState->state->global,
+                               compilerState->errorMessageStorage,
+                               compilerState->errorMessageStorageCapacity,
+                               0,
+                               ZR_MEMORY_NATIVE_TYPE_NATIVE_STRING);
     }
+    compilerState->hasError = savedHasError;
+    compilerState->hadRecoverableError = savedHadRecoverableError;
+    compilerState->errorMessage = savedErrorMessage;
+    compilerState->errorMessageStorage = savedErrorMessageStorage;
+    compilerState->errorMessageStorageCapacity = savedErrorMessageStorageCapacity;
+    compilerState->errorLocation = savedErrorLocation;
+    compilerState->hasStructuredError = savedHasStructuredError;
+    compilerState->structuredError = savedStructuredError;
+    compilerState->hasFatalError = savedHasFatalError;
+    compilerState->hasCompileTimeError = savedHasCompileTimeError;
 
     return converted;
 }
