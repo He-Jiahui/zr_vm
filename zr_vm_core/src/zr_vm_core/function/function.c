@@ -5201,6 +5201,16 @@ static ZR_FORCE_INLINE SZrCallInfo *function_try_pre_call_prepared_resolved_vm_p
     return callInfo;
 }
 
+SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
+                                                   TZrStackValuePointer stackPointer,
+                                                   struct SZrFunction *function,
+                                                   TZrSize argumentsCount,
+                                                   TZrSize resultCount,
+                                                   TZrStackValuePointer returnDestination) {
+    return function_try_pre_call_prepared_resolved_vm_packed_direct_exact_args(
+            state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
+}
+
 SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunction(struct SZrState *state,
                                                                TZrStackValuePointer stackPointer,
                                                                SZrFunction *function,

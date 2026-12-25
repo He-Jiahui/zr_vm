@@ -1127,14 +1127,17 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_staged_call_window(
     return callWindow;
 }
 
-static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window_with_extra(
+/* outArgumentsArePlain, when given, becomes true if every argument was staged as a plain value and
+ * the caller holds no owner of it in either copy of its frame. */
+static ZR_FORCE_INLINE TZrStackValuePointer execution_stage_frame_layout_call_window(
         SZrState *state,
         SZrCallInfo *callInfo,
         SZrFunction *function,
         TZrStackValuePointer *ioFrameBase,
         TZrUInt32 functionSlot,
         TZrSize parametersCount,
-        TZrSize extraSlotCount) {
+        TZrSize extraSlotCount,
+        TZrBool *outArgumentsArePlain) {
     SZrFunctionStackAnchor frameBaseAnchor;
     TZrStackValuePointer frameBase;
     TZrStackValuePointer callWindowBase;
@@ -1158,12 +1161,14 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_win
         valueCount <= function->frameSlotLayoutLength - functionSlot) {
         TZrStackValuePointer source = frameBase + function->stackSize + functionSlot;
         TZrSize offset = 0u;
+        TZrUInt32 denseOwnershipKinds = (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE;
         if (execution_call_window_value_is_callable(&source[0].value) &&
             source[0].value.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
             source[0].value.ownershipControl == ZR_NULL && source[0].value.ownershipWeakRef == ZR_NULL) {
             for (offset = 1u; offset < valueCount; ++offset) {
                 if (!function_precall_value_is_plain_scalar(&source[offset].value) &&
                     !function_precall_value_is_plain_reference(&source[offset].value)) break;
+                denseOwnershipKinds |= (TZrUInt32)frameBase[functionSlot + offset].value.ownershipKind;
             }
         }
         if (offset == valueCount) {
@@ -1182,11 +1187,27 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_win
                 callWindow[offset].value = source[offset].value;
             for (; offset < allocationCount; ++offset)
                 ZrCore_Value_ResetAsNullNoProfile(&callWindow[offset].value);
+            if (outArgumentsArePlain != ZR_NULL) {
+                *outArgumentsArePlain =
+                        (TZrBool)(denseOwnershipKinds == (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE);
+            }
             return callWindow;
         }
     }
     return execution_prepare_staged_call_window(
             state, callInfo, function, ioFrameBase, functionSlot, valueCount, allocationCount);
+}
+
+static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window_with_extra(
+        SZrState *state,
+        SZrCallInfo *callInfo,
+        SZrFunction *function,
+        TZrStackValuePointer *ioFrameBase,
+        TZrUInt32 functionSlot,
+        TZrSize parametersCount,
+        TZrSize extraSlotCount) {
+    return execution_stage_frame_layout_call_window(
+            state, callInfo, function, ioFrameBase, functionSlot, parametersCount, extraSlotCount, ZR_NULL);
 }
 
 static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window(
@@ -1303,27 +1324,41 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
     SZrFunctionStackAnchor frameBaseAnchor;
     SZrCallInfo *nextCallInfo;
     SZrFunction *resolvedFunction;
+    TZrBool argumentsArePlain = ZR_FALSE;
 
     if (outCallWindow != ZR_NULL) {
         *outCallWindow = ZR_NULL;
     }
-    callWindow = execution_prepare_frame_layout_call_window(
+    callWindow = execution_stage_frame_layout_call_window(
             state,
             callInfo,
             function,
             ioFrameBase,
             functionSlot,
-            parametersCount);
+            parametersCount,
+            0u,
+            &argumentsArePlain);
     if (callWindow == ZR_NULL) {
         return ZR_NULL;
     }
 
     effectiveReturnDestination = resultSlot != ZR_INSTRUCTION_USE_RET_FLAG ? *ioFrameBase + resultSlot : ZR_NULL;
     state->stackTop.valuePointer = callWindow + parametersCount + 1u;
-    ZrCore_Function_StackAnchorInit(state, callWindow, &callWindowAnchor);
-    ZrCore_Function_StackAnchorInit(state, *ioFrameBase, &frameBaseAnchor);
     resolvedFunction = execution_try_resolve_vm_metadata_function_fast(
             state, &callWindow->value, ZR_NULL);
+    if (resolvedFunction != ZR_NULL && argumentsArePlain && !recordHelpers) {
+        /* Staging proved what the general entry checks again, and left no owner to release. */
+        nextCallInfo = function_try_pre_call_plain_arguments(
+                state, callWindow, resolvedFunction, parametersCount, 1u, effectiveReturnDestination);
+        if (ZR_LIKELY(nextCallInfo != ZR_NULL)) {
+            if (outCallWindow != ZR_NULL) {
+                *outCallWindow = callWindow;
+            }
+            return nextCallInfo;
+        }
+    }
+    ZrCore_Function_StackAnchorInit(state, callWindow, &callWindowAnchor);
+    ZrCore_Function_StackAnchorInit(state, *ioFrameBase, &frameBaseAnchor);
     if (resolvedFunction != ZR_NULL) {
         /* Inline arguments can have a null dense mirror. Preserve their
          * caller coordinates just as the known-VM call path does. */
