@@ -5961,6 +5961,22 @@ TZrBool ZrLibrary_AotRuntime_Add(SZrState *state,
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     callInfo = frame != ZR_NULL && frame->callInfo != ZR_NULL ? frame->callInfo : (state != ZR_NULL ? state->callInfoList : ZR_NULL);
+    /* An object plus anything but a string has no built-in meaning, so the core would only call the operator, and
+     * interpret it. Call the generated one. */
+    if (state != ZR_NULL && leftPointer != ZR_NULL && rightPointer != ZR_NULL &&
+        ZrCore_Stack_GetValue(leftPointer)->type == ZR_VALUE_TYPE_OBJECT &&
+        !ZR_VALUE_IS_TYPE_STRING(ZrCore_Stack_GetValue(rightPointer)->type)) {
+        SZrMeta *meta = ZrCore_Value_GetMeta(state, ZrCore_Stack_GetValue(leftPointer), ZR_META_ADD);
+
+        if (meta != ZR_NULL && meta->function != ZR_NULL) {
+            return aot_runtime_invoke_binary_meta(state,
+                                                  frame,
+                                                  destinationSlot,
+                                                  ZrCore_Stack_GetValue(leftPointer),
+                                                  ZrCore_Stack_GetValue(rightPointer),
+                                                  meta->function);
+        }
+    }
     if (state == ZR_NULL || frame == ZR_NULL || destinationPointer == ZR_NULL || leftPointer == ZR_NULL ||
         rightPointer == ZR_NULL || callInfo == ZR_NULL ||
         !ZrCore_Execution_Add(state,
@@ -6735,9 +6751,13 @@ static TZrBool aot_runtime_try_struct_operator(SZrState *state,
     SZrMeta *meta;
 
     if (state == ZR_NULL || frame == ZR_NULL || frame->function == ZR_NULL || frame->slotBase == ZR_NULL ||
-        ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function) ||
-        (!aot_runtime_operand_is_inline_struct(state, frame, leftSlot) &&
-         (operandCount < 2u || !aot_runtime_operand_is_inline_struct(state, frame, rightSlot)))) {
+        ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function)) {
+        return ZR_FALSE;
+    }
+    /* The left operand selects the operator. With a string or number there, this is not a struct operator. */
+    if (!aot_runtime_operand_is_inline_struct(state, frame, leftSlot) &&
+        (operandCount < 2u || ZrCore_Stack_GetValue(frame->slotBase + leftSlot)->type != ZR_VALUE_TYPE_OBJECT ||
+         !aot_runtime_operand_is_inline_struct(state, frame, rightSlot))) {
         return ZR_FALSE;
     }
 

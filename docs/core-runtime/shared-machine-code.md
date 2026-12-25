@@ -186,7 +186,8 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 - The collector also finds the references inside a stored struct through its prototype.
 - Copies to or from a struct slot always go through the runtime.
 - A struct that a library function returns is moved from the dense slot to frame storage.
-- Operators defined on a struct (`a + b`) do not work yet: they read their operands from the dense slots.
+- An operator defined on a struct (`a + b`) gets its operands as objects in the call window. The window lies above
+  the frame and is given back after the call.
 - A struct stored in an object member, an array or a property, or returned from a function, first
   becomes an object.
 - A method or constructor called on a struct that the caller holds as an object writes the changed
