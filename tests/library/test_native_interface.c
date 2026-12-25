@@ -236,11 +236,40 @@ static void test_file_is_replaced_whole(void) {
     ZrLibrary_File_List_Free(&entries);
 }
 
+static void test_contract_modules_hide_registered_ones_until_restored(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    ZrLibModuleDescriptor registered = world_module();
+    ZrLibModuleDescriptor described[2] = {world_module(), world_module()};
+    ZrLibContractModules view = {described, 2U};
+    ZrLibContractModules previous;
+    TZrSize count;
+
+    TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_Attach(state->global));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &registered));
+    count = ZrLibrary_NativeRegistry_GetModuleCount(state->global);
+    described[0].isContractOnly = ZR_TRUE;
+    /* The second one claims to be executable, which a description from another process never is. */
+    described[1].moduleName = "game.executable";
+
+    previous = ZrLibrary_NativeRegistry_SetContractModules(state->global, view);
+    TEST_ASSERT_EQUAL_UINT64(0U, previous.count);
+    TEST_ASSERT_EQUAL_PTR(&described[0], ZrLibrary_NativeRegistry_FindModule(state->global, "game.world"));
+    TEST_ASSERT_NULL(ZrLibrary_NativeRegistry_FindModule(state->global, "game.executable"));
+    TEST_ASSERT_EQUAL_UINT64(count, ZrLibrary_NativeRegistry_GetModuleCount(state->global));
+
+    view = ZrLibrary_NativeRegistry_SetContractModules(state->global, previous);
+    TEST_ASSERT_EQUAL_PTR(described, view.modules);
+    TEST_ASSERT_EQUAL_PTR(&registered, ZrLibrary_NativeRegistry_FindModule(state->global, "game.world"));
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_modules_keep_member_types);
     RUN_TEST(test_registry_omits_official_modules);
     RUN_TEST(test_invalid_modules_publish_nothing);
     RUN_TEST(test_file_is_replaced_whole);
+    RUN_TEST(test_contract_modules_hide_registered_ones_until_restored);
     return UNITY_END();
 }

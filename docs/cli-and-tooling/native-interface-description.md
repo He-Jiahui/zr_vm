@@ -5,6 +5,7 @@ related_code:
   - zr_vm_lib_network/include/zr_vm_lib_network/interface_publisher.h
   - zr_vm_rust_binding/src/zr_vm_rust_binding/interface.c
   - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog.c
+  - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog_parse.c
 implementation_files:
   - zr_vm_library/src/zr_vm_library/native_binding/native_interface.c
   - zr_vm_lib_network/src/zr_vm_lib_network/network/interface_publisher.c
@@ -13,6 +14,7 @@ plan_sources:
 tests:
   - tests/library/test_native_interface.c
   - tests/library/test_interface_publisher.c
+  - tests/lsp_host_members_stdio.py
   - zr_vm_rust_binding/rust/zr_vm_rust_binding/tests/interface_publisher.rs
 doc_type: module-detail
 ---
@@ -84,6 +86,34 @@ a host may run them at the same time.
 
 `zr_vm_rust_binding` exposes both steps as `describe_native_modules` and
 `InterfacePublisher`. Describing a `NativeModule` needs no runtime.
+
+## What the language server does with it
+
+The server reads `.zircon/zr-language/endpoint` in the project directory, then
+`interfaces.json` if the endpoint does not answer. If neither exists there, it
+looks in the closest parent directory that holds a `zircon-project.toml`.
+
+A project can then import every published module by its own name, and the
+compiler's type analysis uses the published types:
+
+```zr
+let graph = import("studio.scene.graph");
+let height = graph.cameras().first().position.y; // float
+```
+
+Fields, methods, return types, base types, interfaces, enum members, constants
+and generic arguments all take part. Completion, hover, signature help,
+definition and references work on them, also after a call and while a chain is
+still being typed. An unknown member is reported as an error. When the
+description changes, the open files of that project are analyzed again.
+
+- Type names are looked up in the module that uses them, then in the modules it
+  links. Write `module.Type` to name a type of a module that is not linked.
+- Descriptions belong to one project. Two projects can describe the same module
+  name differently.
+- Modules named `zr` or `zr.*` are ignored, because the server has its own.
+- A description gives types only. The server cannot call the host, and running
+  the script still needs the host's registered modules.
 
 ## Schema version 1
 

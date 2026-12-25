@@ -562,8 +562,9 @@ TZrBool ZrLanguageServer_LspWorkspace_RefreshHostCatalogs(SZrLspContext *context
             SZrLspProjectIndex **slot = (SZrLspProjectIndex **)ZrCore_Array_Get(&context->projectIndexes, n);
             SZrLspProjectIndex *project = slot ? *slot : ZR_NULL;
             const char *root = project ? workspace_string_text(project->projectRootPath) : ZR_NULL;
-            if (root && workspace_path_is_within_root(root, owner))
-                ZrLspHostCatalog_Refresh(&project->hostCatalog, root, owner);
+            if (root && workspace_path_is_within_root(root, owner) &&
+                ZrLspHostCatalog_Refresh(&project->hostCatalog, root, owner))
+                ZrLanguageServer_LspProject_ReanalyzeForHostCatalog(context->state, context, project);
         }
         return ZR_TRUE;
     }

@@ -2867,7 +2867,11 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_CollectCompleti
         fileRange = ZrParser_FileRange_Create(filePos, filePos, uri);
     }
     if (hasSnapshot && analyzer->ast != ZR_NULL &&
-        ZrLanguageServer_Lsp_ShouldFailClosedReceiverCompletion(analyzer,
+        ZrLanguageServer_Lsp_ShouldFailClosedReceiverCompletion(state,
+                                                                 ZrLanguageServer_Lsp_ProjectEnsureProjectForUri(
+                                                                         state, context, uri),
+                                                                 uri,
+                                                                 analyzer,
                                                                  analyzer->ast,
                                                                  snapshot.content,
                                                                  snapshot.contentLength,
@@ -2918,7 +2922,8 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_CollectCompleti
             }
             ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
         }
-        if (!hasStructuredCompletions &&
+        /* The position of a stale tree may hold another expression than the one being typed. */
+        if (!hasStructuredCompletions && !snapshot.usesFallbackAst &&
             (semanticQuery.kind == ZR_LSP_SEMANTIC_QUERY_TARGET_IMPORTED_MEMBER ||
              (semanticQuery.kind == ZR_LSP_SEMANTIC_QUERY_TARGET_EXTERNAL_METADATA_DECLARATION &&
               semanticQuery.memberName == ZR_NULL &&
@@ -3049,9 +3054,19 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_AppendReference
     if (query->kind == ZR_LSP_SEMANTIC_QUERY_TARGET_IMPORTED_MEMBER) {
         SZrLspSemanticQuery canonicalQuery;
         TZrBool appended = ZR_FALSE;
+        const ZrLibModuleDescriptor *host = query->projectIndex != ZR_NULL && query->moduleName != ZR_NULL
+                                                    ? ZrLspHostCatalog_Find(query->projectIndex->hostCatalog,
+                                                                            ZrCore_String_GetNativeString(
+                                                                                    query->moduleName))
+                                                    : ZR_NULL;
 
-        if (!query->hasCanonicalSymbol ||
-            !semantic_query_imported_canonical_identity_is_available(context, query)) {
+        /* Catalog entries have no compiler identity in annotations and base lists. Scan for them by name. */
+        if (host != ZR_NULL && host != query->resolvedMember.module.nativeDescriptor) {
+            host = ZR_NULL;
+        }
+        if (host == ZR_NULL &&
+            (!query->hasCanonicalSymbol ||
+             !semantic_query_imported_canonical_identity_is_available(context, query))) {
             return ZR_FALSE;
         }
 
@@ -3065,6 +3080,11 @@ ZR_LANGUAGE_SERVER_API TZrBool ZrLanguageServer_LspSemanticQuery_AppendReference
                                             query->resolvedMember.declarationRange,
                                             query->sourceKind)) {
             return ZR_FALSE;
+        }
+
+        if (host != ZR_NULL) {
+            return ZrLanguageServer_LspSemanticImportChain_AppendHostReferences(
+                    state, context, query->projectIndex, query->moduleName, query->memberName, host, result);
         }
 
         /* 借用查询视图改写分派域；局部引用与跨快照入口以同一规范声明身份聚合。 */

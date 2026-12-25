@@ -2576,7 +2576,8 @@ TZrBool ZrLanguageServer_Lsp_FindReferences(SZrState *state,
     }
 
     ZrLanguageServer_LspSemanticQuery_Init(&semanticQuery);
-    if (ZrLanguageServer_LspSemanticQuery_ResolveAtPosition(state, context, uri, position, &semanticQuery) &&
+    /* Host catalog entries can be found but not renamed, so the canonical caret query refuses them. */
+    if (ZrLanguageServer_LspSemanticQuery_ResolveDefinitionAtPosition(state, context, uri, position, &semanticQuery) &&
         !ZrLanguageServer_LspContext_IsRequestCancellationRequested(context) &&
         ZrLanguageServer_LspSemanticQuery_AppendReferences(state,
                                                            context,

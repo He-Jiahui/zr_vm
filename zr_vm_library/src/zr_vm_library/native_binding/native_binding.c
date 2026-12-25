@@ -304,8 +304,27 @@ const ZrLibModuleDescriptor *ZrLibrary_NativeRegistry_FindModule(SZrGlobalState 
         return ZR_NULL;
     }
 
+    for (TZrSize index = 0U; index < registry->contractModules.count; index++) {
+        const ZrLibModuleDescriptor *contract = &registry->contractModules.modules[index];
+        if (contract->isContractOnly && strcmp(contract->moduleName, moduleName) == 0) {
+            return contract;
+        }
+    }
+
     record = native_registry_find_record(registry, moduleName);
     return record != ZR_NULL ? record->descriptor : ZR_NULL;
+}
+
+ZrLibContractModules ZrLibrary_NativeRegistry_SetContractModules(SZrGlobalState *global,
+                                                                 ZrLibContractModules modules) {
+    ZrLibrary_NativeRegistryState *registry = global != ZR_NULL ? native_registry_get(global) : ZR_NULL;
+    ZrLibContractModules previous = {ZR_NULL, 0U};
+
+    if (registry != ZR_NULL) {
+        previous = registry->contractModules;
+        registry->contractModules = modules;
+    }
+    return previous;
 }
 
 /* 类型角色入口先确定唯一提供者，避免调用者依赖可变化的模块别名。 */

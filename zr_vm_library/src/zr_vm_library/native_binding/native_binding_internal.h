@@ -126,6 +126,7 @@ typedef struct ZrLibPluginHandleRecord {
 
 /* 全局注册状态同时维护描述符、绑定与插件句柄；宿主 hook 属于同一实例。 */
 typedef struct ZrLibrary_NativeRegistryState {
+    ZrLibContractModules contractModules;
     SZrArray moduleRecords;
     SZrArray bindingEntries;
     SZrArray pluginHandles;
