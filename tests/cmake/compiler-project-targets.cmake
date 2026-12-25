@@ -563,6 +563,17 @@
     zr_vm_link_parser_core_plus_library(zr_vm_native_registry_descriptor_invalidation_test)
 
     zr_vm_add_unity_test_target(
+            zr_vm_native_interface_test
+            ${CMAKE_SOURCE_DIR}/tests/library/test_native_interface.c
+    )
+    target_include_directories(zr_vm_native_interface_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include
+    )
+    zr_link_third_party_for_target(zr_vm_native_interface_test "zr_c_json")
+    zr_vm_link_parser_core_plus_library(zr_vm_native_interface_test)
+
+    zr_vm_add_unity_test_target(
             zr_vm_official_provider_convergence_test
             ${CMAKE_SOURCE_DIR}/tests/library/test_official_provider_convergence.c
     )
