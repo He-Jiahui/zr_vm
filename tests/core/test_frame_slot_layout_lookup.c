@@ -1021,6 +1021,66 @@ static void test_dense_frame_slot_lookup_is_constant_time(void) {
             "dense frame-slot lookup must avoid the linear sparse-layout scan");
 }
 
+/* Shortcuts for packed frames: plain values only, and no change when they decline. */
+static void test_packed_value_shortcuts_accept_only_plain_values(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrTypeValueOnStack dense = {0};
+    SZrTypeValue source, destination, before;
+    SZrObject *object;
+    SZrObject *structObject;
+
+    TEST_ASSERT_NOT_NULL(state);
+    object = ZrCore_Object_New(state, ZR_NULL);
+    structObject = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+    TEST_ASSERT_NOT_NULL(object);
+    TEST_ASSERT_NOT_NULL(structObject);
+
+    ZrCore_Value_InitAsInt(state, &source, 7);
+    ZrCore_Value_InitAsFloat(state, &destination, 1.5);
+    TEST_ASSERT_TRUE(execution_try_assign_packed_value(&dense, &destination, &source));
+    TEST_ASSERT_EQUAL_INT(source.type, destination.type);
+    TEST_ASSERT_EQUAL_INT64(7, destination.value.nativeObject.nativeInt64);
+    TEST_ASSERT_TRUE(execution_try_assign_packed_value(&dense, &destination, &destination));
+    TEST_ASSERT_EQUAL_INT64(7, destination.value.nativeObject.nativeInt64);
+
+    ZrCore_Value_InitAsRawObject(state, &source, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+    source.type = ZR_VALUE_TYPE_OBJECT;
+    TEST_ASSERT_TRUE(execution_try_assign_packed_value(&dense, &destination, &source));
+    TEST_ASSERT_EQUAL_PTR(source.value.object, destination.value.object);
+    TEST_ASSERT_TRUE(execution_try_reset_packed_value(&dense, &destination));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, destination.type);
+    TEST_ASSERT_FALSE(destination.isGarbageCollectable);
+    before = destination;
+
+    /* A registered slot has a mirror to keep in step. */
+    dense.toBeClosedValueOffset = 1u;
+    TEST_ASSERT_FALSE(execution_try_assign_packed_value(&dense, &destination, &source));
+    TEST_ASSERT_FALSE(execution_try_reset_packed_value(&dense, &destination));
+    dense.toBeClosedValueOffset = 0u;
+
+    /* An owner on either side is transferred, counted or released. */
+    source.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE;
+    TEST_ASSERT_FALSE(execution_try_copy_packed_value(&destination, &source));
+    TEST_ASSERT_FALSE(execution_try_assign_packed_value(&dense, &destination, &source));
+    source.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+    destination.ownershipKind = before.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+    TEST_ASSERT_FALSE(execution_try_copy_packed_value(&destination, &source));
+    TEST_ASSERT_FALSE(execution_try_assign_packed_value(&dense, &destination, &source));
+    TEST_ASSERT_FALSE(execution_try_reset_packed_value(&dense, &destination));
+
+    /* A struct object is copied by value, and an object value needs an object. */
+    destination.ownershipKind = before.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+    source.value.object = ZR_CAST_RAW_OBJECT_AS_SUPER(structObject);
+    TEST_ASSERT_FALSE(execution_try_assign_packed_value(&dense, &destination, &source));
+    source.value.object = ZR_NULL;
+    TEST_ASSERT_FALSE(execution_try_assign_packed_value(&dense, &destination, &source));
+    TEST_ASSERT_EQUAL_INT(before.type, destination.type);
+    TEST_ASSERT_EQUAL_PTR(before.value.object, destination.value.object);
+    TEST_ASSERT_EQUAL_INT(before.isGarbageCollectable, destination.isGarbageCollectable);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_dense_lookup_returns_exact_canonical_entry);
@@ -1062,5 +1122,6 @@ int main(void) {
     RUN_TEST(test_dispatch_direct_value_copy_bypasses_inline_probe_helper);
     RUN_TEST(test_strict_direct_value_summary_skips_precall_inline_parameter_scan);
     RUN_TEST(test_dense_frame_slot_lookup_is_constant_time);
+    RUN_TEST(test_packed_value_shortcuts_accept_only_plain_values);
     return UNITY_END();
 }

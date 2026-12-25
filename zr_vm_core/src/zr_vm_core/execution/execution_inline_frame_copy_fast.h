@@ -2,6 +2,7 @@
 #define ZR_VM_CORE_EXECUTION_INLINE_FRAME_COPY_FAST_H
 
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/object.h"
 
 typedef TZrBool (*TZrExecutionInlineFrameCopyProbe)(
         struct SZrState *state,
@@ -55,6 +56,45 @@ static ZR_FORCE_INLINE TZrBool execution_inline_frame_try_copy_stack_slot_dispat
     }
     return probe(
             state, function, frameBase, destinationSlot, sourceSlot);
+}
+
+/* Shortcuts for packed frames, whose slots never hold an inline payload. They
+ * accept values without ownership and change nothing when they decline; the
+ * caller then takes the general path. */
+static ZR_FORCE_INLINE TZrBool execution_try_copy_packed_value(SZrTypeValue *destination,
+                                                               const SZrTypeValue *source) {
+    if (ZR_UNLIKELY(((TZrUInt32)source->ownershipKind | (TZrUInt32)destination->ownershipKind) !=
+                    (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE)) {
+        return ZR_FALSE;
+    }
+    *destination = *source;
+    return ZR_TRUE;
+}
+
+/* Struct objects are copied by value, and a registered dense slot mirrors its owner. */
+static ZR_FORCE_INLINE TZrBool execution_try_assign_packed_value(const SZrTypeValueOnStack *denseSlot,
+                                                                 SZrTypeValue *destination,
+                                                                 const SZrTypeValue *source) {
+    if (ZR_UNLIKELY(denseSlot->toBeClosedValueOffset != 0u)) {
+        return ZR_FALSE;
+    }
+    if (source->type == ZR_VALUE_TYPE_OBJECT && source->isGarbageCollectable) {
+        const SZrObject *object = (const SZrObject *)source->value.object;
+        if (ZR_UNLIKELY(object == ZR_NULL || object->internalType == ZR_OBJECT_INTERNAL_TYPE_STRUCT)) {
+            return ZR_FALSE;
+        }
+    }
+    return execution_try_copy_packed_value(destination, source);
+}
+
+static ZR_FORCE_INLINE TZrBool execution_try_reset_packed_value(const SZrTypeValueOnStack *denseSlot,
+                                                                SZrTypeValue *destination) {
+    if (ZR_UNLIKELY(denseSlot->toBeClosedValueOffset != 0u ||
+                    destination->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE)) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_ResetAsNullNoProfile(destination);
+    return ZR_TRUE;
 }
 
 #endif
