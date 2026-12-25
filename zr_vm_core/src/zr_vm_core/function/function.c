@@ -5167,6 +5167,12 @@ SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource
         for (; index < argumentsCount; ++index) {
             const SZrTypeValue *argument = &source[index].value;
             const SZrTypeValue *staged = &stackPointer[1u + index].value;
+            /* The checked path also releases an owner left in the dense slot. */
+            TZrBool reference = (TZrBool)(function_precall_value_is_plain_reference(argument) &&
+                    function_precall_value_is_plain_reference(staged) &&
+                    argument->isNative == staged->isNative &&
+                    argumentSourceFrameBase[argumentSourceStartSlot + index].value.ownershipKind ==
+                            ZR_OWNERSHIP_VALUE_KIND_NONE);
             TZrBool receiver = (TZrBool)(index == 0u &&
                     argument->type == ZR_VALUE_TYPE_OBJECT && staged->type == ZR_VALUE_TYPE_OBJECT &&
                     argument->isGarbageCollectable && staged->isGarbageCollectable &&
@@ -5175,8 +5181,8 @@ SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource
                     staged->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
                     argument->ownershipControl == ZR_NULL && staged->ownershipControl == ZR_NULL &&
                     argument->ownershipWeakRef == ZR_NULL && staged->ownershipWeakRef == ZR_NULL);
-            if ((!receiver && (!function_precall_value_is_plain_scalar(argument) ||
-                               !function_precall_value_is_plain_scalar(staged))) ||
+            if ((!reference && !receiver && (!function_precall_value_is_plain_scalar(argument) ||
+                                             !function_precall_value_is_plain_scalar(staged))) ||
                 source[index].value.type != stackPointer[1u + index].value.type ||
                 source[index].value.value.nativeObject.nativeUInt64 !=
                         stackPointer[1u + index].value.value.nativeObject.nativeUInt64) break;

@@ -3,6 +3,7 @@
 
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
 
 static ZR_FORCE_INLINE TZrBool function_precall_value_is_plain_scalar(const SZrTypeValue *value) {
@@ -11,6 +12,16 @@ static ZR_FORCE_INLINE TZrBool function_precall_value_is_plain_scalar(const SZrT
                      value->ownershipControl == ZR_NULL && value->ownershipWeakRef == ZR_NULL &&
                      (ZR_VALUE_IS_TYPE_INT(value->type) || ZR_VALUE_IS_TYPE_FLOAT(value->type) ||
                       value->type == ZR_VALUE_TYPE_BOOL || value->type == ZR_VALUE_TYPE_NULL));
+}
+
+/* A reference without ownership that a value copy stores bit for bit. Struct
+ * objects are excluded because copying one can clone it. */
+static ZR_FORCE_INLINE TZrBool function_precall_value_is_plain_reference(const SZrTypeValue *value) {
+    return (TZrBool)(value != ZR_NULL && value->isGarbageCollectable && value->value.object != ZR_NULL &&
+                     value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+                     value->ownershipControl == ZR_NULL && value->ownershipWeakRef == ZR_NULL &&
+                     (value->type != ZR_VALUE_TYPE_OBJECT ||
+                      ((const SZrObject *)value->value.object)->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT));
 }
 
 static ZR_FORCE_INLINE void function_set_call_info_frame_storage_slot_count(

@@ -1027,7 +1027,8 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_
             source[0].value.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
             source[0].value.ownershipControl == ZR_NULL && source[0].value.ownershipWeakRef == ZR_NULL) {
             for (offset = 1u; offset < valueCount; ++offset) {
-                if (!function_precall_value_is_plain_scalar(&source[offset].value)) break;
+                if (!function_precall_value_is_plain_scalar(&source[offset].value) &&
+                    !function_precall_value_is_plain_reference(&source[offset].value)) break;
             }
         }
         if (offset == valueCount) {
