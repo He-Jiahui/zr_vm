@@ -151,6 +151,11 @@ A `ref` or `out` argument that names a local holds the caller's frame and slot. 
 such a value in the slot's layout storage; generated code keeps it in the dense slot. Generated code
 therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`.
 
+A generated direct call names its callee at compile time and does not look at the called variable again.
+`backend_aot_callable_provenance.c` allows it only when every path to the call, exception handlers
+included, leaves the same function in the variable. A captured variable must hold one function for its
+whole life. Any other call reads the variable at run time. The C and LLVM text writers share this rule.
+
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct
 object that a copy may clone. It copies the values once, keeps the caller's closure instead of

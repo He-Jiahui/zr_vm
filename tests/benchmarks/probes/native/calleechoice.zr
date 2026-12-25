@@ -1,0 +1,65 @@
+// Function variables that hold different functions at different times.
+fn add(a: int, b: int): int { return a + b; }
+fn sub(a: int, b: int): int { return a - b; }
+fn mul(a: int, b: int): int { return a * b; }
+fn branch(c: bool): int { var f = add; if (c) { f = sub; } return f(10, 3); }
+fn choose(c: bool): int { var f = c ? add : sub; return f(10, 3); }
+fn loop(): int {
+    var f = add;
+    var r = 0;
+    for (var i = 0; i < 4; i = i + 1) { r = r * 100 + f(10, 3); f = sub; }
+    return r;
+}
+fn rotate(): int {
+    var f = add;
+    var g = sub;
+    var r = 0;
+    for (var i = 0; i < 5; i = i + 1) {
+        r = r * 10 + f(5, 2);
+        var t = f;
+        f = g;
+        g = t;
+        if (i == 2) { g = mul; }
+    }
+    return r;
+}
+fn caught(c: int): int {
+    var f = add;
+    var r = 0;
+    try { r = 10 / c; f = sub; r = 10 / (c - 1); } catch (e) { return f(10, 3); }
+    return f(20, 3);
+}
+fn broken(n: int): int {
+    var f = add;
+    for (var i = 0; i < 5; i = i + 1) {
+        try { if (i == n) { break; } f = sub; } finally { if (i == 9) { f = add; } }
+    }
+    return f(10, 3);
+}
+fn parameter(f: fn(int, int) -> int, c: bool): int { if (c) { f = sub; } return f(10, 3); }
+fn swap(f: ref fn(int, int) -> int): int { f = sub; return 0; }
+fn reference(): int { var f = add; var first = f(10, 3); swap(ref f); return first * 100 + f(10, 3); }
+fn captured(): int {
+    var f = add;
+    fn g(x: int): int { return f(x, 3); }
+    var first = g(10);
+    f = sub;
+    return first * 100 + g(10);
+}
+var shared = add;
+fn callShared(): int { return shared(10, 3); }
+fn check(actual: int, expected: int): int { return actual == expected ? 1 : 0; }
+var passed = 0;
+passed = passed + check(branch(false) * 100 + branch(true), 1307);
+passed = passed + check(choose(true) * 100 + choose(false), 1307);
+passed = passed + check(loop(), 13070707);
+passed = passed + check(rotate(), 73740);
+passed = passed + check(caught(0) * 10000 + caught(1) * 100 + caught(2), 130717);
+passed = passed + check(broken(0) * 100 + broken(1), 1307);
+passed = passed + check(parameter(add, true) * 100 + parameter(add, false), 713);
+passed = passed + check(reference(), 1307);
+passed = passed + check(captured(), 1307);
+var before = callShared();
+shared = sub;
+passed = passed + check(before * 100 + callShared(), 1307);
+return passed;

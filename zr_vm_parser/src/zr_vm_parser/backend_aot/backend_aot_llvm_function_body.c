@@ -12,7 +12,6 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                           TZrBool stripGeneratedSymbols, SZrAotUnsupportedReport *report) {
     TZrUInt32 tempCounter = 0;
     TZrBool publishExports;
-    TZrUInt32 *callableSlotFunctionIndices;
     TZrChar functionSymbol[64];
     TZrChar failLabel[96];
     TZrChar endUnsupportedLabel[96];
@@ -32,7 +31,6 @@ void backend_aot_write_llvm_function_body(FILE *file,
     publishExports = entry->flatIndex == ZR_AOT_FUNCTION_TREE_ROOT_INDEX &&
                      entry->function->exportedVariableLength > 0;
     instructionCount = entry->function->instructionsLength;
-    callableSlotFunctionIndices = backend_aot_allocate_callable_slot_function_indices(state, entry->function);
 
     backend_aot_llvm_make_function_label(failLabel, sizeof(failLabel), entry->flatIndex, "fail");
     backend_aot_llvm_make_function_label(endUnsupportedLabel,
@@ -51,7 +49,6 @@ void backend_aot_write_llvm_function_body(FILE *file,
     loweringContext.entry = entry;
     loweringContext.report = report;
     loweringContext.tempCounter = &tempCounter;
-    loweringContext.callableSlotFunctionIndices = callableSlotFunctionIndices;
     loweringContext.failLabel = failLabel;
     loweringContext.instructionCount = instructionCount;
     loweringContext.publishExports = publishExports;
@@ -193,5 +190,4 @@ void backend_aot_write_llvm_function_body(FILE *file,
     }
     fprintf(file, "}\n\n");
     backend_aot_llvm_safepoints_free(&safepoints);
-    backend_aot_release_callable_slot_function_indices(state, entry->function, callableSlotFunctionIndices);
 }

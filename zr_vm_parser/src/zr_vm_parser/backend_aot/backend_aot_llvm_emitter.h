@@ -20,7 +20,6 @@ typedef struct SZrAotLlvmLoweringContext {
     const SZrAotFunctionTable *functionTable;
     const SZrAotFunctionEntry *entry;
     TZrUInt32 *tempCounter;
-    TZrUInt32 *callableSlotFunctionIndices;
     const TZrChar *failLabel;
     TZrUInt32 instructionCount;
     TZrBool publishExports;

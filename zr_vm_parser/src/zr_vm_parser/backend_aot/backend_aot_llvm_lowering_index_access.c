@@ -1,18 +1,10 @@
-/* 索引读写及合并数组操作按操作码调用运行时，并仅在写入新值时失效调用出处。 */
+/* 索引读写及合并数组操作按操作码调用运行时。 */
 #include "backend_aot/backend_aot_llvm_emitter.h"
 
 static TZrBool backend_aot_llvm_lower_triple_slot_index_call(const SZrAotLlvmLoweringContext *context,
                                                              const SZrAotLlvmInstructionContext *instruction,
-                                                             const TZrChar *helperName,
-                                                             TZrBool clearCallableProvenance) {
+                                                             const TZrChar *helperName) {
     TZrChar argsBuffer[256];
-
-    if (clearCallableProvenance) {
-        backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                     context->entry->function,
-                                                     instruction->destinationSlot,
-                                                     ZR_AOT_INVALID_FUNCTION_INDEX);
-    }
 
     snprintf(argsBuffer,
              sizeof(argsBuffer),
@@ -92,10 +84,6 @@ TZrBool backend_aot_llvm_lower_index_value_family(const SZrAotLlvmLoweringContex
 
     switch (instruction->opcode) {
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_BIND_ITEMS):
-            backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                         context->entry->function,
-                                                         instruction->destinationSlot,
-                                                         ZR_AOT_INVALID_FUNCTION_INDEX);
             {
                 TZrChar argsBuffer[192];
                 snprintf(argsBuffer,
@@ -114,36 +102,31 @@ TZrBool backend_aot_llvm_lower_index_value_family(const SZrAotLlvmLoweringContex
         case ZR_INSTRUCTION_ENUM(GET_BY_INDEX):
             return backend_aot_llvm_lower_triple_slot_index_call(context,
                                                                  instruction,
-                                                                 "ZrLibrary_AotRuntime_GetByIndex",
-                                                                 ZR_TRUE);
+                                                                 "ZrLibrary_AotRuntime_GetByIndex");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS):
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS_PLAIN_DEST):
             return backend_aot_llvm_lower_triple_slot_index_call(
-                    context, instruction, "ZrLibrary_AotRuntime_SuperArrayGetIntBoundItems", ZR_TRUE);
+                    context, instruction, "ZrLibrary_AotRuntime_SuperArrayGetIntBoundItems");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT):
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_PLAIN_DEST):
             return backend_aot_llvm_lower_triple_slot_index_call(context,
                                                                  instruction,
-                                                                 "ZrLibrary_AotRuntime_SuperArrayGetInt",
-                                                                 ZR_TRUE);
+                                                                 "ZrLibrary_AotRuntime_SuperArrayGetInt");
         case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
             return backend_aot_llvm_lower_triple_slot_index_call(context,
                                                                  instruction,
-                                                                 "ZrLibrary_AotRuntime_SetByIndex",
-                                                                 ZR_FALSE);
+                                                                 "ZrLibrary_AotRuntime_SetByIndex");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT):
             return backend_aot_llvm_lower_triple_slot_index_call(context,
                                                                  instruction,
-                                                                 "ZrLibrary_AotRuntime_SuperArraySetInt",
-                                                                 ZR_FALSE);
+                                                                 "ZrLibrary_AotRuntime_SuperArraySetInt");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT_ITEMS):
             return backend_aot_llvm_lower_triple_slot_index_call(
-                    context, instruction, "ZrLibrary_AotRuntime_SuperArraySetIntBoundItems", ZR_FALSE);
+                    context, instruction, "ZrLibrary_AotRuntime_SuperArraySetIntBoundItems");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT):
             return backend_aot_llvm_lower_triple_slot_index_call(context,
                                                                  instruction,
-                                                                 "ZrLibrary_AotRuntime_SuperArrayAddInt",
-                                                                 ZR_TRUE);
+                                                                 "ZrLibrary_AotRuntime_SuperArrayAddInt");
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT4):
             return backend_aot_llvm_lower_super_array_add_int4(context, instruction);
         case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT4_CONST):

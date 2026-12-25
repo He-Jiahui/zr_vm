@@ -1,18 +1,10 @@
-/* 成员与属性引用的创建、读写经运行时完成，并按是否覆盖目标槽维护调用出处。 */
+/* 成员与属性引用的创建、读写经运行时完成。 */
 #include "backend_aot/backend_aot_llvm_emitter.h"
 
 static TZrBool backend_aot_llvm_lower_triple_slot_member_call(const SZrAotLlvmLoweringContext *context,
                                                               const SZrAotLlvmInstructionContext *instruction,
-                                                              const TZrChar *helperName,
-                                                              TZrBool clearCallableProvenance) {
+                                                              const TZrChar *helperName) {
     TZrChar argsBuffer[256];
-
-    if (clearCallableProvenance) {
-        backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                     context->entry->function,
-                                                     instruction->destinationSlot,
-                                                     ZR_AOT_INVALID_FUNCTION_INDEX);
-    }
 
     snprintf(argsBuffer,
              sizeof(argsBuffer),
@@ -34,17 +26,8 @@ static TZrBool backend_aot_llvm_lower_pair_slot_property_reference_call(
         const SZrAotLlvmInstructionContext *instruction,
         const TZrChar *helperName,
         TZrUInt32 firstSlot,
-        TZrUInt32 secondSlot,
-        TZrBool clearCallableProvenance) {
+        TZrUInt32 secondSlot) {
     TZrChar argsBuffer[256];
-
-    if (clearCallableProvenance) {
-        backend_aot_set_callable_slot_function_index(
-                context->callableSlotFunctionIndices,
-                context->entry->function,
-                firstSlot,
-                ZR_AOT_INVALID_FUNCTION_INDEX);
-    }
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u",
@@ -70,65 +53,55 @@ TZrBool backend_aot_llvm_lower_member_value_family(const SZrAotLlvmLoweringConte
             return backend_aot_llvm_lower_triple_slot_member_call(
                     context,
                     instruction,
-                    "ZrLibrary_AotRuntime_PropertyReferenceCreateMember",
-                    ZR_TRUE);
+                    "ZrLibrary_AotRuntime_PropertyReferenceCreateMember");
         case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_INDEX):
             return backend_aot_llvm_lower_triple_slot_member_call(
                     context,
                     instruction,
-                    "ZrLibrary_AotRuntime_PropertyReferenceCreateIndex",
-                    ZR_TRUE);
+                    "ZrLibrary_AotRuntime_PropertyReferenceCreateIndex");
         case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL):
             return backend_aot_llvm_lower_pair_slot_property_reference_call(
                     context,
                     instruction,
                     "ZrLibrary_AotRuntime_PropertyReferenceCreateLocal",
                     instruction->destinationSlot,
-                    (TZrUInt32)instruction->operandA2,
-                    ZR_TRUE);
+                    (TZrUInt32)instruction->operandA2);
         case ZR_INSTRUCTION_ENUM(PROPERTY_REF_LOAD):
             return backend_aot_llvm_lower_pair_slot_property_reference_call(
                     context,
                     instruction,
                     "ZrLibrary_AotRuntime_PropertyReferenceLoad",
                     instruction->destinationSlot,
-                    (TZrUInt32)instruction->operandA2,
-                    ZR_TRUE);
+                    (TZrUInt32)instruction->operandA2);
         case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
             return backend_aot_llvm_lower_pair_slot_property_reference_call(
                     context,
                     instruction,
                     "ZrLibrary_AotRuntime_PropertyReferenceStore",
                     instruction->destinationSlot,
-                    instruction->operandA1,
-                    ZR_FALSE);
+                    instruction->operandA1);
         case ZR_INSTRUCTION_ENUM(GET_MEMBER):
             return backend_aot_llvm_lower_triple_slot_member_call(context,
                                                                   instruction,
-                                                                  "ZrLibrary_AotRuntime_GetMember",
-                                                                  ZR_TRUE);
+                                                                  "ZrLibrary_AotRuntime_GetMember");
         case ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT):
             return backend_aot_llvm_lower_triple_slot_member_call(context,
                                                                   instruction,
-                                                                  "ZrLibrary_AotRuntime_GetMemberSlot",
-                                                                  ZR_TRUE);
+                                                                  "ZrLibrary_AotRuntime_GetMemberSlot");
         case ZR_INSTRUCTION_ENUM(SET_MEMBER):
             return backend_aot_llvm_lower_triple_slot_member_call(context,
                                                                   instruction,
-                                                                  "ZrLibrary_AotRuntime_SetMember",
-                                                                  ZR_FALSE);
+                                                                  "ZrLibrary_AotRuntime_SetMember");
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
             return backend_aot_llvm_lower_triple_slot_member_call(context,
                                                                   instruction,
-                                                                  "ZrLibrary_AotRuntime_SetMemberSlot",
-                                                                  ZR_FALSE);
+                                                                  "ZrLibrary_AotRuntime_SetMemberSlot");
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT_NULL):
             return backend_aot_llvm_lower_pair_slot_property_reference_call(context,
                                                                             instruction,
                                                                             "ZrLibrary_AotRuntime_SetMemberSlotNull",
                                                                             instruction->operandA1,
-                                                                            instruction->operandB1,
-                                                                            ZR_FALSE);
+                                                                            instruction->operandB1);
         default:
             return ZR_FALSE;
     }

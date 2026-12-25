@@ -6,10 +6,6 @@ static TZrBool backend_aot_llvm_lower_pair_slot_type_conversion_call(const SZrAo
                                                                      const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u",
@@ -185,10 +181,6 @@ static TZrBool backend_aot_llvm_lower_specialized_numeric_cast(const SZrAotLlvmL
         maxType = ZR_VALUE_TYPE_INT64;
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     fprintf(context->file, "  ; %s\n", backend_aot_llvm_specialized_cast_marker(kind));
     destinationValueTemp = backend_aot_llvm_emit_stack_value_pointer(context->file,
                                                                      context->tempCounter,
@@ -231,10 +223,6 @@ static TZrBool backend_aot_llvm_lower_triple_slot_type_conversion_call(const SZr
                                                                        const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u, i32 %u",
