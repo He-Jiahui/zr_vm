@@ -106,5 +106,7 @@ ZR_CORE_API TZrPtr ZrCore_ExecutionBudget_Allocate(TZrPtr userData, TZrPtr point
 ZR_CORE_API TZrUInt64 ZrCore_ExecutionBudget_BeginMemory(struct SZrGlobalState *global);
 /** @brief 读取全局分配器当前统计窗口的峰值，供 Poll 比较堆上限。 */
 ZR_CORE_API TZrUInt64 ZrCore_ExecutionBudget_MemoryPeak(const struct SZrGlobalState *global);
+/** @brief Bytes the global currently holds from its host allocator, native buffers included. */
+ZR_CORE_API TZrUInt64 ZrCore_ExecutionBudget_MemoryCurrent(const struct SZrGlobalState *global);
 
 #endif

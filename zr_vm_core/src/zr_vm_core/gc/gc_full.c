@@ -55,6 +55,7 @@ static void garbage_collector_full_body(SZrState *state, TZrPtr argument) {
     collector->gcLastStepWork = context->work > 0 ? context->work : 1;
     garbage_collector_record_step_telemetry(collector, context->startedUs);
     if (collector->gcRunningStatus == ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED) {
+        garbage_collector_set_incremental_trigger(global);
         collector->gcStatus = ZR_GARBAGE_COLLECT_STATUS_STOP_BY_SELF;
     }
     context->completed = ZR_TRUE;

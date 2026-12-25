@@ -410,6 +410,7 @@ static void garbage_collector_schedule_collection_internal(SZrGlobalState *globa
 
     collector = global->garbageCollector;
     collector->nextStepDebtBytes = 1u;
+    collector->incrementalTriggerBytes = 0u;
     collector->scheduledCollectionKind = kind;
     collector->statsSnapshot.lastRequestedCollectionKind = kind;
     if (isExplicitRequest) {
@@ -582,6 +583,7 @@ void ZrCore_GarbageCollector_New(SZrGlobalState *global) {
     gc->minorRewriteOverflow = gc->minorCollectionDeferred = ZR_FALSE;
     gc->minorNurseryCapBytes = gc->minorYoungBytesBefore = 0u;
     gc->nextStepDebtBytes = (TZrUInt64)1u << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE;
+    gc->incrementalTriggerBytes = 0u;
     memset(gc->collectionCounts, 0, sizeof(gc->collectionCounts));
     memset(gc->collectionTotalDurationUs, 0, sizeof(gc->collectionTotalDurationUs));
     memset(gc->collectionMaxDurationUs, 0, sizeof(gc->collectionMaxDurationUs));
@@ -831,6 +833,7 @@ void ZrCore_GarbageCollector_GcStep(SZrState *state) {
     }
 
     if (collector->gcRunningStatus == ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED) {
+        garbage_collector_set_incremental_trigger(global);
         collector->gcStatus = ZR_GARBAGE_COLLECT_STATUS_STOP_BY_SELF;
         collector->collectionPhase = ZR_GARBAGE_COLLECT_COLLECTION_PHASE_IDLE;
         collector->statsSnapshot.collectionPhase = collector->collectionPhase;
@@ -1068,6 +1071,40 @@ TZrBool ZrCore_GarbageCollector_IsSweeping(SZrGlobalState *global) {
            status <= ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_END;
 }
 
+/* A cycle marks and sweeps the whole heap, so its cost follows the live size.
+ * Let the heap grow by gcPauseThresholdPercent of what survived before paying
+ * it again. Counting host bytes also bounds garbage held in native buffers. */
+void garbage_collector_set_incremental_trigger(SZrGlobalState *global) {
+    SZrGarbageCollector *collector = global->garbageCollector;
+    TZrUInt64 live = ZrCore_ExecutionBudget_MemoryCurrent(global);
+    TZrUInt64 growth = (TZrUInt64)1u << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE;
+
+    if (collector->gcMode != ZR_GARBAGE_COLLECT_MODE_INCREMENTAL) {
+        collector->incrementalTriggerBytes = 0u;
+        return;
+    }
+    if (collector->gcPauseThresholdPercent > 100u) {
+        TZrUInt64 extra = live / 100u * (collector->gcPauseThresholdPercent - 100u);
+        if (extra > growth) growth = extra;
+    }
+    collector->incrementalTriggerBytes = live + growth;
+}
+
+TZrBool ZrCore_GarbageCollector_IsWaitingForGrowth(const SZrGlobalState *global) {
+#if defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
+    /* These builds collect as often as they can to expose missing roots. */
+    ZR_UNUSED_PARAMETER(global);
+    return ZR_FALSE;
+#else
+    const SZrGarbageCollector *collector = global->garbageCollector;
+
+    return (TZrBool)(collector->incrementalTriggerBytes != 0u &&
+                     collector->gcMode == ZR_GARBAGE_COLLECT_MODE_INCREMENTAL &&
+                     collector->gcRunningStatus == ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED &&
+                     ZrCore_ExecutionBudget_MemoryCurrent(global) < collector->incrementalTriggerBytes);
+#endif
+}
+
 /* 安全点按堆压力/债务触发回收；请求与实际完成之间可能跨多个步骤。 */
 void ZrCore_GarbageCollector_CheckGc(SZrState *state) {
     SZrGlobalState *global;
@@ -1097,6 +1134,7 @@ void ZrCore_GarbageCollector_CheckGc(SZrState *state) {
         collector->nextStepDebtBytes != 0u &&
         (TZrUInt64)ZrCore_GarbageCollector_GetDebtSpace(collector) < collector->nextStepDebtBytes)
         return;
+    if (ZrCore_GarbageCollector_IsWaitingForGrowth(global)) return;
 
     if (ZrCore_GarbageCollector_GetDebtSpace(collector) > 0 ||
         collector->gcRunningStatus != ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED) {
