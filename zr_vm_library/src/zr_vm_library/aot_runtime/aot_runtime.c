@@ -3636,6 +3636,8 @@ TZrBool ZrLibrary_AotRuntime_ExecuteEntry(SZrState *state,
     return request.success;
 }
 
+static const volatile TZrDebugSignal kAotStepEveryInstruction = ZR_DEBUG_HOOK_MASK_LINE;
+
 /* 合并 state 覆盖策略与当前行调试信号；行调试强制发布每条指令，查询得到有效策略。 */
 static void aot_runtime_resolve_observation_policy(const SZrState *state,
                                                    TZrUInt32 *outObservationMask,
@@ -3918,6 +3920,7 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
     frame->lastObservedInstructionIndex = UINT32_MAX;
     frame->lastObservedLine = ZR_RUNTIME_DEBUG_HOOK_LINE_NONE;
     aot_runtime_resolve_observation_policy(state, &frame->observationMask, &frame->publishAllInstructions);
+    frame->stepSignal = frame->publishAllInstructions ? &kAotStepEveryInstruction : &state->debugHookSignal;
     frame->generatedFrameSlotCount = generatedFrameSlotCount;
     return ZR_TRUE;
 }

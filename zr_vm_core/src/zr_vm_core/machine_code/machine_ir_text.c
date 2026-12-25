@@ -731,8 +731,11 @@ static TZrBool parse_alignment(SZrTextParser *p, TZrUInt64 *align) {
 /* --- Instructions --- */
 
 static TZrBool parse_load(SZrTextParser *p, const SZrTextResult *result) {
+    /* Every load is kept as written, so "volatile" asks for nothing more. */
+    TZrBool isVolatile = accept_word(p, "volatile");
     TZrUInt32 type = parse_type(p, 0u);
     SZrTextValue address;
+    ZR_UNUSED_PARAMETER(isVolatile);
     if (type == NONE || !expect_char(p, ',') || !expect_word(p, "ptr") ||
         !parse_value(p, ZR_MIR_TYPE_PTR, &address) || !parse_alignment(p, ZR_NULL)) {
         return ZR_FALSE;

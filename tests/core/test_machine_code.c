@@ -134,7 +134,7 @@ static const TZrChar MODULE_TEXT[] =
         "    i32 7, label %second\n"
         "  ]\n"
         "first:\n"
-        "  %name = load ptr, ptr @table, align 8\n"
+        "  %name = load volatile ptr, ptr @table, align 8\n"
         "  %length = call i64 @text_helper(ptr %name, i64 %value)\n"
         "  ret i64 %length\n"
         "second:\n"

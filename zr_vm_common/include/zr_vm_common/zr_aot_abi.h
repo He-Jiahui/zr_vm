@@ -15,8 +15,8 @@ struct SZrAotGcRootMap;
 struct SZrTypeLayout;
 
 /** @brief AOT 描述符的精确匹配版本，加载器据此拒绝不兼容的动态库。 */
-/* v19 adds a resumable arithmetic fault entry for generated code. */
-#define ZR_VM_AOT_ABI_VERSION 19u
+/* v20 adds the step signal that generated code reads before a direct path. */
+#define ZR_VM_AOT_ABI_VERSION 20u
 typedef enum EZrAotArithmeticFault {
     ZR_AOT_ARITHMETIC_DIVIDE_ZERO = 1,
     ZR_AOT_ARITHMETIC_MODULO_ZERO,
