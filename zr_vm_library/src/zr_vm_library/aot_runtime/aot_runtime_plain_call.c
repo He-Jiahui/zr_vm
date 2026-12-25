@@ -18,13 +18,17 @@ static ZR_FORCE_INLINE TZrBool value_is_plain(const SZrTypeValue *value) {
                        ((const SZrObject *)value->value.object)->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT)));
 }
 
-/* A closure made by generated code already names its entry and holds its captures. */
+/* A closure made by generated code already names its entry and holds its captures. A callee without
+ * captures never reads the callable again, so any value for the same function will do. */
 static ZR_FORCE_INLINE TZrBool callable_names_entry(SZrState *state,
                                                     const SZrTypeValue *callable,
                                                     const SZrFunction *callee,
                                                     FZrAotEntryThunk thunk) {
     const SZrClosureNative *closure;
 
+    if (callee->closureValueLength == 0u) {
+        return (TZrBool)(ZrCore_Closure_GetMetadataFunctionFromValue(state, callable) == callee);
+    }
     if (callable->type != ZR_VALUE_TYPE_CLOSURE || !callable->isNative || !callable->isGarbageCollectable ||
         callable->value.object == ZR_NULL) {
         return ZR_FALSE;
@@ -92,7 +96,13 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
     state->stackTop.valuePointer = window + 1 + argumentCount;
     callInfo = ZrCore_Function_PreCallPreparedResolvedVmFunction(
             state, window, callee, argumentCount, 1u, frame->slotBase + destinationSlot);
-    if (callInfo == ZR_NULL) state->stackTop.valuePointer = savedTop;
+    if (callInfo == ZR_NULL) {
+        state->stackTop.valuePointer = savedTop;
+        return ZR_NULL;
+    }
+    if (callInfo->functionTop.valuePointer < window + 1 + calleeSlotCount) {
+        callInfo->functionTop.valuePointer = window + 1 + calleeSlotCount;
+    }
     return callInfo;
 }
 
@@ -110,8 +120,7 @@ TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame 
     callInfo = frame->callInfo;
     function = frame->function;
     base = callInfo->functionBase.valuePointer;
-    if (base == ZR_NULL || frame->slotBase != base + 1 ||
-        !ZrCore_Function_HasDirectValueFrameSlotSummary(function) || function->returnEscapeSlotCount != 0u ||
+    if (base == ZR_NULL || frame->slotBase != base + 1 || !ZrCore_Function_HasDirectValueFrameSlotSummary(function) ||
         aot_runtime_frame_has_open_values(state, base + 1) ||
         (state->exceptionHandlerStackLength != 0u &&
          state->exceptionHandlerStack[state->exceptionHandlerStackLength - 1u].callInfo == callInfo)) {
@@ -124,7 +133,10 @@ TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame 
     }
     value = ZrCore_Stack_GetValueNoProfile(frame->slotBase + sourceSlot);
     result = ZrCore_Stack_GetValueNoProfile(base);
-    if (!value_is_plain(value) || !value_is_plain(result)) return ZR_FALSE;
+    if (!value_is_plain(value) || !value_is_plain(result) ||
+        (value->isGarbageCollectable && function->returnEscapeSlotCount != 0u)) {
+        return ZR_FALSE;
+    }
 
     *result = *value;
     state->stackTop.valuePointer = base + 1;

@@ -2213,6 +2213,25 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     if (directCall != ZR_NULL) {
         memset(directCall, 0, sizeof(*directCall));
     }
+    if (state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL && metadataFunction != ZR_NULL &&
+        aot_runtime_record_try_get_generated_slot_count(record, calleeFunctionIndex, &generatedFrameSlotCount)) {
+        callerCallInfo = state->callInfoList;
+        callInfo = aot_runtime_try_enter_plain_call(state,
+                                                    frame,
+                                                    destinationSlot,
+                                                    functionSlot,
+                                                    argumentCount,
+                                                    metadataFunction,
+                                                    staticNativeThunk,
+                                                    generatedFrameSlotCount);
+        if (callInfo != ZR_NULL) {
+            directCall->callerCallInfo = callerCallInfo;
+            directCall->calleeCallInfo = callInfo;
+            aot_runtime_record_direct_call_context(frame, calleeFunctionIndex, directCall);
+            directCall->prepared = ZR_TRUE;
+            return ZR_TRUE;
+        }
+    }
 
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
@@ -2258,18 +2277,6 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     allocationSlotCount = frameSlotCount + 1u;
     if (allocationSlotCount <= frameSlotCount) {
         return ZR_FALSE;
-    }
-
-    callInfo = aot_runtime_try_enter_plain_call(state,
-                                                frame,
-                                                destinationSlot,
-                                                functionSlot,
-                                                argumentCount,
-                                                metadataFunction,
-                                                staticNativeThunk,
-                                                frameSlotCount);
-    if (callInfo != ZR_NULL) {
-        goto entered;
     }
 
     ZrCore_Function_StackAnchorInit(state, destinationPointer, &destinationAnchor);
@@ -2370,7 +2377,6 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
                 "generated AOT direct call failed to prepare callee frame");
         return ZR_FALSE;
     }
-entered:
     if (callInfo->functionTop.valuePointer <
         callInfo->functionBase.valuePointer + 1 + frameSlotCount) {
         callInfo->functionTop.valuePointer =
@@ -3909,18 +3915,20 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
         return ZR_FALSE;
     }
 
-    ZrCore_Function_StackAnchorInit(state, functionBase, &baseAnchor);
-    hasReturnAnchor = callInfo->hasReturnDestination && callInfo->returnDestination != ZR_NULL;
-    if (hasReturnAnchor) {
-        ZrCore_Function_StackAnchorInit(state, callInfo->returnDestination, &returnAnchor);
-    }
-
     frameSlotCount = generatedFrameSlotCount;
-    slotBase = ZrCore_Function_CheckStackAndGc(state, frameSlotCount, functionBase + 1);
-    functionBase = ZrCore_Function_StackAnchorRestore(state, &baseAnchor);
-    callInfo->functionBase.valuePointer = functionBase;
-    if (hasReturnAnchor) {
-        callInfo->returnDestination = ZrCore_Function_StackAnchorRestore(state, &returnAnchor);
+    /* Only growing the stack can move these pointers. */
+    if (state->stackTail.valuePointer - (functionBase + 1) < (TZrMemoryOffset)frameSlotCount) {
+        ZrCore_Function_StackAnchorInit(state, functionBase, &baseAnchor);
+        hasReturnAnchor = callInfo->hasReturnDestination && callInfo->returnDestination != ZR_NULL;
+        if (hasReturnAnchor) {
+            ZrCore_Function_StackAnchorInit(state, callInfo->returnDestination, &returnAnchor);
+        }
+        ZrCore_Function_CheckStackAndGc(state, frameSlotCount, functionBase + 1);
+        functionBase = ZrCore_Function_StackAnchorRestore(state, &baseAnchor);
+        callInfo->functionBase.valuePointer = functionBase;
+        if (hasReturnAnchor) {
+            callInfo->returnDestination = ZrCore_Function_StackAnchorRestore(state, &returnAnchor);
+        }
     }
     slotBase = functionBase + 1;
 
