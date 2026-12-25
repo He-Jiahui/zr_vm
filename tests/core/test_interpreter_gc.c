@@ -332,13 +332,21 @@ static void test_idle_incremental_collector_waits_for_heap_growth(void) {
     TEST_ASSERT_TRUE(collector->gcRunningStatus != ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
 #endif
 }
+#if defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
+/* Forced-GC builds mark the whole live list at every step. */
+#define LIVE_OBJECTS "1000"
+#define GARBAGE_OBJECTS "3000"
+#else
+#define LIVE_OBJECTS "20000"
+#define GARBAGE_OBJECTS "60000"
+#endif
 static void test_incremental_cycles_follow_the_live_heap(void) {
     SZrFunction *function = compile(
         "var keep = { first: null }; var i = 0;"
-        "while (i < 20000) { keep.first = { value: i, next: keep.first }; i = i + 1; }"
-        "i = 0; while (i < 60000) { var o = { value: i, slot: i }; i = i + 1; } return i;");
+        "while (i < " LIVE_OBJECTS ") { keep.first = { value: i, next: keep.first }; i = i + 1; }"
+        "i = 0; while (i < " GARBAGE_OBJECTS ") { var o = { value: i, slot: i }; i = i + 1; } return i;");
     TZrUInt64 before = collections();
-    expect_int(function, 60000);
+    expect_int(function, atoi(GARBAGE_OBJECTS));
     /* Three heaps of garbage: a fixed 128 KiB step would start dozens of cycles. */
     TEST_ASSERT_TRUE(collections() > before);
 #if !defined(ZR_DEBUG_GARBAGE_COLLECT_MEM_TEST)
