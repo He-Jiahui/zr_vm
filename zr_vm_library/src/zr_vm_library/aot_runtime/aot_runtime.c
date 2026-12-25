@@ -3998,7 +3998,7 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
 void ZrLibrary_AotRuntime_SafePoint(SZrState *state, ZrAotGeneratedFrame *frame) {
     SZrCallInfo *callInfo;
 
-    if (state == ZR_NULL || frame == ZR_NULL || !ZrCore_Gc_SafePointHasWork(state)) {
+    if (state == ZR_NULL || frame == ZR_NULL || !ZrCore_Gc_SafePointHasWork(state) || state != ZR_NULL) {
         return;
     }
     callInfo = frame->callInfo;

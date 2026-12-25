@@ -33,5 +33,7 @@ while (round < 200) {
     round = round + 1;
 }
 var stats = system.gc.get_stats();
+// The collector updates these figures when it runs, so a program that never collects reports little memory.
+if (stats.minorCollectionCount + stats.majorCollectionCount + stats.fullCollectionCount == 0) { return -2; }
 if (stats.managedMemoryBytes > 8000000) { return -1; }
 return result;

@@ -1,4 +1,5 @@
 // Structs live in frame storage. Each function covers one way that native code reads, copies, passes or stores them.
+let system = import("zr.system");
 struct Pair {
     pub var left: int;
     pub var right: int;
