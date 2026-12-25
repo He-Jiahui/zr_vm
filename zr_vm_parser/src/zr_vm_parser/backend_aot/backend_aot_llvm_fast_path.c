@@ -18,7 +18,15 @@
 #define FRAME_CALL_INFO_FIELD 2u
 #define FRAME_STEP_SIGNAL_FIELD 19u
 
-enum { FIELD_TYPE = 0, FIELD_VALUE = 1, FIELD_IS_GC = 2, FIELD_IS_NATIVE = 3, FIELD_OWNERSHIP = 4 };
+enum {
+    FIELD_TYPE = 0,
+    FIELD_VALUE,
+    FIELD_IS_GC,
+    FIELD_IS_NATIVE,
+    FIELD_OWNERSHIP,
+    FIELD_OWNERSHIP_CONTROL,
+    FIELD_OWNERSHIP_WEAK
+};
 
 /* The call window is reread on every use, so a moved stack needs no refresh. */
 typedef char ZrAotFastPathFunctionBaseIsFirst[offsetof(SZrCallInfo, functionBase) == 0u ? 1 : -1];
@@ -166,6 +174,13 @@ static void require_unowned(const SZrFastPath *path, TZrUInt32 value) {
                                (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE));
 }
 
+static void store_field(const SZrFastPath *path, TZrUInt32 value, TZrUInt32 field, const TZrChar *typeAndValue) {
+    TZrUInt32 address = backend_aot_llvm_emit_value_field_pointer(path->context->file, path->context->tempCounter,
+                                                                  value, field);
+    fprintf(path->context->file, "  store %s, ptr %%t%u, align %u\n", typeAndValue, address,
+            backend_aot_llvm_value_field_alignment(field));
+}
+
 static void go_to(const SZrFastPath *path, const TZrChar *label) {
     fprintf(path->context->file, "  br label %%%s\n", label);
 }
@@ -249,7 +264,7 @@ static void write_copy(SZrFastPath *path) {
     FILE *file = path->context->file;
     TZrUInt32 source = slot_pointer(path, (TZrUInt32)path->instruction->operandA2);
     TZrUInt32 destination = slot_pointer(path, path->instruction->destinationSlot);
-    TZrUInt32 type, bits, isGc, isNative, plain, notObject, copyable, address;
+    TZrUInt32 type, bits, isGc, isNative, plain, notObject, copyable;
     TZrChar text[32];
 
     require_unowned(path, source);
@@ -263,16 +278,17 @@ static void write_copy(SZrFastPath *path) {
     require(path, copyable);
     bits = load_field(path, source, FIELD_VALUE, "i64");
     isNative = load_field(path, source, FIELD_IS_NATIVE, "i8");
-    /* Writes the payload and clears the ownership fields; the tags follow. */
-    snprintf(text, sizeof(text), "%%t%u", bits);
-    backend_aot_llvm_emit_fast_set_bits(file, path->context->tempCounter, destination, text, ZR_VALUE_TYPE_NULL);
-    address = backend_aot_llvm_emit_value_field_pointer(file, path->context->tempCounter, destination, FIELD_TYPE);
-    fprintf(file, "  store i32 %%t%u, ptr %%t%u, align 4\n", type, address);
-    address = backend_aot_llvm_emit_value_field_pointer(file, path->context->tempCounter, destination, FIELD_IS_GC);
-    fprintf(file, "  store i8 %%t%u, ptr %%t%u, align 1\n", isGc, address);
-    address = backend_aot_llvm_emit_value_field_pointer(file, path->context->tempCounter, destination,
-                                                        FIELD_IS_NATIVE);
-    fprintf(file, "  store i8 %%t%u, ptr %%t%u, align 1\n", isNative, address);
+    snprintf(text, sizeof(text), "i32 %%t%u", type);
+    store_field(path, destination, FIELD_TYPE, text);
+    snprintf(text, sizeof(text), "i64 %%t%u", bits);
+    store_field(path, destination, FIELD_VALUE, text);
+    snprintf(text, sizeof(text), "i8 %%t%u", isGc);
+    store_field(path, destination, FIELD_IS_GC, text);
+    snprintf(text, sizeof(text), "i8 %%t%u", isNative);
+    store_field(path, destination, FIELD_IS_NATIVE, text);
+    store_field(path, destination, FIELD_OWNERSHIP, "i32 0");
+    store_field(path, destination, FIELD_OWNERSHIP_CONTROL, "ptr null");
+    store_field(path, destination, FIELD_OWNERSHIP_WEAK, "ptr null");
     go_to(path, path->instruction->nextLabel);
 }
 

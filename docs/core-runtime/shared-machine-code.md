@@ -103,6 +103,35 @@ The geometric mean is 0.48. The same run with MSVC Release gave 0.76: `calls` 0.
 `methods` 0.49, `strdrop` 0.51, `fields` 0.54, `closure` 0.88, `floatloop` 0.91, `strcat` 0.94,
 `intloop` 1.11, `objauto` 1.27, `loop_lt` 1.30 and `arrays` 1.55.
 
+## Direct paths
+
+Every VM instruction in generated code can take a full step: `BeginInstruction` publishes the
+instruction and rereads the frame, and a runtime helper does the work. Common operations on
+plain values now have a direct path in front of that step, written by
+`backend_aot_llvm_fast_path.c` for both the LLVM and the native backend:
+
+| Instructions | Values |
+| --- | --- |
+| stack copies, scalar constants, null | anything unowned except heap objects (strings are copied) |
+| add, subtract, multiply | `int` (64-bit) without overflow; multiply needs 32-bit operands |
+| divide, modulo by a constant | `int` with a positive constant |
+| and, or, xor, comparisons, compare-and-jump | `int` |
+| add, subtract, multiply, divide, order | `float` (64-bit) |
+| jump, jump if false | any, `bool` |
+
+A direct path checks first and writes last. If a check fails it has changed nothing, and the full
+step runs from the start. So it never raises, allocates, releases or calls, and it does not publish
+the instruction: `programCounter` and `currentInstructionIndex` are those of the last full step.
+
+Line debugging still sees every instruction. Each direct path starts by reading the word that
+`ZrAotGeneratedFrame.stepSignal` points to and takes the full step while the line bit is set. The
+word is `state->debugHookSignal`, so a debugger can attach inside a loop; a frame that must
+publish every instruction points to a constant with the bit set. The slot address is read through
+`callInfo` each time, so a moved stack needs no refresh.
+
+`aot_llvm_fast_path` encodes one instruction at a time, runs it in process over edge-case operands,
+and compares each result with the runtime helper.
+
 ## Calls out of generated code
 
 A generated frame keeps its values in dense slots, followed by the physical storage of the
