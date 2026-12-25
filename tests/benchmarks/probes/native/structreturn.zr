@@ -1,0 +1,42 @@
+// Functions that return a new struct without storing it in a variable first.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub static @add(a: Vec, b: Vec): Vec { return init Vec(a.x + b.x, a.y + b.y); }
+}
+struct Tag {
+    pub var name: string;
+    pub var at: int;
+    pub @constructor(name: string, at: int) { this.name = name; this.at = at; }
+}
+class Box {
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k; }
+    pub fn vec(): Vec { var k: int = this.k; return init Vec(k, 7); }
+}
+fn make(a: int, b: int): Vec { return init Vec(a, b); }
+fn sum(a: Vec, b: Vec): Vec { return a + b; }
+fn pick(c: int): Vec { var v = init Vec(8, 9); if (c > 1) { return init Vec(c, 1); } return v; }
+fn guard(d: int): Vec { try { return init Vec(6 / d, 1); } catch (e) { return init Vec(9, 9); } }
+fn tag(i: int): Tag { return init Tag("t" + i, i); }
+fn climb(n: int): Vec { if (n == 0) { return init Vec(0, 1); } var p = climb(n - 1); return init Vec(p.x + n, p.y + 1); }
+fn run(): int {
+    var box = new Box(4);
+    var total = 0;
+    var i = 0;
+    while (i < 20000) {
+        var v = sum(make(i, 1), box.vec());
+        var t = tag(i);
+        if (t.name != "t" + i) { return -1; }
+        total = total + v.x + v.y + t.at + make(3, 4).y;
+        i = i + 1;
+    }
+    var p = pick(5);
+    var q = pick(1);
+    var g = guard(0);
+    var h = guard(2);
+    var c = climb(100);
+    return total * 100 + p.x + q.y + g.x + h.x + c.x + c.y;
+}
+return run();
