@@ -7,6 +7,7 @@
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
+#include "zr_vm_core/task_runtime.h"
 #include "zr_vm_core/value.h"
 #include "zr_vm_lib_container/module.h"
 #include "zr_vm_lib_math/module.h"
@@ -51,6 +52,7 @@ int main(int argc, char **argv) {
     global->scriptPreludeEnabled = ZR_TRUE;
     ZrParser_ToGlobalState_Register(state);
     if (!ZrVmLibMath_Register(global) || !ZrVmLibSystem_Register(global) || !ZrVmLibContainer_Register(global) ||
+        !ZrCore_TaskRuntime_RegisterBuiltins(global) ||
         (native && !ZrLibrary_AotRuntime_ConfigureGlobal(global, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE,
                                                          ZR_TRUE))) {
         fprintf(stderr, "cannot prepare the runtime\n");
