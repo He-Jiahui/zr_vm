@@ -81,27 +81,29 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
-Native programs are currently **slower** than the interpreter on most probes. One run,
-GCC 11 Release under WSL2, median of 3, on 2026-12-25:
+Loops over plain values now run faster than the interpreter. Programs that mostly call functions
+or read and write object members are still **slower**, because those still go through the runtime.
+One run, GCC 11 Release under WSL2, median of 3, on 2026-12-25:
 
-| Probe | Interpreter | Native AOT | Speedup |
-| --- | ---: | ---: | ---: |
-| `calls` | 381 ms | 2,603 ms | 0.15 |
-| `fib` | 107 ms | 541 ms | 0.20 |
-| `fields` | 332 ms | 965 ms | 0.34 |
-| `methods` | 656 ms | 1,803 ms | 0.36 |
-| `strdrop` | 622 ms | 1,265 ms | 0.49 |
-| `intloop` | 264 ms | 528 ms | 0.50 |
-| `loop_lt` | 292 ms | 566 ms | 0.52 |
-| `floatloop` | 141 ms | 262 ms | 0.54 |
-| `objauto` | 1,825 ms | 2,572 ms | 0.71 |
-| `closure` | 876 ms | 1,050 ms | 0.83 |
-| `strcat` | 146 ms | 165 ms | 0.89 |
-| `arrays` | 262 ms | 228 ms | 1.15 |
+| Probe | Interpreter | Native AOT | Speedup | Before direct paths |
+| --- | ---: | ---: | ---: | ---: |
+| `calls` | 391 ms | 2,566 ms | 0.15 | 0.15 |
+| `fib` | 107 ms | 521 ms | 0.21 | 0.20 |
+| `fields` | 338 ms | 860 ms | 0.39 | 0.34 |
+| `methods` | 683 ms | 1,667 ms | 0.41 | 0.36 |
+| `strdrop` | 788 ms | 1,409 ms | 0.56 | 0.49 |
+| `objauto` | 2,254 ms | 2,800 ms | 0.80 | 0.71 |
+| `closure` | 884 ms | 1,013 ms | 0.87 | 0.83 |
+| `strcat` | 150 ms | 157 ms | 0.96 | 0.89 |
+| `intloop` | 272 ms | 150 ms | 1.81 | 0.50 |
+| `arrays` | 277 ms | 115 ms | 2.41 | 1.15 |
+| `floatloop` | 139 ms | 47 ms | 2.96 | 0.54 |
+| `loop_lt` | 297 ms | 79 ms | 3.74 | 0.52 |
 
-The geometric mean is 0.48. The same run with MSVC Release gave 0.76: `calls` 0.32, `fib` 0.40,
-`methods` 0.49, `strdrop` 0.51, `fields` 0.54, `closure` 0.88, `floatloop` 0.91, `strcat` 0.94,
-`intloop` 1.11, `objauto` 1.27, `loop_lt` 1.30 and `arrays` 1.55.
+The geometric mean is 0.82, up from 0.48. The same run with MSVC Release gave 1.50, up from 0.76:
+`calls` 0.35, `fib` 0.42, `strdrop` 0.51, `methods` 0.62, `fields` 0.80, `closure` 1.03,
+`strcat` 1.19, `objauto` 1.28, `arrays` 3.64, `intloop` 4.98, `floatloop` 9.15 and
+`loop_lt` 13.27. The MSVC interpreter is slower in these loops, so its ratios are higher.
 
 ## Direct paths
 
