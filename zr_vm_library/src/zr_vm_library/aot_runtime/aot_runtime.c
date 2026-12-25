@@ -8007,6 +8007,20 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Store a value in a member. The compiler marks the one write a constructor makes to a constant field. */
+static TZrBool aot_runtime_store_member(SZrState *state,
+                                        const SZrFunction *function,
+                                        TZrUInt32 memberEntryIndex,
+                                        SZrTypeValue *receiver,
+                                        SZrString *memberName,
+                                        const SZrTypeValue *value) {
+    if (memberEntryIndex < function->memberEntryLength &&
+        (function->memberEntries[memberEntryIndex].reserved0 & ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u) {
+        return ZrCore_Object_InitializeMember(state, receiver, memberName, value);
+    }
+    return ZrCore_Object_SetMember(state, receiver, memberName, value);
+}
+
 /** @brief 按成员表符号写入对象成员。
  * @note 调用方借用活动生成帧和源槽，写权限、域校验及写屏障交给 core；属性回调副作用不因桥接返回失败撤销。
  */
@@ -8033,7 +8047,8 @@ TZrBool ZrLibrary_AotRuntime_SetMember(SZrState *state,
     receiverValue = ZrCore_Stack_GetValue(receiverPointer);
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
-        !ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)) {
+        !aot_runtime_store_member(state, aot_runtime_frame_function(frame), memberId,
+                                  receiverValue, memberSymbol, sourceValue)) {
         aot_runtime_fail(state, runtimeState, "SET_MEMBER: receiver must be a writable object member");
         return ZR_FALSE;
     }
@@ -8109,6 +8124,16 @@ static TZrBool aot_runtime_bind_dispatched_member(SZrState *state, SZrLibraryAot
     return ZR_TRUE;
 }
 
+/* Whether the slot's value is the one in the dense slot, and not an inline struct in frame storage. */
+static TZrBool aot_runtime_slot_holds_value(const SZrFunction *function, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout;
+
+    if (function == ZR_NULL) return ZR_FALSE;
+    if (ZrCore_Function_HasDirectValueFrameSlotSummary(function)) return ZR_TRUE;
+    layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+    return (TZrBool)(layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 /** @brief 按成员缓存契约选择读取路径。
  * @note 已绑定缓存准备可调用目标而非读取普通字段，失配返回失败且不降级；无绑定缓存先试物理内联成员，再以符号访问对象。
  */
@@ -8123,6 +8148,17 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
     SZrString *memberSymbol = ZR_NULL;
     SZrTypeValue stableReceiver;
     const SZrFunction *function = aot_runtime_frame_function(frame);
+
+    if (state != ZR_NULL && destinationPointer != ZR_NULL && receiverPointer != ZR_NULL &&
+        aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, destinationSlot) &&
+        ZrCore_Execution_GetCachedMember(state,
+                                         frame->function,
+                                         frame->currentInstructionIndex,
+                                         cacheIndex,
+                                         ZrCore_Stack_GetValue(receiverPointer),
+                                         ZrCore_Stack_GetValue(destinationPointer))) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
 
     runtimeState = state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state != ZR_NULL && destinationPointer != ZR_NULL && receiverPointer != ZR_NULL &&
@@ -8196,6 +8232,17 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     SZrTypeValue *sourceValue;
     const SZrFunction *function = aot_runtime_frame_function(frame);
 
+    if (state != ZR_NULL && sourcePointer != ZR_NULL && receiverPointer != ZR_NULL &&
+        aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, sourceSlot) &&
+        ZrCore_Execution_SetCachedMember(state,
+                                         frame->function,
+                                         frame->currentInstructionIndex,
+                                         cacheIndex,
+                                         ZrCore_Stack_GetValue(receiverPointer),
+                                         ZrCore_Stack_GetValue(sourcePointer))) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
+
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || sourcePointer == ZR_NULL || receiverPointer == ZR_NULL ||
@@ -8219,7 +8266,8 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     receiverValue = ZrCore_Stack_GetValue(receiverPointer);
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
-        !ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)) {
+        !aot_runtime_store_member(state, function, function->callSiteCaches[cacheIndex].memberEntryIndex,
+                                  receiverValue, memberSymbol, sourceValue)) {
         aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT: receiver must be a writable object member");
         return ZR_FALSE;
     }

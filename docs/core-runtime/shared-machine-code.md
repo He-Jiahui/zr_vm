@@ -13,6 +13,7 @@ tests:
   - tests/core/test_aot_ir_machine_code.c
   - tests/parser/test_aot_native_module.c
   - tests/benchmarks/run_native_aot_probes.py
+  - tests/core/test_execution_member_access_fast_paths.c
   - tests/parser/test_aot_receiver_guard_shared_library.c
   - tests/core/test_ssa_host_jit_optional.c
 doc_type: runtime-contract
@@ -81,29 +82,29 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
-Loops and most calls over plain values now run faster than the interpreter, or close to it.
-Programs that mostly read and write object members, or call native functions in a loop, are still
-**slower**, because those still go through the runtime. One run each on 2026-12-25, median of 3,
-GCC 11 Release under WSL2 and MSVC Release on Windows:
+Loops over plain values run faster than the interpreter. Calls and member access are close to it
+under WSL and faster on Windows. Programs that call native functions in a loop (`strdrop`) are
+**slower**. One run each on 2026-12-25, median of 3, GCC 11 Release under WSL2 and MSVC Release on
+Windows. "Before" is the same measurement without call-site caches for members:
 
-| Probe | WSL interpreter | WSL native AOT | WSL speedup | Before plain calls | Windows speedup | Before plain calls |
+| Probe | WSL interpreter | WSL native AOT | WSL speedup | Before | Windows speedup | Before |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fields` | 339 ms | 850 ms | 0.40 | 0.39 | 0.74 | 0.80 |
-| `strdrop` | 640 ms | 1,041 ms | 0.62 | 0.56 | 0.59 | 0.51 |
-| `objauto` | 1,829 ms | 2,651 ms | 0.69 | 0.80 | 1.19 | 1.28 |
-| `methods` | 666 ms | 957 ms | 0.70 | 0.41 | 1.04 | 0.62 |
-| `calls` | 406 ms | 468 ms | 0.87 | 0.15 | 1.31 | 0.35 |
-| `strcat` | 159 ms | 158 ms | 1.01 | 0.96 | 1.18 | 1.19 |
-| `fib` | 108 ms | 98 ms | 1.10 | 0.21 | 1.27 | 0.42 |
-| `intloop` | 278 ms | 154 ms | 1.80 | 1.81 | 4.76 | 4.98 |
-| `closure` | 869 ms | 408 ms | 2.13 | 0.87 | 2.07 | 1.03 |
-| `arrays` | 275 ms | 112 ms | 2.46 | 2.41 | 3.47 | 3.64 |
-| `floatloop` | 146 ms | 47 ms | 3.09 | 2.96 | 9.70 | 9.15 |
-| `loop_lt` | 297 ms | 83 ms | 3.60 | 3.74 | 13.08 | 13.27 |
-| Geometric mean | | | 1.23 | 0.82 | 2.02 | 1.50 |
+| `objauto` | 1,915 ms | 2,877 ms | 0.67 | 0.69 | 1.23 | 1.19 |
+| `strdrop` | 852 ms | 1,196 ms | 0.71 | 0.62 | 0.59 | 0.59 |
+| `calls` | 366 ms | 495 ms | 0.74 | 0.87 | 1.37 | 1.31 |
+| `methods` | 650 ms | 678 ms | 0.96 | 0.70 | 1.26 | 1.04 |
+| `strcat` | 149 ms | 153 ms | 0.97 | 1.01 | 1.15 | 1.18 |
+| `fields` | 340 ms | 337 ms | 1.01 | 0.40 | 1.64 | 0.74 |
+| `fib` | 106 ms | 99 ms | 1.07 | 1.10 | 1.24 | 1.27 |
+| `intloop` | 267 ms | 146 ms | 1.83 | 1.80 | 4.82 | 4.76 |
+| `arrays` | 264 ms | 112 ms | 2.36 | 2.46 | 3.71 | 3.47 |
+| `closure` | 1,073 ms | 436 ms | 2.46 | 2.13 | 2.20 | 2.07 |
+| `floatloop` | 142 ms | 48 ms | 3.00 | 3.09 | 8.23 | 9.70 |
+| `loop_lt` | 295 ms | 81 ms | 3.67 | 3.60 | 13.36 | 13.08 |
+| geometric mean | | | 1.36 | 1.23 | 2.20 | 2.02 |
 
-The MSVC interpreter is slower in these loops, so its ratios are higher. `objauto` varies between
-runs: its interpreter time was 2,254 ms in the earlier WSL run and its native time 2,800 ms.
+The MSVC interpreter is slower in these loops, so its ratios are higher. Only `fields` and
+`methods` changed by more than the runs normally vary; `objauto`, `strdrop` and `calls` vary most.
 
 ## Direct paths
 
@@ -152,6 +153,13 @@ also handles debug hooks, variable arguments and stack growth. The same test cov
 `ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
 array can run into that storage.
 
+## Members
+
+Generated code reads and writes object members through `ZrCore_Execution_GetCachedMember` and
+`ZrCore_Execution_SetCachedMember`, which use the call-site cache that the interpreter fills for the
+same instruction. They need a receiver and value in dense slots. Bound call sites and inline structs
+take the general path. So does the one write that a constructor makes to a constant field.
+
 ## AOTIR scalar functions
 
 `ZrCore_AotIr_LowerScalarToMachineIr` lowers an AOTIR function made of integer
@@ -164,6 +172,8 @@ a collection.
 
 ## Limits
 
+- A native program that builds a `struct` value stops with `GET_STACK: failed inline frame copy`.
+  The interpreter runs it correctly.
 - On the JIT side only the scalar leaves described in
   [Host baseline JIT](host-baseline-jit.md#callable-integer-leaf) use this layer. The
   opt-in [tiered JIT](tiered-jit.md) builds LLVM IR through the LLVM C++ API and needs LLVM.

@@ -2647,3 +2647,61 @@ TZrBool execution_member_set_cached_stack_receiver(SZrState *state,
     return execution_member_set_cached_impl(
             state, programCounter, function, cacheIndex, receiverAndResult, assignedValue, ZR_TRUE);
 }
+
+static ZR_FORCE_INLINE SZrFunctionCallSiteCacheEntry *execution_member_site_for_object(
+        SZrFunction *function,
+        TZrUInt32 instructionIndex,
+        TZrUInt32 cacheIndex,
+        EZrFunctionCallSiteCacheKind kind,
+        const SZrTypeValue *receiver) {
+    SZrFunctionCallSiteCacheEntry *entry;
+
+    if (function == ZR_NULL || receiver == ZR_NULL || function->callSiteCaches == ZR_NULL ||
+        cacheIndex >= function->callSiteCacheLength || cacheIndex > UINT16_MAX ||
+        instructionIndex >= function->instructionsLength ||
+        (receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY) ||
+        !receiver->isGarbageCollectable || receiver->value.object == ZR_NULL) {
+        return ZR_NULL;
+    }
+    entry = &function->callSiteCaches[cacheIndex];
+    return (EZrFunctionCallSiteCacheKind)entry->kind == kind &&
+                           entry->binding.contract.bindingKind == ZR_CALL_BINDING_NONE
+                   ? entry
+                   : ZR_NULL;
+}
+
+TZrBool ZrCore_Execution_GetCachedMember(SZrState *state,
+                                         SZrFunction *function,
+                                         TZrUInt32 instructionIndex,
+                                         TZrUInt32 cacheIndex,
+                                         SZrTypeValue *receiver,
+                                         SZrTypeValue *result) {
+    if (state == ZR_NULL || result == ZR_NULL ||
+        execution_member_site_for_object(function, instructionIndex, cacheIndex,
+                                         ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, receiver) == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    return execution_member_get_cached_impl(state, function->instructionsList + instructionIndex, function,
+                                            (TZrUInt16)cacheIndex, receiver, result, ZR_TRUE);
+}
+
+TZrBool ZrCore_Execution_SetCachedMember(SZrState *state,
+                                         SZrFunction *function,
+                                         TZrUInt32 instructionIndex,
+                                         TZrUInt32 cacheIndex,
+                                         SZrTypeValue *receiver,
+                                         const SZrTypeValue *value) {
+    const SZrFunctionCallSiteCacheEntry *entry =
+            execution_member_site_for_object(function, instructionIndex, cacheIndex,
+                                             ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, receiver);
+
+    /* Writing a constant field during construction is a different operation. */
+    if (state == ZR_NULL || value == ZR_NULL || entry == ZR_NULL || function->memberEntries == ZR_NULL ||
+        entry->memberEntryIndex >= function->memberEntryLength ||
+        (function->memberEntries[entry->memberEntryIndex].reserved0 &
+         ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u) {
+        return ZR_FALSE;
+    }
+    return execution_member_set_cached_impl(state, function->instructionsList + instructionIndex, function,
+                                            (TZrUInt16)cacheIndex, receiver, value, ZR_TRUE);
+}
