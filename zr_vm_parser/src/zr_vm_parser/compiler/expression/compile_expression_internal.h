@@ -346,6 +346,11 @@ TZrBool compiler_receiver_guard_begin_segment(
         TZrBool *outChangedSlot,
         TZrBool *outGuarded);
 TZrBool compiler_names_one_edit_apart(const char *a, const char *b);
+/* Reports a compile error and returns true when a native module cannot have this member. */
+TZrBool compiler_report_missing_native_module_member(SZrCompilerState *cs,
+                                                     SZrString *moduleName,
+                                                     SZrString *memberName,
+                                                     SZrFileRange location);
 
 TZrBool compiler_receiver_guard_allows_runtime_missing_member(
         SZrCompilerState *cs,

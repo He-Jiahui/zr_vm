@@ -975,6 +975,11 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
             if (bindingName == ZR_NULL || fieldName == ZR_NULL) {
                 continue;
             }
+            if (hasTypedSource &&
+                compiler_report_missing_native_module_member(
+                        cs, sourceType.typeName, fieldName, bindingLocation)) {
+                break;
+            }
             bindingNode = keyNode;
             if (bindingNode != ZR_NULL && bindingNode->type == ZR_AST_KEY_VALUE_PAIR) {
                 bindingNode = bindingNode->data.keyValuePair.key;
