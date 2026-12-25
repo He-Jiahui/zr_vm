@@ -1,6 +1,7 @@
 ---
 related_code:
   - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog.c
+  - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog_parse.c
   - zr_vm_language_server/src/zr_vm_language_server/project/lsp_workspace.c
   - zr_vm_language_server_extension/src/extension.ts
   - zr_vm_language_server/stdio/stdio_workspace_files.c
@@ -14,6 +15,7 @@ plan_sources:
   - docs/plans/lsp/optimize/02-snapshots-workspaces-and-diagnostics.md
 tests:
   - tests/lsp_host_catalog_stdio.py
+  - tests/lsp_host_members_stdio.py
   - tests/lsp_component_outline_stdio.py
   - tests/language_server/stdio_file_operation_capabilities_smoke.js
   - tests/language_server/stdio_smoke.js
@@ -58,12 +60,17 @@ boundary. The loopback service takes precedence over the saved manifest.
 An empty publication or the loss of both sources removes the old suggestions.
 Source documents and their unsaved versions stay open. Completion, hover and signature help
 in class methods use the same descriptors for `zircon.math` via the root
-import and for `import("zircon.math")`.
+import and for `import("zircon.math")`. Modules may have any name except
+`zr` and `zr.*`; [Native Interface Descriptions](native-interface-description.md)
+covers the format and the member types. A changed catalog analyzes the loaded
+sources of its project again.
 
 In `class Player:zircon.Component`, hover and definition on `Component` use
 the class published by the current project's `zircon` import. The same rule
 applies to an import alias. References from the read-only class declaration
 include those base names, not unrelated qualified names with the same spelling.
+Published types in annotations, return types and generic arguments work the
+same way. A base must be a published class or interface.
 Catalog replacement updates this navigation without reopening the component.
 This lookup does not install a runtime class or authorize rename.
 

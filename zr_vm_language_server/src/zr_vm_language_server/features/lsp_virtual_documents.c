@@ -303,6 +303,7 @@ TZrBool ZrLanguageServer_LspVirtualDocuments_ResolveDescriptorForUri(SZrState *s
     if (outDescriptor != ZR_NULL) {
         EZrLspImportedModuleSourceKind sourceKind = ZR_LSP_IMPORTED_MODULE_SOURCE_UNRESOLVED;
         *outDescriptor = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state,
+                                                                                          projectIndex,
                                                                                           moduleNameBuffer,
                                                                                           &sourceKind);
         if (parsedVirtualUri && sourceKind == ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_DESCRIPTOR_PLUGIN) {

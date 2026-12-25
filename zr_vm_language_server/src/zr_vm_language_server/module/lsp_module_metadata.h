@@ -41,13 +41,16 @@ TZrBool ZrLanguageServer_LspModuleMetadata_ResolveImportedModule(SZrState *state
                                                                  SZrString *moduleName,
                                                                  SZrLspResolvedImportedModule *outResolved);
 /** @brief 优先查 CompileTool 静态投影，再查已注册原生模块及链接子模块。
- *  @note 此入口不带项目索引；项目本地插件需通过 ResolveImportedModule 加载。 */
+ *  @param projectIndex Null, or the project whose host catalog is searched first. It never loads a plugin;
+ *  项目本地插件需通过 ResolveImportedModule 加载。 */
 const ZrLibModuleDescriptor *ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(SZrState *state,
+                                                                                               SZrLspProjectIndex *projectIndex,
                                                                                                const TZrChar *moduleName,
                                                                                                EZrLspImportedModuleSourceKind *outSourceKind);
-/** @brief 从限定模块或注册表中寻找原生类型；结果与 outModule 借用静态投影或注册表存储。
+/** @brief 从限定模块、项目 host catalog 或注册表中寻找原生类型；结果与 outModule 均为借用。
  *  @note 无项目索引时，重名插件的项目优先级由上层导入解析处理。 */
 const ZrLibTypeDescriptor *ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(SZrState *state,
+                                                                                       SZrLspProjectIndex *projectIndex,
                                                                                        const TZrChar *typeName,
                                                                                        const ZrLibModuleDescriptor **outModule);
 /** @brief 为一次 LSP 查询从项目 .zro 读取临时 SZrIoSource。

@@ -128,6 +128,13 @@ static void semantic_type_prototypes_pop_context(SZrSemanticAnalyzer *analyzer,
     compilerState->currentFunctionNode = snapshot->functionNode;
 }
 
+/* Resolving any type can import a module or instantiate a generic, which moves typePrototypes. Fetch the element
+ * again after each resolution. Its index never changes, because the array only grows. */
+static SZrTypePrototypeInfo *semantic_type_prototypes_live(SZrSemanticAnalyzer *analyzer, SZrAstNode *ownerTypeNode) {
+    return semantic_type_prototypes_find_exact(analyzer->compilerState,
+                                               semantic_type_prototypes_owner_name(ownerTypeNode));
+}
+
 /* 统一属性声明交由 parser 的绑定器处理，保证访问器身份和普通成员走同一契约。 */
 static TZrBool semantic_type_prototypes_bind_property(
         SZrSemanticAnalyzer *analyzer,
@@ -136,6 +143,7 @@ static TZrBool semantic_type_prototypes_bind_property(
         SZrAstNode *propertyNode,
         TZrUInt32 declarationOrder) {
     SZrSemanticPrototypeContextSnapshot snapshot;
+    SZrTypePrototypeInfo draft;
     TZrBool bound;
 
     if (analyzer == ZR_NULL || analyzer->compilerState == ZR_NULL ||
@@ -144,14 +152,17 @@ static TZrBool semantic_type_prototypes_bind_property(
         return ZR_FALSE;
     }
 
+    /* The parser resolves the property type while it holds the prototype, so it gets one that cannot move. */
+    draft = *prototype;
     semantic_type_prototypes_push_context(analyzer, ownerTypeNode, propertyNode, &snapshot);
     bound = ZrParser_Compiler_BindPropertyDeclaration(
             analyzer->compilerState,
-            prototype,
+            &draft,
             propertyNode,
-            prototype->name,
-            prototype->extendsTypeName,
+            draft.name,
+            draft.extendsTypeName,
             declarationOrder);
+    *semantic_type_prototypes_live(analyzer, ownerTypeNode) = draft;
     semantic_type_prototypes_pop_context(analyzer, &snapshot);
     return bound;
 }
@@ -1344,7 +1355,8 @@ static void semantic_type_prototypes_append_class_member(SZrState *state,
             memberInfo.accessModifier = property->access;
             memberInfo.isStatic = property->isStatic;
             memberInfo.modifierFlags = property->modifierFlags;
-            memberInfo.propertyIdentity = prototype->nextPropertyIdentity++;
+            memberInfo.propertyIdentity =
+                    semantic_type_prototypes_live(analyzer, ownerTypeNode)->nextPropertyIdentity++;
 
             if (property->modifier == ZR_NULL) {
                 return;
@@ -1426,6 +1438,7 @@ static void semantic_type_prototypes_append_class_member(SZrState *state,
     }
 
     if (memberInfo.name != ZR_NULL) {
+        prototype = semantic_type_prototypes_live(analyzer, ownerTypeNode);
         ZrCore_Array_Push(compilerState->state, &prototype->members, &memberInfo);
     }
 }
@@ -1518,6 +1531,7 @@ static void semantic_type_prototypes_append_struct_member(SZrState *state,
     }
 
     if (memberInfo.name != ZR_NULL) {
+        prototype = semantic_type_prototypes_live(analyzer, ownerTypeNode);
         ZrCore_Array_Push(compilerState->state, &prototype->members, &memberInfo);
     }
 }
@@ -1606,6 +1620,7 @@ static void semantic_type_prototypes_append_interface_member(SZrState *state,
     }
 
     if (memberInfo.name != ZR_NULL) {
+        prototype = semantic_type_prototypes_live(analyzer, ownerTypeNode);
         ZrCore_Array_Push(compilerState->state, &prototype->members, &memberInfo);
     }
 }
@@ -1641,6 +1656,7 @@ static void semantic_type_prototypes_populate_class(SZrState *state,
             if (inheritTypeName == ZR_NULL) {
                 continue;
             }
+            prototype = semantic_type_prototypes_live(analyzer, node);
 
             inheritPrototype = semantic_type_prototypes_find_exact(analyzer->compilerState, inheritTypeName);
             if (inheritPrototype != ZR_NULL && inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
@@ -1666,7 +1682,7 @@ static void semantic_type_prototypes_populate_class(SZrState *state,
             semantic_type_prototypes_append_class_member(state,
                                                          analyzer,
                                                          node,
-                                                         prototype,
+                                                         semantic_type_prototypes_live(analyzer, node),
                                                          classDecl->members->nodes[index],
                                                          (TZrUInt32)index);
         }
@@ -1700,6 +1716,7 @@ static void semantic_type_prototypes_populate_struct(SZrState *state,
             if (inheritTypeName == ZR_NULL) {
                 continue;
             }
+            prototype = semantic_type_prototypes_live(analyzer, node);
 
             if (prototype->extendsTypeName == ZR_NULL) {
                 prototype->extendsTypeName = inheritTypeName;
@@ -1713,7 +1730,7 @@ static void semantic_type_prototypes_populate_struct(SZrState *state,
             semantic_type_prototypes_append_struct_member(state,
                                                           analyzer,
                                                           node,
-                                                          prototype,
+                                                          semantic_type_prototypes_live(analyzer, node),
                                                           structDecl->members->nodes[index],
                                                           (TZrUInt32)index);
         }
@@ -1751,6 +1768,7 @@ static void semantic_type_prototypes_populate_interface(SZrState *state,
             if (inheritTypeName == ZR_NULL) {
                 continue;
             }
+            prototype = semantic_type_prototypes_live(analyzer, node);
 
             if (prototype->extendsTypeName == ZR_NULL) {
                 prototype->extendsTypeName = inheritTypeName;
@@ -1764,7 +1782,7 @@ static void semantic_type_prototypes_populate_interface(SZrState *state,
             semantic_type_prototypes_append_interface_member(state,
                                                              analyzer,
                                                              node,
-                                                             prototype,
+                                                             semantic_type_prototypes_live(analyzer, node),
                                                              interfaceDecl->members->nodes[index],
                                                              (TZrUInt32)index);
         }
@@ -1775,12 +1793,15 @@ static void semantic_type_prototypes_populate_interface(SZrState *state,
 static void semantic_type_prototypes_populate_enum(SZrSemanticAnalyzer *analyzer,
                                                    SZrAstNode *node,
                                                    SZrTypePrototypeInfo *prototype) {
+    SZrString *enumValueTypeName;
+
     if (analyzer == ZR_NULL || node == ZR_NULL || prototype == ZR_NULL || node->type != ZR_AST_ENUM_DECLARATION) {
         return;
     }
 
-    prototype->enumValueTypeName =
+    enumValueTypeName =
         semantic_type_prototypes_type_name_from_type_node(analyzer, node, ZR_NULL, node->data.enumDeclaration.baseType);
+    semantic_type_prototypes_live(analyzer, node)->enumValueTypeName = enumValueTypeName;
 }
 
 /* 第一遍只注册本地声明外壳及泛型形参，让后续细节扫描能解析前向引用。 */
@@ -1962,9 +1983,6 @@ static TZrBool semantic_type_prototypes_walk_details(SZrState *state,
         case ZR_AST_INTERFACE_DECLARATION:
         case ZR_AST_ENUM_DECLARATION:
         case ZR_AST_UNION_DECLARATION:
-            /* BUG: populate_* 期间成员的闭合泛型查询会向 typePrototypes Push；当外壳数已达容量，
-             * 扩容使这里借到的 prototype 元素地址失效，随后写 members/inherits 会落到旧缓冲。
-             * 查 type_inference_core.c 的 ensure_generic_instance_type_prototype_internal 与 array.h 的 Push。 */
             prototype = semantic_type_prototypes_find_exact(analyzer->compilerState,
                                                             semantic_type_prototypes_owner_name(node));
             if (prototype == ZR_NULL || prototype->members.length > 0 || prototype->inherits.length > 0 ||

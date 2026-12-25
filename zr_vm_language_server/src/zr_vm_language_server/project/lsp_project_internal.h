@@ -204,6 +204,9 @@ TZrBool ZrLanguageServer_LspProject_CollectImportDiagnostics(SZrState *state,
                                                              SZrLspProjectIndex *projectIndex,
                                                              SZrString *uri,
                                                              SZrArray *result);
+/** @brief Analyze the loaded sources of a project again after its host catalog changed. */
+void ZrLanguageServer_LspProject_ReanalyzeForHostCatalog(SZrState *state, SZrLspContext *context,
+                                                         SZrLspProjectIndex *project);
 /** @brief 从二进制产物路径反推模块键，供导航和监听失效使用。 */
 TZrBool ZrLanguageServer_LspProject_DeriveBinaryModuleNameFromPath(SZrLspProjectIndex *projectIndex,
                                                                    const TZrChar *path,

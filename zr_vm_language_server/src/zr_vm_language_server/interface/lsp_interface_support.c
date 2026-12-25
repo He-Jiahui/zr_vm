@@ -1453,23 +1453,6 @@ static void append_completion_item_for_symbol_name(SZrState *state,
     }
 }
 
-/* 原生描述符以 C 字符串存储名称，此入口将其转为 VM 字符串后沿用成员去重规则。 */
-static void append_completion_item_for_native_name(SZrState *state,
-                                                   SZrArray *result,
-                                                   const TZrChar *name,
-                                                   const TZrChar *kind) {
-    SZrString *label;
-
-    if (state == ZR_NULL || result == ZR_NULL || name == ZR_NULL || kind == ZR_NULL) {
-        return;
-    }
-
-    label = ZrCore_String_Create(state, (TZrNativeString)name, strlen(name));
-    if (label != ZR_NULL) {
-        append_completion_item_for_symbol_name(state, result, label, kind);
-    }
-}
-
 /* 编译器原型中的属性访问器投影为属性补全，并跳过已有 propertySymbolId 的访问器副本。 */
 static SZrString *completion_type_member_display_name(SZrState *state,
                                                       const SZrTypeMemberInfo *member,
@@ -1863,6 +1846,7 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_in_module(const Zr
 /* 对某个导入模块及其链接模块查类型，避免直接退到全局同名类型造成来源混淆。 */
 static const ZrLibTypeDescriptor *find_native_type_descriptor_in_module_graph(
     SZrState *state,
+    SZrLspProjectIndex *projectIndex,
     const ZrLibModuleDescriptor *module,
     const TZrChar *typeName,
     const ZrLibModuleDescriptor **outModule,
@@ -1895,6 +1879,7 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_in_module_graph(
         }
 
         linkedModule = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state,
+                                                                                        projectIndex,
                                                                                         link->moduleName,
                                                                                         ZR_NULL);
         if (linkedModule == ZR_NULL || linkedModule == module) {
@@ -1902,6 +1887,7 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_in_module_graph(
         }
 
         linkedTypeDescriptor = find_native_type_descriptor_in_module_graph(state,
+                                                                           projectIndex,
                                                                            linkedModule,
                                                                            typeName,
                                                                            outModule,
@@ -1922,7 +1908,7 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_across_modules(SZr
                                                                              const TZrChar *typeName,
                                                                              const ZrLibModuleDescriptor **outModule) {
     if (state == ZR_NULL || analyzer == ZR_NULL || ast == ZR_NULL) {
-        return ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(state, typeName, outModule);
+        return ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(state, projectIndex, typeName, outModule);
     }
 
     {
@@ -1951,6 +1937,7 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_across_modules(SZr
             }
 
             typeDescriptor = find_native_type_descriptor_in_module_graph(state,
+                                                                         projectIndex,
                                                                          resolvedModule.nativeDescriptor,
                                                                          typeName,
                                                                          outModule,
@@ -1963,66 +1950,112 @@ static const ZrLibTypeDescriptor *find_native_type_descriptor_across_modules(SZr
         ZrLanguageServer_LspProject_FreeImportBindings(state, &bindings);
     }
 
-    return ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(state, typeName, outModule);
+    return ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(state, projectIndex, typeName, outModule);
+}
+
+/* A base in another module must be linked or written with its module name. A bare name alone proves nothing. */
+static const ZrLibTypeDescriptor *find_native_base_type(SZrState *state,
+                                                        SZrLspProjectIndex *projectIndex,
+                                                        const ZrLibModuleDescriptor *module,
+                                                        const TZrChar *baseText,
+                                                        const ZrLibModuleDescriptor **outModule) {
+    const TZrChar *generic = strchr(baseText, '<');
+    TZrSize length = generic != ZR_NULL ? (TZrSize)(generic - baseText) : strlen(baseText);
+    TZrChar name[ZR_LSP_TYPE_BUFFER_LENGTH];
+    const ZrLibTypeDescriptor *type;
+
+    if (length == 0 || length >= sizeof(name)) {
+        return ZR_NULL;
+    }
+    memcpy(name, baseText, length);
+    name[length] = '\0';
+    if (strchr(name, '.') != ZR_NULL &&
+        (type = ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(
+                 state, projectIndex, name, outModule)) != ZR_NULL) {
+        return type;
+    }
+    return find_native_type_descriptor_in_module_graph(state, projectIndex, module, name, outModule, 0);
+}
+
+static void specialize_native_member_type(const TZrChar *typeText,
+                                          const ZrLibTypeDescriptor *owner,
+                                          const TZrChar *ownerText,
+                                          TZrChar *buffer,
+                                          TZrSize bufferSize);
+
+/* The member's type is shown as seen from ownerText: T of Series<Camera> is Camera. */
+static void append_native_member_completion(SZrState *state,
+                                            const ZrLibTypeDescriptor *owner,
+                                            const TZrChar *ownerText,
+                                            const TZrChar *name,
+                                            const TZrChar *kind,
+                                            const TZrChar *typeName,
+                                            const TZrChar *documentation,
+                                            SZrArray *result) {
+    TZrChar typeText[ZR_LSP_TEXT_BUFFER_LENGTH];
+    TZrChar detail[ZR_LSP_DETAIL_BUFFER_LENGTH];
+    SZrString *label = name != ZR_NULL ? ZrCore_String_Create(state, (TZrNativeString)name, strlen(name)) : ZR_NULL;
+    SZrCompletionItem *item;
+
+    if (label == ZR_NULL || completion_items_contains_label(result, label)) {
+        return;
+    }
+    specialize_native_member_type(typeName, owner, ownerText, typeText, sizeof(typeText));
+    if (strcmp(kind, "method") == 0) {
+        snprintf(detail, sizeof(detail), "%s(...): %.200s", name, typeText[0] != '\0' ? typeText : "void");
+    } else {
+        snprintf(detail, sizeof(detail), "%s %.200s", kind, typeText);
+    }
+    item = ZrLanguageServer_CompletionItem_New(state, name, kind, detail, documentation, ZR_NULL);
+    if (item != ZR_NULL) {
+        ZrCore_Array_Push(state, result, &item);
+    }
 }
 
 /* 原生方法/字段补全追踪 extends 与 implements 描述符；返回项使用显示名去重。 */
 static void append_native_type_descriptor_member_completions(SZrState *state,
+                                                             SZrLspProjectIndex *projectIndex,
                                                              const ZrLibModuleDescriptor *module,
-                                                             const ZrLibTypeDescriptor *typeDescriptor,
+                                                             const ZrLibTypeDescriptor *type,
+                                                             const TZrChar *typeText,
                                                              TZrBool wantStatic,
                                                              TZrSize depth,
                                                              SZrArray *result) {
-    if (state == ZR_NULL || module == ZR_NULL || typeDescriptor == ZR_NULL || result == ZR_NULL ||
+    if (state == ZR_NULL || module == ZR_NULL || type == ZR_NULL || result == ZR_NULL ||
         depth > ZR_LSP_MEMBER_RECURSION_MAX_DEPTH) {
         return;
     }
 
-    if (!wantStatic) {
-        for (TZrSize index = 0; index < typeDescriptor->fieldCount; index++) {
-            const ZrLibFieldDescriptor *field = &typeDescriptor->fields[index];
-            if (field->name != ZR_NULL) {
-                append_completion_item_for_native_name(state, result, field->name, "field");
-            }
+    for (TZrSize index = 0; !wantStatic && index < type->fieldCount; index++) {
+        const ZrLibFieldDescriptor *field = &type->fields[index];
+        append_native_member_completion(
+                state, type, typeText, field->name, "field", field->typeName, field->documentation, result);
+    }
+    for (TZrSize index = 0; wantStatic && index < type->enumMemberCount; index++) {
+        const ZrLibEnumMemberDescriptor *member = &type->enumMembers[index];
+        append_native_member_completion(
+                state, type, typeText, member->name, "field", type->name, member->documentation, result);
+    }
+    for (TZrSize index = 0; index < type->methodCount; index++) {
+        const ZrLibMethodDescriptor *method = &type->methods[index];
+        if (method->isStatic == wantStatic) {
+            append_native_member_completion(
+                    state, type, typeText, method->name, "method", method->returnTypeName, method->documentation, result);
         }
     }
 
-    for (TZrSize index = 0; index < typeDescriptor->methodCount; index++) {
-        const ZrLibMethodDescriptor *method = &typeDescriptor->methods[index];
-        if (method->name == ZR_NULL || method->isStatic != wantStatic) {
-            continue;
-        }
+    for (TZrSize index = 0; !wantStatic && index <= type->implementsTypeCount; index++) {
+        const TZrChar *baseText = index == 0 ? type->extendsTypeName : type->implementsTypeNames[index - 1];
+        const ZrLibModuleDescriptor *baseModule = ZR_NULL;
+        const ZrLibTypeDescriptor *base =
+                baseText != ZR_NULL ? find_native_base_type(state, projectIndex, module, baseText, &baseModule)
+                                    : ZR_NULL;
+        TZrChar seenBase[ZR_LSP_TEXT_BUFFER_LENGTH];
 
-        append_completion_item_for_native_name(state, result, method->name, "method");
-    }
-
-    if (!wantStatic && typeDescriptor->extendsTypeName != ZR_NULL) {
-        const ZrLibTypeDescriptor *baseDescriptor =
-            find_native_type_descriptor_in_module(module, typeDescriptor->extendsTypeName);
-        if (baseDescriptor != ZR_NULL && baseDescriptor != typeDescriptor) {
-            append_native_type_descriptor_member_completions(state,
-                                                             module,
-                                                             baseDescriptor,
-                                                             wantStatic,
-                                                             depth + 1,
-                                                             result);
-        }
-    }
-
-    if (!wantStatic) {
-        for (TZrSize index = 0; index < typeDescriptor->implementsTypeCount; index++) {
-            const TZrChar *interfaceName = typeDescriptor->implementsTypeNames[index];
-            const ZrLibTypeDescriptor *interfaceDescriptor =
-                find_native_type_descriptor_in_module(module, interfaceName);
-
-            if (interfaceDescriptor != ZR_NULL && interfaceDescriptor != typeDescriptor) {
-                append_native_type_descriptor_member_completions(state,
-                                                                 module,
-                                                                 interfaceDescriptor,
-                                                                 wantStatic,
-                                                                 depth + 1,
-                                                                 result);
-            }
+        if (base != ZR_NULL && base != type) {
+            specialize_native_member_type(baseText, type, typeText, seenBase, sizeof(seenBase));
+            append_native_type_descriptor_member_completions(
+                    state, projectIndex, baseModule, base, seenBase, wantStatic, depth + 1, result);
         }
     }
 }
@@ -2052,7 +2085,8 @@ static TZrBool append_receiver_native_type_completions(SZrState *state,
         return ZR_FALSE;
     }
 
-    append_native_type_descriptor_member_completions(state, module, typeDescriptor, wantStatic, 0, result);
+    append_native_type_descriptor_member_completions(
+            state, projectIndex, module, typeDescriptor, typeName, wantStatic, 0, result);
     return result->length > 0;
 }
 
@@ -3119,84 +3153,87 @@ static void specialize_native_type_text(const TZrChar *templateText,
     }
 }
 
-/* 原生字段查询沿 extends/implements 关系追溯，以便悬停定位继承的成员描述符。 */
-static const ZrLibFieldDescriptor *find_native_field_descriptor_recursive(const ZrLibModuleDescriptor *module,
-                                                                          const ZrLibTypeDescriptor *typeDescriptor,
-                                                                          const TZrChar *memberName,
-                                                                          TZrSize depth) {
-    if (module == ZR_NULL || typeDescriptor == ZR_NULL || memberName == ZR_NULL ||
-        depth > ZR_LSP_MEMBER_RECURSION_MAX_DEPTH) {
-        return ZR_NULL;
-    }
+/* Where a native member is declared. ownerText is the owner as seen from the receiver, such as Base<int>. */
+typedef struct SZrLspNativeMemberHit {
+    const ZrLibModuleDescriptor *module;
+    const ZrLibTypeDescriptor *owner;
+    const ZrLibFieldDescriptor *field;
+    const ZrLibMethodDescriptor *method;
+    const ZrLibEnumMemberDescriptor *enumMember;
+    TZrChar ownerText[ZR_LSP_TEXT_BUFFER_LENGTH];
+} SZrLspNativeMemberHit;
 
-    for (TZrSize index = 0; index < typeDescriptor->fieldCount; index++) {
-        const ZrLibFieldDescriptor *field = &typeDescriptor->fields[index];
-        if (field->name != ZR_NULL && strcmp(field->name, memberName) == 0) {
-            return field;
-        }
-    }
+static void specialize_native_member_type(const TZrChar *typeText,
+                                          const ZrLibTypeDescriptor *owner,
+                                          const TZrChar *ownerText,
+                                          TZrChar *buffer,
+                                          TZrSize bufferSize) {
+    TZrChar arguments[ZR_LSP_NATIVE_GENERIC_ARGUMENT_MAX][ZR_LSP_NATIVE_GENERIC_TEXT_MAX];
+    TZrSize count = 0;
 
-    if (typeDescriptor->extendsTypeName != ZR_NULL) {
-        const ZrLibTypeDescriptor *baseDescriptor =
-            find_native_type_descriptor_in_module(module, typeDescriptor->extendsTypeName);
-        const ZrLibFieldDescriptor *field =
-            find_native_field_descriptor_recursive(module, baseDescriptor, memberName, depth + 1);
-        if (field != ZR_NULL) {
-            return field;
-        }
-    }
-
-    for (TZrSize index = 0; index < typeDescriptor->implementsTypeCount; index++) {
-        const ZrLibTypeDescriptor *interfaceDescriptor =
-            find_native_type_descriptor_in_module(module, typeDescriptor->implementsTypeNames[index]);
-        const ZrLibFieldDescriptor *field =
-            find_native_field_descriptor_recursive(module, interfaceDescriptor, memberName, depth + 1);
-        if (field != ZR_NULL) {
-            return field;
-        }
-    }
-
-    return ZR_NULL;
+    type_text_parse_generic_arguments(ownerText, arguments, &count);
+    specialize_native_type_text(
+            typeText, owner->genericParameters, owner->genericParameterCount, arguments, count, buffer, bufferSize);
 }
 
-/* 原生方法查询与字段查询保持相同的继承搜索边界和递归深度约束。 */
-static const ZrLibMethodDescriptor *find_native_method_descriptor_recursive(const ZrLibModuleDescriptor *module,
-                                                                           const ZrLibTypeDescriptor *typeDescriptor,
-                                                                           const TZrChar *memberName,
-                                                                           TZrSize depth) {
-    if (module == ZR_NULL || typeDescriptor == ZR_NULL || memberName == ZR_NULL ||
-        depth > ZR_LSP_MEMBER_RECURSION_MAX_DEPTH) {
-        return ZR_NULL;
-    }
+/* An enum member has the type of its enum. */
+static const TZrChar *native_member_type_name(const SZrLspNativeMemberHit *hit) {
+    return hit->method != ZR_NULL ? hit->method->returnTypeName
+           : hit->field != ZR_NULL ? hit->field->typeName
+                                   : hit->owner->name;
+}
 
-    for (TZrSize index = 0; index < typeDescriptor->methodCount; index++) {
-        const ZrLibMethodDescriptor *method = &typeDescriptor->methods[index];
-        if (method->name != ZR_NULL && strcmp(method->name, memberName) == 0) {
-            return method;
+/* The receiver's own members hide inherited ones. The class chain comes before interfaces. */
+static TZrBool find_native_member(SZrState *state,
+                                  SZrLspProjectIndex *projectIndex,
+                                  const ZrLibModuleDescriptor *module,
+                                  const ZrLibTypeDescriptor *type,
+                                  const TZrChar *memberName,
+                                  TZrSize depth,
+                                  SZrLspNativeMemberHit *hit) {
+    TZrChar receiverText[ZR_LSP_TEXT_BUFFER_LENGTH];
+
+    if (module == ZR_NULL || type == ZR_NULL || memberName == ZR_NULL || depth > ZR_LSP_MEMBER_RECURSION_MAX_DEPTH) {
+        return ZR_FALSE;
+    }
+    hit->module = module;
+    hit->owner = type;
+    for (TZrSize index = 0; index < type->methodCount; index++) {
+        if (type->methods[index].name != ZR_NULL && strcmp(type->methods[index].name, memberName) == 0) {
+            hit->method = &type->methods[index];
+            return ZR_TRUE;
+        }
+    }
+    for (TZrSize index = 0; index < type->fieldCount; index++) {
+        if (type->fields[index].name != ZR_NULL && strcmp(type->fields[index].name, memberName) == 0) {
+            hit->field = &type->fields[index];
+            return ZR_TRUE;
+        }
+    }
+    for (TZrSize index = 0; index < type->enumMemberCount; index++) {
+        if (type->enumMembers[index].name != ZR_NULL && strcmp(type->enumMembers[index].name, memberName) == 0) {
+            hit->enumMember = &type->enumMembers[index];
+            return ZR_TRUE;
         }
     }
 
-    if (typeDescriptor->extendsTypeName != ZR_NULL) {
-        const ZrLibTypeDescriptor *baseDescriptor =
-            find_native_type_descriptor_in_module(module, typeDescriptor->extendsTypeName);
-        const ZrLibMethodDescriptor *method =
-            find_native_method_descriptor_recursive(module, baseDescriptor, memberName, depth + 1);
-        if (method != ZR_NULL) {
-            return method;
+    snprintf(receiverText, sizeof(receiverText), "%s", hit->ownerText);
+    for (TZrSize index = 0; index <= type->implementsTypeCount; index++) {
+        const TZrChar *baseText = index == 0 ? type->extendsTypeName : type->implementsTypeNames[index - 1];
+        const ZrLibModuleDescriptor *baseModule = ZR_NULL;
+        const ZrLibTypeDescriptor *base =
+                baseText != ZR_NULL ? find_native_base_type(state, projectIndex, module, baseText, &baseModule)
+                                    : ZR_NULL;
+
+        if (base == ZR_NULL || base == type) {
+            continue;
+        }
+        specialize_native_member_type(baseText, type, receiverText, hit->ownerText, sizeof(hit->ownerText));
+        if (find_native_member(state, projectIndex, baseModule, base, memberName, depth + 1, hit)) {
+            return ZR_TRUE;
         }
     }
-
-    for (TZrSize index = 0; index < typeDescriptor->implementsTypeCount; index++) {
-        const ZrLibTypeDescriptor *interfaceDescriptor =
-            find_native_type_descriptor_in_module(module, typeDescriptor->implementsTypeNames[index]);
-        const ZrLibMethodDescriptor *method =
-            find_native_method_descriptor_recursive(module, interfaceDescriptor, memberName, depth + 1);
-        if (method != ZR_NULL) {
-            return method;
-        }
-    }
-
-    return ZR_NULL;
+    return ZR_FALSE;
 }
 
 /* AST 接收者链只在光标处于成员 token 范围内时作为精确事实查询入口。 */
@@ -3570,49 +3607,6 @@ static TZrBool copy_receiver_type_text_from_expression_fact(
                    receiver_type_text_is_specific(buffer);
 }
 
-/* 点号前不是简单标识符且无精确事实时，阻止全局补全混入无关成员。 */
-TZrBool ZrLanguageServer_Lsp_ShouldFailClosedReceiverCompletion(
-        SZrSemanticAnalyzer *analyzer,
-        SZrAstNode *ast,
-        const TZrChar *content,
-        TZrSize contentLength,
-        TZrSize cursorOffset) {
-    TZrSize memberDotOffset;
-    TZrSize receiverStart;
-    TZrChar receiverTypeName[ZR_LSP_TEXT_BUFFER_LENGTH];
-
-    if (analyzer == ZR_NULL || ast == ZR_NULL || content == ZR_NULL ||
-        cursorOffset > contentLength) {
-        return ZR_FALSE;
-    }
-    if (cursorOffset < contentLength && content[cursorOffset] == '.') {
-        memberDotOffset = cursorOffset;
-    } else if (cursorOffset > 0u && content[cursorOffset - 1u] == '.') {
-        memberDotOffset = cursorOffset - 1u;
-    } else {
-        return ZR_FALSE;
-    }
-
-    receiverStart = memberDotOffset;
-    while (receiverStart > 0u) {
-        TZrChar ch = content[receiverStart - 1u];
-        if (!isalnum((unsigned char)ch) && ch != '_') {
-            break;
-        }
-        receiverStart--;
-    }
-    if (receiverStart != memberDotOffset) {
-        return ZR_FALSE;
-    }
-
-    return !copy_receiver_type_text_from_expression_fact(analyzer,
-                                                          ast,
-                                                          cursorOffset,
-                                                          receiverTypeName,
-                                                          sizeof(receiverTypeName),
-                                                          ZR_NULL);
-}
-
 /* 项目成员解析在精确事实缺失后可借临时 AST 推断接收者前缀；临时节点与推断结果本地释放。 */
 static TZrBool try_infer_receiver_type_text_from_ast(SZrState *state,
                                                      SZrSemanticAnalyzer *analyzer,
@@ -3664,6 +3658,282 @@ static TZrBool try_infer_receiver_type_text_from_ast(SZrState *state,
     return buffer[0] != '\0';
 }
 
+typedef enum EZrLspNativeReceiverKind {
+    ZR_LSP_NATIVE_RECEIVER_VALUE,
+    ZR_LSP_NATIVE_RECEIVER_TYPE,
+    ZR_LSP_NATIVE_RECEIVER_MODULE
+} EZrLspNativeReceiverKind;
+
+typedef struct SZrLspNativeReceiver {
+    EZrLspNativeReceiverKind kind;
+    const ZrLibModuleDescriptor *module;
+    const ZrLibTypeDescriptor *type;
+    TZrChar typeText[ZR_LSP_TEXT_BUFFER_LENGTH];
+} SZrLspNativeReceiver;
+
+typedef struct SZrLspNativeReceiverQuery {
+    SZrState *state;
+    SZrLspProjectIndex *projectIndex;
+    SZrSemanticAnalyzer *analyzer;
+    SZrString *uri;
+    SZrAstNode *ast;
+    const TZrChar *content;
+    TZrSize contentLength;
+} SZrLspNativeReceiverQuery;
+
+/* Strings and comments may hold a parenthesis; refusing them is safer than guessing where the call starts. */
+static TZrBool native_receiver_call_start(const TZrChar *content, TZrSize end, TZrSize *outStart) {
+    TZrSize depth = 0;
+
+    while (end > 0) {
+        TZrChar ch = content[--end];
+        if (ch == '"' || ch == '\'' || ch == '`' || ch == ';' || ch == '{' || ch == '}') {
+            return ZR_FALSE;
+        }
+        depth += ch == ')';
+        if (ch == '(' && --depth == 0) {
+            *outStart = end;
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* An alias counts only while no nearer declaration hides it. */
+static const ZrLibModuleDescriptor *native_receiver_imported_module(const SZrLspNativeReceiverQuery *query,
+                                                                    SZrString *name,
+                                                                    TZrSize offset) {
+    SZrSymbol *symbol = lookup_receiver_symbol_at_offset(
+            query->analyzer, query->uri, query->content, query->contentLength, offset, name);
+    const ZrLibModuleDescriptor *module = ZR_NULL;
+    SZrLspImportBinding *binding;
+    SZrArray bindings;
+
+    ZrCore_Array_Init(
+            query->state, &bindings, sizeof(SZrLspImportBinding *), ZR_LSP_SMALL_ARRAY_INITIAL_CAPACITY);
+    ZrLanguageServer_LspProject_CollectImportBindings(query->state, query->ast, &bindings);
+    binding = ZrLanguageServer_LspProject_FindImportBindingByAlias(&bindings, name);
+    if (binding != ZR_NULL && binding->moduleName != ZR_NULL &&
+        (symbol == ZR_NULL ||
+         symbol->selectionRange.start.offset == binding->aliasLocation.start.offset)) {
+        module = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(
+                query->state, query->projectIndex, ZrCore_String_GetNativeString(binding->moduleName), ZR_NULL);
+    }
+    ZrLanguageServer_LspProject_FreeImportBindings(query->state, &bindings);
+    return module;
+}
+
+/* Member types are written relative to the module that declares them. */
+static TZrBool native_receiver_set_value(const SZrLspNativeReceiverQuery *query,
+                                         const ZrLibModuleDescriptor *declaringModule,
+                                         SZrLspNativeReceiver *receiver) {
+    receiver->kind = ZR_LSP_NATIVE_RECEIVER_VALUE;
+    receiver->type = declaringModule != ZR_NULL ? find_native_base_type(query->state,
+                                                                        query->projectIndex,
+                                                                        declaringModule,
+                                                                        receiver->typeText,
+                                                                        &receiver->module)
+                                                : ZR_NULL;
+    if (receiver->type == ZR_NULL) {
+        receiver->type = find_native_type_descriptor_across_modules(query->state,
+                                                                    query->projectIndex,
+                                                                    query->analyzer,
+                                                                    query->ast,
+                                                                    receiver->typeText,
+                                                                    &receiver->module);
+    }
+    return receiver->type != ZR_NULL;
+}
+
+static TZrBool native_receiver_step_module(const SZrLspNativeReceiverQuery *query,
+                                           const TZrChar *name,
+                                           TZrBool isCall,
+                                           SZrLspNativeReceiver *receiver) {
+    const ZrLibModuleDescriptor *module = receiver->module;
+
+    for (TZrSize index = 0; isCall && index < module->functionCount; index++) {
+        if (module->functions[index].name != ZR_NULL && strcmp(module->functions[index].name, name) == 0) {
+            if (module->functions[index].returnTypeName == ZR_NULL) {
+                return ZR_FALSE;
+            }
+            snprintf(receiver->typeText, sizeof(receiver->typeText), "%s", module->functions[index].returnTypeName);
+            return native_receiver_set_value(query, module, receiver);
+        }
+    }
+    if (isCall) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0; index < module->typeCount; index++) {
+        if (module->types[index].name != ZR_NULL && strcmp(module->types[index].name, name) == 0) {
+            receiver->kind = ZR_LSP_NATIVE_RECEIVER_TYPE;
+            receiver->type = &module->types[index];
+            snprintf(receiver->typeText, sizeof(receiver->typeText), "%s", name);
+            return ZR_TRUE;
+        }
+    }
+    for (TZrSize index = 0; index < module->constantCount; index++) {
+        if (module->constants[index].name != ZR_NULL && module->constants[index].typeName != ZR_NULL &&
+            strcmp(module->constants[index].name, name) == 0) {
+            snprintf(receiver->typeText, sizeof(receiver->typeText), "%s", module->constants[index].typeName);
+            return native_receiver_set_value(query, module, receiver);
+        }
+    }
+    for (TZrSize index = 0; index < module->moduleLinkCount; index++) {
+        if (module->moduleLinks[index].name != ZR_NULL && module->moduleLinks[index].moduleName != ZR_NULL &&
+            strcmp(module->moduleLinks[index].name, name) == 0) {
+            receiver->module = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(
+                    query->state, query->projectIndex, module->moduleLinks[index].moduleName, ZR_NULL);
+            return receiver->module != ZR_NULL;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* Types the text that ends at `end`, such as graph.cameras().first(). It reads the text rather than the syntax
+ * tree because the tree is from before the edit while a chain is being typed. */
+static TZrBool resolve_native_receiver_text(const SZrLspNativeReceiverQuery *query,
+                                            TZrSize end,
+                                            TZrSize depth,
+                                            SZrLspNativeReceiver *receiver) {
+    TZrChar name[ZR_LSP_TYPE_BUFFER_LENGTH];
+    TZrSize start;
+    TZrBool isCall;
+    SZrLspNativeMemberHit hit;
+
+    if (depth > ZR_LSP_MEMBER_RECURSION_MAX_DEPTH || end == 0) {
+        return ZR_FALSE;
+    }
+    isCall = query->content[end - 1] == ')';
+    if (isCall && !native_receiver_call_start(query->content, end, &end)) {
+        return ZR_FALSE;
+    }
+    start = end;
+    while (start > 0 && native_hover_is_identifier_char(query->content[start - 1])) {
+        start--;
+    }
+    if (start == end || end - start >= sizeof(name)) {
+        return ZR_FALSE;
+    }
+    memcpy(name, query->content + start, end - start);
+    name[end - start] = '\0';
+
+    if (start == 0 || query->content[start - 1] != '.') {
+        SZrString *head = isCall ? ZR_NULL : ZrCore_String_Create(query->state, name, end - start);
+        if (head == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        receiver->module = native_receiver_imported_module(query, head, start);
+        if (receiver->module != ZR_NULL) {
+            receiver->kind = ZR_LSP_NATIVE_RECEIVER_MODULE;
+            return ZR_TRUE;
+        }
+        /* Look the name up first. While typing, the facts at this offset can belong to another expression. */
+        if (copy_type_text_from_symbol(query->state,
+                                       lookup_receiver_symbol_at_offset(query->analyzer,
+                                                                        query->uri,
+                                                                        query->content,
+                                                                        query->contentLength,
+                                                                        start,
+                                                                        head),
+                                       receiver->typeText,
+                                       sizeof(receiver->typeText)) &&
+            native_receiver_set_value(query, ZR_NULL, receiver)) {
+            return ZR_TRUE;
+        }
+        return resolve_receiver_type_text(query->state,
+                                          query->analyzer,
+                                          query->uri,
+                                          query->ast,
+                                          query->content,
+                                          query->contentLength,
+                                          head,
+                                          query->content + start,
+                                          end - start,
+                                          start,
+                                          receiver->typeText,
+                                          sizeof(receiver->typeText)) &&
+               native_receiver_set_value(query, ZR_NULL, receiver);
+    }
+
+    if (!resolve_native_receiver_text(query, start - 1, depth + 1, receiver)) {
+        return ZR_FALSE;
+    }
+    if (receiver->kind == ZR_LSP_NATIVE_RECEIVER_MODULE) {
+        return native_receiver_step_module(query, name, isCall, receiver);
+    }
+    memset(&hit, 0, sizeof(hit));
+    snprintf(hit.ownerText, sizeof(hit.ownerText), "%s", receiver->typeText);
+    if (!find_native_member(query->state, query->projectIndex, receiver->module, receiver->type, name, 0, &hit) ||
+        (hit.method != ZR_NULL) != isCall) {
+        return ZR_FALSE;
+    }
+    specialize_native_member_type(native_member_type_name(&hit),
+                                  hit.owner,
+                                  hit.ownerText,
+                                  receiver->typeText,
+                                  sizeof(receiver->typeText));
+    return native_receiver_set_value(query, hit.module, receiver);
+}
+
+/* Types a receiver of a host description. The compiler issues no facts for unfinished or chained access to such
+ * types. Compiled native types do have facts, and must stay unresolved when a fact is missing. */
+static TZrBool resolve_host_receiver(const SZrLspNativeReceiverQuery *query,
+                                     TZrSize dotOffset,
+                                     SZrLspNativeReceiver *receiver) {
+    memset(receiver, 0, sizeof(*receiver));
+    return resolve_native_receiver_text(query, dotOffset, 0, receiver) &&
+           receiver->kind != ZR_LSP_NATIVE_RECEIVER_MODULE && receiver->module->isContractOnly;
+}
+
+/* 点号前不是简单标识符且无精确事实时，阻止全局补全混入无关成员。 */
+TZrBool ZrLanguageServer_Lsp_ShouldFailClosedReceiverCompletion(
+        SZrState *state,
+        SZrLspProjectIndex *projectIndex,
+        SZrString *uri,
+        SZrSemanticAnalyzer *analyzer,
+        SZrAstNode *ast,
+        const TZrChar *content,
+        TZrSize contentLength,
+        TZrSize cursorOffset) {
+    TZrSize memberDotOffset;
+    TZrSize receiverStart;
+    SZrLspNativeReceiverQuery query = {state, projectIndex, analyzer, uri, ast, content, contentLength};
+    SZrLspNativeReceiver receiver;
+    TZrChar receiverTypeName[ZR_LSP_TEXT_BUFFER_LENGTH];
+
+    if (analyzer == ZR_NULL || ast == ZR_NULL || content == ZR_NULL ||
+        cursorOffset > contentLength) {
+        return ZR_FALSE;
+    }
+    if (cursorOffset < contentLength && content[cursorOffset] == '.') {
+        memberDotOffset = cursorOffset;
+    } else if (cursorOffset > 0u && content[cursorOffset - 1u] == '.') {
+        memberDotOffset = cursorOffset - 1u;
+    } else {
+        return ZR_FALSE;
+    }
+
+    receiverStart = memberDotOffset;
+    while (receiverStart > 0u) {
+        TZrChar ch = content[receiverStart - 1u];
+        if (!isalnum((unsigned char)ch) && ch != '_') {
+            break;
+        }
+        receiverStart--;
+    }
+    if (receiverStart != memberDotOffset) {
+        return ZR_FALSE;
+    }
+
+    return !copy_receiver_type_text_from_expression_fact(analyzer,
+                                                          ast,
+                                                          cursorOffset,
+                                                          receiverTypeName,
+                                                          sizeof(receiverTypeName),
+                                                          ZR_NULL) &&
+           !resolve_host_receiver(&query, memberDotOffset, &receiver);
+}
+
 /* 语义查询的原生成员回退：由接收者精确类型锁定模块描述符，并返回带声明来源的成员身份。 */
 TZrBool ZrLanguageServer_Lsp_TryResolveReceiverNativeMember(SZrState *state,
                                                             SZrLspContext *context,
@@ -3682,12 +3952,12 @@ TZrBool ZrLanguageServer_Lsp_TryResolveReceiverNativeMember(SZrState *state,
     TZrChar memberName[ZR_LSP_TYPE_BUFFER_LENGTH];
     TZrChar receiverNameText[ZR_LSP_TYPE_BUFFER_LENGTH];
     TZrChar receiverTypeText[ZR_LSP_TEXT_BUFFER_LENGTH];
-    TZrChar genericArguments[ZR_LSP_NATIVE_GENERIC_ARGUMENT_MAX][ZR_LSP_NATIVE_GENERIC_TEXT_MAX];
-    TZrSize genericArgumentCount = 0;
-    const ZrLibModuleDescriptor *module;
-    const ZrLibTypeDescriptor *typeDescriptor;
-    const ZrLibFieldDescriptor *fieldDescriptor;
-    const ZrLibMethodDescriptor *methodDescriptor;
+    const ZrLibModuleDescriptor *module = ZR_NULL;
+    const ZrLibTypeDescriptor *typeDescriptor = ZR_NULL;
+    SZrLspNativeReceiverQuery query = {state, projectIndex, analyzer, uri, ast, content, contentLength};
+    SZrLspNativeReceiver receiver;
+    TZrBool receiverResolved;
+    SZrLspNativeMemberHit hit;
     SZrString *receiverName;
     TZrChar specializedType[ZR_LSP_TEXT_BUFFER_LENGTH];
     EZrLspImportedModuleSourceKind sourceKind = ZR_LSP_IMPORTED_MODULE_SOURCE_UNRESOLVED;
@@ -3726,14 +3996,17 @@ TZrBool ZrLanguageServer_Lsp_TryResolveReceiverNativeMember(SZrState *state,
     memberName[memberEnd - memberStart] = '\0';
 
     receiverTypeText[0] = '\0';
-    if (!copy_receiver_type_text_from_expression_fact(analyzer,
-                                                       ast,
-                                                       cursorOffset,
-                                                       receiverTypeText,
-                                                       sizeof(receiverTypeText),
-                                                       &receiverRequiresExactFact) &&
-        (receiverRequiresExactFact || receiverEnd <= receiverStart ||
-         receiverEnd - receiverStart >= sizeof(receiverNameText))) {
+    receiverResolved = resolve_host_receiver(&query, receiverEnd, &receiver);
+    if (receiverResolved) {
+        snprintf(receiverTypeText, sizeof(receiverTypeText), "%s", receiver.typeText);
+    } else if (!copy_receiver_type_text_from_expression_fact(analyzer,
+                                                             ast,
+                                                             cursorOffset,
+                                                             receiverTypeText,
+                                                             sizeof(receiverTypeText),
+                                                             &receiverRequiresExactFact) &&
+               (receiverRequiresExactFact || receiverEnd <= receiverStart ||
+                receiverEnd - receiverStart >= sizeof(receiverNameText))) {
         return ZR_FALSE;
     }
     if (!receiver_type_text_is_specific(receiverTypeText)) {
@@ -3741,6 +4014,9 @@ TZrBool ZrLanguageServer_Lsp_TryResolveReceiverNativeMember(SZrState *state,
     }
 
     if (receiverTypeText[0] == '\0') {
+        if (receiverEnd <= receiverStart || receiverEnd - receiverStart >= sizeof(receiverNameText)) {
+            return ZR_FALSE;
+        }
         memcpy(receiverNameText, content + receiverStart, receiverEnd - receiverStart);
         receiverNameText[receiverEnd - receiverStart] = '\0';
 
@@ -3764,72 +4040,50 @@ TZrBool ZrLanguageServer_Lsp_TryResolveReceiverNativeMember(SZrState *state,
         }
     }
 
-    typeDescriptor = find_native_type_descriptor_across_modules(state,
-                                                                projectIndex,
-                                                                analyzer,
-                                                                ast,
-                                                                receiverTypeText,
-                                                                &module);
-    if (typeDescriptor == ZR_NULL) {
+    if (receiverResolved) {
+        module = receiver.module;
+        typeDescriptor = receiver.type;
+    } else {
+        typeDescriptor = find_native_type_descriptor_across_modules(
+                state, projectIndex, analyzer, ast, receiverTypeText, &module);
+    }
+    memset(&hit, 0, sizeof(hit));
+    snprintf(hit.ownerText, sizeof(hit.ownerText), "%s", receiverTypeText);
+    if (typeDescriptor == ZR_NULL ||
+        !find_native_member(state, projectIndex, module, typeDescriptor, memberName, 0, &hit)) {
         return ZR_FALSE;
     }
 
-    type_text_parse_generic_arguments(receiverTypeText, genericArguments, &genericArgumentCount);
-    fieldDescriptor = find_native_field_descriptor_recursive(module, typeDescriptor, memberName, 0);
-    methodDescriptor = find_native_method_descriptor_recursive(module, typeDescriptor, memberName, 0);
-
-    if (module != ZR_NULL && module->moduleName != ZR_NULL) {
+    module = hit.module;
+    if (module->moduleName != ZR_NULL) {
         outResolved->module.moduleName =
             ZrCore_String_Create(state, (TZrNativeString)module->moduleName, strlen(module->moduleName));
-        ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state, module->moduleName, &sourceKind);
+        ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(
+                state, projectIndex, module->moduleName, &sourceKind);
         outResolved->module.nativeDescriptor = module;
     }
     outResolved->module.sourceKind = sourceKind;
     outResolved->memberName = ZrCore_String_Create(state, (TZrNativeString)memberName, strlen(memberName));
     outResolved->ownerTypeName =
         ZrCore_String_Create(state, (TZrNativeString)receiverTypeText, strlen(receiverTypeText));
-    outResolved->ownerTypeDescriptor = typeDescriptor;
+    outResolved->ownerTypeDescriptor = hit.owner;
     outResolved->typeDescriptor = typeDescriptor;
-
-    if (methodDescriptor != ZR_NULL) {
-        outResolved->memberKind = ZR_LSP_METADATA_MEMBER_METHOD;
-        outResolved->methodDescriptor = methodDescriptor;
-        specialize_native_type_text(methodDescriptor->returnTypeName,
-                                    typeDescriptor->genericParameters,
-                                    typeDescriptor->genericParameterCount,
-                                    genericArguments,
-                                    genericArgumentCount,
-                                    specializedType,
-                                    sizeof(specializedType));
-        if (specializedType[0] != '\0') {
-            outResolved->resolvedTypeText =
-                ZrCore_String_Create(state, (TZrNativeString)specializedType, strlen(specializedType));
-        }
-        ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
-        ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(&provider, projectIndex, outResolved);
-        return outResolved->memberName != ZR_NULL;
+    outResolved->memberKind = hit.method != ZR_NULL ? ZR_LSP_METADATA_MEMBER_METHOD : ZR_LSP_METADATA_MEMBER_FIELD;
+    outResolved->methodDescriptor = hit.method;
+    outResolved->fieldDescriptor = hit.field;
+    outResolved->enumMemberDescriptor = hit.enumMember;
+    specialize_native_member_type(native_member_type_name(&hit),
+                                  hit.owner,
+                                  hit.ownerText,
+                                  specializedType,
+                                  sizeof(specializedType));
+    if (specializedType[0] != '\0') {
+        outResolved->resolvedTypeText =
+            ZrCore_String_Create(state, (TZrNativeString)specializedType, strlen(specializedType));
     }
-
-    if (fieldDescriptor != ZR_NULL) {
-        outResolved->memberKind = ZR_LSP_METADATA_MEMBER_FIELD;
-        outResolved->fieldDescriptor = fieldDescriptor;
-        specialize_native_type_text(fieldDescriptor->typeName,
-                                    typeDescriptor->genericParameters,
-                                    typeDescriptor->genericParameterCount,
-                                    genericArguments,
-                                    genericArgumentCount,
-                                    specializedType,
-                                    sizeof(specializedType));
-        if (specializedType[0] != '\0') {
-            outResolved->resolvedTypeText =
-                ZrCore_String_Create(state, (TZrNativeString)specializedType, strlen(specializedType));
-        }
-        ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
-        ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(&provider, projectIndex, outResolved);
-        return outResolved->memberName != ZR_NULL;
-    }
-
-    return ZR_FALSE;
+    ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
+    ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(&provider, projectIndex, outResolved);
+    return outResolved->memberName != ZR_NULL;
 }
 
 /* 语义查询优先解析源码项目成员；只有成员类别可确定时才交付悬停/导航消费者。 */
@@ -4972,6 +5226,8 @@ TZrBool ZrLanguageServer_Lsp_TryCollectReceiverCompletions(SZrState *state,
     TZrSize receiverLength;
     SZrString *receiverName;
     SZrSymbol *receiverSymbol;
+    SZrLspNativeReceiverQuery nativeQuery = {state, projectIndex, analyzer, uri, ast, content, contentLength};
+    SZrLspNativeReceiver nativeReceiver = {0};
     TZrBool wantStatic = ZR_FALSE;
     SZrSymbol *classSymbol = ZR_NULL;
     const SZrTypePrototypeInfo *receiverPrototype = ZR_NULL;
@@ -5005,6 +5261,19 @@ TZrBool ZrLanguageServer_Lsp_TryCollectReceiverCompletions(SZrState *state,
     }
 
     receiverLength = receiverEnd - receiverStart;
+    if (resolve_host_receiver(&nativeQuery, memberDotOffset, &nativeReceiver)) {
+        append_native_type_descriptor_member_completions(state,
+                                                         projectIndex,
+                                                         nativeReceiver.module,
+                                                         nativeReceiver.type,
+                                                         nativeReceiver.typeText,
+                                                         nativeReceiver.kind == ZR_LSP_NATIVE_RECEIVER_TYPE,
+                                                         0,
+                                                         result);
+        if (result->length > 0) {
+            return ZR_TRUE;
+        }
+    }
     if (receiverLength == 0) {
         if (copy_receiver_type_text_from_expression_fact(analyzer,
                                                          ast,

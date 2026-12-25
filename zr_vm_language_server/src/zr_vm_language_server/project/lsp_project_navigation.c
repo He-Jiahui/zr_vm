@@ -1292,6 +1292,7 @@ static TZrBool project_navigation_try_find_descriptor_plugin_member_declaration_
         descriptor == ZR_NULL) {
         descriptor = moduleText != ZR_NULL
                          ? ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state,
+                                                                                            projectIndex,
                                                                                             moduleText,
                                                                                             &sourceKind)
                          : ZR_NULL;
@@ -1381,6 +1382,7 @@ static TZrBool project_append_descriptor_plugin_entry_member_references(SZrState
         const TZrChar *moduleText = project_navigation_string_text(resolved->moduleName);
         descriptor = moduleText != ZR_NULL
                          ? ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state,
+                                                                                            resolved->projectIndex,
                                                                                             moduleText,
                                                                                             &sourceKind)
                          : ZR_NULL;
