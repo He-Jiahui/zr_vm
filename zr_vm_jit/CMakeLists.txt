@@ -1,6 +1,9 @@
 # The host facade can be built without LLVM. An explicit provider build must
 # find a usable LLVM installation; do not silently run contract-only tests.
 option(ZR_VM_JIT_USE_LLVM "Enable LLVM ORC scalar and tiered JIT" OFF)
+# Used when the LLVM provider is off: the machine-code layer in core, shared with AOT.
+# Turn both off for a metadata-only facade.
+option(ZR_VM_JIT_USE_NATIVE "Compile checked integer leaves with the in-tree encoders" ON)
 if (ZR_VM_JIT_USE_LLVM)
     find_package(LLVM REQUIRED CONFIG)
     # Some relocatable LLVM Windows SDKs export the build machine's absolute
@@ -33,7 +36,8 @@ add_library(zr_vm_jit::zr_vm_jit ALIAS zr_vm_jit)
 # 消费者通过 C ABI 头文件调用；私有编译定义记录 package 探测结果，不等同于 provider 注册成功。
 target_compile_features(zr_vm_jit PUBLIC cxx_std_17)
 target_compile_definitions(zr_vm_jit PRIVATE
-        ZR_VM_JIT_HAS_ORC=$<BOOL:${ZR_VM_JIT_USE_LLVM}>)
+        ZR_VM_JIT_HAS_ORC=$<BOOL:${ZR_VM_JIT_USE_LLVM}>
+        ZR_VM_JIT_HAS_NATIVE=$<BOOL:${ZR_VM_JIT_USE_NATIVE}>)
 if (ZR_VM_JIT_USE_LLVM)
     find_package(Threads REQUIRED)
     target_link_libraries(zr_vm_jit PRIVATE Threads::Threads)
@@ -41,7 +45,7 @@ if (ZR_VM_JIT_USE_LLVM)
     if (TARGET LLVM)
         target_link_libraries(zr_vm_jit PRIVATE LLVM)
     else()
-        llvm_map_components_to_libnames(zr_jit_llvm_libs orcjit native passes)
+        llvm_map_components_to_libnames(zr_jit_llvm_libs orcjit irreader native passes)
         target_link_libraries(zr_vm_jit PRIVATE ${zr_jit_llvm_libs})
     endif()
 endif()

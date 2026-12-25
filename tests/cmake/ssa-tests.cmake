@@ -1339,8 +1339,9 @@ if (ZR_VM_ENABLE_HOST_JIT AND NOT TARGET zr_vm_ssa_host_jit_optional_test)
     target_compile_definitions(zr_vm_ssa_host_jit_optional_test PRIVATE
             _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(zr_vm_ssa_host_jit_optional_test PRIVATE
-            ZR_TEST_EXPECT_ORC=$<BOOL:${ZR_VM_JIT_USE_LLVM}>)
-    if (ZR_VM_JIT_USE_LLVM)
+            ZR_TEST_EXPECT_ORC=$<BOOL:${ZR_VM_JIT_USE_LLVM}>
+            ZR_TEST_EXPECT_NATIVE=$<BOOL:${ZR_VM_JIT_USE_NATIVE}>)
+    if (ZR_VM_JIT_USE_LLVM OR ZR_VM_JIT_USE_NATIVE)
         zr_vm_add_support_target(zr_vm_jit_callable_test ${CMAKE_SOURCE_DIR}/tests/core/test_jit_callable.c)
         set_target_properties(zr_vm_jit_callable_test PROPERTIES LINKER_LANGUAGE CXX)
         target_include_directories(zr_vm_jit_callable_test PRIVATE ${CMAKE_SOURCE_DIR})
@@ -1352,6 +1353,9 @@ if (ZR_VM_ENABLE_HOST_JIT AND NOT TARGET zr_vm_ssa_host_jit_optional_test)
             target_link_libraries(zr_vm_jit_callable_test PRIVATE zr_vm_library_static)
         endif()
         add_test(NAME host_jit_callable_int64 COMMAND zr_vm_jit_callable_test)
+    endif()
+    # The tiered compiler has no provider without LLVM.
+    if (ZR_VM_JIT_USE_LLVM)
         add_executable(zr_vm_tiered_jit_test ${CMAKE_SOURCE_DIR}/tests/core/test_tiered_jit.cpp)
         target_include_directories(zr_vm_tiered_jit_test PRIVATE ${CMAKE_SOURCE_DIR}/zr_vm_jit/src)
         target_link_libraries(zr_vm_tiered_jit_test PRIVATE zr_vm_jit)

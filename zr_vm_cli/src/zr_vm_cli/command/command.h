@@ -72,6 +72,10 @@ typedef struct SZrCliCommand {
     TZrBool emitIntermediate;
     TZrBool emitZrm;
     TZrBool emitAotC;
+    TZrBool emitAotObject;
+    TZrBool emitAotLlvm;
+    /* NULL selects the host. */
+    const TZrChar *aotTargetTriple;
     TZrBool incremental;
     TZrBool requireStrictNoGc;
     TZrBool emitExecutedVia;

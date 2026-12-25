@@ -7,14 +7,16 @@
 #include "backend_aot/backend_aot_llvm_function_body.h"
 #include "backend_aot/backend_aot_llvm_module_artifacts.h"
 #include "backend_aot/backend_aot_llvm_call_bindings.h"
+#include "zr_vm_core/log.h"
 
-ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *state,
-                                                                  SZrFunction *function,
-                                                                  const TZrChar *filename,
-                                                                  const SZrAotWriterOptions *options) {
+/* 每个退出路径都由调用方结束目标布局；file 只写入，由调用方发布或丢弃。 */
+static TZrBool backend_aot_llvm_write_module_body(FILE *file,
+                                                  SZrState *state,
+                                                  SZrFunction *function,
+                                                  const SZrAotWriterOptions *options,
+                                                  EZrAotBackendKind backendKind) {
     SZrAotExecIrModule module = {0};
     SZrAotFunctionTable functionTable = {0};
-    FILE *file;
     const TZrChar *moduleName;
     const TZrChar *sourceHash;
     const TZrChar *zroHash;
@@ -23,10 +25,7 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     TZrUInt32 callBindingRowCount;
     SZrAotUnsupportedReport report = {0};
     TZrBool stripGeneratedSymbols;
-
-    if (state == ZR_NULL || function == ZR_NULL || filename == ZR_NULL) {
-        return ZR_FALSE;
-    }
+    TZrBool written;
 
     if (!backend_aot_exec_ir_build_module(state, function, &module)) {
         return ZR_FALSE;
@@ -42,20 +41,12 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
         return ZR_FALSE;
     }
 
-    ZrAtomicFile output;
-    file = ZrAtomicFile_Open(&output, filename);
-    if (file == ZR_NULL) {
-        backend_aot_release_function_table(state, &functionTable);
-        backend_aot_exec_ir_release_module(state, &module);
-        return ZR_FALSE;
-    }
-
     moduleName = backend_aot_option_text(options, options != ZR_NULL ? options->moduleName : ZR_NULL, "__entry__");
     sourceHash = backend_aot_option_text(options, options != ZR_NULL ? options->sourceHash : ZR_NULL, "unknown");
     zroHash = backend_aot_option_text(options, options != ZR_NULL ? options->zroHash : ZR_NULL, "unknown");
     inputKind = backend_aot_option_input_kind(options);
     inputHash = backend_aot_option_input_hash(options, sourceHash, zroHash);
-    report.backend = "aot_llvm";
+    report.backend = backendKind == ZR_AOT_BACKEND_KIND_NATIVE ? "aot_native" : "aot_llvm";
     report.policy = options ? options->unsupportedPolicy : ZR_AOT_UNSUPPORTED_LEGACY;
     if (options && options->requireFullAot) report.policy = ZR_AOT_UNSUPPORTED_ERROR;
     if (options && options->bytecodeFallbackRequested) *options->bytecodeFallbackRequested = ZR_FALSE;
@@ -80,6 +71,9 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     fprintf(file, "; ZR AOT LLVM Backend\n");
     fprintf(file, "; SemIR overlay + generated exec thunks.\n");
     fprintf(file, "; symbol_stripping.generatedSymbols = %u\n", stripGeneratedSymbols ? 1u : 0u);
+    if (options != ZR_NULL && options->targetTriple != ZR_NULL) {
+        fprintf(file, "target triple = \"%s\"\n", options->targetTriple);
+    }
     backend_aot_llvm_write_module_prelude(file, &module, moduleName, inputHash, options);
 
     for (TZrUInt32 functionIndex = 0; functionIndex < functionTable.count; functionIndex++) {
@@ -91,37 +85,60 @@ ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *stat
     }
 
     backend_aot_llvm_write_function_thunk_table(file, &functionTable, stripGeneratedSymbols);
-    if (!backend_aot_llvm_write_call_bindings(file, state, &functionTable, callBindingRowCount)) {
-        ZrAtomicFile_Finish(&output, 0);
-        backend_aot_release_function_table(state, &functionTable);
-        backend_aot_exec_ir_release_module(state, &module);
-        return ZR_FALSE;
-    }
-    backend_aot_llvm_write_module_exports(file,
-                                          moduleName,
-                                          inputKind,
-                                          inputHash,
-                                          &functionTable,
-                                          options,
-                                          callBindingRowCount,
-                                          stripGeneratedSymbols);
-
-    /* 缓冲写入的失败（如磁盘写满）可能拖到 flush 或 close 才暴露；任一步失败都尝试删除
-     * 已截断的产物并返回失败，调用方不能把空白或截断的 LLVM 文件当成功产物。 */
-    if (fflush(file) != 0 || ferror(file) != 0 || backend_aot_reject_unsupported(&report, options)) {
-        ZrAtomicFile_Finish(&output, 0);
-        backend_aot_release_function_table(state, &functionTable);
-        backend_aot_exec_ir_release_module(state, &module);
-        return ZR_FALSE;
-    }
-    if (!ZrAtomicFile_Finish(&output, 1)) {
-        backend_aot_release_function_table(state, &functionTable);
-        backend_aot_exec_ir_release_module(state, &module);
-        return ZR_FALSE;
+    written = backend_aot_llvm_write_call_bindings(file, state, &functionTable, callBindingRowCount);
+    if (written) {
+        backend_aot_llvm_write_module_exports(file,
+                                              backendKind,
+                                              moduleName,
+                                              inputKind,
+                                              inputHash,
+                                              &functionTable,
+                                              options,
+                                              callBindingRowCount,
+                                              stripGeneratedSymbols);
+        /* 缓冲写入的失败（如磁盘写满）可能拖到 flush 才暴露；调用方不能发布截断的模块。 */
+        written = (TZrBool)(fflush(file) == 0 && ferror(file) == 0 &&
+                            !backend_aot_reject_unsupported(&report, options));
     }
     backend_aot_release_function_table(state, &functionTable);
     backend_aot_exec_ir_release_module(state, &module);
-    return ZR_TRUE;
+    return written;
+}
+
+TZrBool backend_aot_llvm_write_module(FILE *file,
+                                      SZrState *state,
+                                      SZrFunction *function,
+                                      const SZrAotWriterOptions *options,
+                                      EZrAotBackendKind backendKind) {
+    TZrBool written;
+
+    if (!backend_aot_llvm_target_begin(options != ZR_NULL ? options->targetTriple : ZR_NULL)) {
+        ZrCore_Log_Error(state, "AOT target triple is not valid\n");
+        return ZR_FALSE;
+    }
+    written = backend_aot_llvm_write_module_body(file, state, function, options, backendKind);
+    backend_aot_llvm_target_end();
+    return written;
+}
+
+ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFileWithOptions(SZrState *state,
+                                                                  SZrFunction *function,
+                                                                  const TZrChar *filename,
+                                                                  const SZrAotWriterOptions *options) {
+    ZrAtomicFile output;
+    FILE *file;
+    TZrBool written;
+
+    if (state == ZR_NULL || function == ZR_NULL || filename == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    file = ZrAtomicFile_Open(&output, filename);
+    if (file == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    written = backend_aot_llvm_write_module(file, state, function, options, ZR_AOT_BACKEND_KIND_LLVM);
+    /* Finish 在 written 为假时删除临时文件，已有产物保持不变。 */
+    return (TZrBool)(ZrAtomicFile_Finish(&output, written) != 0 && written);
 }
 
 ZR_PARSER_API TZrBool ZrParser_Writer_WriteAotLlvmFile(SZrState *state,

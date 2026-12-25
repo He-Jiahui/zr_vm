@@ -90,6 +90,15 @@ TZrBool ZrCli_Project_ResolveAotCPath(const SZrCliProjectContext *context,
                                       const TZrChar *moduleName,
                                       TZrChar *buffer,
                                       TZrSize bufferSize);
+/** @brief Object file and LLVM text of a module, under aot_native/src and aot_llvm/src. */
+TZrBool ZrCli_Project_ResolveAotObjectPath(const SZrCliProjectContext *context,
+                                           const TZrChar *moduleName,
+                                           TZrChar *buffer,
+                                           TZrSize bufferSize);
+TZrBool ZrCli_Project_ResolveAotLlvmPath(const SZrCliProjectContext *context,
+                                         const TZrChar *moduleName,
+                                         TZrChar *buffer,
+                                         TZrSize bufferSize);
 /** @brief 从 AOT C 文件名推导紧凑元数据 sidecar 名称，供写入与过期清理共用。 */
 TZrBool ZrCli_Project_ResolveAotCompactedMetadataPathFromAotCPath(const TZrChar *aotCPath,
                                                                   TZrChar *buffer,

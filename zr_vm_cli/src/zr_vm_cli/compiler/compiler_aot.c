@@ -1781,6 +1781,62 @@ TZrBool ZrCli_Compiler_WriteAotCFileForModuleWithPlacement(const SZrCliProjectCo
     return success;
 }
 
+TZrBool ZrCli_Compiler_WriteAotNativeFilesForModule(const SZrCliProjectContext *project,
+                                                    SZrState *state,
+                                                    SZrFunction *function,
+                                                    const TZrChar *moduleName,
+                                                    const TZrChar *sourceHash,
+                                                    const TZrChar *zroHash,
+                                                    const TZrChar *zroPath,
+                                                    const TZrChar *objectPath,
+                                                    const TZrChar *llvmPath,
+                                                    const TZrChar *targetTriple) {
+    const TZrChar *paths[2] = {objectPath, llvmPath};
+    SZrAotWriterOptions options;
+    SZrCliAotPreserveRoots preserveRoots;
+    TZrByte *embeddedBlob = ZR_NULL;
+    TZrSize embeddedBlobLength = 0;
+    TZrBool success;
+
+    if (project == ZR_NULL || state == ZR_NULL || function == ZR_NULL || moduleName == ZR_NULL || zroPath == ZR_NULL ||
+        !zr_cli_read_binary_file(zroPath, &embeddedBlob, &embeddedBlobLength)) {
+        return ZR_FALSE;
+    }
+    ZrCli_Compiler_AotPreserveRoots_Init(&preserveRoots);
+    memset(&options, 0, sizeof(options));
+    options.moduleName = moduleName;
+    options.sourceHash = sourceHash != ZR_NULL && sourceHash[0] != '\0' ? sourceHash : ZR_NULL;
+    options.zroHash = zroHash != ZR_NULL && zroHash[0] != '\0' ? zroHash : ZR_NULL;
+    options.inputKind = ZR_AOT_INPUT_KIND_BINARY;
+    options.inputHash = options.zroHash;
+    options.embeddedModuleBlob = embeddedBlob;
+    options.embeddedModuleBlobLength = embeddedBlobLength;
+    options.requireExecutableLowering = ZR_TRUE;
+    options.targetTriple = targetTriple;
+
+    success = ZrCli_Compiler_ApplyProjectAotWriterOptions(project, &options) &&
+              ZrCli_Compiler_ApplyProjectAotPreserveRules(project, state, function, moduleName, &options, &preserveRoots);
+    for (TZrSize index = 0; success && index < 2; index++) {
+        TZrBool fallbackRequested = ZR_FALSE;
+
+        if (paths[index] == ZR_NULL) {
+            continue;
+        }
+        options.bytecodeFallbackRequested = &fallbackRequested;
+        success = ZrCli_Project_EnsureParentDirectory(paths[index]) &&
+                  (index == 0 ? ZrParser_Writer_WriteAotObjectFileWithOptions(state, function, paths[index], &options)
+                              : ZrParser_Writer_WriteAotLlvmFileWithOptions(state, function, paths[index], &options));
+        if (!success) {
+            /* Never leave an older file that no longer matches the .zro. */
+            success = zr_cli_remove_optional_file(paths[index]) && fallbackRequested;
+        }
+    }
+
+    ZrCli_Compiler_AotPreserveRoots_Free(&preserveRoots);
+    free(embeddedBlob);
+    return success;
+}
+
 TZrBool ZrCli_Compiler_WriteAotCFileForModule(const SZrCliProjectContext *project,
                                               SZrState *state,
                                               SZrFunction *function,

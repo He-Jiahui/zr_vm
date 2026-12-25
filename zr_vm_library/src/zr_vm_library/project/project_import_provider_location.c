@@ -34,13 +34,15 @@ static const TZrChar *project_import_provider_dynamic_library_extension(void) {
 #endif
 }
 
-/* AOT provider 只支持有约定动态库布局的 C 和 LLVM 后端。 */
+/* AOT provider 只支持有约定动态库布局的 C、LLVM 和树内机器码后端。 */
 static const TZrChar *project_import_provider_backend_directory(EZrAotBackendKind backendKind) {
     switch (backendKind) {
         case ZR_AOT_BACKEND_KIND_C:
             return "aot_c";
         case ZR_AOT_BACKEND_KIND_LLVM:
             return "aot_llvm";
+        case ZR_AOT_BACKEND_KIND_NATIVE:
+            return "aot_native";
         default:
             return ZR_NULL;
     }

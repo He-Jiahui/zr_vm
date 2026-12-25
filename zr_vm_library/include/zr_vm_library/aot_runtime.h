@@ -133,7 +133,8 @@ typedef enum EZrLibraryProjectExecutionMode {
     ZR_LIBRARY_PROJECT_EXECUTION_MODE_INTERP = 0,
     ZR_LIBRARY_PROJECT_EXECUTION_MODE_BINARY = 1,
     ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C = 2,
-    ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM = 3
+    ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM = 3,
+    ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE = 4
 } EZrLibraryProjectExecutionMode;
 
 /** @brief 实际后端报告枚举；当前本实现只记录 NONE 或 AOT 后端，INTERP/BINARY 仍用于名称转换和 ABI 枚举。 */
@@ -142,7 +143,8 @@ typedef enum EZrLibraryExecutedVia {
     ZR_LIBRARY_EXECUTED_VIA_INTERP = 1,
     ZR_LIBRARY_EXECUTED_VIA_BINARY = 2,
     ZR_LIBRARY_EXECUTED_VIA_AOT_C = 3,
-    ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM = 4
+    ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM = 4,
+    ZR_LIBRARY_EXECUTED_VIA_AOT_NATIVE = 5
 } EZrLibraryExecutedVia;
 
 /** Host/packager intent for a canonical local project module. FALLBACK is an explicit
@@ -170,7 +172,7 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_ModulePlacement(SZrGlobalState *glob
         EZrModulePlacement *placement, EZrLibraryExecutedVia *actual);
 
 /** @brief 在项目首次执行前建立 AOT 缓存，并按模式安装 core 模块装载回调。
- * @note global->userData 必须关联有效项目；AOT_C/AOT_LLVM 决定严格模式，requireAotPath 当前只保存未参与判断；再次配置会重置诊断、执行后端及活动记录。
+ * @note global->userData 必须关联有效项目；AOT_C/AOT_LLVM/AOT_NATIVE 决定严格模式，requireAotPath 当前只保存未参与判断；再次配置会重置诊断、执行后端及活动记录。
  */
 ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_ConfigureGlobal(struct SZrGlobalState *global,
                                                             EZrLibraryProjectExecutionMode executionMode,

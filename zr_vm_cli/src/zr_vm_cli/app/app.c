@@ -64,7 +64,7 @@ static int resolve_project_input(const char *path, char *resolved, size_t capaci
 
 static const char *const verbs[][2] = {
     {"run", "zr run <file.zr|directory|project.zrp> [--jit off|quick|tiered] [--jit-stats] [-- args...]"},
-    {"build", "zr build [project] [--emit-aot-c|--emit-zrm]"},
+    {"build", "zr build [project] [--emit-aot-c|--emit-aot-object|--emit-aot-llvm|--emit-zrm]"},
     {"add", "zr add <path|git-url[@rev]>"}, {"install", "zr install"},
     {"package", "zr package add <source> | restore | pack [project]"},
     {"test", "zr test [project-or-module] [--list|--filter pattern]"},

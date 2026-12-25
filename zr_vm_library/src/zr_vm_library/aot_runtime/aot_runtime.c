@@ -1015,6 +1015,13 @@ static TZrBool aot_runtime_resolve_library_path(const SZrLibrary_Project *projec
                  "aot_llvm",
                  ZR_SEPARATOR,
                  "lib");
+    } else if (backendKind == ZR_AOT_BACKEND_KIND_NATIVE) {
+        snprintf(backendRoot, sizeof(backendRoot), "%s%c%s%c%s",
+                 ZrCore_String_GetNativeString(project->binary),
+                 ZR_SEPARATOR,
+                 "aot_native",
+                 ZR_SEPARATOR,
+                 "lib");
     } else {
         return ZR_FALSE;
     }
@@ -2965,6 +2972,8 @@ static EZrLibraryExecutedVia aot_runtime_backend_to_executed_via(EZrAotBackendKi
             return ZR_LIBRARY_EXECUTED_VIA_AOT_C;
         case ZR_AOT_BACKEND_KIND_LLVM:
             return ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM;
+        case ZR_AOT_BACKEND_KIND_NATIVE:
+            return ZR_LIBRARY_EXECUTED_VIA_AOT_NATIVE;
         case ZR_AOT_BACKEND_KIND_NONE:
         default:
             return ZR_LIBRARY_EXECUTED_VIA_NONE;
@@ -2977,6 +2986,8 @@ static const TZrChar *aot_runtime_backend_diagnostic_name(EZrAotBackendKind back
             return "aot-c";
         case ZR_AOT_BACKEND_KIND_LLVM:
             return "aot-llvm";
+        case ZR_AOT_BACKEND_KIND_NATIVE:
+            return "aot-native";
         case ZR_AOT_BACKEND_KIND_NONE:
         default:
             return "aot";
@@ -3415,7 +3426,8 @@ TZrBool ZrLibrary_AotRuntime_ConfigureGlobal(SZrGlobalState *global,
     runtimeState->configuredExecutionMode = executionMode;
     runtimeState->requireAotPath = requireAotPath;
     runtimeState->strictProjectAot = executionMode == ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C ||
-                                     executionMode == ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM;
+                                     executionMode == ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM ||
+                                     executionMode == ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE;
     runtimeState->executedVia = ZR_LIBRARY_EXECUTED_VIA_NONE;
     runtimeState->activeRecord = ZR_NULL;
     aot_runtime_set_error(runtimeState, ZR_NULL);
@@ -3492,6 +3504,8 @@ const TZrChar *ZrLibrary_AotRuntime_ExecutedViaName(EZrLibraryExecutedVia execut
             return "aot_c";
         case ZR_LIBRARY_EXECUTED_VIA_AOT_LLVM:
             return "aot_llvm";
+        case ZR_LIBRARY_EXECUTED_VIA_AOT_NATIVE:
+            return "aot_native";
         case ZR_LIBRARY_EXECUTED_VIA_NONE:
         default:
             return "none";
@@ -3533,9 +3547,17 @@ SZrObjectModule *ZrLibrary_AotRuntime_ModuleLoader(SZrState *state, SZrString *m
         return ZR_NULL;
     }
 
-    backendKind = runtimeState->configuredExecutionMode == ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM
-                          ? ZR_AOT_BACKEND_KIND_LLVM
-                          : ZR_AOT_BACKEND_KIND_C;
+    switch (runtimeState->configuredExecutionMode) {
+        case ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_LLVM:
+            backendKind = ZR_AOT_BACKEND_KIND_LLVM;
+            break;
+        case ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE:
+            backendKind = ZR_AOT_BACKEND_KIND_NATIVE;
+            break;
+        default:
+            backendKind = ZR_AOT_BACKEND_KIND_C;
+            break;
+    }
 
     if (!aot_runtime_prepare_record(state,
                                     runtimeState,

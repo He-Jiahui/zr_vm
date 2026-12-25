@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "backend_aot/backend_aot_llvm_target.h"
 #include "zr_vm_core/stack.h"
 
 static const TZrChar *backend_aot_llvm_runtime_contract_name(TZrUInt32 contractBit) {
@@ -18,7 +19,9 @@ void backend_aot_write_llvm_contracts(FILE *file, TZrUInt32 runtimeContracts) {
         fprintf(file, "declare i1 @ZrCore_Reflection_TypeOfValue(ptr, ptr, ptr)\n");
     }
     if (runtimeContracts & ZR_AOT_RUNTIME_CONTRACT_FUNCTION_PRECALL) {
-        fprintf(file, "declare ptr @ZrCore_Function_PreCall(ptr, ptr, i64, ptr)\n");
+        fprintf(file,
+                "declare ptr @ZrCore_Function_PreCall(ptr, ptr, i%u, ptr)\n",
+                (unsigned)backend_aot_llvm_target_layout()->pointerSize * 8u);
     }
     if (runtimeContracts & ZR_AOT_RUNTIME_CONTRACT_OWNERSHIP_BORROW) {
         fprintf(file, "declare i1 @ZrCore_Ownership_BorrowValue(ptr, ptr, ptr)\n");
@@ -105,6 +108,27 @@ void backend_aot_write_runtime_contract_globals_llvm(FILE *file, TZrUInt32 runti
         fprintf(file, ", ");
     }
     fprintf(file, "ptr null]\n");
+}
+
+/* Text of a c"..." constant; quotes, backslashes and non-printable bytes need escapes. */
+void backend_aot_llvm_write_escaped(FILE *file, const TZrChar *text) {
+    for (; *text != '\0'; ++text) {
+        TZrByte value = (TZrByte)*text;
+        if (value < 0x20u || value > 0x7Eu || value == '"' || value == '\\') {
+            fprintf(file, "\\%02X", (unsigned)value);
+        } else {
+            fputc((int)value, file);
+        }
+    }
+}
+
+static void backend_aot_llvm_write_string_global(FILE *file, const TZrChar *symbol, const TZrChar *text) {
+    fprintf(file,
+            "@%s = private unnamed_addr constant [%llu x i8] c\"",
+            symbol,
+            (unsigned long long)(strlen(text) + 1u));
+    backend_aot_llvm_write_escaped(file, text);
+    fprintf(file, "\\00\"\n");
 }
 
 void backend_aot_write_embedded_blob_llvm(FILE *file, const TZrByte *blob, TZrSize blobLength) {
@@ -331,21 +355,15 @@ void backend_aot_llvm_write_module_prelude(FILE *file,
     backend_aot_write_runtime_contract_array_llvm(file, module->runtimeContracts);
     fprintf(file, "\n");
     backend_aot_write_instruction_listing(file, "; ", module);
-    /* BUG: 公开 options 的名称与哈希只做非空检查；含双引号时原样插入 LLVM c"..."，
-     * clang 拒绝等价 IR：a"b 原样失败，逐字节转义后通过。 */
-    fprintf(file, "@zr_aot_module_name = private unnamed_addr constant [%llu x i8] c\"%s\\00\"\n",
-            (unsigned long long)(strlen(moduleName) + 1),
-            moduleName);
-    fprintf(file, "@zr_aot_input_hash = private unnamed_addr constant [%llu x i8] c\"%s\\00\"\n",
-            (unsigned long long)(strlen(inputHash) + 1),
-            inputHash);
+    backend_aot_llvm_write_string_global(file, "zr_aot_module_name", moduleName);
+    backend_aot_llvm_write_string_global(file, "zr_aot_input_hash", inputHash);
     backend_aot_write_runtime_contract_globals_llvm(file, module->runtimeContracts);
     backend_aot_write_embedded_blob_llvm(file,
                                          options != ZR_NULL ? options->embeddedModuleBlob : ZR_NULL,
                                          options != ZR_NULL ? options->embeddedModuleBlobLength : 0);
-    fprintf(file, "%%SZrTypeValue = type { [%llu x i8] }\n", (unsigned long long)sizeof(SZrTypeValue));
+    fprintf(file, "%%SZrTypeValue = type { [%llu x i8] }\n", (unsigned long long)backend_aot_llvm_target_layout()->valueSize);
     fprintf(file, "%%SZrTypeValueOnStack = type { [%llu x i8] }\n",
-            (unsigned long long)sizeof(SZrTypeValueOnStack));
+            (unsigned long long)backend_aot_llvm_target_layout()->slotSize);
     fprintf(file,
             "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32 }\n");
     fprintf(file, "%%ZrAotGeneratedDirectCall = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, i1, i1 }\n");
@@ -359,7 +377,9 @@ void backend_aot_llvm_write_module_prelude(FILE *file,
             "%%SZrFfiSourceMapping = type { [512 x i8], i64, i64, i32, i32, i32, i32 }\n"
             "%%SZrNativeImportContract = type { i32, [512 x i8], [128 x i8], i64, i64, %%SZrFfiCallableContract, i32, i64, %%SZrFfiSourceMapping, %%SZrFfiSignatureContract }\n"
             "%%SZrAotNativeImportRange = type { i32, i32 }\n"
-            "%%SZrAotCodeRegistration = type { i32, ptr, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, i32, ptr }\n"
-            "%%ZrAotCompiledModule = type { i32, i32, ptr, i32, ptr, ptr, ptr, i64, ptr, i32, ptr, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, i32, ptr }\n");
+            "%%SZrAotCodeRegistration = type { i32, ptr, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, i32, ptr }\n");
+    fprintf(file,
+            "%%ZrAotCompiledModule = type { i32, i32, ptr, i32, ptr, ptr, ptr, i%u, ptr, i32, ptr, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, i32, ptr }\n",
+            (unsigned)backend_aot_llvm_target_layout()->pointerSize * 8u);
     fprintf(file, "\n");
 }

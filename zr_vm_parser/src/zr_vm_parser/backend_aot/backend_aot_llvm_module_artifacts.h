@@ -8,6 +8,7 @@ void backend_aot_llvm_write_function_thunk_table(FILE *file,
                                                  const SZrAotFunctionTable *functionTable,
                                                  TZrBool stripGeneratedSymbols);
 void backend_aot_llvm_write_module_exports(FILE *file,
+                                           EZrAotBackendKind backendKind,
                                            const TZrChar *moduleName,
                                            TZrUInt32 inputKind,
                                            const TZrChar *inputHash,

@@ -75,6 +75,9 @@ static void zr_cli_command_init(SZrCliCommand *command) {
     command->emitIntermediate = ZR_FALSE;
     command->emitZrm = ZR_FALSE;
     command->emitAotC = ZR_FALSE;
+    command->emitAotObject = ZR_FALSE;
+    command->emitAotLlvm = ZR_FALSE;
+    command->aotTargetTriple = ZR_NULL;
     command->incremental = ZR_FALSE;
     command->requireStrictNoGc = ZR_FALSE;
     command->emitExecutedVia = ZR_FALSE;
@@ -200,6 +203,9 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "  --intermediate                   Also emit .zri files next to .zro outputs.\n"
             "  --emit-zrm                       Pack reachable .zro outputs and resources into a .zrm assembly.\n"
             "  --emit-aot-c                     Emit AOT C sources under the project binary directory.\n"
+            "  --emit-aot-object                Emit native object files under aot_native/src; no C or LLVM tool runs.\n"
+            "  --emit-aot-llvm                  Emit LLVM IR text under aot_llvm/src.\n"
+            "  --aot-target <triple>            Target of the two options above; the default is the host.\n"
             "  --incremental                    Use manifest-based incremental compilation.\n"
             "  --require-strict-no-gc           Require StrictNoGC in the project manifest.\n"
             "  --run                            Run the compiled project after a successful compile.\n"
@@ -297,6 +303,9 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "  --intermediate                   Also emit .zri files next to .zro outputs.\n"
              "  --emit-zrm                       Pack reachable .zro outputs and resources into a .zrm assembly.\n"
              "  --emit-aot-c                     Emit AOT C sources under the project binary directory.\n"
+            "  --emit-aot-object                Emit native object files under aot_native/src; no C or LLVM tool runs.\n"
+            "  --emit-aot-llvm                  Emit LLVM IR text under aot_llvm/src.\n"
+            "  --aot-target <triple>            Target of the two options above; the default is the host.\n"
              "  --incremental                    Use manifest-based incremental compilation.\n"
             "  --require-strict-no-gc           Require StrictNoGC in the project manifest.\n"
              "  --run                            Run the compiled project after a successful compile.\n"
@@ -822,6 +831,25 @@ TZrBool ZrCli_Command_Parse(int argc,
             continue;
         }
 
+        if (strcmp(argument, "--emit-aot-object") == 0) {
+            outCommand->emitAotObject = ZR_TRUE;
+            continue;
+        }
+
+        if (strcmp(argument, "--emit-aot-llvm") == 0) {
+            outCommand->emitAotLlvm = ZR_TRUE;
+            continue;
+        }
+
+        if (strcmp(argument, "--aot-target") == 0) {
+            if (index + 1 >= argc || argv[index + 1][0] == '-' || argv[index + 1][0] == '\0') {
+                zr_cli_write_error(errorBuffer, errorBufferSize, "Missing <triple> after --aot-target");
+                return ZR_FALSE;
+            }
+            outCommand->aotTargetTriple = argv[++index];
+            continue;
+        }
+
         if (strcmp(argument, "--require-strict-no-gc") == 0) {
             outCommand->requireStrictNoGc = ZR_TRUE;
             continue;
@@ -973,6 +1001,17 @@ TZrBool ZrCli_Command_Parse(int argc,
 
         positionalSeen = ZR_TRUE;
         positionalPath = argument;
+    }
+
+    if (!compileSeen && (outCommand->emitAotObject || outCommand->emitAotLlvm || outCommand->aotTargetTriple != ZR_NULL)) {
+        zr_cli_write_error(errorBuffer, errorBufferSize,
+                           "--emit-aot-object, --emit-aot-llvm, and --aot-target require --compile <project.zrp>");
+        return ZR_FALSE;
+    }
+    if (outCommand->aotTargetTriple != ZR_NULL && !outCommand->emitAotObject && !outCommand->emitAotLlvm) {
+        zr_cli_write_error(errorBuffer, errorBufferSize,
+                           "--aot-target requires --emit-aot-object or --emit-aot-llvm");
+        return ZR_FALSE;
     }
 
     if (primaryMode == ZR_CLI_PRIMARY_MODE_LINT) {

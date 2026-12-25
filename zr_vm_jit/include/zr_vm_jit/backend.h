@@ -7,8 +7,8 @@
  *
  * ## Summary
  * core 保持 C11；本头文件只暴露值类型、core 代码记录句柄及 facade 函数，
- * 由独立 C++ target 承载适配器。元数据接口验证发布声明；可选 ORC provider 仅为带实际函数体的
- * CompileInt64 生成机器码。
+ * 由独立 C++ target 承载适配器。元数据接口验证发布声明；native 与可选 ORC provider 仅为带实际函数体的
+ * CompileInt64 生成机器码，两者使用 core 的同一份平台 IR。
  *
  * ## Constraints and lifecycle
  * 所有输入结构均为进程内 ABI，不是磁盘格式。代码 identity/hash 可参与契约核对，

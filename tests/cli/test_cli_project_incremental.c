@@ -922,6 +922,59 @@ static void test_cli_disabling_aot_c_removes_module_placements(void) {
     TEST_ASSERT_FALSE(ZrTests_File_Exists(placements));
 }
 
+static void test_cli_native_aot_outputs_follow_the_command(void) {
+    TZrChar root[ZR_TESTS_PATH_MAX];
+    TZrChar project[ZR_TESTS_PATH_MAX];
+    TZrChar source[ZR_TESTS_PATH_MAX];
+    TZrChar object[ZR_TESTS_PATH_MAX];
+    TZrChar llvm[ZR_TESTS_PATH_MAX];
+    TZrBytePtr bytes = ZR_NULL;
+    TZrSize length = 0;
+    SZrCliCommand command;
+    SZrCliCompileSummary summary = {0};
+
+    build_generated_project_root("aot_native_toggle", root, sizeof(root));
+    clean_directory_tree(root);
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/app.zrp", project, sizeof(project)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/src/main.zr", source, sizeof(source)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/out/aot_native/src/main.o", object, sizeof(object)));
+    TEST_ASSERT_TRUE(join_path_suffix(root, "/out/aot_llvm/src/main.ll", llvm, sizeof(llvm)));
+    TEST_ASSERT_TRUE(write_text_file(project, "{\"name\":\"app\",\"source\":\"src\",\"binary\":\"out\",\"entry\":\"main\"}"));
+    TEST_ASSERT_TRUE(write_text_file(source, "return 42;\n"));
+
+    init_incremental_compile_command(&command, project);
+    command.emitAotObject = ZR_TRUE;
+    command.emitAotLlvm = ZR_TRUE;
+    command.aotTargetTriple = "x86_64-unknown-linux-gnu";
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(ZrTests_ReadFileBytes(object, &bytes, &length));
+    TEST_ASSERT_TRUE(length > 4u && memcmp(bytes, "\177ELF", 4u) == 0);
+    free(bytes);
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(llvm));
+
+    /* A new target rebuilds the object although the source did not change. */
+    command.aotTargetTriple = "x86_64-pc-windows-msvc";
+    command.emitAotLlvm = ZR_FALSE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(ZrTests_ReadFileBytes(object, &bytes, &length));
+    TEST_ASSERT_TRUE(length > 2u && bytes[0] == 0x64u && bytes[1] == 0x86u);
+    free(bytes);
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(llvm));
+
+    /* An unsupported target fails and leaves no stale object. */
+    command.aotTargetTriple = "riscv64-unknown-linux-gnu";
+    TEST_ASSERT_FALSE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(object));
+
+    command.aotTargetTriple = ZR_NULL;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_TRUE(ZrTests_File_Exists(object));
+    command.emitAotObject = ZR_FALSE;
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_EQUAL_UINT32(1u, (unsigned int)summary.skippedCount);
+    TEST_ASSERT_FALSE(ZrTests_File_Exists(object));
+}
+
 /* 关闭中间产物时，可达模块的旧 .zri 也应删除，避免下次构建误读。 */
 static void test_cli_incremental_disabling_intermediate_prunes_stale_zri_for_reachable_modules(void) {
     TZrChar projectRoot[ZR_TESTS_PATH_MAX];
@@ -1506,6 +1559,7 @@ int main(void) {
     UNITY_BEGIN();
 
     RUN_TEST(test_cli_disabling_aot_c_removes_module_placements);
+    RUN_TEST(test_cli_native_aot_outputs_follow_the_command);
     RUN_TEST(test_cli_compile_keeps_imports_valid_when_module_collection_grows);
     RUN_TEST(test_cli_incremental_decorator_import_compile_skips_clean_rebuild_and_keeps_binary_run_stable);
     RUN_TEST(test_cli_incremental_decorator_import_prunes_removed_modules_and_keeps_binary_run_consistent);

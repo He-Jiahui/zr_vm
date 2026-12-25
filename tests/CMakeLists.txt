@@ -988,3 +988,5 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/function-instruction-verification.cma
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime-value-layout.cmake")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/fused-add-loop-tests.cmake")
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/machine-code-tests.cmake")
