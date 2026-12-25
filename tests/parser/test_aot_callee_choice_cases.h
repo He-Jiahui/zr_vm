@@ -109,6 +109,13 @@ static void test_aot_callee_is_named_only_when_every_path_agrees(void) {
              "fn go(): int { return add(1, 2) + sub(3, 4); }\n"
              "return go();\n",
              "go", "add sub"},
+            {"a capture count is not a slot",
+             "fn go(): int {\n"
+             "  fn a(): int { return 1; } fn b(): int { return a(); }\n"
+             "  fn c(): int { return a() + b(); } fn d(): int { return a() + b() + c(); }\n"
+             "  return a() + b() + c() + d(); }\n"
+             "return go();\n",
+             "go", "a b c d"},
             {"captured and reassigned", CALLEE_CHOICE_FUNCTIONS
              "var f = add;\n"
              "fn go(): int { return f(1, 2); }\n"

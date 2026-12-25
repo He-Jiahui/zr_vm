@@ -84,6 +84,41 @@ static TZrBool backend_aot_callable_instruction_writes(const TZrInstruction *ins
         case ZR_INSTRUCTION_ENUM(CLOSE_SCOPE):
         case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
             return ZR_FALSE;
+        /* Their other operands are constants, counts and sources. The shared rule
+         * reads those as slots too, which is safe there but too vague here. */
+        case ZR_INSTRUCTION_ENUM(GET_STACK):
+        case ZR_INSTRUCTION_ENUM(SET_STACK):
+        case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL):
+        case ZR_INSTRUCTION_ENUM(GET_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(SET_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(GETUPVAL):
+        case ZR_INSTRUCTION_ENUM(SETUPVAL):
+        case ZR_INSTRUCTION_ENUM(GET_GLOBAL):
+        case ZR_INSTRUCTION_ENUM(GET_SUB_FUNCTION):
+        case ZR_INSTRUCTION_ENUM(CREATE_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(GET_BY_INDEX):
+        case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_BIND_ITEMS):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT):
+        case ZR_INSTRUCTION_ENUM(TO_BOOL):
+        case ZR_INSTRUCTION_ENUM(TO_INT):
+        case ZR_INSTRUCTION_ENUM(TO_UINT):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT_SIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_INT_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_INT_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_UINT_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_UINT_SIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_STRING):
+        case ZR_INSTRUCTION_ENUM(TO_STRUCT):
+        case ZR_INSTRUCTION_ENUM(TO_OBJECT):
+            return (TZrBool)(instruction->instruction.operandExtra == slot);
         default:
             return compiler_quickening_instruction_writes_slot(instruction, slot);
     }
@@ -357,9 +392,8 @@ static TZrUInt32 backend_aot_callable_search_run(SZrAotCallableSearch *search) {
             backend_aot_callable_visit_before(search, index, slot);
             continue;
         }
-        if ((instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(GET_STACK) ||
-             instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SET_STACK)) &&
-            instruction->instruction.operandExtra == slot) {
+        if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(GET_STACK) ||
+            instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SET_STACK)) {
             backend_aot_callable_visit_before(search, index, (TZrUInt32)instruction->instruction.operand.operand2[0]);
             continue;
         }
