@@ -338,8 +338,7 @@ typedef struct ZrRustBindingNativeTypeDescriptor {
     const TZrChar *ffiReleaseHook;
 } ZrRustBindingNativeTypeDescriptor;
 
-/** @brief 复制最近一次 C ABI 错误信息；应紧跟失败调用读取。
- * BUG: api.c 使用进程级 g_zr_rust_binding_last_error，两个线程交错调用会互相覆盖错误快照。 */
+/** @brief 复制当前线程最近一次 C ABI 错误信息；应在同一线程紧跟失败调用读取。 */
 ZR_RUST_BINDING_API void ZrRustBinding_GetLastErrorInfo(ZrRustBindingErrorInfo *outErrorInfo);
 
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewBareEx(const ZrRustBindingRuntimeOptionsEx *options,
@@ -537,7 +536,7 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_ProjectSession_CallModuleE
         ZrRustBindingCallUsage *outUsage,
         ZrRustBindingValue **outResult);
 ZR_RUST_BINDING_API TZrUInt64 ZrRustBinding_ExecutionNowMicros(void);
-/* Token operations do not access the binding's process-global error snapshot.
+/* Token operations do not access the calling thread's error snapshot.
  * Cancel and IsCancelled are atomic and may run on other threads. Free requires
  * all calls and token readers/writers to have finished. Cancellation is one-shot. */
 ZR_RUST_BINDING_API ZrRustBindingCancellationToken *ZrRustBinding_CancellationToken_New(void);

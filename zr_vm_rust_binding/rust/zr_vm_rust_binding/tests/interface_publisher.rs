@@ -6,7 +6,10 @@ use zr_vm_rust_binding::{
     describe_native_modules, FieldDescriptor, FunctionBuilder, InterfacePublisher, ModuleBuilder,
     NativeModule, PrototypeType, TypeBuilder, Value, INTERFACE_DIRECTORY,
 };
-use zr_vm_rust_binding_sys::ZrRustBindingStatus;
+use zr_vm_rust_binding_sys::{
+    ZrRustBindingErrorInfo, ZrRustBindingStatus, ZrRustBinding_GetLastErrorInfo,
+    ZrRustBinding_NativeInterface_Describe,
+};
 
 fn world() -> NativeModule {
     let spawn = FunctionBuilder::new("spawn", 1, 1, |_| Value::new_null())
@@ -35,7 +38,28 @@ fn fetch(endpoint: &str) -> String {
     response
 }
 
-// One test, because the binding keeps its last error in process-global state.
+#[test]
+fn an_error_stays_readable_while_other_threads_use_the_binding() {
+    let mut text = std::ptr::null_mut();
+    let failed = unsafe { ZrRustBinding_NativeInterface_Describe(std::ptr::null(), 1, &mut text) };
+    assert_eq!(
+        failed,
+        ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT
+    );
+    // A success clears the error of the thread that called.
+    std::thread::spawn(|| describe_native_modules([]).map(drop))
+        .join()
+        .unwrap()
+        .unwrap();
+    let mut error = std::mem::MaybeUninit::<ZrRustBindingErrorInfo>::zeroed();
+    let error = unsafe {
+        ZrRustBinding_GetLastErrorInfo(error.as_mut_ptr());
+        error.assume_init()
+    };
+    assert_eq!(error.status, failed);
+    assert_ne!(error.message[0], 0);
+}
+
 #[test]
 fn native_modules_are_described_and_published() {
     let module = world();
