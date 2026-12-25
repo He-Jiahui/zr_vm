@@ -6,10 +6,6 @@ static TZrBool backend_aot_llvm_lower_binary_value_instruction(const SZrAotLlvmL
                                                                const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u, i32 %u",
@@ -30,10 +26,6 @@ static TZrBool backend_aot_llvm_lower_unary_value_instruction(const SZrAotLlvmLo
                                                               const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u",
@@ -349,10 +341,6 @@ static TZrBool backend_aot_llvm_lower_add_integer_family_instruction(
         return ZR_FALSE;
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     destinationValueTemp = backend_aot_llvm_emit_stack_value_pointer(context->file,
                                                                      context->tempCounter,
                                                                      instruction->destinationSlot);
@@ -440,10 +428,6 @@ static TZrBool backend_aot_llvm_lower_add_integer_const_family_instruction(
                                                                        ZR_TRUE));
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     destinationValueTemp = backend_aot_llvm_emit_stack_value_pointer(context->file,
                                                                      context->tempCounter,
                                                                      instruction->destinationSlot);
@@ -540,10 +524,6 @@ static TZrBool backend_aot_llvm_lower_add_signed_mod_const_instruction(
         return ZR_FALSE;
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     fprintf(context->file, "  ; zr_aot_llvm_add_signed_mod_const\n");
     snprintf(argsBuffer,
              sizeof(argsBuffer),

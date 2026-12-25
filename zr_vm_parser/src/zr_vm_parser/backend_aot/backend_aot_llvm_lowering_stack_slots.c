@@ -39,13 +39,6 @@ static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLow
     TZrChar fastCheckLabel[96];
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(
-            context->callableSlotFunctionIndices,
-            context->entry->function,
-            instruction->destinationSlot,
-            backend_aot_get_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                         context->entry->function,
-                                                         (TZrUInt32)instruction->operandA2));
     /* The copy below moves a dense value. A struct in frame storage needs the runtime. */
     if (instruction->operandA2 < 0 ||
         (instruction->opcode == ZR_INSTRUCTION_ENUM(SET_STACK) &&

@@ -37,7 +37,6 @@ typedef enum EZrCompilerQuickeningCallableProvenanceKind {
     ZR_COMPILER_QUICKENING_CALLABLE_PROVENANCE_NATIVE = 2
 } EZrCompilerQuickeningCallableProvenanceKind;
 
-static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction *instruction, TZrUInt32 slot);
 static TZrBool compiler_quickening_instruction_may_read_slot(const TZrInstruction *instruction, TZrUInt32 slot);
 static TZrBool compiler_quicken_child_functions(SZrState *state, SZrFunction *function, TZrBool recurseChildren);
 
@@ -6204,7 +6203,7 @@ static TZrBool compiler_quickening_instruction_may_read_slot(const TZrInstructio
     }
 }
 
-static TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction *instruction, TZrUInt32 slot) {
+TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction *instruction, TZrUInt32 slot) {
     EZrInstructionCode opcode;
 
     if (instruction == ZR_NULL || slot == ZR_INSTRUCTION_USE_RET_FLAG) {

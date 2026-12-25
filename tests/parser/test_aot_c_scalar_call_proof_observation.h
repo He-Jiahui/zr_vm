@@ -75,7 +75,7 @@ static void aot_c_guardrail_observe_scalar_call_proof(SZrState *state,
                 continue;
             }
             calleeIndex = backend_aot_resolve_callable_slot_function_index_before_instruction(
-                    &table, state, function, index, instruction->instruction.operand.operand1[0], 0u);
+                    &table, state, function, index, instruction->instruction.operand.operand1[0]);
             calleeIr = backend_aot_exec_ir_find_function(&module, calleeIndex);
             fprintf(stderr,
                     "AOT scalar call exec=%u dst=%u callee=%u name=%s nonprimitive=%u\n",

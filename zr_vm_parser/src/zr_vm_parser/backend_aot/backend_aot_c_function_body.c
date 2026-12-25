@@ -524,7 +524,6 @@ void backend_aot_write_c_function_body(FILE *file,
     TZrBool needsGcRootFrame;
     TZrBool needsReferenceLocalRootFrame;
     TZrBool needsSkipDropSlot;
-    TZrUInt32 *callableSlotFunctionIndices;
     const SZrAotExecIrFunction *functionIr = ZR_NULL;
 
     if (file == ZR_NULL || entry == ZR_NULL || entry->function == ZR_NULL) {
@@ -594,7 +593,6 @@ void backend_aot_write_c_function_body(FILE *file,
                 "#define ZR_AOT_ARITH_RESUME() do { if (ZrLibrary_AotRuntime_TakeArithmeticResume(&frame, &zr_aot_next_instruction)) goto zr_aot_fn_%u_dispatch; } while (0)\n",
                 (unsigned)entry->flatIndex);
     }
-    callableSlotFunctionIndices = backend_aot_allocate_callable_slot_function_indices(state, entry->function);
 
     for (instructionIndex = 0; instructionIndex < entry->function->instructionsLength; instructionIndex++) {
         const TZrInstruction *instruction = &entry->function->instructionsList[instructionIndex];
@@ -628,8 +626,6 @@ void backend_aot_write_c_function_body(FILE *file,
                             "state, &frame, %u, \"native provider call\"));\n", (unsigned)deoptId);
                     backend_aot_write_c_direct_function_call(file, functionIr, destinationSlot, operandA1, operandB1);
                     backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices, entry->function,
-                            destinationSlot, ZR_AOT_INVALID_FUNCTION_INDEX);
                     continue;
                 }
                 fprintf(file, "    ZR_AOT_C_GUARD(ZrCore_CallBinding_TryPrepareKnownCall(state, frame.function, %u, "
@@ -648,10 +644,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                       functionIr,
                                                                       instruction,
                                                                       instructionIndex)) {
-            backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                         entry->function,
-                                                         destinationSlot,
-                                                         ZR_AOT_INVALID_FUNCTION_INDEX);
             continue;
         }
 
@@ -670,19 +662,11 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  destinationSlot,
                                                                  (TZrUInt32)operandA2,
                                                                  callableFunctionIndex);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 callableFunctionIndex);
                 } else if (backend_aot_c_constant_requires_materialization(state, entry->function, operandA2)) {
                     backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_callable_constant_materialization(file,
                                                                                       destinationSlot,
                                                                                       (TZrUInt32)operandA2);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 } else if (backend_aot_c_constant_can_emit_immediate(entry->function, operandA2) ||
                            backend_aot_c_null_constant_consumed_by_local_stack_copy_logical_not(
                                    functionIr, destinationSlot, instructionIndex) ||
@@ -699,16 +683,8 @@ void backend_aot_write_c_function_body(FILE *file,
                     backend_aot_write_c_direct_primitive_constant(
                             file, functionIr, destinationSlot, instructionIndex,
                             backend_aot_c_get_constant_value(entry->function, operandA2));
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 } else {
                     backend_aot_write_c_direct_constant_copy(file, destinationSlot, (TZrUInt32)operandA2);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 }
                 break;
             }
@@ -730,16 +706,8 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                      destinationSlot,
                                                                      operandA1,
                                                                      callableFunctionIndex);
-                        backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                     entry->function,
-                                                                     destinationSlot,
-                                                                     callableFunctionIndex);
                     } else {
                         backend_aot_write_c_create_closure(file, destinationSlot, operandA1);
-                        backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                     entry->function,
-                                                                     destinationSlot,
-                                                                     callableFunctionIndex);
                     }
                 } else {
                     backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
@@ -747,26 +715,14 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                                    destinationSlot,
                                                                                    operandA1,
                                                                                    closureCaptureCount);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 }
                 break;
             }
             case ZR_INSTRUCTION_ENUM(GET_CLOSURE):
                 backend_aot_write_c_get_closure_value(file, destinationSlot, (TZrUInt32)operandA2);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(GET_GLOBAL):
                 backend_aot_write_c_direct_get_global(file, destinationSlot);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(GET_SUB_FUNCTION):
             {
@@ -784,53 +740,29 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                 destinationSlot,
                                                                 operandA1,
                                                                 callableFunctionIndex);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 callableFunctionIndex);
                 } else if (childFunction != ZR_NULL) {
                     backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_get_sub_function_materialization(file,
                                                                                     destinationSlot,
                                                                                     operandA1,
                                                                                     childFunction->closureValueLength);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 } else {
                     backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
                     backend_aot_write_c_unsupported_get_sub_function_materialization(file, destinationSlot, operandA1, 0);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                 }
                 break;
             }
             case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
                 backend_aot_write_c_direct_create_object(file, destinationSlot);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
                 backend_aot_write_c_direct_create_array(file, destinationSlot, (TZrUInt32)operandA2);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SET_CLOSURE):
                 backend_aot_write_c_set_closure_value(file, destinationSlot, (TZrUInt32)operandA2);
                 break;
             case ZR_INSTRUCTION_ENUM(GETUPVAL):
                 backend_aot_write_c_get_closure_value(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SETUPVAL):
                 backend_aot_write_c_set_closure_value(file, destinationSlot, operandA1);
@@ -857,18 +789,10 @@ void backend_aot_write_c_function_body(FILE *file,
                 } else {
                     backend_aot_write_c_direct_reset_stack_null(file, destinationSlot);
                 }
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(CREATE_INLINE_ARRAY):
                 backend_aot_write_c_direct_create_inline_array(
                         file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BIND_INLINE_ARRAY_ELEMENT_PLACE):
                 backend_aot_write_c_direct_bind_inline_array_element_place(
@@ -881,14 +805,6 @@ void backend_aot_write_c_function_body(FILE *file,
                 } else {
                     backend_aot_write_c_direct_reset_stack_null2(file, destinationSlot, operandA1);
                 }
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             operandA1,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             /* 复制可能承载调用实参或所有权来源，相关边界必须保持值槽物化。 */
             case ZR_INSTRUCTION_ENUM(GET_STACK):
@@ -924,60 +840,36 @@ void backend_aot_write_c_function_body(FILE *file,
                             functionIr, destinationSlot, instructionIndex)) {
                     backend_aot_write_c_reset_null_stack_copy_local_logical_not_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (backend_aot_c_reset_null_stack_copy_consumed_by_local_jump_if(
                             functionIr, destinationSlot, instructionIndex)) {
                     backend_aot_write_c_reset_null_stack_copy_local_jump_if_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (backend_aot_c_null_constant_stack_copy_consumed_by_local_logical_not(
                             functionIr, destinationSlot, instructionIndex)) {
                     backend_aot_write_c_null_constant_stack_copy_local_logical_not_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (backend_aot_c_null_constant_stack_copy_consumed_by_local_jump_if(
                             functionIr, destinationSlot, instructionIndex)) {
                     backend_aot_write_c_null_constant_stack_copy_local_jump_if_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (backend_aot_c_string_constant_stack_copy_consumed_by_local_logical_not(
                             functionIr, destinationSlot, instructionIndex, ZR_NULL)) {
                     backend_aot_write_c_string_constant_stack_copy_local_logical_not_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (backend_aot_c_string_constant_stack_copy_consumed_by_local_jump_if(
                             functionIr, destinationSlot, instructionIndex, ZR_NULL)) {
                     backend_aot_write_c_string_constant_stack_copy_local_jump_if_skip(
                             file, destinationSlot, sourceSlot);
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 if (!destinationIsNextCallCallable && !destinationIsNextOwnershipSource &&
@@ -997,10 +889,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                  entry->function,
                                                  instructionIndex,
                                                  destinationSlot)))) {
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 backend_aot_write_c_direct_stack_copy(file,
@@ -1012,48 +900,25 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                 ZR_INSTRUCTION_ENUM(GET_STACK)),
                                                       (TZrBool)(destinationIsNextCallCallable ||
                                                                 destinationIsNextOwnershipSource));
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             backend_aot_get_callable_slot_function_index(
-                                                                     callableSlotFunctionIndices,
-                                                                     entry->function,
-                                                                     sourceSlot));
                 break;
             }
             case ZR_INSTRUCTION_ENUM(ADD_INT):
             case ZR_INSTRUCTION_ENUM(ADD_INT_PLAIN_DEST):
                 backend_aot_write_c_direct_add_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_INT_CONST):
             case ZR_INSTRUCTION_ENUM(ADD_INT_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_add_int_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED):
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_add_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_add_signed_const(
                         file, functionIr, entry->function, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
                 backend_aot_write_c_direct_add_signed_load_const(file,
@@ -1062,10 +927,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1],
                                                                  operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
                 backend_aot_write_c_direct_add_signed_load_stack_const(file,
@@ -1074,20 +935,12 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                        instruction->instruction.operand.operand0[0],
                                                                        instruction->instruction.operand.operand0[1],
                                                                        operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
                 backend_aot_write_c_direct_add_signed_load_stack(file,
                                                                  destinationSlot,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1]);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
                 backend_aot_write_c_direct_add_signed_load_stack_load_const(file,
@@ -1097,60 +950,32 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                             instruction->instruction.operand.operand0[1],
                                                                             instruction->instruction.operand.operand0[2],
                                                                             operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED):
             case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_add_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_add_unsigned_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_INT):
             case ZR_INSTRUCTION_ENUM(SUB_INT_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_INT_CONST):
             case ZR_INSTRUCTION_ENUM(SUB_INT_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_int_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED):
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_signed_const(
                         file, functionIr, entry->function, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
                 backend_aot_write_c_direct_sub_signed_load_const(file,
@@ -1159,10 +984,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1],
                                                                  operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
                 backend_aot_write_c_direct_sub_signed_load_stack_const(file,
@@ -1171,90 +992,48 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                        instruction->instruction.operand.operand0[0],
                                                                        instruction->instruction.operand.operand0[1],
                                                                        operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED):
             case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_sub_unsigned_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD):
             case ZR_INSTRUCTION_ENUM(ADD_STRING):
                 backend_aot_write_c_direct_add(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_FLOAT_CONST):
             case ZR_INSTRUCTION_ENUM(MUL_FLOAT_CONST):
                 backend_aot_write_c_direct_float_const(file, entry->function, destinationSlot, operandA1, operandB1,
                         instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(MUL_FLOAT_CONST));
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices, entry->function,
-                        destinationSlot, ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_FLOAT):
                 backend_aot_write_c_direct_add_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB):
                 backend_aot_write_c_direct_sub(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUB_FLOAT):
                 backend_aot_write_c_direct_sub_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL):
                 backend_aot_write_c_direct_mul(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED):
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_mul_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_mul_signed_const(
                         file, functionIr, entry->function, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
                 backend_aot_write_c_direct_mul_signed_load_const(file,
@@ -1263,10 +1042,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1],
                                                                  operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
                 backend_aot_write_c_direct_mul_signed_load_stack_const(file,
@@ -1275,68 +1050,36 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                        instruction->instruction.operand.operand0[0],
                                                                        instruction->instruction.operand.operand0[1],
                                                                        operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
                 backend_aot_write_c_direct_mul_signed_load_stack(file,
                                                                  destinationSlot,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1]);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED):
             case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_PLAIN_DEST):
                 backend_aot_write_c_direct_mul_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_mul_unsigned_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MUL_FLOAT):
                 backend_aot_write_c_direct_mul_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV):
                 backend_aot_write_c_direct_div(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_SIGNED):
                 backend_aot_write_c_direct_div_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_div_signed_const(
                         file, functionIr, entry->function, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
                 backend_aot_write_c_direct_div_signed_load_const(file,
@@ -1345,10 +1088,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1],
                                                                  operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
                 backend_aot_write_c_direct_div_signed_load_stack_const(file,
@@ -1357,57 +1096,29 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                        instruction->instruction.operand.operand0[0],
                                                                        instruction->instruction.operand.operand0[1],
                                                                        operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED):
                 backend_aot_write_c_direct_div_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_div_unsigned_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(DIV_FLOAT):
                 backend_aot_write_c_direct_div_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD):
                 backend_aot_write_c_direct_mod(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_SIGNED):
                 backend_aot_write_c_direct_mod_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_mod_signed_const(
                         file, functionIr, entry->function, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ADD_SIGNED_MOD_CONST):
                 backend_aot_write_c_direct_add_signed_mod_const(file,
@@ -1416,10 +1127,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                 instruction->instruction.operand.operand0[0],
                                                                 instruction->instruction.operand.operand0[1],
                                                                 operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
                 backend_aot_write_c_direct_mod_signed_load_const(file,
@@ -1428,10 +1135,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                  instruction->instruction.operand.operand0[0],
                                                                  instruction->instruction.operand.operand0[1],
                                                                  operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
                 backend_aot_write_c_direct_mod_signed_load_stack_const(file,
@@ -1440,281 +1143,125 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                        instruction->instruction.operand.operand0[0],
                                                                        instruction->instruction.operand.operand0[1],
                                                                        operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED):
                 backend_aot_write_c_direct_mod_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST):
             case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST_PLAIN_DEST):
                 backend_aot_write_c_direct_mod_unsigned_const(file, entry->function, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MOD_FLOAT):
                 backend_aot_write_c_direct_mod_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(NEG):
                 backend_aot_write_c_direct_neg(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(NEG_SIGNED):
                 backend_aot_write_c_direct_neg_signed(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(NEG_FLOAT):
                 backend_aot_write_c_direct_neg_float(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(POW):
                 backend_aot_write_c_direct_pow(file, functionIr, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(POW_SIGNED):
                 backend_aot_write_c_direct_pow_signed(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(POW_UNSIGNED):
                 backend_aot_write_c_direct_pow_unsigned(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(POW_FLOAT):
                 backend_aot_write_c_direct_pow_float(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SHIFT_LEFT):
                 backend_aot_write_c_direct_shift_left(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SHIFT_LEFT_INT):
                 backend_aot_write_c_direct_shift_left_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT):
                 backend_aot_write_c_direct_shift_right(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT_INT):
                 backend_aot_write_c_direct_shift_right_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT):
                 backend_aot_write_c_direct_logical_not(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_BOOL):
                 backend_aot_write_c_direct_logical_not_bool(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TYPEOF):
                 backend_aot_write_c_direct_typeof(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
                 backend_aot_write_c_direct_to_bool(file, functionIr, destinationSlot, operandA1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_UINT):
                 backend_aot_write_c_direct_to_uint(file, functionIr, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_FLOAT):
                 backend_aot_write_c_direct_to_float(file, functionIr, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_FLOAT_SIGNED):
                 backend_aot_write_c_direct_to_float_signed(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_FLOAT_UNSIGNED):
                 backend_aot_write_c_direct_to_float_unsigned(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_INT_FLOAT):
                 backend_aot_write_c_direct_to_int_float(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_INT_UNSIGNED):
                 backend_aot_write_c_direct_to_int_unsigned(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_UINT_FLOAT):
                 backend_aot_write_c_direct_to_uint_float(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_UINT_SIGNED):
                 backend_aot_write_c_direct_to_uint_signed(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_STRING):
                 backend_aot_write_c_direct_to_string(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_STRUCT):
                 backend_aot_write_c_direct_to_struct(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TO_OBJECT):
                 backend_aot_write_c_direct_to_object(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL):
                 backend_aot_write_c_direct_logical_equal(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
                 backend_aot_write_c_direct_logical_equal_bool(file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
                 backend_aot_write_c_direct_logical_not_equal_bool(file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED):
                 backend_aot_write_c_direct_logical_equal_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_SIGNED):
                 backend_aot_write_c_direct_logical_not_equal_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_UNSIGNED):
                 backend_aot_write_c_direct_logical_equal_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_UNSIGNED):
                 backend_aot_write_c_direct_logical_not_equal_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_FLOAT):
                 backend_aot_write_c_direct_logical_equal_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_FLOAT):
                 backend_aot_write_c_direct_logical_not_equal_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_STRING):
                 backend_aot_write_c_direct_logical_equal_string(file,
@@ -1723,10 +1270,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                 operandA1,
                                                                 operandB1,
                                                                 instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_STRING):
                 backend_aot_write_c_direct_logical_not_equal_string(file,
@@ -1735,157 +1278,69 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                     operandA1,
                                                                     operandB1,
                                                                     instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_AND):
                 backend_aot_write_c_direct_logical_and(file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_OR):
                 backend_aot_write_c_direct_logical_or(file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED):
                 backend_aot_write_c_direct_logical_greater_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED):
                 backend_aot_write_c_direct_logical_greater_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT):
                 backend_aot_write_c_direct_logical_greater_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED):
                 backend_aot_write_c_direct_logical_less_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED):
                 backend_aot_write_c_direct_logical_less_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT):
                 backend_aot_write_c_direct_logical_less_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED):
                 backend_aot_write_c_direct_logical_greater_equal_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED):
                 backend_aot_write_c_direct_logical_greater_equal_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT):
                 backend_aot_write_c_direct_logical_greater_equal_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED):
                 backend_aot_write_c_direct_logical_less_equal_signed(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED):
                 backend_aot_write_c_direct_logical_less_equal_unsigned(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT):
                 backend_aot_write_c_direct_logical_less_equal_float(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_NOT):
                 backend_aot_write_c_direct_bitwise_not(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_AND):
                 backend_aot_write_c_direct_bitwise_and(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_OR):
                 backend_aot_write_c_direct_bitwise_or(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_XOR):
                 backend_aot_write_c_direct_bitwise_xor(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_LEFT):
                 backend_aot_write_c_direct_bitwise_shift_left(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_RIGHT):
                 backend_aot_write_c_direct_bitwise_shift_right(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_CALL_NO_ARGS):
                 backend_aot_write_c_meta_call(file, functionIr, destinationSlot, operandA1, 0);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_CALL_CACHED):
                 backend_aot_write_c_meta_call(file,
@@ -1896,17 +1351,9 @@ void backend_aot_write_c_function_body(FILE *file,
                                                       entry->function,
                                                       operandB1,
                                                       ZR_FUNCTION_CALLSITE_CACHE_KIND_META_CALL));
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_TAIL_CALL_NO_ARGS):
                 backend_aot_write_c_meta_call(file, functionIr, destinationSlot, operandA1, 0);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 backend_aot_write_c_tail_return(file, destinationSlot, publishExports);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_TAIL_CALL_CACHED):
@@ -1918,19 +1365,11 @@ void backend_aot_write_c_function_body(FILE *file,
                                                       entry->function,
                                                       operandB1,
                                                       ZR_FUNCTION_CALLSITE_CACHE_KIND_META_TAIL_CALL));
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 backend_aot_write_c_tail_return(file, destinationSlot, publishExports);
                 break;
             case ZR_INSTRUCTION_ENUM(META_CALL):
             case ZR_INSTRUCTION_ENUM(META_TAIL_CALL):
                 backend_aot_write_c_meta_call(file, functionIr, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(META_TAIL_CALL)) {
                     backend_aot_write_c_tail_return(file, destinationSlot, publishExports);
                 }
@@ -1938,10 +1377,6 @@ void backend_aot_write_c_function_body(FILE *file,
             case ZR_INSTRUCTION_ENUM(SUPER_DYN_CALL_NO_ARGS):
                 backend_aot_write_c_dynamic_function_call(file, functionIr, destinationSlot, operandA1, 0, ZR_RUNTIME_SEMIR_DEOPT_ID_NONE, ZR_RUNTIME_CALLSITE_CACHE_MEMBER_ENTRY_NONE);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_DYN_CALL_CACHED):
                 backend_aot_write_c_dynamic_function_call(file,
@@ -1958,18 +1393,10 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                             entry->function->callSiteCaches[operandB1].kind)
                                                                     ? operandB1 : ZR_RUNTIME_CALLSITE_CACHE_MEMBER_ENTRY_NONE);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_DYN_TAIL_CALL_NO_ARGS):
                 backend_aot_write_c_dynamic_function_call(file, functionIr, destinationSlot, operandA1, 0, ZR_RUNTIME_SEMIR_DEOPT_ID_NONE, ZR_RUNTIME_CALLSITE_CACHE_MEMBER_ENTRY_NONE);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_DYN_TAIL_CALL_CACHED):
                 backend_aot_write_c_dynamic_function_call(file,
@@ -1986,10 +1413,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                             entry->function->callSiteCaches[operandB1].kind)
                                                                     ? operandB1 : ZR_RUNTIME_CALLSITE_CACHE_MEMBER_ENTRY_NONE);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(META_GET):
                 backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
@@ -1998,10 +1421,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                   destinationSlot,
                                                                   operandA1,
                                                                   operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(META_SET):
                 backend_aot_note_unsupported(report, entry, instructionIndex, instruction->instruction.operationCode);
@@ -2010,10 +1429,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                   destinationSlot,
                                                                   operandA1,
                                                                   operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_GET_CACHED):
                 backend_aot_write_c_bound_meta_get_cached(file,
@@ -2021,10 +1436,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           operandA1,
                                                           operandB1,
                                                           ZR_FALSE);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_SET_CACHED):
                 backend_aot_write_c_bound_meta_set_cached(file,
@@ -2032,10 +1443,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           operandA1,
                                                           operandB1,
                                                           ZR_FALSE);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_GET_STATIC_CACHED):
                 backend_aot_write_c_bound_meta_get_cached(file,
@@ -2043,10 +1450,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           operandA1,
                                                           operandB1,
                                                           ZR_TRUE);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_META_SET_STATIC_CACHED):
                 backend_aot_write_c_bound_meta_set_cached(file,
@@ -2054,10 +1457,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           operandA1,
                                                           operandB1,
                                                           ZR_TRUE);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_MEMBER):
                 fprintf(file,
@@ -2065,10 +1464,6 @@ void backend_aot_write_c_function_body(FILE *file,
                         (unsigned)destinationSlot,
                         (unsigned)operandA1,
                         (unsigned)operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_INDEX):
                 fprintf(file,
@@ -2076,30 +1471,18 @@ void backend_aot_write_c_function_body(FILE *file,
                         (unsigned)destinationSlot,
                         (unsigned)operandA1,
                         (unsigned)operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL):
                 fprintf(file,
                         "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_PropertyReferenceCreateLocal(state, &frame, %u, %u));\n",
                         (unsigned)destinationSlot,
                         (unsigned)operandA2);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(PROPERTY_REF_LOAD):
                 fprintf(file,
                         "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_PropertyReferenceLoad(state, &frame, %u, %u));\n",
                         (unsigned)destinationSlot,
                         (unsigned)operandA2);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
                 fprintf(file,
@@ -2110,75 +1493,35 @@ void backend_aot_write_c_function_body(FILE *file,
             case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL):
                 backend_aot_write_c_direct_logical_not_equal(
                         file, functionIr, destinationSlot, operandA1, operandB1, instructionIndex);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_UNIQUE):
                 backend_aot_write_c_direct_own_unique(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_BORROW):
             case ZR_INSTRUCTION_ENUM(OWN_VIEW_SHARED):
                 backend_aot_write_c_direct_own_borrow(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_LOAN):
             case ZR_INSTRUCTION_ENUM(OWN_VIEW_MUT):
                 backend_aot_write_c_direct_own_loan(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_RETURN_LOAN):
                 backend_aot_write_c_direct_own_return_loan(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_SHARE):
                 backend_aot_write_c_direct_own_share(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_DEGRADE):
                 backend_aot_write_c_direct_own_degrade(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_DETACH):
                 backend_aot_write_c_direct_own_detach(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_WAKE):
                 backend_aot_write_c_direct_own_wake(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_DROP):
                 backend_aot_write_c_direct_own_drop(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(TRY):
                 backend_aot_write_c_try(file, destinationSlot);
@@ -2211,24 +1554,12 @@ void backend_aot_write_c_function_body(FILE *file,
             {
                 TZrUInt32 deoptId = backend_aot_find_exec_ir_deopt_id(module, functionIr, instructionIndex);
                 backend_aot_write_c_direct_get_member(file, destinationSlot, operandA1, operandB1, deoptId);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_INTO_GC_BOX):
                 backend_aot_write_c_direct_own_into_gc_box(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(OWN_RETURN_TO_GC):
                 backend_aot_write_c_direct_own_return_to_gc(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT):
@@ -2241,45 +1572,25 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                                 ZR_AOT_INVALID_FUNCTION_INDEX,
                                                                                requireFullAot,
                                                                                ZR_FALSE)) {
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 {
                     TZrUInt32 deoptId = backend_aot_find_exec_ir_deopt_id(module, functionIr, instructionIndex);
                     backend_aot_write_c_direct_get_member_slot(file, destinationSlot, operandA1, operandB1, deoptId);
                 }
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(GET_BY_INDEX):
             {
                 TZrUInt32 deoptId = backend_aot_find_exec_ir_deopt_id(module, functionIr, instructionIndex);
                 backend_aot_write_c_direct_get_by_index(file, destinationSlot, operandA1, operandB1, deoptId);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT):
                 backend_aot_write_c_direct_super_array_get_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_PLAIN_DEST):
                 backend_aot_write_c_direct_super_array_get_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SET_MEMBER):
             {
@@ -2328,19 +1639,11 @@ void backend_aot_write_c_function_body(FILE *file,
             }
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_BIND_ITEMS):
                 backend_aot_write_c_direct_super_array_bind_items(file, destinationSlot, (TZrUInt32)operandA2);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS):
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_GET_INT_ITEMS_PLAIN_DEST):
                 backend_aot_write_c_direct_super_array_get_int_bound_items(
                         file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT):
                 if (backend_aot_c_slot_has_unescaped_new_owner(entry->function, operandA1, instructionIndex)) {
@@ -2356,10 +1659,6 @@ void backend_aot_write_c_function_body(FILE *file,
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT):
                 backend_aot_write_c_direct_super_array_add_int(file, destinationSlot, operandA1, operandB1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_ADD_INT4):
                 backend_aot_write_c_direct_super_array_add_int4(file, operandA1, operandB1);
@@ -2373,25 +1672,13 @@ void backend_aot_write_c_function_body(FILE *file,
             case ZR_INSTRUCTION_ENUM(ITER_INIT):
             case ZR_INSTRUCTION_ENUM(DYN_ITER_INIT):
                 backend_aot_write_c_direct_iter_init(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ITER_MOVE_NEXT):
             case ZR_INSTRUCTION_ENUM(DYN_ITER_MOVE_NEXT):
                 backend_aot_write_c_direct_iter_move_next(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(ITER_CURRENT):
                 backend_aot_write_c_direct_iter_current(file, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(SUPER_ITER_MOVE_NEXT_JUMP_IF_FALSE):
             case ZR_INSTRUCTION_ENUM(SUPER_DYN_ITER_MOVE_NEXT_JUMP_IF_FALSE):
@@ -2416,10 +1703,6 @@ void backend_aot_write_c_function_body(FILE *file,
                             targetInstructionIndex,
                             backend_aot_target_is_back_edge(instructionIndex, targetInstructionIndex));
                 }
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(JUMP):
@@ -2665,11 +1948,6 @@ void backend_aot_write_c_function_body(FILE *file,
                 }
                 backend_aot_write_c_gc_safepoint(
                         file, "    ", "zr_aot_gc_safepoint_spread_call");
-                backend_aot_set_callable_slot_function_index(
-                        callableSlotFunctionIndices,
-                        entry->function,
-                        destinationSlot,
-                        ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(FUNCTION_CALL):
             case ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL):
@@ -2684,18 +1962,9 @@ void backend_aot_write_c_function_body(FILE *file,
                         backend_aot_find_exec_ir_instruction(module, functionIr, instructionIndex);
                 TZrBool semirDynamicCall = backend_aot_exec_ir_instruction_is_dynamic_call(execIrInstruction);
                 TZrUInt32 deoptId = execIrInstruction != ZR_NULL ? execIrInstruction->deoptId : ZR_RUNTIME_SEMIR_DEOPT_ID_NONE;
-                TZrUInt32 calleeFunctionIndex = backend_aot_get_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                                              entry->function,
-                                                                                              operandA1);
-                if (calleeFunctionIndex == ZR_AOT_INVALID_FUNCTION_INDEX) {
-                    calleeFunctionIndex =
-                            backend_aot_resolve_callable_slot_function_index_before_instruction(functionTable,
-                                                                                                state,
-                                                                                                entry->function,
-                                                                                                instructionIndex,
-                                                                                                operandA1,
-                                                                                                0);
-                }
+                TZrUInt32 calleeFunctionIndex =
+                        backend_aot_resolve_callable_slot_function_index_before_instruction(
+                                functionTable, state, entry->function, instructionIndex, operandA1);
                 if (backend_aot_try_write_c_value_semir_for_exec_instruction(file,
                                                                              state,
                                                                              module,
@@ -2704,10 +1973,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                               calleeFunctionIndex,
                                                                               requireFullAot,
                                                                               ZR_FALSE)) {
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 EZrAotTypedCallResult typedResult = ZR_AOT_TYPED_CALL_NONE;
@@ -2739,10 +2004,6 @@ void backend_aot_write_c_function_body(FILE *file,
                     backend_aot_write_c_direct_function_call(file, functionIr, destinationSlot, operandA1, operandB1);
                 }
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(FUNCTION_TAIL_CALL) ||
                     instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_VM_TAIL_CALL) ||
                     instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_TAIL_CALL) ||
@@ -2758,10 +2019,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                              operandA1,
                                                              operandB1);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_known_native_member_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL):
             {
@@ -2775,10 +2032,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           operandA1,
                                                           argumentCount);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_known_vm_member_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
@@ -2800,10 +2053,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                           cacheIndex,
                                                           argumentCount);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_known_vm_member_call_load1_u8");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             }
             case ZR_INSTRUCTION_ENUM(SUPER_FUNCTION_CALL_NO_ARGS):
@@ -2817,18 +2066,9 @@ void backend_aot_write_c_function_body(FILE *file,
                         backend_aot_find_exec_ir_instruction(module, functionIr, instructionIndex);
                 TZrBool semirDynamicCall = backend_aot_exec_ir_instruction_is_dynamic_call(execIrInstruction);
                 TZrUInt32 deoptId = execIrInstruction != ZR_NULL ? execIrInstruction->deoptId : ZR_RUNTIME_SEMIR_DEOPT_ID_NONE;
-                TZrUInt32 calleeFunctionIndex = backend_aot_get_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                                              entry->function,
-                                                                                              operandA1);
-                if (calleeFunctionIndex == ZR_AOT_INVALID_FUNCTION_INDEX) {
-                    calleeFunctionIndex =
-                            backend_aot_resolve_callable_slot_function_index_before_instruction(functionTable,
-                                                                                                state,
-                                                                                                entry->function,
-                                                                                                instructionIndex,
-                                                                                                operandA1,
-                                                                                                0);
-                }
+                TZrUInt32 calleeFunctionIndex =
+                        backend_aot_resolve_callable_slot_function_index_before_instruction(
+                                functionTable, state, entry->function, instructionIndex, operandA1);
                 if (backend_aot_try_write_c_value_semir_for_exec_instruction(file,
                                                                              state,
                                                                              module,
@@ -2837,10 +2077,6 @@ void backend_aot_write_c_function_body(FILE *file,
                                                                               calleeFunctionIndex,
                                                                               requireFullAot,
                                                                               ZR_FALSE)) {
-                    backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                                 entry->function,
-                                                                 destinationSlot,
-                                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
                     break;
                 }
                 EZrAotTypedCallResult typedResult = ZR_AOT_TYPED_CALL_NONE;
@@ -2863,10 +2099,6 @@ void backend_aot_write_c_function_body(FILE *file,
                     backend_aot_write_c_direct_function_call(file, functionIr, destinationSlot, operandA1, 0);
                 }
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_call");
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SUPER_FUNCTION_TAIL_CALL_NO_ARGS) ||
                     instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SUPER_KNOWN_VM_TAIL_CALL_NO_ARGS) ||
                     instruction->instruction.operationCode ==
@@ -2877,10 +2109,6 @@ void backend_aot_write_c_function_body(FILE *file,
             }
             case ZR_INSTRUCTION_ENUM(TO_INT):
                 backend_aot_write_c_direct_to_int(file, functionIr, destinationSlot, operandA1);
-                backend_aot_set_callable_slot_function_index(callableSlotFunctionIndices,
-                                                             entry->function,
-                                                             destinationSlot,
-                                                             ZR_AOT_INVALID_FUNCTION_INDEX);
                 break;
             case ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED):
                 backend_aot_write_c_direct_mark_to_be_closed(file, destinationSlot);
@@ -2968,5 +2196,4 @@ void backend_aot_write_c_function_body(FILE *file,
     if (entry->function->exceptionHandlerCount > 0) {
         fprintf(file, "#undef ZR_AOT_ARITH_RESUME\n#define ZR_AOT_ARITH_RESUME() ((void)0)\n");
     }
-    backend_aot_release_callable_slot_function_indices(state, entry->function, callableSlotFunctionIndices);
 }

@@ -281,6 +281,7 @@ static void test_aot_exec_ir_maps_all_parameter_passing_modes_to_public_abi(void
 #include "test_aot_c_dynamic_return_representation_cases.h"
 #include "aot_c_ownership_call_result_projection_cases.h"
 #include "test_aot_c_scalar_call_result_proof_cases.h"
+#include "test_aot_callee_choice_cases.h"
 
 /* 验证接收者先于显式参数进入签名表，且类型字段各自对齐。 */
 static void test_aot_c_method_info_aligns_receiver_and_explicit_parameter_types(void) {
@@ -626,5 +627,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_aot_c_known_dynamic_i64_return_refines_only_c_signature);
     RUN_TEST(test_aot_c_known_dynamic_return_preserves_unproven_semantics);
     RUN_TEST(test_aot_c_plain_bool_call_result_preserves_scalar_proof);
+    RUN_TEST(test_aot_callee_is_named_only_when_every_path_agrees);
     return UNITY_END();
 }

@@ -10,10 +10,6 @@ TZrBool backend_aot_llvm_lower_global_value_family(const SZrAotLlvmLoweringConte
         return ZR_FALSE;
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u",

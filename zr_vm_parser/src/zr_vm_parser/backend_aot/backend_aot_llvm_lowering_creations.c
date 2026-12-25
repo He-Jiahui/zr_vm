@@ -6,10 +6,6 @@ static TZrBool backend_aot_llvm_lower_single_slot_creation_call(const SZrAotLlvm
                                                                 const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     if (instruction->opcode == ZR_INSTRUCTION_ENUM(CREATE_ARRAY)) {
         snprintf(argsBuffer, sizeof(argsBuffer),
                  "ptr %%state, ptr %%frame, i32 %u, i32 %u",
@@ -33,10 +29,6 @@ static TZrBool backend_aot_llvm_lower_inline_array_creation_call(
         const SZrAotLlvmInstructionContext *instruction) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u, i32 %u",

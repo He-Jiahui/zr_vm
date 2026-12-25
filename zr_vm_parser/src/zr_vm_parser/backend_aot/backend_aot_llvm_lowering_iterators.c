@@ -7,10 +7,6 @@ static TZrBool backend_aot_llvm_lower_pair_slot_iterator_call(const SZrAotLlvmLo
                                                               const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     snprintf(argsBuffer,
              sizeof(argsBuffer),
              "ptr %%state, ptr %%frame, i32 %u, i32 %u",
@@ -33,10 +29,6 @@ static TZrBool backend_aot_llvm_lower_fused_iter_move_next_jump(const SZrAotLlvm
     TZrChar targetLabel[96];
     TZrChar argsBuffer[256];
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     if (targetIndex < 0 || (TZrUInt32)targetIndex >= context->instructionCount) {
         backend_aot_note_unsupported(context->report, context->entry, instruction->instructionIndex, instruction->opcode);
         backend_aot_llvm_write_report_unsupported_return(context->file,

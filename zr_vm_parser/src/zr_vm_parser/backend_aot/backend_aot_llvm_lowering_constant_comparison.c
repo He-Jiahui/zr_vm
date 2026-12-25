@@ -17,10 +17,6 @@ TZrBool backend_aot_llvm_lower_logical_equal_signed_const_instruction(
         return ZR_FALSE;
     }
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     backend_aot_llvm_make_instruction_label(compareLabel,
                                             sizeof(compareLabel),
                                             context->entry->flatIndex,

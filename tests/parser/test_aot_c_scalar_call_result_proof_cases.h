@@ -207,7 +207,7 @@ static void test_aot_c_plain_bool_call_result_preserves_scalar_proof(void) {
             instruction->instruction.operand.operand1[1] == 2u &&
             backend_aot_resolve_callable_slot_function_index_before_instruction(
                     &fixture->functions, fixture->state, fixture->root, index,
-                    instruction->instruction.operand.operand1[0], 0u) == calleeIndex) {
+                    instruction->instruction.operand.operand1[0]) == calleeIndex) {
             callIndex = index;
             callMatches++;
         }
