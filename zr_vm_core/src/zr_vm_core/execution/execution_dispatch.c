@@ -31,6 +31,12 @@
 
 #define ZR_EXECUTION_SAFEPOINT_POLL_INSTRUCTION_BUDGET 256u
 
+/* SAVE_PC for error paths, which must not add the settlement code to every opcode. */
+static ZR_NO_INLINE void execution_admission_save_pc(SZrExecutionAdmission *admission) {
+    execution_admission_suspend(admission);
+    (*admission->callInfo)->context.context.programCounter = *admission->programCounter;
+}
+
 /* The expression result register lives in C, outside the VM stack. Publish it
  * as a local root across polls, including forwarding after a minor collection. */
 static EZrExecutionBoundaryStatus execution_poll_with_result_root(
@@ -51,6 +57,56 @@ static EZrExecutionBoundaryStatus execution_poll_with_result_root(
     result->value.object = root;
     ZrCore_Gc_AotRootFramePop(state, &frame);
     return status;
+}
+
+typedef enum EZrExecutionFetchBoundary {
+    ZR_EXECUTION_FETCH_CONTINUE,
+    ZR_EXECUTION_FETCH_RELOAD,
+    ZR_EXECUTION_FETCH_STOP
+} EZrExecutionFetchBoundary;
+
+/* Runs once per admission window, before the instruction at resume is fetched.
+ * Out of line because the threaded dispatcher tests the countdown after every opcode. */
+static ZR_NO_INLINE EZrExecutionFetchBoundary execution_cross_fetch_boundary(
+        SZrExecutionAdmission *admission,
+        SZrExecutionContext *context,
+        SZrState *state,
+        const SZrFunction *function,
+        const TZrInstruction *resume,
+        SZrTypeValue *result) {
+    SZrCallInfo **callInfo = admission->callInfo;
+
+    execution_admission_refresh(admission, state);
+    if (admission->mutatorRemaining == 0u) {
+        EZrExecutionBoundaryStatus status;
+
+        admission->mutatorRemaining = ZR_EXECUTION_SAFEPOINT_POLL_INSTRUCTION_BUDGET;
+        ZR_ASSERT(*callInfo == state->callInfoList);
+        (*callInfo)->context.context.programCounter = resume;
+        state->previousProgramCounter = (TZrUInt32)(resume - function->instructionsList);
+        state->stackTop.valuePointer = (*callInfo)->functionTop.valuePointer;
+        status = execution_poll_with_result_root(context, state, resume, result);
+        if (status == ZR_EXECUTION_BOUNDARY_RELOADED) {
+            *callInfo = context->callInfo;
+            return ZR_EXECUTION_FETCH_RELOAD;
+        }
+        if (ZR_UNLIKELY(status != ZR_EXECUTION_BOUNDARY_OK)) {
+            *callInfo = state->callInfoList;
+            if (*callInfo == ZR_NULL) ZR_ABORT();
+            execution_admission_save_pc(admission);
+            if (execution_raise_vm_runtime_error(state, callInfo, "execution safepoint poll failed: %s",
+                                                 ZrCore_Execution_BoundaryStatusName(status))) {
+                return ZR_EXECUTION_FETCH_RELOAD;
+            }
+        }
+    }
+    if (!execution_admission_prepare(admission, state)) {
+        (*callInfo)->context.context.programCounter = resume;
+        state->stackTop.valuePointer = (*callInfo)->functionTop.valuePointer;
+        ZrCore_ExecutionBudget_UnwindVmFrames(state);
+        return ZR_EXECUTION_FETCH_STOP;
+    }
+    return ZR_EXECUTION_FETCH_CONTINUE;
 }
 
 static inline SZrTypeValue *execution_frame_value_slot_dispatch_fast_inline(
@@ -305,17 +361,11 @@ static ZR_FORCE_INLINE TZrBool execution_value_is_cleanup_owner(const SZrTypeVal
                       value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_LOANED));
 }
 
-static ZR_FORCE_INLINE void execution_clear_registered_owner_mirror(
+static ZR_NO_INLINE void execution_clear_registered_owner_mirror_slow(
         SZrState *state,
         TZrStackValuePointer slotBase,
         const SZrTypeValue *physicalValue) {
-    SZrTypeValue *mirror;
-
-    if (state == ZR_NULL || slotBase == ZR_NULL || slotBase->toBeClosedValueOffset == 0u) {
-        return;
-    }
-
-    mirror = &slotBase->value;
+    SZrTypeValue *mirror = &slotBase->value;
     if (mirror == physicalValue ||
         (physicalValue != ZR_NULL && ZrCore_Value_SlotsOverlapNoProfile(mirror, physicalValue))) {
         return;
@@ -329,17 +379,21 @@ static ZR_FORCE_INLINE void execution_clear_registered_owner_mirror(
     }
 }
 
-static ZR_FORCE_INLINE void execution_refresh_registered_owner_mirror(
+static ZR_FORCE_INLINE void execution_clear_registered_owner_mirror(
         SZrState *state,
         TZrStackValuePointer slotBase,
         const SZrTypeValue *physicalValue) {
-    SZrTypeValue *mirror;
-
     if (state == ZR_NULL || slotBase == ZR_NULL || slotBase->toBeClosedValueOffset == 0u) {
         return;
     }
+    execution_clear_registered_owner_mirror_slow(state, slotBase, physicalValue);
+}
 
-    mirror = &slotBase->value;
+static ZR_NO_INLINE void execution_refresh_registered_owner_mirror_slow(
+        SZrState *state,
+        TZrStackValuePointer slotBase,
+        const SZrTypeValue *physicalValue) {
+    SZrTypeValue *mirror = &slotBase->value;
     if (mirror == physicalValue ||
         (physicalValue != ZR_NULL && ZrCore_Value_SlotsOverlapNoProfile(mirror, physicalValue))) {
         return;
@@ -354,6 +408,16 @@ static ZR_FORCE_INLINE void execution_refresh_registered_owner_mirror(
     } else {
         ZrCore_Value_ResetAsNullNoProfile(mirror);
     }
+}
+
+static ZR_FORCE_INLINE void execution_refresh_registered_owner_mirror(
+        SZrState *state,
+        TZrStackValuePointer slotBase,
+        const SZrTypeValue *physicalValue) {
+    if (state == ZR_NULL || slotBase == ZR_NULL || slotBase->toBeClosedValueOffset == 0u) {
+        return;
+    }
+    execution_refresh_registered_owner_mirror_slow(state, slotBase, physicalValue);
 }
 
 static ZR_FORCE_INLINE void execution_drop_call_info_inline_frame_values_if_available(SZrState *state,
@@ -631,7 +695,7 @@ static ZR_FORCE_INLINE void execution_store_or_copy_result_to_frame_slot(
             recordHelpers);
 }
 
-static ZR_FORCE_INLINE TZrBool execution_frame_value_slot_allows_plain_metadata_overwrite(
+static ZR_NO_INLINE TZrBool execution_frame_value_slot_allows_plain_metadata_overwrite(
         SZrState *state,
         const SZrFunction *function,
         TZrStackValuePointer frameBase,
@@ -948,11 +1012,11 @@ static ZR_FORCE_INLINE void execution_snapshot_frame_call_values(
     }
 }
 
-static ZR_FORCE_INLINE void execution_stage_frame_layout_call_values(SZrState *state,
-                                                                     SZrFunction *function,
-                                                                     TZrStackValuePointer frameBase,
-                                                                     TZrUInt32 functionSlot,
-                                                                     TZrSize parametersCount) {
+static ZR_NO_INLINE void execution_stage_frame_layout_call_values(SZrState *state,
+                                                                  SZrFunction *function,
+                                                                  TZrStackValuePointer frameBase,
+                                                                  TZrUInt32 functionSlot,
+                                                                  TZrSize parametersCount) {
     SZrTypeValue stackSnapshot[16];
     SZrTypeValue *snapshot = stackSnapshot;
     TZrSize valueCount;
@@ -990,7 +1054,7 @@ static ZR_FORCE_INLINE void execution_stage_frame_layout_call_values(SZrState *s
     }
 }
 
-static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window_with_extra(
+static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window_with_extra(
         SZrState *state,
         SZrCallInfo *callInfo,
         SZrFunction *function,
@@ -1107,7 +1171,7 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_
             0u);
 }
 
-static ZR_FORCE_INLINE void execution_release_frame_layout_call_argument_owners(
+static ZR_NO_INLINE void execution_release_frame_layout_call_argument_owners(
         SZrState *state,
         SZrFunction *function,
         TZrStackValuePointer frameBase,
@@ -1143,7 +1207,7 @@ static ZR_FORCE_INLINE void execution_release_frame_layout_call_argument_owners(
     }
 }
 
-static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_tail_call_fallback_window(
+static ZR_NO_INLINE TZrStackValuePointer execution_prepare_tail_call_fallback_window(
         SZrState *state,
         SZrCallInfo *callInfo,
         TZrStackValuePointer *ioFrameBase,
@@ -1187,7 +1251,7 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_tail_call_fallback
     return callWindow;
 }
 
-static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_result(
+static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_result(
         SZrState *state,
         SZrCallInfo *callInfo,
         SZrFunction *function,
@@ -1271,7 +1335,7 @@ static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_sing
     return nextCallInfo;
 }
 
-static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_frame_layout_spread_single_result(
+static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_spread_single_result(
         SZrState *state,
         SZrCallInfo *callInfo,
         SZrFunction *function,
@@ -2490,7 +2554,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     TZrUInt32 untilBoundary = 0u;
     SZrExecutionAdmission admission = {0};
     SZrExecutionContext executionContext;
+#ifdef ZR_VM_HOST_JIT_DISPATCH
     EZrExecutionBoundaryStatus executionBoundaryStatus;
+#endif
+#if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
+    TZrUInt32 slowFetchAdvance = 1u;
+#endif
     /*
      * registers macros
      */
@@ -2924,6 +2993,8 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     if (ZR_UNLIKELY((N) == 1 ? programCounter >= instructionsEndFast1 : programCounter + (N) >= instructionsEnd))      \
         break;                                                                                                          \
     FETCH_PREPARE_SHARED(N)
+/* Hooks, tracing and profiling leave fast dispatch. All opcodes then share one fetch
+ * sequence, so that only the fast path is replicated. */
 #define FETCH_PREPARE_OR_GOTO_DONE(N)                                                                                  \
     do {                                                                                                               \
         if (ZR_UNLIKELY((N) == 1 ? programCounter >= instructionsEndFast1 : programCounter + (N) >= instructionsEnd)) { \
@@ -2936,23 +3007,15 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         FETCH_PREPARE_FAST_ONLY(N);                                                                                    \
         ZR_FAST_INSTRUCTION_DISPATCH(instruction)                                                                      \
     } while (0)
-#define DONE_AFTER_TRAP_FAST_ONE()                                                                                     \
-    do {                                                                                                               \
-        if (ZR_LIKELY(fastDispatchMode)) {                                                                 \
-            FETCH_PREPARE_FAST_ONLY(1);                                                                                \
-            ZR_FAST_INSTRUCTION_DISPATCH(instruction)                                                                  \
-        }                                                                                                              \
-        FETCH_PREPARE_OR_GOTO_DONE(1);                                                                                 \
-        ZR_INSTRUCTION_DISPATCH(instruction)                                                                           \
-    } while (0)
+#define DONE_AFTER_TRAP_FAST_ONE() DONE(1)
 #define DONE(N)                                                                                                        \
     do {                                                                                                               \
         if (ZR_LIKELY(fastDispatchMode)) {                                                                             \
             FETCH_PREPARE_FAST_ONLY(N);                                                                                \
             ZR_FAST_INSTRUCTION_DISPATCH(instruction)                                                                  \
         }                                                                                                              \
-        FETCH_PREPARE_OR_GOTO_DONE(N);                                                                                 \
-        ZR_INSTRUCTION_DISPATCH(instruction)                                                                           \
+        slowFetchAdvance = (N);                                                                                        \
+        goto LZrSlowFetch;                                                                                             \
     } while (0)
 #else
 #define FETCH_PREPARE_OR_BREAK(N)                                                                                       \
@@ -2997,11 +3060,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
 #define CONST(OFFSET) (constants + (OFFSET))
 /* Operand types and plain-slot contracts are bytecode input, even after the
  * structural verifier has checked the instruction's offsets. */
-#define EXECUTION_REQUIRE_OPERANDS(CONDITION)                                                                         \
+#define EXECUTION_REQUIRE_OPERANDS(CONDITION)                                                                          \
     do {                                                                                                               \
         if (ZR_UNLIKELY(!(CONDITION))) {                                                                               \
-            SAVE_STATE(state, callInfo);                                                                               \
-            ZrCore_Debug_RunError(state, "invalid operand for bytecode instruction %u",                               \
+            state->stackTop.valuePointer = callInfo->functionTop.valuePointer;                                         \
+            ZrCore_Debug_RunError(state, "invalid operand for bytecode instruction %u",                                \
                                   (unsigned)ZR_INSTRUCTION_OPCODE(instruction));                                       \
         }                                                                                                              \
     } while (0)
@@ -6105,32 +6168,10 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
 #define EXECUTION_MUTATOR_POLL_BEFORE_FETCH(N)                                                                         \
     do {                                                                                                               \
         if (ZR_UNLIKELY(untilBoundary == 0u)) {                                                                        \
-            execution_admission_refresh(&admission, state);                                                           \
-            if (admission.mutatorRemaining == 0u) {                                                                   \
-                admission.mutatorRemaining = ZR_EXECUTION_SAFEPOINT_POLL_INSTRUCTION_BUDGET;                          \
-                ZR_ASSERT(callInfo == state->callInfoList);                                                            \
-                callInfo->context.context.programCounter = programCounter + (N);                                     \
-                state->previousProgramCounter = (TZrUInt32)(programCounter + (N) - frameFunction->instructionsList);   \
-                state->stackTop.valuePointer = callInfo->functionTop.valuePointer;                                    \
-                executionBoundaryStatus = execution_poll_with_result_root(                                            \
-                        &executionContext, state, programCounter + (N), &ret);                                         \
-                if (executionBoundaryStatus == ZR_EXECUTION_BOUNDARY_RELOADED) {                                     \
-                    callInfo = executionContext.callInfo;                                                              \
-                    goto LZrReturning;                                                                                 \
-                }                                                                                                      \
-                if (ZR_UNLIKELY(executionBoundaryStatus != ZR_EXECUTION_BOUNDARY_OK)) {                               \
-                    callInfo = state->callInfoList;                                                                    \
-                    if (callInfo == ZR_NULL) ZR_ABORT();                                                               \
-                    ZrCore_Debug_RunError(state, "execution safepoint poll failed: %s",                              \
-                                          ZrCore_Execution_BoundaryStatusName(executionBoundaryStatus));              \
-                }                                                                                                      \
-            }                                                                                                          \
-            if (!execution_admission_prepare(&admission, state)) {                                                     \
-                callInfo->context.context.programCounter = programCounter + (N);                                     \
-                state->stackTop.valuePointer = callInfo->functionTop.valuePointer;                                    \
-                ZrCore_ExecutionBudget_UnwindVmFrames(state);                                                          \
-                goto LZrExecutionDone;                                                                                 \
-            }                                                                                                          \
+            EZrExecutionFetchBoundary boundary__ = execution_cross_fetch_boundary(                                     \
+                    &admission, &executionContext, state, frameFunction, programCounter + (N), &ret);                  \
+            if (boundary__ == ZR_EXECUTION_FETCH_RELOAD) goto LZrReturning;                                            \
+            if (boundary__ == ZR_EXECUTION_FETCH_STOP) goto LZrExecutionDone;                                          \
         }                                                                                                              \
         --untilBoundary;                                                                                               \
     } while (0)
@@ -6174,7 +6215,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
 
 #define ZrCore_Debug_RunError(STATE, ...)                                                                              \
     do {                                                                                                               \
-        SAVE_PC((STATE), callInfo);                                                                                    \
+        execution_admission_save_pc(&admission);                                                                       \
         if (execution_raise_vm_runtime_error((STATE), &callInfo, __VA_ARGS__)) {                                      \
             goto LZrReturning;                                                                                         \
         }                                                                                                              \
@@ -6420,6 +6461,11 @@ LZrAfterNative:
         FETCH_PREPARE_OR_BREAK(1);
 
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
+        if (ZR_FALSE) {
+LZrSlowFetch:
+            FETCH_PREPARE_OR_GOTO_DONE(slowFetchAdvance);
+            ZR_INSTRUCTION_DISPATCH(instruction)
+        }
         if (ZR_LIKELY(fastDispatchMode)) {
             ZR_FAST_INSTRUCTION_DISPATCH(instruction)
         }
