@@ -1012,6 +1012,27 @@ static ZR_FORCE_INLINE void execution_snapshot_frame_call_values(
     }
 }
 
+/* Such an argument stays in the frame of the caller while the callee runs, so a
+ * tail call cannot give the frame away and runs as an ordinary call instead. */
+static ZR_FORCE_INLINE TZrBool execution_tail_call_has_inline_argument(const SZrFunction *function,
+                                                                       TZrUInt32 functionSlot,
+                                                                       TZrSize argumentCount) {
+    if (function == ZR_NULL || function->frameSlotLayouts == ZR_NULL ||
+        ZrCore_Function_HasDirectValueFrameSlotSummary(function)) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 1u; index <= argumentCount; index++) {
+        const SZrFunctionFrameSlotLayout *slotLayout =
+                ZrCore_Function_FindFrameSlotLayout(function, functionSlot + (TZrUInt32)index);
+
+        if (slotLayout != ZR_NULL &&
+            slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static ZR_NO_INLINE void execution_stage_frame_layout_call_values(SZrState *state,
                                                                   SZrFunction *function,
                                                                   TZrStackValuePointer frameBase,
@@ -1037,15 +1058,10 @@ static ZR_NO_INLINE void execution_stage_frame_layout_call_values(SZrState *stat
     execution_snapshot_frame_call_values(state, function, frameBase, functionSlot, valueCount, snapshot);
 
     for (TZrSize offset = 0u; offset < valueCount; offset++) {
-        TZrUInt32 logicalSlot = functionSlot + (TZrUInt32)offset;
-        SZrTypeValue *destination = &frameBase[logicalSlot].value;
-        const SZrFunctionFrameSlotLayout *slotLayout = ZrCore_Function_FindFrameSlotLayout(function, logicalSlot);
+        SZrTypeValue *destination = &frameBase[functionSlot + (TZrUInt32)offset].value;
 
-        if (slotLayout != ZR_NULL &&
-            slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
-            continue;
-        }
-
+        /* An inline struct argument has its payload elsewhere in the frame. The
+         * dense slot is what the callee sees, so it takes the boxed snapshot. */
         execution_copy_frame_staging_value_no_profile(state, destination, &snapshot[offset]);
     }
 
@@ -4444,6 +4460,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         TZrStackValuePointer callWindow__;                                                                             \
         SZrCallInfo *nextCallInfo__;                                                                                   \
                                                                                                                        \
+        if (ZR_UNLIKELY(execution_tail_call_has_inline_argument(                                                       \
+                    currentFunction, (TZrUInt32)functionSlot__, parametersCount__))) {                                 \
+            EXECUTE_FUNCTION_CALL_BODY();                                                                              \
+            break;                                                                                                     \
+        }                                                                                                              \
+                                                                                                                       \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
         ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
@@ -4485,6 +4507,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         TZrStackValuePointer functionPointer__;                                                                        \
         TZrStackValuePointer callWindow__;                                                                             \
         SZrCallInfo *nextCallInfo__;                                                                                   \
+                                                                                                                       \
+        if (ZR_UNLIKELY(execution_tail_call_has_inline_argument(                                                       \
+                    currentFunction, (TZrUInt32)functionSlot__, parametersCount__))) {                                 \
+            EXECUTE_KNOWN_VM_CALL_BODY();                                                                              \
+            break;                                                                                                     \
+        }                                                                                                              \
                                                                                                                        \
         callWindow__ = execution_prepare_frame_layout_call_window(                                                     \
                 state, callInfo, currentFunction, &base, (TZrUInt32)functionSlot__, parametersCount__);               \
@@ -4529,6 +4557,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         TZrSize expectedReturnCount__ = 1;                                                                             \
         TZrStackValuePointer functionPointer__;                                                                        \
         TZrStackValuePointer callWindow__;                                                                             \
+                                                                                                                       \
+        if (ZR_UNLIKELY(execution_tail_call_has_inline_argument(                                                       \
+                    currentFunction, (TZrUInt32)functionSlot__, parametersCount__))) {                                 \
+            EXECUTE_KNOWN_NATIVE_CALL_BODY();                                                                          \
+            break;                                                                                                     \
+        }                                                                                                              \
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
@@ -4786,6 +4820,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         TZrStackValuePointer functionPointer__;                                                                        \
         TZrStackValuePointer callWindow__;                                                                             \
         SZrCallInfo *nextCallInfo__;                                                                                   \
+                                                                                                                       \
+        if (ZR_UNLIKELY(execution_tail_call_has_inline_argument(                                                       \
+                    currentFunction, (TZrUInt32)functionSlot__, parametersCount__))) {                                 \
+            EXECUTE_DYN_CALL_BODY();                                                                                   \
+            break;                                                                                                     \
+        }                                                                                                              \
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \

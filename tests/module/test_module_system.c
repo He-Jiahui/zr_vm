@@ -3247,6 +3247,58 @@ static void test_native_vector3_constructor_binds_all_numeric_arguments_at_runti
     TEST_DIVIDER();
 }
 
+static void test_returned_call_passes_a_native_struct_argument(void) {
+    SZrTestTimer timer;
+    const char *testSummary = "Returned Call Passes A Native Struct Argument";
+    static const TZrChar *const kReturnedCalls[] = {
+            "first(vector)",
+            "borrowed(vector)",
+            "length(vector) - 2.0",
+            "callback(vector)",
+            "first(init math.Vector3(3.0, 0.0, 4.0))"};
+
+    TEST_START(testSummary);
+    timer.startTime = clock();
+
+    for (TZrSize index = 0u; index < sizeof(kReturnedCalls) / sizeof(kReturnedCalls[0]); index++) {
+        SZrState *state = create_test_state();
+        TZrChar source[768];
+        SZrString *sourceName;
+        SZrFunction *entryFunction;
+        SZrTypeValue result;
+
+        TEST_ASSERT_NOT_NULL(state);
+        TEST_ASSERT_TRUE(ZrVmLibMath_Register(state->global));
+        snprintf(source, sizeof(source),
+                 "let math = import(\"zr.math\");\n"
+                 "fn first(v: math.Vector3): float { return v.x; }\n"
+                 "fn borrowed(v: in math.Vector3): float { return v.x; }\n"
+                 "fn length(v: math.Vector3): float { return v.length(); }\n"
+                 "fn run(): float {\n"
+                 "    let vector = init math.Vector3(3.0, 0.0, 4.0);\n"
+                 "    let callback = first;\n"
+                 "    return %s;\n"
+                 "}\n"
+                 "return run();\n",
+                 kReturnedCalls[index]);
+        sourceName = ZrCore_String_CreateFromNative(state, "native_struct_returned_call_test.zr");
+        TEST_ASSERT_NOT_NULL(sourceName);
+
+        entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+        TEST_ASSERT_NOT_NULL_MESSAGE(entryFunction, kReturnedCalls[index]);
+        TEST_ASSERT_TRUE_MESSAGE(ZrTests_Runtime_Function_Execute(state, entryFunction, &result), kReturnedCalls[index]);
+        TEST_ASSERT_TRUE_MESSAGE(ZR_VALUE_IS_TYPE_FLOAT(result.type), kReturnedCalls[index]);
+        TEST_ASSERT_DOUBLE_WITHIN(0.0001, 3.0, result.value.nativeObject.nativeDouble);
+
+        ZrCore_Function_Free(state, entryFunction);
+        destroy_test_state(state);
+    }
+
+    timer.endTime = clock();
+    TEST_PASS_CUSTOM(timer, testSummary);
+    TEST_DIVIDER();
+}
+
 static void test_system_root_aggregates_leaf_modules_and_reuses_cached_instances(void) {
     SZrTestTimer timer;
     const char *testSummary = "System Root Aggregates Leaf Modules";
@@ -8359,6 +8411,7 @@ int main(void) {
 
     // 19. native Vector3 构造在 runtime 绑定全部数值参数
     RUN_TEST(test_native_vector3_constructor_binds_all_numeric_arguments_at_runtime);
+    RUN_TEST(test_returned_call_passes_a_native_struct_argument);
 
     // 19. zr.system 聚合根导出叶子模块
     RUN_TEST(test_system_root_aggregates_leaf_modules_and_reuses_cached_instances);
