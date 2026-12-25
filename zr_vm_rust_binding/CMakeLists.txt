@@ -46,6 +46,10 @@ set(zr_vm_rust_binding_cli_support_sources
 )
 
 function(zr_vm_rust_binding_configure_target target_name)
+    if (TARGET zr_vm_jit AND ZR_VM_JIT_USE_LLVM)
+        target_link_libraries(${target_name} PRIVATE zr_vm_jit)
+        target_compile_definitions(${target_name} PRIVATE ZR_BINDING_HAS_JIT=1)
+    endif ()
     target_sources(${target_name} PRIVATE ${zr_vm_rust_binding_cli_support_sources})
     zr_vm_target_add_cli_compiler(${target_name})
     target_include_directories(${target_name} PRIVATE

@@ -164,6 +164,36 @@ pub struct ZrRustBindingValue {
     _private: [u8; 0],
 }
 
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ZrRustBindingJitStatsV1 {
+    pub submitted: [u64; 2],
+    pub published: [u64; 2],
+    pub calls: [u64; 2],
+    pub compile_micros: [u64; 2],
+    pub fallbacks: u64,
+    pub failures: u64,
+    pub guard_exits: u64,
+    pub polls: u64,
+    pub code_bytes: u64,
+    pub branches: u64,
+    pub backedges: u64,
+    pub native_instructions: u64,
+    pub promotion_micros: u64,
+    pub rejected: u64,
+    pub interpreted_instructions: u64,
+    pub osr_entries: u64,
+    pub native_resumes: u64,
+    pub field_hits: u64,
+    pub field_misses: u64,
+    pub call_resumes: u64,
+    pub queue_wait_micros: u64,
+    pub cache_evictions: u64,
+    pub pending: u64,
+    pub unsupported: u64,
+    pub tier_instructions: [u64; 2],
+}
+
 // 原始函数声明只表达 ABI；返回句柄的释放函数与调用先后由安全层配对。
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 extern "C" {
@@ -184,6 +214,22 @@ extern "C" {
     pub fn ZrRustBinding_Runtime_NewStandard(
         options: *const ZrRustBindingRuntimeOptions,
         outRuntime: *mut *mut ZrRustBindingRuntime,
+    ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_Value_JitStatsV1(
+        value: *const ZrRustBindingValue,
+        out: *mut ZrRustBindingJitStatsV1,
+    ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_ProjectSession_JitStatsV1(
+        session: *const ZrRustBindingProjectSession,
+        out: *mut ZrRustBindingJitStatsV1,
+    ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_Runtime_SetJit(
+        runtime: *mut ZrRustBindingRuntime,
+        mode: u32,
+        threshold: u32,
+        queue_capacity: u32,
+        workers: u32,
+        code_budget: u64,
     ) -> ZrRustBindingStatus;
     pub fn ZrRustBinding_Runtime_Free(runtime: *mut ZrRustBindingRuntime) -> ZrRustBindingStatus;
 

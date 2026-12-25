@@ -7,6 +7,7 @@
 #include "zr_vm_core/callback.h"
 #include "zr_vm_core/conf.h"
 #include "zr_vm_core/io.h"
+#include "zr_vm_core/jit_entry.h"
 
 #include "zr_vm_core/log.h"
 #include "zr_vm_core/value.h"
@@ -176,6 +177,13 @@ struct ZR_STRUCT_ALIGN SZrGlobalState {
     const char *scriptEntryKey;
     TZrBool scriptMainReturned;
     int scriptMainExitCode;
+    /* Process-local provider. No C++ dependency in the interpreter. */
+    TZrPtr jitRuntime;
+    FZrJitDispatch jitDispatch;
+    void (*jitFlush)(TZrPtr);
+    void (*jitSkip)(TZrPtr);
+    void (*jitAccount)(TZrPtr, TZrUInt64);
+    FZrGlobalOpaqueStateCleanup jitCleanup;
 
 };
 
