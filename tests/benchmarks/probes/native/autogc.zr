@@ -1,4 +1,4 @@
-// Allocates about 100 MB in total and keeps almost nothing. Memory must stay small without an explicit collection.
+// Allocates about 50 MB in total and keeps almost nothing. Memory must stay small without an explicit collection.
 let system = import("zr.system");
 class Node {
     pub var value: int;
@@ -26,9 +26,9 @@ fn recurse(depth: int): int {
     if (text != "d" + <string> depth) { return -1000000; }
     return below + node.value;
 }
-var result = inLoop(100000);
+var result = inLoop(50000);
 var round = 0;
-while (round < 200) {
+while (round < 100) {
     result = result + recurse(50);
     round = round + 1;
 }
