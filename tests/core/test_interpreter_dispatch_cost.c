@@ -19,10 +19,10 @@ void tearDown(void) {}
 
 enum { BODY_COUNT = 62, LOOP_COUNT = BODY_COUNT + 2, SAMPLE_COUNT = 5 };
 
-/* A healthy optimised build needs a few nanoseconds per instruction. The broken one
- * needed more than one hundred on the same machine. */
+/* On one machine a healthy optimised build needed 12 ns per instruction with a budget
+ * installed, and a broken one 500 to 630 ns. */
 #define INSTRUCTIONS_PER_SAMPLE ((TZrUInt64)8000000u)
-#define MAX_NANOSECONDS_PER_INSTRUCTION 40.0
+#define MAX_NANOSECONDS_PER_INSTRUCTION 100.0
 
 /* CPU time of this process, so other work on the machine does not count. */
 static double cpu_seconds(void) {

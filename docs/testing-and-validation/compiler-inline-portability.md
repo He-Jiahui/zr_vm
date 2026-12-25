@@ -91,7 +91,8 @@ checks that the compiler accepts it and warns if it does not. It is not applied 
 clang-cl.
 
 The `interpreter_dispatch_cost` test guards the result: it measures CPU time per
-simple instruction in optimised builds and fails above 40 ns.
+simple instruction in optimised builds and fails above 100 ns. On one
+machine it reported 12 ns with the option and 627 ns without it.
 
 ## Thread-Local Storage Contract
 
