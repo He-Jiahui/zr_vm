@@ -8946,7 +8946,10 @@ LZrFastInstruction_GET_MEMBER:
                 opA = FRAME_VALUE_SLOT(A1(instruction));
                 if (memberName == ZR_NULL) {
                     ZrCore_Debug_RunError(state, "GET_MEMBER: invalid member id");
-                } else if (execution_inline_frame_try_get_member_by_name(
+                } else if (packedDirectValueBase != ZR_NULL && !recordHelpers &&
+                           object_try_copy_own_member_by_interned_name(opA, memberName, destination)) {
+                    /* A packed frame has no inline struct slot to read from or store to. */
+                } else if (packedDirectValueBase == ZR_NULL && execution_inline_frame_try_get_member_by_name(
                                    state, currentFunction, base, A1(instruction), memberName, destination)) {
                 } else if (opA->type != ZR_VALUE_TYPE_OBJECT &&
                            opA->type != ZR_VALUE_TYPE_ARRAY &&

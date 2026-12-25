@@ -3490,6 +3490,74 @@ static void test_object_get_own_string_pair_by_name_cached_preserves_existing_ca
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* The interpreter reads a member this way first in packed frames. It must decline
+ * whenever the complete lookup does more than copy bits. */
+static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrTypeValue result;
+    SZrTypeValue plainOwner;
+    SZrHashKeyValuePair *pair;
+    SZrHashKeyValuePair *cachedPair;
+    SZrObject *plainObject;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    ZrCore_Value_ResetAsNull(&result);
+
+    /* A plain value, without touching the lookup cache. */
+    cachedPair = fixture.instance->cachedStringLookupPair;
+    pair = object_get_own_string_pair_by_name_cached_unchecked(state, fixture.instance, fixture.memberName);
+    TEST_ASSERT_NOT_NULL(pair);
+    fixture.instance->cachedStringLookupPair = ZR_NULL;
+    TEST_ASSERT_TRUE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_INT(result.type));
+    TEST_ASSERT_EQUAL_INT64(73, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_NULL(fixture.instance->cachedStringLookupPair);
+    fixture.instance->cachedStringLookupPair = cachedPair;
+
+    /* The receiver's own slot can take the result. */
+    result = fixture.receiverValue;
+    TEST_ASSERT_TRUE(object_try_copy_own_member_by_interned_name(&result, fixture.memberName, &result));
+    TEST_ASSERT_EQUAL_INT64(73, result.value.nativeObject.nativeInt64);
+
+    /* A plain object is shared, not copied. */
+    plainObject = ZrCore_Object_New(state, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(plainObject);
+    ZrCore_Object_Init(state, plainObject);
+    pair = set_member_access_fixture_object_value(state, &fixture, plainObject);
+    TEST_ASSERT_TRUE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    TEST_ASSERT_EQUAL_PTR(plainObject, result.value.object);
+
+    /* Missing member, pending module exports, and a receiver without members. */
+    ZrCore_Value_InitAsInt(state, &result, 5);
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(
+            &fixture.receiverValue, ZrCore_String_CreateFromNative(state, "other"), &result));
+    fixture.instance->internalType = ZR_OBJECT_INTERNAL_TYPE_MODULE;
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    fixture.instance->internalType = ZR_OBJECT_INTERNAL_TYPE_OBJECT;
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(&result, fixture.memberName, &result));
+
+    /* Struct objects are cloned by a copy. */
+    pair = set_member_access_fixture_object_value(state, &fixture, create_struct_member_value_object(state, "OwnMember"));
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    TEST_ASSERT_EQUAL_INT64(5, result.value.nativeObject.nativeInt64);
+
+    /* An owner on either side needs the ownership rules. */
+    ZrCore_Value_InitAsRawObject(state, &plainOwner, ZR_CAST_RAW_OBJECT_AS_SUPER(plainObject));
+    ZrCore_Value_ResetAsNull(&pair->value);
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &pair->value, &plainOwner));
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    ZrCore_Ownership_ReleaseValue(state, &pair->value);
+    ZrCore_Value_InitAsInt(state, &pair->value, 9);
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &result, &plainOwner));
+    TEST_ASSERT_FALSE(object_try_copy_own_member_by_interned_name(&fixture.receiverValue, fixture.memberName, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_SHARED, result.ownershipKind);
+    ZrCore_Ownership_ReleaseValue(state, &result);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair(void) {
     static char longFieldName[] =
             "cached_member_lookup_long_field_name_that_must_stay_beyond_short_string_limit_"
@@ -4471,6 +4539,7 @@ int main(void) {
     RUN_TEST(test_object_set_existing_pair_value_after_fast_miss_updates_value_with_hidden_items_cached_state);
     RUN_TEST(test_object_set_value_non_hidden_same_length_string_does_not_refresh_hidden_items_cache);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_preserves_existing_cache_on_miss);
+    RUN_TEST(test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
     RUN_TEST(test_object_get_member_cached_descriptor_plain_heap_object_reuses_original_object);
