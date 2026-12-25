@@ -2,6 +2,7 @@
 #include "backend_aot/backend_aot_llvm_function_body.h"
 
 #include "backend_aot/backend_aot_llvm_emitter.h"
+#include "backend_aot/backend_aot_llvm_fast_path.h"
 
 void backend_aot_write_llvm_function_body(FILE *file,
                                           SZrState *state,
@@ -73,7 +74,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                 failLabel);
     }
 
-    /* 即使下面走内联快路径，每条指令仍先进入运行时步进点以同步异常和恢复状态。 */
+    /* 普通值的直接路径先行；条件不满足时，指令仍从运行时步进点开始，以同步异常和恢复状态。 */
     for (TZrUInt32 instructionIndex = 0; instructionIndex < instructionCount; instructionIndex++) {
         const TZrInstruction *instruction = &entry->function->instructionsList[instructionIndex];
         SZrAotLlvmInstructionContext instructionContext;
@@ -113,6 +114,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
         instructionContext.nextLabel = nextLabel;
 
         fprintf(file, "%s:\n", instructionLabel);
+        backend_aot_llvm_write_fast_path(&loweringContext, &instructionContext);
         backend_aot_llvm_write_begin_instruction(file,
                                                  &tempCounter,
                                                  instructionIndex,

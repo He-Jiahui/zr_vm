@@ -388,6 +388,22 @@
     add_test(NAME aot_llvm_signed_load_const_lowering COMMAND zr_vm_aot_llvm_signed_load_const_lowering_test)
     set_tests_properties(aot_llvm_signed_load_const_lowering PROPERTIES TIMEOUT 300)
 
+    # The module text is encoded and run in process, so this needs neither clang nor a linker.
+    zr_vm_add_unity_test_target(
+            zr_vm_aot_llvm_fast_path_test
+            ${CMAKE_SOURCE_DIR}/tests/parser/test_aot_llvm_fast_path.c
+    )
+    target_include_directories(zr_vm_aot_llvm_fast_path_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/tests
+            ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include
+    )
+    target_compile_definitions(zr_vm_aot_llvm_fast_path_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    zr_vm_link_parser_core_plus_library(zr_vm_aot_llvm_fast_path_test)
+    add_test(NAME aot_llvm_fast_path COMMAND zr_vm_aot_llvm_fast_path_test)
+    set_tests_properties(aot_llvm_fast_path PROPERTIES TIMEOUT 300)
+
     zr_vm_add_unity_test_target(
             zr_vm_aot_c_type_layout_contracts_test
             ${CMAKE_SOURCE_DIR}/tests/parser/test_aot_c_type_layout_contracts.c

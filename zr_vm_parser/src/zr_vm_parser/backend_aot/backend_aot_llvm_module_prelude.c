@@ -365,7 +365,7 @@ void backend_aot_llvm_write_module_prelude(FILE *file,
     fprintf(file, "%%SZrTypeValueOnStack = type { [%llu x i8] }\n",
             (unsigned long long)backend_aot_llvm_target_layout()->slotSize);
     fprintf(file,
-            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32 }\n");
+            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32, ptr }\n");
     fprintf(file, "%%ZrAotGeneratedDirectCall = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, i1, i1 }\n");
     fprintf(file,
             "%%SZrFfiAggregateFieldContract = type { [32 x i8], i32, i32, i32, i32 }\n"

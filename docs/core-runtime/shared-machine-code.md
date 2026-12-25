@@ -81,27 +81,58 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
-Native programs are currently **slower** than the interpreter on most probes. One run,
-GCC 11 Release under WSL2, median of 3, on 2026-12-25:
+Loops over plain values now run faster than the interpreter. Programs that mostly call functions
+or read and write object members are still **slower**, because those still go through the runtime.
+One run, GCC 11 Release under WSL2, median of 3, on 2026-12-25:
 
-| Probe | Interpreter | Native AOT | Speedup |
-| --- | ---: | ---: | ---: |
-| `calls` | 381 ms | 2,603 ms | 0.15 |
-| `fib` | 107 ms | 541 ms | 0.20 |
-| `fields` | 332 ms | 965 ms | 0.34 |
-| `methods` | 656 ms | 1,803 ms | 0.36 |
-| `strdrop` | 622 ms | 1,265 ms | 0.49 |
-| `intloop` | 264 ms | 528 ms | 0.50 |
-| `loop_lt` | 292 ms | 566 ms | 0.52 |
-| `floatloop` | 141 ms | 262 ms | 0.54 |
-| `objauto` | 1,825 ms | 2,572 ms | 0.71 |
-| `closure` | 876 ms | 1,050 ms | 0.83 |
-| `strcat` | 146 ms | 165 ms | 0.89 |
-| `arrays` | 262 ms | 228 ms | 1.15 |
+| Probe | Interpreter | Native AOT | Speedup | Before direct paths |
+| --- | ---: | ---: | ---: | ---: |
+| `calls` | 391 ms | 2,566 ms | 0.15 | 0.15 |
+| `fib` | 107 ms | 521 ms | 0.21 | 0.20 |
+| `fields` | 338 ms | 860 ms | 0.39 | 0.34 |
+| `methods` | 683 ms | 1,667 ms | 0.41 | 0.36 |
+| `strdrop` | 788 ms | 1,409 ms | 0.56 | 0.49 |
+| `objauto` | 2,254 ms | 2,800 ms | 0.80 | 0.71 |
+| `closure` | 884 ms | 1,013 ms | 0.87 | 0.83 |
+| `strcat` | 150 ms | 157 ms | 0.96 | 0.89 |
+| `intloop` | 272 ms | 150 ms | 1.81 | 0.50 |
+| `arrays` | 277 ms | 115 ms | 2.41 | 1.15 |
+| `floatloop` | 139 ms | 47 ms | 2.96 | 0.54 |
+| `loop_lt` | 297 ms | 79 ms | 3.74 | 0.52 |
 
-The geometric mean is 0.48. The same run with MSVC Release gave 0.76: `calls` 0.32, `fib` 0.40,
-`methods` 0.49, `strdrop` 0.51, `fields` 0.54, `closure` 0.88, `floatloop` 0.91, `strcat` 0.94,
-`intloop` 1.11, `objauto` 1.27, `loop_lt` 1.30 and `arrays` 1.55.
+The geometric mean is 0.82, up from 0.48. The same run with MSVC Release gave 1.50, up from 0.76:
+`calls` 0.35, `fib` 0.42, `strdrop` 0.51, `methods` 0.62, `fields` 0.80, `closure` 1.03,
+`strcat` 1.19, `objauto` 1.28, `arrays` 3.64, `intloop` 4.98, `floatloop` 9.15 and
+`loop_lt` 13.27. The MSVC interpreter is slower in these loops, so its ratios are higher.
+
+## Direct paths
+
+Every VM instruction in generated code can take a full step: `BeginInstruction` publishes the
+instruction and rereads the frame, and a runtime helper does the work. Common operations on
+plain values now have a direct path in front of that step, written by
+`backend_aot_llvm_fast_path.c` for both the LLVM and the native backend:
+
+| Instructions | Values |
+| --- | --- |
+| stack copies, scalar constants, null | anything unowned except heap objects (strings are copied) |
+| add, subtract, multiply | `int` (64-bit) without overflow; multiply needs 32-bit operands |
+| divide, modulo by a constant | `int` with a positive constant |
+| and, or, xor, comparisons, compare-and-jump | `int` |
+| add, subtract, multiply, divide, order | `float` (64-bit) |
+| jump, jump if false | any, `bool` |
+
+A direct path checks first and writes last. If a check fails it has changed nothing, and the full
+step runs from the start. So it never raises, allocates, releases or calls, and it does not publish
+the instruction: `programCounter` and `currentInstructionIndex` are those of the last full step.
+
+Line debugging still sees every instruction. Each direct path starts by reading the word that
+`ZrAotGeneratedFrame.stepSignal` points to and takes the full step while the line bit is set. The
+word is `state->debugHookSignal`, so a debugger can attach inside a loop; a frame that must
+publish every instruction points to a constant with the bit set. The slot address is read through
+`callInfo` each time, so a moved stack needs no refresh.
+
+`aot_llvm_fast_path` encodes one instruction at a time, runs it in process over edge-case operands,
+and compares each result with the runtime helper.
 
 ## Calls out of generated code
 

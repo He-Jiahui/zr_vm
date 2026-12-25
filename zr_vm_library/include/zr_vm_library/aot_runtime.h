@@ -69,6 +69,8 @@ typedef struct ZrAotGeneratedFrame {
     TZrUInt32 functionThunkCount;
     /* One plus the handler index chosen by a failed arithmetic helper; 0 if none. */
     TZrUInt32 arithmeticResume;
+    /* While its line bit is set, every instruction must take the full step. */
+    const volatile TZrDebugSignal *stepSignal;
 } ZrAotGeneratedFrame;
 
 /** @brief 生成序言校验当前 closure 身份后借用的模块上下文。
