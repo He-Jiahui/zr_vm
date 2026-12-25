@@ -34,6 +34,12 @@ static TZrBool backend_aot_exec_ir_type_refs_have_same_semantic_identity(
                              lhs->elementTypeName, rhs->elementTypeName));
 }
 
+/* The compiler records no type for a temporary, such as the one in `return init Vec(1, 2)`. */
+static TZrBool backend_aot_exec_ir_type_ref_is_unrecorded(const SZrFunctionTypedTypeRef *type) {
+    return (TZrBool)(type->baseType == ZR_VALUE_TYPE_UNKNOWN && type->typeName == ZR_NULL && !type->isArray &&
+                     type->staticCType == ZR_STATIC_C_TYPE_DYNAMIC);
+}
+
 static TZrBool backend_aot_exec_ir_return_layout_fields_are_copy_compatible(
         const SZrTypeLayout *lhs,
         const SZrTypeLayout *rhs) {
@@ -144,6 +150,7 @@ TZrBool backend_aot_exec_ir_project_direct_inline_return_layout(
             return ZR_FALSE;
         }
         if (outFunction->callableReturnTypeKnown == ZR_TRUE &&
+            !backend_aot_exec_ir_type_ref_is_unrecorded(sourceType) &&
             !backend_aot_exec_ir_type_refs_have_same_semantic_identity(
                     sourceType, &outFunction->callableReturnType)) {
             return ZR_FALSE;
