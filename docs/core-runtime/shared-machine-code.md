@@ -83,8 +83,12 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
 Loops over plain values run faster than the interpreter. Calls and member access are close to it
-under WSL and faster on Windows. Programs that call native functions in a loop (`strdrop`) are
-**slower**. One run each on 2026-12-25, median of 3, GCC 11 Release under WSL2 and MSVC Release on
+under WSL and faster on Windows.
+
+The table predates [automatic collection](#collection) in native code. With it, three runs under WSL gave
+`strdrop` 1.11 and `objauto` 0.87, with peak memory down from 303 to 12 MiB and from 1,471 to 9 MiB.
+`calls` (0.73), `methods` (0.91), `closure` (1.99) and `fib` (1.02) pay for the polls; the mean is
+1.40. One run each on 2026-12-25, median of 3, GCC 11 Release under WSL2 and MSVC Release on
 Windows. "Before" is the same measurement without call-site caches for members:
 
 | Probe | WSL interpreter | WSL native AOT | WSL speedup | Before | Windows speedup | Before |
@@ -165,9 +169,7 @@ Between two instructions every live value is in a frame slot, which the collecto
 the frame afterwards. As in the interpreter, code that runs inside a nested native callback does not
 collect automatically. Direct paths never allocate, so they need no poll.
 
-A struct result of a library function is also moved into frame storage here, because the statistics
-from `system.gc.get_stats()` are such a struct. `tests/benchmarks/probes/native/autogc.zr` fails if a
-program does not collect or keeps too much memory.
+`tests/benchmarks/probes/native/autogc.zr` fails if a program does not collect or keeps too much memory.
 
 ## Members
 
@@ -182,6 +184,8 @@ The compiler keeps most struct values in frame storage, not as objects. Native m
 layout table, so the runtime resolves a struct from its prototype, as the interpreter does.
 
 - Copies to or from a struct slot always go through the runtime.
+- A struct that a library function returns is moved from the dense slot to frame storage.
+- Operators defined on a struct (`a + b`) do not work yet: they read their operands from the dense slots.
 - A struct stored in an object member, an array or a property, or returned from a function, first
   becomes an object.
 - A method or constructor called on a struct that the caller holds as an object writes the changed
