@@ -125,7 +125,7 @@ A project session (`ProjectSession_Start`, `api.c:1084-1150`) runs the entry mod
 
 - **Script → host.** When an export call fails, the binding copies the current exception message into the error snapshot as `RUNTIME_ERROR` (`api.c:220-236`).
 - **Host → script: the failure text is lost.** The Rust trampoline returns only `error.status` (`native.rs:1873`). The C bridge logs "native callback failed" and returns `ZR_FALSE` (`native.c:259-268`). The dispatcher treats `false` with no thread error as "return null" (`native_binding_dispatch.c:619-625`). A failing host callback is therefore observed by the script as `null`.
-- **Threading of errors.** The error snapshot is one process-global variable (`api.c:17`). The header records the bug that threads calling at the same time overwrite each other's snapshot (`zr_vm_rust_binding.h:333-335`). Cancellation-token operations do not touch it and may run on other threads (`zr_vm_rust_binding.h:491-493`).
+- **Threading of errors.** Each thread has its own error snapshot (`api.c`). Read it on the thread whose call failed, before that thread makes another binding call. Cancellation-token operations do not touch it and may run on other threads.
 
 ## 9. Threading (as provided)
 
