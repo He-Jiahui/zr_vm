@@ -157,7 +157,7 @@ fn check_status(status: sys::ZrRustBindingStatus) -> Result<(), Error> {
         Ok(())
     } else {
         let mut error = last_error();
-        // 直接返回码才是权威值；C 错误快照目前是进程共享状态，并发调用还可能覆盖文案。
+        // 直接返回码才是权威值；C 错误快照按线程保存，只补充文案。
         error.status = status;
         if error.message.is_empty() {
             error.message = format!("{status:?}");

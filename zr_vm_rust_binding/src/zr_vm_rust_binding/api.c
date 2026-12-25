@@ -21,8 +21,8 @@
 #define ZR_RUST_BINDING_MKDIR(path) mkdir(path, ZR_VM_POSIX_DIRECTORY_CREATE_MODE)
 #endif
 
-/* BUG: Rust check_status 紧跟失败调用读取此快照，但它是进程共享状态；并发调用可覆盖彼此的错误文案。 */
-static ZrRustBindingErrorInfo g_zr_rust_binding_last_error = {ZR_RUST_BINDING_STATUS_OK, {0}};
+/* 调用方紧跟失败调用读取此快照；每个线程各有一份，因此其他线程的调用不会覆盖它。 */
+static ZR_THREAD_LOCAL ZrRustBindingErrorInfo g_zr_rust_binding_last_error = {ZR_RUST_BINDING_STATUS_OK, {0}};
 
 /* workspace 只保留 CLI 项目上下文快照；初始化用的 global 在此函数内释放，后续 Run 另建执行 global。 */
 static ZrRustBindingStatus zr_rust_binding_workspace_init(const TZrChar *projectPath,
