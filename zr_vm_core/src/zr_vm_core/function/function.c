@@ -3807,7 +3807,15 @@ void ZrCore_Function_TryCopyInlineConstructorReceiverBack(SZrState *state,
                                                callerFrameBase,
                                                (TZrUInt32)callerArgumentStartSlot,
                                                &destinationPlace)) {
-            ZrCore_Value_Copy(state, (SZrTypeValue *)destinationPlace.address, &materializedValue);
+            SZrTypeValue *frameDestination = (SZrTypeValue *)destinationPlace.address;
+            SZrTypeValue *denseDestination = ZrCore_Stack_GetValue(callerFrameBase + callerArgumentStartSlot);
+
+            ZrCore_Value_Copy(state, frameDestination, &materializedValue);
+            /* Generated code reads the dense slot, as after a method call. */
+            if (denseDestination != frameDestination &&
+                !ZrCore_Value_SlotsOverlapNoProfile(denseDestination, frameDestination)) {
+                ZrCore_Value_Copy(state, denseDestination, &materializedValue);
+            }
         }
         ZrCore_Value_ResetAsNull(&materializedValue);
     }

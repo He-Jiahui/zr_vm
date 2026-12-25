@@ -2377,6 +2377,16 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
                 "generated AOT direct call failed to prepare callee frame");
         return ZR_FALSE;
     }
+    if (!hasInlineArguments &&
+        aot_runtime_call_updates_object_receiver(
+                metadataFunction,
+                ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callerCallInfo),
+                functionSlot + 1u,
+                argumentCount)) {
+        /* The arguments are already copied. This only tells the return where the receiver lives. */
+        ZrCore_Function_SetCallInfoArgumentSourceFrame(
+                callInfo, callerCallInfo->functionBase.valuePointer + 1, functionSlot + 1u);
+    }
     if (callInfo->functionTop.valuePointer <
         callInfo->functionBase.valuePointer + 1 + frameSlotCount) {
         callInfo->functionTop.valuePointer =
@@ -11550,6 +11560,7 @@ TZrInt64 ZrLibrary_AotRuntime_Return(SZrState *state,
     TZrStackValuePointer sourcePointer;
     SZrTypeValue *resultValue;
     SZrTypeValue *callerResultValue;
+    SZrAotStoreSource source;
 
     if (!publishExports && aot_runtime_try_return_plain(state, frame, sourceSlot)) {
         return 1;
@@ -11594,7 +11605,14 @@ TZrInt64 ZrLibrary_AotRuntime_Return(SZrState *state,
     ZrCore_Function_TryCopyInlineConstructorReceiverBack(state, callInfo);
     if (metadataFunction->functionName == ZR_NULL ||
         ZrCore_NativeString_Compare(ZrCore_String_GetNativeString(metadataFunction->functionName), "constructor") != 0) {
-        ZrCore_Value_Copy(state, callerResultValue, resultValue);
+        /* The caller finds the result in its call window, where a struct must be an object. */
+        if (!aot_runtime_open_store_source(state, frame, sourceSlot, &source)) {
+            aot_runtime_fail(state, runtimeState, "generated AOT return failed to materialize inline value");
+            return 0;
+        }
+        callerResultValue = ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer);
+        ZrCore_Value_Copy(state, callerResultValue, source.value);
+        aot_runtime_close_store_source(state, &source);
     }
     state->stackTop.valuePointer = callInfo->functionBase.valuePointer + 1;
     return 1;

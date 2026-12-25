@@ -73,6 +73,13 @@ void aot_runtime_discard_direct_call_window(struct SZrState *state,
                                             TZrStackValuePointer callBase,
                                             TZrUInt32 valueCount);
 
+/* Whether a call must bring its receiver back: the callee changes a struct in its own frame, and the caller
+ * holds that struct as an object in a value slot. */
+TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *callee,
+                                                 const struct SZrFunction *caller,
+                                                 TZrUInt32 receiverSlot,
+                                                 TZrUInt32 argumentCount);
+
 /* Call the value in functionSlot from a window above the caller's frame, store its result in
  * destinationSlot and refresh the frame. Returns false, with no diagnostic, when the call failed.
  * resolvedNative is the bound native target, or null to dispatch on the value. */

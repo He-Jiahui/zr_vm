@@ -8,6 +8,25 @@
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/value.h"
 
+TZrBool aot_runtime_call_updates_object_receiver(const SZrFunction *callee,
+                                                 const SZrFunction *caller,
+                                                 TZrUInt32 receiverSlot,
+                                                 TZrUInt32 argumentCount) {
+    const SZrFunctionFrameSlotLayout *parameter;
+    const SZrFunctionFrameSlotLayout *source;
+
+    if (argumentCount == 0u || callee == ZR_NULL || caller == ZR_NULL ||
+        ZrCore_Function_HasDirectValueFrameSlotSummary(callee)) {
+        return ZR_FALSE;
+    }
+    parameter = ZrCore_Function_FindFrameSlotLayout(callee, 0u);
+    source = ZrCore_Function_FindFrameSlotLayout(caller, receiverSlot);
+    return (TZrBool)(parameter != ZR_NULL && parameter->isParameter &&
+                     parameter->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
+                     (parameter->reserved0 & ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS) == 0u &&
+                     source != ZR_NULL && source->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE);
+}
+
 /* The callable and its arguments sit in the caller's dense slots, below the caller's physical frame
  * storage. A callee started there would run over that storage: entering a native function clears the
  * stack above its arguments. The interpreter stages every call above the frame, and so does this. */
@@ -25,6 +44,7 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
     SZrTypeValue *callable;
     TZrBool ownsArguments;
     TZrBool hasInlineArguments = ZR_FALSE;
+    TZrBool updatesReceiver;
 
     if (window == ZR_NULL || window < state->stackTop.valuePointer) {
         window = state->stackTop.valuePointer;
@@ -64,6 +84,12 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
     callable = ZrCore_Stack_GetValue(window);
     ownsArguments = (TZrBool)(callable->isNative &&
                               ZrCore_Closure_GetMetadataFunctionFromValue(state, callable) == ZR_NULL);
+    updatesReceiver = (TZrBool)(!hasInlineArguments &&
+                                aot_runtime_call_updates_object_receiver(
+                                        ZrCore_Closure_GetMetadataFunctionFromValue(state, callable),
+                                        ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo),
+                                        functionSlot + 1u,
+                                        argumentCount));
     if (hasInlineArguments) {
         ZrCore_Function_CallWithArgumentSource(
                 state, window, 1u, callInfo->functionBase.valuePointer + 1, functionSlot + 1u);
@@ -82,6 +108,16 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
 
     /* Keep the window live while owners are released: a release can run script code. */
     state->stackTop.valuePointer = window + valueCount;
+    if (updatesReceiver) {
+        /* The core left the updated struct in the window, as for a caller without frame layouts. */
+        ZrCore_Value_Copy(state,
+                          ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer + 1 + functionSlot + 1u),
+                          ZrCore_Stack_GetValue(window + 1));
+        window = ZrCore_Function_StackAnchorRestore(state, &windowAnchor);
+        if (window == ZR_NULL) {
+            return ZR_FALSE;
+        }
+    }
     if (!ownsArguments) {
         for (TZrSize offset = 1u; offset < valueCount; offset++) {
             ZrCore_Value_ResetAsNullNoProfile(ZrCore_Stack_GetValue(window + offset));
