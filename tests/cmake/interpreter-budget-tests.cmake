@@ -9,6 +9,14 @@ if (TARGET zr_vm_core_shared OR TARGET zr_vm_core_static)
     endif()
     add_test(NAME execution_budget_dispatch COMMAND zr_vm_execution_budget_dispatch_test)
     set_tests_properties(execution_budget_dispatch PROPERTIES TIMEOUT 30)
+
+    # Timing means something only in optimised builds.
+    zr_vm_add_unity_test_target(zr_vm_interpreter_dispatch_cost_test
+            ${CMAKE_SOURCE_DIR}/tests/core/test_interpreter_dispatch_cost.c)
+    zr_vm_link_core(zr_vm_interpreter_dispatch_cost_test)
+    add_test(NAME interpreter_dispatch_cost COMMAND zr_vm_interpreter_dispatch_cost_test
+            CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+    set_tests_properties(interpreter_dispatch_cost PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 endif()
 
 if (TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static)

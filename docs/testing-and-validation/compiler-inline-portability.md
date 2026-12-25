@@ -8,8 +8,11 @@ related_code:
   - zr_vm_library/src/zr_vm_library/native_binding/native_binding_dispatch.c
   - zr_vm_core/include/zr_vm_core/array.h
   - zr_vm_core/include/zr_vm_core/string.h
+  - zr_vm_core/src/zr_vm_core/execution/execution_dispatch.c
 implementation_files:
   - zr_vm_common/include/zr_vm_common/zr_common_conf.h
+  - zr_vm_core/CMakeLists.txt
+  - zr_vm_core/src/zr_vm_core/execution/execution_dispatch.c
   - zr_vm_core/include/zr_vm_core/profile.h
   - zr_vm_lib_testing/src/zr_vm_lib_testing/runtime/assertions.c
   - tests/harness/unity_crash_guard.c
@@ -21,6 +24,7 @@ plan_sources:
   - docs/plans/lsp/optimize/2026-08-24-plan03-task02-visible-symbols.md
   - docs/plans/ssa/00-measurement-contracts/02-contract-freeze.md
 tests:
+  - tests/core/test_interpreter_dispatch_cost.c
   - tests/parser/test_ownership_intrinsic_member_separation.c
   - tests/parser/test_ssa_contract_freeze.c
   - tests/acceptance/2026-08-25-clang-force-inline-portability.md
@@ -60,6 +64,34 @@ definition. A static executable then fails to link on helpers such as
 The Clang branch deliberately matches the established GNU branch. Converting
 all public helpers to `static inline` would change linkage across a much larger
 API surface and is not needed to restore the existing contract.
+
+## Out-of-Line Cold Code
+
+`ZR_NO_INLINE` is the opposite request: `__attribute__((noinline))` on GNU and
+Clang, `__declspec(noinline)` on MSVC. `ZrCore_Execute` uses it for paths that
+rarely run, such as raising an error, crossing a safepoint or budget boundary, and
+the general call window. Inlined into 252 opcodes, those paths made up most of the
+function. Moving them out reduced a GCC 11 `-O3` compile of `execution_dispatch.c`
+from about 35 minutes to under 4 on the same machine, with unchanged interpreter
+speed.
+
+New code in the dispatcher should follow the same split: a short inline check, and
+an out-of-line function for everything behind it.
+
+## Interpreter Dispatcher on MSVC
+
+MSVC has no computed `goto`, so `ZrCore_Execute` is one `switch` there. At `/O2`
+the optimiser computes operands of many opcodes ahead of that `switch`, about 14 KB
+of code that every instruction then executes. Results stay correct, but the
+interpreter runs about 20 times slower, and the file takes hours to compile.
+
+`zr_vm_core/CMakeLists.txt` therefore compiles that file with
+`/d2ReducedOptimizeHugeFunctions`. The option is undocumented, so configuration
+checks that the compiler accepts it and warns if it does not. It is not applied to
+clang-cl.
+
+The `interpreter_dispatch_cost` test guards the result: it measures CPU time per
+simple instruction in optimised builds and fails above 40 ns.
 
 ## Thread-Local Storage Contract
 
