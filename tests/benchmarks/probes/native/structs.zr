@@ -15,11 +15,17 @@ struct Pair {
 struct Outer {
     pub const id: int;
     pub var pair: Pair;
-    pub var name: string;
-    pub @constructor(id: int, name: string) {
+    pub @constructor(id: int) {
         this.id = id;
         this.pair = new Pair(id, id + 1);
+    }
+}
+struct Named {
+    pub var name: string;
+    pub var id: int;
+    pub @constructor(name: string, id: int) {
         this.name = name;
+        this.id = id;
     }
 }
 class Holder {
@@ -34,10 +40,13 @@ fn copies(): int {
     return a.left * 1000 + b.left;
 }
 fn nested(): int {
-    var outer = new Outer(4, "ab");
+    var outer = new Outer(4);
     var other = outer;
-    if (other.name != "ab") { return 0; }
-    return other.pair.left * 100 + other.pair.right * 10 + other.id;
+    var named = new Named("ab", 4);
+    var renamed = named;
+    renamed.name = "cd";
+    if (named.name != "ab" || renamed.name != "cd") { return 0; }
+    return other.pair.left * 100 + other.pair.right * 10 + renamed.id;
 }
 fn make(value: int): Pair { return new Pair(value, value * 2); }
 fn changed(pair: Pair): Pair {
