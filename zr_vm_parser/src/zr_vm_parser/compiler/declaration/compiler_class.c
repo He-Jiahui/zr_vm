@@ -1430,7 +1430,8 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
     /* Classes without an explicit constructor also need an executable path for
-     * their instance initializers. Compile it in the class declaration scope. */
+     * their own and their base class's instance initializers. Compile it in the
+     * class declaration scope. */
     TZrBool hasConstructor = ZR_FALSE;
     TZrBool hasInstanceInitializer = ZR_FALSE;
     for (TZrSize index = 0u; index < info.members.length; index++) {
@@ -1442,7 +1443,9 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
             hasInstanceInitializer = ZR_TRUE;
         }
     }
-    if (!hasConstructor && hasInstanceInitializer && !cs->hasError) {
+    if (!hasConstructor && !cs->hasError &&
+        (hasInstanceInitializer ||
+         compiler_type_has_parameterless_constructor(cs, primarySuperTypeName))) {
         SZrTypeMemberInfo constructor;
         SZrTypeValue functionValue;
         memset(&constructor, 0, sizeof(constructor));
@@ -1459,7 +1462,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         constructor.interfaceContractSlot = compiler_member_interface_contract_slot_none();
         constructor.propertyIdentity = compiler_member_property_identity_none();
         constructor.compiledFunction = compile_class_member_function(
-                cs, node, ZR_NULL, ZR_TRUE, ZR_NULL, ZR_NULL);
+                cs, node, primarySuperTypeName, ZR_TRUE, ZR_NULL, ZR_NULL);
         if (constructor.compiledFunction != ZR_NULL && !cs->hasError) {
             ZrCore_Value_InitAsRawObject(cs->state, &functionValue,
                     ZR_CAST_RAW_OBJECT_AS_SUPER(constructor.compiledFunction));

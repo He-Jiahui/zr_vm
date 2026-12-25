@@ -206,21 +206,25 @@ static TZrBool backend_aot_c_try_get_bool_arg0_arg1_arg2_short_circuit_or_return
 
 /* 长度与跳转偏移共同限定短路模板，防止仅按 opcode 误认其他控制流。 */
 /* Each nested short-circuit expression owns its result slot. Recognize the
- * extra copy that initializes the outer result, including optional resets. */
+ * extra copy that initializes the outer result, including optional resets.
+ * Quickening may fold that copy, so that the first result goes straight into the
+ * outer result slot and the second branch tests that slot. */
 static TZrBool backend_aot_c_try_get_bool_three_arg_nested_short_circuit(
         const SZrFunction *function,
         EZrInstructionCode logicalOperationCode) {
     const TZrInstruction *instructions = function->instructionsList;
     TZrBool isOr = (TZrBool)(logicalOperationCode == ZR_INSTRUCTION_ENUM(LOGICAL_OR));
     TZrUInt32 baseLength = isOr ? 13u : 11u;
-    TZrBool hasReset = (TZrBool)(function->instructionsLength == baseLength + 2u);
+    TZrBool foldedCopy = (TZrBool)(function->instructionsLength == baseLength - 1u ||
+                                   function->instructionsLength == baseLength + 1u);
+    TZrBool hasReset = (TZrBool)(function->instructionsLength > baseLength);
     TZrUInt32 firstRightIndex = isOr ? 4u : 3u;
     TZrUInt32 secondCopyIndex = firstRightIndex + 2u + (hasReset ? 1u : 0u);
-    TZrUInt32 secondJumpIndex = secondCopyIndex + 2u;
+    TZrUInt32 secondJumpIndex = secondCopyIndex + (foldedCopy ? 1u : 2u);
     TZrUInt32 lastRightIndex = secondJumpIndex + (isOr ? 2u : 1u);
     TZrUInt32 leftTemp, middleTemp, firstResult, secondCondition, finalResult, rightTemp, destination;
 
-    if (function->instructionsLength != baseLength && !hasReset) {
+    if (function->instructionsLength < baseLength - 1u || function->instructionsLength > baseLength + 2u) {
         return ZR_FALSE;
     }
     if (!backend_aot_c_bool_stack_copy_reads_slot(&instructions[0], 0u, &leftTemp) ||
@@ -237,7 +241,9 @@ static TZrBool backend_aot_c_try_get_bool_three_arg_nested_short_circuit(
         (hasReset && !backend_aot_c_bool_reset_stack_null_targets_slot(
                              &instructions[firstRightIndex + 2u], middleTemp)) ||
         !backend_aot_c_bool_stack_copy_reads_slot(&instructions[secondCopyIndex], firstResult, &secondCondition) ||
-        !backend_aot_c_bool_stack_copy_reads_slot(&instructions[secondCopyIndex + 1u], secondCondition, &finalResult) ||
+        !backend_aot_c_bool_stack_copy_reads_slot(&instructions[secondJumpIndex - 1u],
+                                                  foldedCopy ? firstResult : secondCondition,
+                                                  &finalResult) ||
         instructions[secondJumpIndex].instruction.operationCode != ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE) ||
         instructions[secondJumpIndex].instruction.operandExtra != secondCondition ||
         instructions[secondJumpIndex].instruction.operand.operand2[0] !=
@@ -285,6 +291,7 @@ static TZrBool backend_aot_c_try_get_bool_arg0_arg1_arg2_logical_return(
          function->instructionsLength != 11u &&
          function->instructionsLength != 12u &&
          function->instructionsLength != 13u &&
+         function->instructionsLength != 14u &&
          function->instructionsLength != 15u) ||
         function->parameterCount != 3 ||
         function->parameterMetadata == ZR_NULL ||
@@ -298,11 +305,15 @@ static TZrBool backend_aot_c_try_get_bool_arg0_arg1_arg2_logical_return(
         return ZR_FALSE;
     }
 
+    if (function->instructionsLength != 3u &&
+        backend_aot_c_try_get_bool_three_arg_nested_short_circuit(function, logicalOperationCode)) {
+        return ZR_TRUE;
+    }
     if (function->instructionsLength == 11u ||
         function->instructionsLength == 13u ||
+        function->instructionsLength == 14u ||
         function->instructionsLength == 15u) {
-        return backend_aot_c_try_get_bool_three_arg_nested_short_circuit(
-                function, logicalOperationCode);
+        return ZR_FALSE;
     }
 
     /* 两种短路展开拥有不同长度和跳转位移，必须先分流再验证各自拓扑。 */

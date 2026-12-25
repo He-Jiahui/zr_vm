@@ -665,8 +665,7 @@ static void test_aot_c_member_index_heap_stores_use_public_gc_write_barrier(void
             "TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,",
             "TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,",
             "TZrBool ZrLibrary_AotRuntime_SuperArraySetInt(SZrState *state,",
-            "!ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)",
-            "!ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)",
+            "ZrCore_Object_SetMember(state,",
             "ZrCore_Object_SetByIndex(state, &stableReceiver, &stableKey, &stableValue)",
             "ZrCore_Object_SuperArraySetInt(state, receiverValue, keyValue, sourceValue)",
     };

@@ -955,6 +955,7 @@ void compiler_advance_stack_to_fresh_slot(SZrCompilerState *cs) ;
 SZrString *extract_simple_type_name_from_type_node(SZrAstNode *typeNode) ;
 
 TZrBool compiler_type_has_constructor(SZrCompilerState *cs, SZrString *typeName) ;
+TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName);
 
 void emit_constant_to_slot(SZrCompilerState *cs, TZrUInt32 slot, const SZrTypeValue *value) ;
 
@@ -1002,7 +1003,8 @@ TZrUInt32 emit_load_global_identifier(SZrCompilerState *cs, SZrString *name) ;
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,
                                                          SZrString *fieldName,
-                                                         SZrAstNode *expression) ;
+                                                         SZrAstNode *expression,
+                                                         TZrUInt8 memberFlags);
 
 void emit_class_static_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode) ;
 void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode);

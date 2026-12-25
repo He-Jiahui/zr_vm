@@ -258,6 +258,27 @@ static void assert_text_file_contains(const TZrChar *path, const char *needle) {
     free(text);
 }
 
+/* Slot numbers depend on the optimizer, so a missing copy is only explained by the copies that are there. */
+static void print_generated_stack_copies(const char *text) {
+    const char *line = text;
+
+    while (*line != '\0') {
+        const char *end = strchr(line, '\n');
+        size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+        char buffer[256];
+
+        if (length < sizeof(buffer)) {
+            memcpy(buffer, line, length);
+            buffer[length] = '\0';
+            if (strncmp(buffer, "static TZrInt64 zr_aot_fn_", strlen("static TZrInt64 zr_aot_fn_")) == 0 ||
+                strstr(buffer, "ZrLibrary_AotRuntime_") != NULL || strstr(buffer, "/* zr_aot_") != NULL) {
+                printf("%s\n", buffer);
+            }
+        }
+        line += length + (end != NULL ? 1u : 0u);
+    }
+}
+
 /* 截取 anchor 所在的生成函数，限制必需/禁止片段的搜索范围。 */
 static void assert_text_file_function_contract(const TZrChar *path,
                                                const char *anchorNeedle,
@@ -272,7 +293,10 @@ static void assert_text_file_function_contract(const TZrChar *path,
 
     TEST_ASSERT_NOT_NULL(anchorNeedle);
     anchor = strstr(text, anchorNeedle);
-    TEST_ASSERT_NOT_NULL(anchor);
+    if (anchor == NULL) {
+        print_generated_stack_copies(text);
+    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(anchor, anchorNeedle);
     candidate = strstr(text, functionNeedle);
     while (candidate != NULL && candidate <= anchor) {
         functionStart = candidate;
@@ -677,11 +701,12 @@ static void test_aot_c_scalar_stack_copy_honors_nonprimitive_overwrite(void) {
     assert_text_file_contains(
             generatedPath,
             "/* zr_aot_scalar_stack_copy_i64 dstSlot=2 srcSlot=3 */");
+    /* copyAcrossMixedJoin: slot 1 holds an int or a Box, so the copy into slot 3 must go through the runtime. */
     assert_text_file_function_contract(
             generatedPath,
-            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CopyStack(state, &frame, 3, 4));",
-            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CopyStack(state, &frame, 3, 4));",
-            "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=4 */");
+            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_GetStack(state, &frame, 3, 1));",
+            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_GetStack(state, &frame, 3, 1));",
+            "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=1 */");
     assert_text_file_function_contract(
             generatedPath,
             "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=4 */",

@@ -54,6 +54,7 @@ if (NOT REQUESTED_TIER STREQUAL "")
 endif ()
 message("==========")
 
+set(failed_executables "")
 foreach (executable_path IN LISTS SELECTED_EXECUTABLES)
     if (executable_path STREQUAL "")
         continue()
@@ -78,8 +79,14 @@ foreach (executable_path IN LISTS SELECTED_EXECUTABLES)
         message("${executable_stderr}")
     endif ()
 
-    # 任一目标失败即使整个 CTest 套件失败，避免后续结果掩盖首次失败。
+    # 失败后继续运行其余目标，避免首个失败掩盖后面的失败；末尾统一让 CTest 套件失败。
     if (NOT executable_result EQUAL 0)
-        message(FATAL_ERROR "Suite '${SUITE_NAME}' failed while running '${executable_name}' with exit code ${executable_result}.")
+        message("FAILED: '${executable_name}' with exit code ${executable_result}")
+        list(APPEND failed_executables "${executable_name} (exit code ${executable_result})")
     endif ()
 endforeach ()
+
+if (failed_executables)
+    list(JOIN failed_executables "\n  " failed_summary)
+    message(FATAL_ERROR "Suite '${SUITE_NAME}' failed in:\n  ${failed_summary}")
+endif ()
