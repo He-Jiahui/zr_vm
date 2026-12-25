@@ -344,7 +344,7 @@ static void test_missing_native_module_member_is_a_compile_error(void) {
     register_host_modules();
     assert_compile_diagnostic("let host = import(\"host\"); host.project.save(3);",
                               "Unknown module member 'host.project'");
-    assert_compile_diagnostic("let host = import(\"host\"); let project = host.project;",
+    assert_compile_diagnostic("let host = import(\"host\"); fn run() { var project = host.project; return project; }",
                               "Unknown module member 'host.project'");
     assert_compile_diagnostic("fn run(): int { return import(\"host\").project.save(3); }",
                               "Unknown module member 'host.project'");
