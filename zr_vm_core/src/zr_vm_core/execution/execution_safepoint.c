@@ -159,8 +159,9 @@ static TZrBool execution_context_has_gc_work(const SZrState *state) {
     return (TZrBool)(!collector->stopGcFlag && !collector->isImmediateGcFlag &&
             collector->gcStatus != ZR_GARBAGE_COLLECT_STATUS_STOP_BY_USER &&
             collector->gcStatus != ZR_GARBAGE_COLLECT_STATUS_STOP_BY_EXITING &&
-            (ZrCore_GarbageCollector_GetDebtSpace(collector) >=
-                     ((TZrMemoryOffset)1 << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE) ||
+            ((ZrCore_GarbageCollector_GetDebtSpace(collector) >=
+                      ((TZrMemoryOffset)1 << ZR_GARBAGE_COLLECT_STEP_LOG2_SIZE) &&
+              !ZrCore_GarbageCollector_IsWaitingForGrowth(state->global)) ||
              collector->gcRunningStatus != ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED ||
              (collector->heapLimitBytes > 0 && collector->managedMemories >= collector->heapLimitBytes)));
 }

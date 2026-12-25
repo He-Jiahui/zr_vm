@@ -29,6 +29,7 @@ TZrUInt64 garbage_collector_now_us(void);
 /* Shared Full/Step pause timeout and completion telemetry; private to GC. */
 #define ZR_GC_DOMAIN_PAUSE_TIMEOUT_MILLISECONDS ((TZrUInt32)1000u)
 void garbage_collector_record_step_telemetry(SZrGarbageCollector *collector, TZrUInt64 startedUs);
+void garbage_collector_set_incremental_trigger(SZrGlobalState *global);
 /* Caller owns the mutation lock, or has exclusive collector shutdown access. */
 static ZR_FORCE_INLINE TZrBool garbage_collector_ignore_registry_contains(SZrGarbageCollector *collector,
                                                                           SZrRawObject *object) {
@@ -461,6 +462,8 @@ void garbage_collector_free_object_sized(SZrState *state, SZrRawObject *object, 
 void garbage_collector_free_object(SZrState *state, SZrRawObject *object);
 /* maxCount bounds visited nodes; the returned cursor resumes the next slice. */
 TZrSize garbage_collector_finalize_unreachable(SZrState *state, TZrBool minor, TZrBool shutdown);
+void garbage_collector_scan_finalizers(SZrGlobalState *global, TZrSize maxCount);
+TZrSize garbage_collector_finalize_scanned(SZrState *state);
 SZrRawObject **garbage_collector_sweep_list(SZrState *state, SZrRawObject **list, int maxCount, int *count);
 void garbage_collector_enter_sweep(SZrState *state);
 TZrSize garbage_collector_run_a_few_finalizers(SZrState *state, int maxCount); /* TODO: cycle 有消费点，但未发现 waitToReleaseObjectList 入队生产者；需确认终结对象如何入队（gc_sweep.c:62; gc_sweep.c:68; gc_cycle.c:2992）。 */
@@ -469,7 +472,10 @@ void garbage_collector_run_until_state(SZrState *state, EZrGarbageCollectRunning
 void garbage_collector_check_sizes(SZrState *state, SZrGlobalState *global);
 TZrSize garbage_collector_run_generational_full(SZrState *state);
 TZrSize garbage_collector_process_weak_tables(SZrState *state);
-TZrSize garbage_collector_atomic(SZrState *state);
+/* deferStringPrune leaves the intern table to slices that run before the sweep. */
+TZrSize garbage_collector_atomic(SZrState *state, TZrBool deferStringPrune);
+/* Keep an unmarked string that a lookup found before its slice removed it. */
+void garbage_collector_revive_weak_string(SZrGarbageCollector *collector, SZrRawObject *object);
 int garbage_collector_sweep_step(SZrState *state, EZrGarbageCollectRunningStatus nextstate, SZrRawObject **nextlist);
 TZrSize garbage_collector_single_step(SZrState *state);
 TZrBool garbage_collector_is_generational_mode(SZrGlobalState *global); /* TODO: atomicMemories 在仓内仅见初始化为零；需确认该字段是否仍应参与 generational driver 选择（gc_cycle.c:3244; gc.c:366）。 */

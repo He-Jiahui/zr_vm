@@ -2,6 +2,73 @@
 
 #include "gc/gc_internal.h"
 
+static TZrBool garbage_collector_object_has_finalizer(const SZrRawObject *object) {
+    return (TZrBool)(object->scanMarkGcFunction != ZR_NULL &&
+                     (object->type == ZR_RAW_OBJECT_TYPE_NATIVE_DATA ||
+                      object->type == ZR_RAW_OBJECT_TYPE_OBJECT || object->type == ZR_RAW_OBJECT_TYPE_ARRAY));
+}
+
+/* Look for finalizers in the next maxCount objects of an incremental cycle.
+ * Marking only adds objects at the list head, so the cursor stays valid until
+ * the sweep. Failing to record one returns to the full walk in the pause. */
+void garbage_collector_scan_finalizers(SZrGlobalState *global, TZrSize maxCount) {
+    SZrGarbageCollector *collector = global->garbageCollector;
+    SZrRawObject *object = collector->finalizerScanCursor;
+
+    if (collector->finalizerScanHead == ZR_NULL) return;
+    for (; object != ZR_NULL && maxCount > 0u; object = object->next, --maxCount) {
+        if (!garbage_collector_object_has_finalizer(object)) continue;
+        if (collector->finalizerCandidateCount == collector->finalizerCandidateCapacity) {
+            TZrSize capacity = collector->finalizerCandidateCapacity ? collector->finalizerCandidateCapacity * 2u : 64u;
+            SZrRawObject **candidates = capacity > ZR_MAX_SIZE / sizeof(*candidates) ? ZR_NULL :
+                    ZrCore_Memory_Allocate(global, collector->finalizerCandidates,
+                            collector->finalizerCandidateCapacity * sizeof(*candidates),
+                            capacity * sizeof(*candidates), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+            if (candidates == ZR_NULL) {
+                collector->finalizerScanHead = collector->finalizerScanCursor = ZR_NULL;
+                return;
+            }
+            collector->finalizerCandidates = candidates;
+            collector->finalizerCandidateCapacity = capacity;
+        }
+        collector->finalizerCandidates[collector->finalizerCandidateCount++] = object;
+    }
+    collector->finalizerScanCursor = object;
+}
+
+static TZrSize garbage_collector_finalize_if_unreachable(SZrState *state, SZrRawObject *object) {
+    FRawObjectScanMarkGc finalize = object->scanMarkGcFunction;
+
+    if (!garbage_collector_object_has_finalizer(object) ||
+        object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_REFERENCED ||
+        object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_WAIT_TO_SCAN ||
+        object->garbageCollectMark.status == ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_PERMANENT) return 0u;
+    object->scanMarkGcFunction = ZR_NULL;
+    finalize(state, object);
+    return 1u;
+}
+
+/* The same work as garbage_collector_finalize_unreachable for a major cycle,
+ * in the same list order. It only visits objects created since the cycle
+ * started, the recorded candidates, and whatever the search did not reach. */
+TZrSize garbage_collector_finalize_scanned(SZrState *state) {
+    SZrGarbageCollector *collector = state->global->garbageCollector;
+    SZrRawObject *head = collector->finalizerScanHead;
+    SZrRawObject *object;
+    TZrSize work = 0u;
+
+    if (head == ZR_NULL) return garbage_collector_finalize_unreachable(state, ZR_FALSE, ZR_FALSE);
+    for (object = collector->gcObjectList; object != ZR_NULL && object != head; object = object->next)
+        work += garbage_collector_finalize_if_unreachable(state, object);
+    for (TZrSize index = 0u; index < collector->finalizerCandidateCount; ++index)
+        work += garbage_collector_finalize_if_unreachable(state, collector->finalizerCandidates[index]);
+    for (object = collector->finalizerScanCursor; object != ZR_NULL; object = object->next)
+        work += garbage_collector_finalize_if_unreachable(state, object);
+    collector->finalizerScanHead = collector->finalizerScanCursor = ZR_NULL;
+    collector->finalizerCandidateCount = 0u;
+    return work;
+}
+
 /* Native destructors may inspect keys/children in their object's graph. Run
  * them before any node in that graph can be swept, with weak strings intact.
  * Detach each callback before invoking it so teardown remains exactly once. */

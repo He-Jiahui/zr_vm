@@ -1164,6 +1164,8 @@ static TZrSize garbage_collector_restart_minor_collection(SZrState *state) {
     collector->waitToScanAgainObjectList = ZR_NULL;
     collector->waitToReleaseObjectList = ZR_NULL;
     collector->releasedObjectList = ZR_NULL;
+    collector->weakStringPruneActive = ZR_FALSE;
+    collector->finalizerScanHead = collector->finalizerScanCursor = ZR_NULL;
     garbage_collector_prune_remembered_registry(state);
     garbage_collector_begin_minor_scan_epoch(collector);
 
@@ -1392,18 +1394,22 @@ static TZrBool garbage_collector_weak_string_is_dead(
     return !ZR_GC_IS_REFERENCED(object) && !ZR_GC_IS_WAIT_TO_SCAN(object);
 }
 
+/* Clear caches before any pointed-to string can be freed. API cache misses
+ * use the permanent OOM string as their sentinel. */
+static void garbage_collector_clear_weak_string_caches(SZrGlobalState *global) {
+    for (TZrSize bucket = 0u; bucket < ZR_GLOBAL_API_STRING_CACHE_BUCKET_COUNT; ++bucket)
+        for (TZrSize depth = 0u; depth < ZR_GLOBAL_API_STRING_CACHE_BUCKET_DEPTH; ++depth)
+            global->stringHashApiCache[bucket][depth] = global->memoryErrorMessage;
+    ZrCore_Memory_RawSet(global->stringConcatPairCache, 0, sizeof(global->stringConcatPairCache));
+}
+
 static TZrSize garbage_collector_prune_weak_strings(SZrState *state, TZrBool minor) {
     SZrGlobalState *global = state->global;
     SZrGarbageCollector *collector = global->garbageCollector;
     SZrStringTable *table = global->stringTable;
     TZrSize work = 0u;
 
-    /* Clear caches before any pointed-to string can be freed. API cache misses
-     * use the permanent OOM string as their sentinel. */
-    for (TZrSize bucket = 0u; bucket < ZR_GLOBAL_API_STRING_CACHE_BUCKET_COUNT; ++bucket)
-        for (TZrSize depth = 0u; depth < ZR_GLOBAL_API_STRING_CACHE_BUCKET_DEPTH; ++depth)
-            global->stringHashApiCache[bucket][depth] = global->memoryErrorMessage;
-    ZrCore_Memory_RawSet(global->stringConcatPairCache, 0, sizeof(global->stringConcatPairCache));
+    garbage_collector_clear_weak_string_caches(global);
     if (table == ZR_NULL) return work;
 
     if (!minor) table->minorOldShortStringBoundary = ZR_NULL;
@@ -1474,6 +1480,85 @@ static TZrSize garbage_collector_prune_weak_strings(SZrState *state, TZrBool min
         else index++;
     }
     return work;
+}
+
+/* Major pruning in slices. The generation has already changed, so this uses the
+ * sweep's test for a dead object, and no object is swept until it finishes.
+ * Buckets go first: once a string has left them no lookup can return it, and
+ * until then a lookup keeps it alive in both the buckets and the list. */
+static void garbage_collector_begin_weak_string_prune(SZrState *state) {
+    SZrGlobalState *global = state->global;
+    SZrGarbageCollector *collector = global->garbageCollector;
+
+    garbage_collector_clear_weak_string_caches(global);
+    if (global->stringTable == ZR_NULL) return;
+    global->stringTable->minorOldShortStringBoundary = ZR_NULL;
+    collector->weakStringPruneBucket = 0u;
+    collector->weakStringPruneCapacity = global->stringTable->stringHashSet.capacity;
+    collector->weakStringPruneLink = ZR_NULL;
+    collector->weakStringPruneActive = ZR_TRUE;
+}
+
+static TZrSize garbage_collector_weak_string_prune_slice(SZrState *state) {
+    SZrGlobalState *global = state->global;
+    SZrGarbageCollector *collector = global->garbageCollector;
+    SZrStringTable *table = global->stringTable;
+    SZrHashSet *set = &table->stringHashSet;
+    TZrSize budget = collector->gcWeakStringSliceBudget > 0u ? (TZrSize)collector->gcWeakStringSliceBudget : 1u;
+    TZrSize work = 0u;
+
+    if (collector->weakStringPruneLink == ZR_NULL) {
+        TZrSize capacity = set->isValid && set->buckets != ZR_NULL ? set->capacity : 0u;
+
+        /* Growing the table moves entries between buckets. */
+        if (capacity != collector->weakStringPruneCapacity) {
+            collector->weakStringPruneCapacity = capacity;
+            collector->weakStringPruneBucket = 0u;
+        }
+        while (collector->weakStringPruneBucket < capacity) {
+            SZrHashKeyValuePair **pairLink = &set->buckets[collector->weakStringPruneBucket];
+
+            if (work >= budget) return work;
+            work++;
+            while (*pairLink != ZR_NULL) {
+                SZrHashKeyValuePair *pair = *pairLink;
+
+                if (garbage_collector_object_is_unreferenced_fast(collector, pair->key.value.object)) {
+                    *pairLink = pair->next;
+                    set->elementCount--;
+                    if (!zr_hash_pair_pool_contains(set, pair))
+                        ZrCore_Memory_RawFreeWithType(global, pair, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR);
+                } else {
+                    pairLink = &pair->next;
+                }
+                work++;
+            }
+            collector->weakStringPruneBucket++;
+        }
+        collector->weakStringPruneLink = &table->shortStringListHead;
+    }
+
+    while (*collector->weakStringPruneLink != ZR_NULL) {
+        SZrString *string = *collector->weakStringPruneLink;
+
+        if (work >= budget) return work;
+        work++;
+        if (garbage_collector_object_is_unreferenced_fast(collector, &string->super)) {
+            *collector->weakStringPruneLink = string->nextShortString;
+            string->nextShortString = ZR_NULL;
+        } else {
+            collector->weakStringPruneLink = &string->nextShortString;
+        }
+    }
+    collector->weakStringPruneLink = ZR_NULL;
+    collector->weakStringPruneActive = ZR_FALSE;
+    return work;
+}
+
+void garbage_collector_revive_weak_string(SZrGarbageCollector *collector, SZrRawObject *object) {
+    if (!garbage_collector_object_is_unreferenced_fast(collector, object)) return;
+    object->garbageCollectMark.status = ZR_GARBAGE_COLLECT_INCREMENTAL_OBJECT_STATUS_INITED;
+    object->garbageCollectMark.generation = collector->gcGeneration;
 }
 
 typedef struct SZrGcInlineFrameRewriteWork {
@@ -3198,7 +3283,7 @@ TZrSize garbage_collector_finish_generational_major_collection(
     collector->collectionPhase = ZR_GARBAGE_COLLECT_COLLECTION_PHASE_MAJOR_REMARK;
     collector->statsSnapshot.collectionPhase = collector->collectionPhase;
     phaseStartedUs = garbage_collector_now_us();
-    work += garbage_collector_atomic(state);
+    work += garbage_collector_atomic(state, ZR_FALSE);
     phaseDurationUs = garbage_collector_now_us() - phaseStartedUs;
     if (phaseDurationUs == 0u) {
         phaseDurationUs = 1u;
@@ -3331,7 +3416,7 @@ TZrSize garbage_collector_process_weak_tables(SZrState *state) {
     return garbage_collector_prune_weak_strings(state, ZR_FALSE);
 }
 
-TZrSize garbage_collector_atomic(SZrState *state) {
+TZrSize garbage_collector_atomic(SZrState *state, TZrBool deferStringPrune) {
     SZrGlobalState *global;
     TZrSize work = 0;
     SZrRawObject *stateObject;
@@ -3383,8 +3468,9 @@ TZrSize garbage_collector_atomic(SZrState *state) {
     work += garbage_collector_snapshot_concurrent_thread_roots(state);
     work += garbage_collector_snapshot_ignored_trace_roots(state);
     work += ZrGarbageCollectorPropagateAll(state);
-    work += garbage_collector_finalize_unreachable(state, ZR_FALSE, ZR_FALSE);
-    work += garbage_collector_process_weak_tables(state);
+    work += garbage_collector_finalize_scanned(state);
+    if (!deferStringPrune) work += garbage_collector_process_weak_tables(state);
+    else garbage_collector_begin_weak_string_prune(state);
     global->garbageCollector->gcGeneration = ZR_GC_OTHER_GENERATION(global->garbageCollector);
     return work;
 }
@@ -3444,16 +3530,21 @@ TZrSize garbage_collector_single_step(SZrState *state) {
                 }
             } else {
                 work = ZrGarbageCollectorPropagateMark(state);
+                garbage_collector_scan_finalizers(global, ZR_GC_FINALIZER_SCAN_PER_MARK_STEP);
             }
             break;
         case ZR_GARBAGE_COLLECT_RUNNING_STATUS_BEFORE_ATOMIC:
-            work = garbage_collector_atomic(state);
+            work = garbage_collector_atomic(state, ZR_TRUE);
             garbage_collector_enter_sweep(state);
             global->garbageCollector->gcRunningStatus =
                     ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS;
             global->garbageCollector->managedMemories = global->garbageCollector->managedMemories;
             break;
         case ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_OBJECTS:
+            if (global->garbageCollector->weakStringPruneActive) {
+                work = garbage_collector_weak_string_prune_slice(state);
+                if (global->garbageCollector->weakStringPruneActive) break;
+            }
             work = garbage_collector_sweep_step(
                     state,
                     ZR_GARBAGE_COLLECT_RUNNING_STATUS_SWEEP_WAIT_TO_RELEASE_OBJECTS,
