@@ -123,7 +123,7 @@ static void test_aot_callee_is_named_only_when_every_path_agrees(void) {
              "f = sub;\n"
              "return first + go();\n",
              "go", "?"},
-            {"captured and maybe unset", CALLEE_CHOICE_FUNCTIONS
+            {"captured after a conditional assignment", CALLEE_CHOICE_FUNCTIONS
              "fn outer(c: bool): int { var f = add; if (c) { f = sub; }\n"
              "  fn go(): int { return f(1, 2); }\n"
              "  return go(); }\n"
