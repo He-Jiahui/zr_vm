@@ -1092,6 +1092,22 @@ ZR_CORE_API TZrBool ZrCore_Function_SetFrameSlotInlineMember(
         TZrUInt32 sourceStackSlot,
         TZrUInt32 receiverStackSlot,
         struct SZrString *memberName);
+/** Like SetFrameSlotInlineMember, for the one write that a constructor makes to a constant field. */
+ZR_CORE_API TZrBool ZrCore_Function_InitializeFrameSlotInlineMember(
+        struct SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 sourceStackSlot,
+        TZrUInt32 receiverStackSlot,
+        struct SZrString *memberName);
+/** Copy a slot to another slot of the frame when at least one of them is an inline struct, as the interpreter
+ * does. A struct copied to a value slot becomes an object. Returns false, with nothing copied, if it cannot. */
+ZR_CORE_API TZrBool ZrCore_Function_CopyFrameSlotWithInlineStruct(
+        struct SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 destinationStackSlot,
+        TZrUInt32 sourceStackSlot);
 ZR_CORE_API TZrBool ZrCore_Function_BindFrameSlotInlineArrayElement(
         struct SZrState *state,
         const SZrFunction *function,

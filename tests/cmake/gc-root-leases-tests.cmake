@@ -46,6 +46,7 @@ foreach(case IN ITEMS state_temporary_roots elision_foreign_handoff explicit_bef
         foreign_prototype_meta foreign_prototype_managed_field foreign_prototype_member
         foreign_module_info foreign_module_pro_export foreign_module_descriptor
         foreign_pair_no_barrier foreign_pair_after_fast_miss
+        inline_child_function_free
         foreign_function_free foreign_function_layout_cache foreign_function_binding foreign_function_link
         foreign_transfer_source_handle foreign_transfer_source_resource
         foreign_transfer_target_handle foreign_transfer_target_resource)

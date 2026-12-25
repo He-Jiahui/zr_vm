@@ -1800,6 +1800,31 @@ done:
     ZrCore_GlobalState_Free(other);
 }
 
+/* Child functions live inside their parent's block. Freeing the parent must drop them from the remembered set. */
+static void inline_child_function_free(SZrState *state) {
+    SZrGarbageCollector *gc = state->global->garbageCollector;
+    SZrFunction *parent = ZrCore_Function_New(state), *source = ZrCore_Function_New(state), *children;
+    SZrRawObject *other = new_object(state), *value = new_object(state);
+    EXPECT(parent != NULL && source != NULL);
+    if (failures) return;
+    children = ZrCore_Memory_RawMallocWithType(state->global, sizeof(*children), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    EXPECT(children != NULL);
+    if (failures) return;
+    ZrCore_Function_CopyToInline(children, source);
+    parent->childFunctionList = children;
+    parent->childFunctionLength = 1;
+    children->super.garbageCollectMark.storageKind = ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_PINNED;
+    ZrCore_GarbageCollector_PinObject(state, other, ZR_GARBAGE_COLLECT_PIN_KIND_HOST_HANDLE);
+
+    ZrCore_GarbageCollector_Barrier(state, &children->super, value);
+    ZrCore_GarbageCollector_Barrier(state, other, value);
+    EXPECT(gc->rememberedObjectCount == 2 && gc->rememberedObjects[0] == &children->super);
+
+    ZrCore_Function_Free(state, parent);
+    EXPECT(gc->rememberedObjectCount == 1 && gc->rememberedObjects[0] == other);
+    EXPECT(other->garbageCollectMark.rememberedRegistryIndex == 0);
+}
+
 typedef struct TransferCalls {
     int prepared, committed, aborted;
     SZrTypeValue *target;
@@ -2702,6 +2727,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[1], "foreign_pair_after_fast_miss") == 0)
             foreign_pair_write(global->mainThreadState, ZrCore_Object_SetExistingPairValueAfterFastMissUnchecked);
         else if (strcmp(argv[1], "foreign_function_free") == 0) foreign_function(global->mainThreadState, FUNCTION_FREE);
+        else if (strcmp(argv[1], "inline_child_function_free") == 0) inline_child_function_free(global->mainThreadState);
         else if (strcmp(argv[1], "foreign_function_layout_cache") == 0) foreign_function(global->mainThreadState, FUNCTION_LAYOUT_CACHE);
         else if (strcmp(argv[1], "foreign_function_binding") == 0) foreign_function(global->mainThreadState, FUNCTION_BINDING);
         else if (strcmp(argv[1], "foreign_function_link") == 0) foreign_function(global->mainThreadState, FUNCTION_LINK);

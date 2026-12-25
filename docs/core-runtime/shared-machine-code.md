@@ -160,6 +160,22 @@ Generated code reads and writes object members through `ZrCore_Execution_GetCach
 same instruction. They need a receiver and value in dense slots. Bound call sites and inline structs
 take the general path. So does the one write that a constructor makes to a constant field.
 
+## Structs
+
+The compiler keeps most struct values in frame storage, not as objects. Native modules carry no type
+layout table, so the runtime resolves a struct from its prototype, as the interpreter does.
+
+- Copies to or from a struct slot always go through the runtime.
+- A struct stored in an object member, an array or a property, or returned from a function, first
+  becomes an object.
+- A method or constructor called on a struct that the caller holds as an object writes the changed
+  struct back to the caller.
+- The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
+
+Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
+that takes a struct argument, the runtime updates the mirror of the other arguments.
+`tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+
 ## AOTIR scalar functions
 
 `ZrCore_AotIr_LowerScalarToMachineIr` lowers an AOTIR function made of integer
@@ -172,8 +188,6 @@ a collection.
 
 ## Limits
 
-- A native program that builds a `struct` value stops with `GET_STACK: failed inline frame copy`.
-  The interpreter runs it correctly.
 - On the JIT side only the scalar leaves described in
   [Host baseline JIT](host-baseline-jit.md#callable-integer-leaf) use this layer. The
   opt-in [tiered JIT](tiered-jit.md) builds LLVM IR through the LLVM C++ API and needs LLVM.
