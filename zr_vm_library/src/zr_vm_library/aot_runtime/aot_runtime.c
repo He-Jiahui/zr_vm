@@ -8142,7 +8142,7 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceCreateLocal(
             : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || function == ZR_NULL ||
         destinationValue == ZR_NULL ||
-        !ZrCore_PropertyReference_CreateFrameSlot(
+        !ZrCore_PropertyReference_CreateStackSlot(
                 state,
                 function,
                 frame->slotBase,

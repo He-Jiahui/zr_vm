@@ -1077,6 +1077,48 @@ TZrBool ZrCore_Function_ApplyReturnEscape(struct SZrState *state,
     return ZR_TRUE;
 }
 
+static TZrBool function_owns_prototypes(const SZrFunction *function) {
+    return (TZrBool)(function != ZR_NULL && function->prototypeData != ZR_NULL &&
+                     function->prototypeDataLength > 0u && function->prototypeCount > 0u);
+}
+
+static SZrFunction *function_from_constant(const SZrTypeValue *constant) {
+    SZrRawObject *rawObject = constant->value.object;
+
+    if ((constant->type != ZR_VALUE_TYPE_FUNCTION && constant->type != ZR_VALUE_TYPE_CLOSURE) ||
+        rawObject == ZR_NULL) {
+        return ZR_NULL;
+    }
+    if (rawObject->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
+        return ZR_CAST(SZrFunction *, rawObject);
+    }
+    if (rawObject->type == ZR_RAW_OBJECT_TYPE_CLOSURE && !constant->isNative) {
+        return ZR_CAST(SZrClosure *, rawObject)->function;
+    }
+    return ZR_NULL;
+}
+
+/* A function assembled before its module can name a context that owns no prototypes. Replace it here, also in
+ * functions reached only through another function's constants. A valid context is kept, which ends cycles. */
+static void function_adopt_prototype_context(SZrFunction *function, SZrFunction *owner) {
+    if (function == ZR_NULL || function == owner || function_owns_prototypes(function) ||
+        function_owns_prototypes(function->prototypeContextFunction)) {
+        return;
+    }
+
+    function->prototypeContextFunction = owner;
+    if (function->childFunctionList != ZR_NULL) {
+        for (TZrUInt32 index = 0u; index < function->childFunctionLength; index++) {
+            function_adopt_prototype_context(&function->childFunctionList[index], owner);
+        }
+    }
+    if (function->constantValueList != ZR_NULL) {
+        for (TZrUInt32 index = 0u; index < function->constantValueLength; index++) {
+            function_adopt_prototype_context(function_from_constant(&function->constantValueList[index]), owner);
+        }
+    }
+}
+
 void ZrCore_Function_RebindConstantFunctionValuesToChildren(SZrFunction *function) {
     /* Binding identity is resolved through explicit metadata when available. */
     SZrFunction *prototypeContextFunction;
@@ -1111,29 +1153,17 @@ void ZrCore_Function_RebindConstantFunctionValuesToChildren(SZrFunction *functio
 
     for (TZrUInt32 constantIndex = 0; constantIndex < function->constantValueLength; constantIndex++) {
         SZrTypeValue *constant = &function->constantValueList[constantIndex];
+        SZrFunction *constantFunction = function_from_constant(constant);
         SZrRawObject *rawObject;
-        SZrFunction *constantFunction = ZR_NULL;
-
-        if ((constant->type != ZR_VALUE_TYPE_FUNCTION && constant->type != ZR_VALUE_TYPE_CLOSURE) ||
-            constant->value.object == ZR_NULL) {
-            continue;
-        }
-
-        rawObject = constant->value.object;
-        if (rawObject->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
-            constantFunction = ZR_CAST(SZrFunction *, rawObject);
-        } else if (rawObject->type == ZR_RAW_OBJECT_TYPE_CLOSURE && !constant->isNative) {
-            SZrClosure *closure = ZR_CAST(SZrClosure *, rawObject);
-            if (closure != ZR_NULL) {
-                constantFunction = closure->function;
-            }
-        }
 
         if (constantFunction == ZR_NULL) {
             continue;
         }
 
-        if (constantFunction != function &&
+        rawObject = constant->value.object;
+        if (function_owns_prototypes(prototypeContextFunction)) {
+            function_adopt_prototype_context(constantFunction, prototypeContextFunction);
+        } else if (constantFunction != function &&
             constantFunction->prototypeContextFunction == ZR_NULL &&
             prototypeContextFunction != constantFunction) {
             constantFunction->prototypeContextFunction = prototypeContextFunction;

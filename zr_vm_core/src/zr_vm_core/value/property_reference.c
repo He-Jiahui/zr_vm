@@ -23,7 +23,9 @@ typedef enum EZrPropertyReferenceKind {
     ZR_PROPERTY_REFERENCE_KIND_MEMBER = 1,
     ZR_PROPERTY_REFERENCE_KIND_INDEX = 2,
     ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER = 3,
-    ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT = 4
+    ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT = 4,
+    /* A frame that keeps the slot's value on the stack instead of in its layout storage. */
+    ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT = 5
 } EZrPropertyReferenceKind;
 
 /* 从实例或原型对象取得成员搜索的起点，结果只作借用。 */
@@ -392,6 +394,81 @@ TZrBool ZrCore_PropertyReference_CreateIndex(
 }
 
 /* 内联结构槽先追踪别名来源；普通槽保存当前函数和相对栈基址。 */
+static TZrBool property_reference_create_slot(
+        SZrState *state,
+        EZrPropertyReferenceKind kind,
+        const SZrFunction *sourceFunction,
+        const SZrFunctionStackAnchor *sourceFrameBase,
+        TZrUInt32 sourceStackSlot,
+        SZrTypeValue *result) {
+    SZrTypeValue nullBase;
+    SZrTypeValue functionValue;
+    SZrTypeValue frameOffsetValue;
+    SZrTypeValue frameSlotValue;
+
+    ZrCore_Value_ResetAsNull(&nullBase);
+    if (!property_reference_create_shell(state, &nullBase, kind, result)) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_InitAsRawObject(
+            state,
+            &functionValue,
+            ZR_CAST_RAW_OBJECT_AS_SUPER((SZrFunction *)sourceFunction));
+    ZrCore_Value_InitAsInt(
+            state,
+            &frameOffsetValue,
+            (TZrInt64)sourceFrameBase->offset);
+    ZrCore_Value_InitAsUInt(
+            state,
+            &frameSlotValue,
+            (TZrUInt64)sourceStackSlot);
+    return (TZrBool)(property_reference_set_member(
+                             state,
+                             result,
+                             ZR_PROPERTY_REFERENCE_FRAME_FUNCTION_MEMBER,
+                             &functionValue) &&
+                     property_reference_set_member(
+                             state,
+                             result,
+                             ZR_PROPERTY_REFERENCE_FRAME_OFFSET_MEMBER,
+                             &frameOffsetValue) &&
+                     property_reference_set_member(
+                             state,
+                             result,
+                             ZR_PROPERTY_REFERENCE_FRAME_SLOT_MEMBER,
+                             &frameSlotValue));
+}
+
+TZrBool ZrCore_PropertyReference_CreateStackSlot(
+        SZrState *state,
+        SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 sourceSlot,
+        SZrTypeValue *result) {
+    const SZrFunctionFrameSlotLayout *sourceLayout;
+    SZrFunctionStackAnchor frameAnchor;
+
+    if (state == ZR_NULL || function == ZR_NULL || frameBase == ZR_NULL ||
+        result == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    sourceLayout = ZrCore_Function_FindFrameSlotLayout(function, sourceSlot);
+    if (sourceLayout != ZR_NULL &&
+        sourceLayout->slotKind ==
+                (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+        return ZrCore_PropertyReference_CreateFrameSlot(
+                state, function, frameBase, sourceSlot, result);
+    }
+    ZrCore_Function_StackAnchorInit(state, frameBase, &frameAnchor);
+    return property_reference_create_slot(
+            state,
+            ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT,
+            function,
+            &frameAnchor,
+            sourceSlot,
+            result);
+}
+
 TZrBool ZrCore_PropertyReference_CreateFrameSlot(
         SZrState *state,
         SZrFunction *function,
@@ -402,10 +479,6 @@ TZrBool ZrCore_PropertyReference_CreateFrameSlot(
     const SZrFunctionFrameSlotLayout *sourceLayout;
     SZrFunctionStackAnchor sourceFrameBase;
     TZrUInt32 sourceStackSlot;
-    SZrTypeValue nullBase;
-    SZrTypeValue functionValue;
-    SZrTypeValue frameOffsetValue;
-    SZrTypeValue frameSlotValue;
 
     if (state == ZR_NULL || function == ZR_NULL || frameBase == ZR_NULL ||
         result == ZR_NULL) {
@@ -433,41 +506,13 @@ TZrBool ZrCore_PropertyReference_CreateFrameSlot(
                 state, frameBase, &sourceFrameBase);
     }
 
-    ZrCore_Value_ResetAsNull(&nullBase);
-    if (!property_reference_create_shell(
-                state,
-                &nullBase,
-                ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT,
-                result)) {
-        return ZR_FALSE;
-    }
-    ZrCore_Value_InitAsRawObject(
+    return property_reference_create_slot(
             state,
-            &functionValue,
-            ZR_CAST_RAW_OBJECT_AS_SUPER((SZrFunction *)sourceFunction));
-    ZrCore_Value_InitAsInt(
-            state,
-            &frameOffsetValue,
-            (TZrInt64)sourceFrameBase.offset);
-    ZrCore_Value_InitAsUInt(
-            state,
-            &frameSlotValue,
-            (TZrUInt64)sourceStackSlot);
-    return (TZrBool)(property_reference_set_member(
-                             state,
-                             result,
-                             ZR_PROPERTY_REFERENCE_FRAME_FUNCTION_MEMBER,
-                             &functionValue) &&
-                     property_reference_set_member(
-                             state,
-                             result,
-                             ZR_PROPERTY_REFERENCE_FRAME_OFFSET_MEMBER,
-                             &frameOffsetValue) &&
-                     property_reference_set_member(
-                             state,
-                             result,
-                             ZR_PROPERTY_REFERENCE_FRAME_SLOT_MEMBER,
-                             &frameSlotValue));
+            ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT,
+            sourceFunction,
+            &sourceFrameBase,
+            sourceStackSlot,
+            result);
 }
 
 /* 只检查引用外壳的 base/kind，不推断种类专属字段或目标有效性。 */
@@ -495,7 +540,9 @@ static TZrBool property_reference_get_payload(
          kindValue.value.nativeObject.nativeUInt64 !=
                          (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER &&
          kindValue.value.nativeObject.nativeUInt64 !=
-                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT)) {
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT &&
+         kindValue.value.nativeObject.nativeUInt64 !=
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT)) {
         return ZR_FALSE;
     }
     *kind = (EZrPropertyReferenceKind)kindValue.value.nativeObject.nativeUInt64;
@@ -699,6 +746,18 @@ TZrBool ZrCore_PropertyReference_Load(
         ZrCore_Value_Copy(state, result, source);
         return ZR_TRUE;
     }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT) {
+        SZrFunction *function;
+        TZrStackValuePointer frameBase;
+        TZrUInt32 stackSlot;
+
+        if (!property_reference_get_frame_slot_binding(
+                    state, reference, &function, &frameBase, &stackSlot)) {
+            return ZR_FALSE;
+        }
+        ZrCore_Value_Copy(state, result, ZrCore_Stack_GetValueNoProfile(frameBase + stackSlot));
+        return ZR_TRUE;
+    }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_MEMBER) {
         SZrObjectPrototype *ownerPrototype;
         TZrUInt32 descriptorIndex;
@@ -800,6 +859,18 @@ TZrBool ZrCore_PropertyReference_Store(
             destination != &cleanupMirror->value) {
             ZrCore_Value_Copy(state, &cleanupMirror->value, destination);
         }
+        return ZR_TRUE;
+    }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT) {
+        SZrFunction *function;
+        TZrStackValuePointer frameBase;
+        TZrUInt32 stackSlot;
+
+        if (!property_reference_get_frame_slot_binding(
+                    state, reference, &function, &frameBase, &stackSlot)) {
+            return ZR_FALSE;
+        }
+        ZrCore_Value_Copy(state, ZrCore_Stack_GetValueNoProfile(frameBase + stackSlot), value);
         return ZR_TRUE;
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_MEMBER) {
