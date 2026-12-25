@@ -83,6 +83,12 @@ TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *calle
                                                  TZrUInt32 receiverSlot,
                                                  TZrUInt32 argumentCount);
 
+/* A slot that keeps a struct inline is read from frame storage. Move a struct result there from the dense slot. */
+void aot_runtime_store_struct_result_inline(struct SZrState *state,
+                                            ZrAotGeneratedFrame *frame,
+                                            TZrUInt32 destinationSlot,
+                                            struct SZrTypeValue *destination);
+
 /* Before a call whose arguments the core reads from the caller's frame: bring the frame storage of plain value
  * arguments up to date with their dense slots, which are the ones that generated code writes. */
 void aot_runtime_refresh_argument_storage(struct SZrState *state,

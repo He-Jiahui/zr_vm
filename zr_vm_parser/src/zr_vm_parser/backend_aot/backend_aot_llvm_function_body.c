@@ -136,6 +136,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                                  bodyLabel,
                                                  failLabel);
         fprintf(file, "%s:\n", bodyLabel);
+        backend_aot_llvm_write_allocation_safepoint(file, instructionContext.opcode);
 
         if (!backend_aot_llvm_lower_value_instruction(&loweringContext, &instructionContext) &&
             !backend_aot_llvm_lower_call_instruction(&loweringContext, &instructionContext) &&

@@ -18,6 +18,9 @@ void backend_aot_llvm_safepoints_free(SZrAotLlvmSafepoints *safepoints);
 void backend_aot_llvm_write_safepoint_budget(FILE *file, const SZrAotLlvmSafepoints *safepoints);
 /* In the block that runs once the frame is ready. */
 void backend_aot_llvm_write_entry_safepoint(FILE *file, const SZrAotLlvmSafepoints *safepoints);
+/* In the full step of an instruction, before its helper: instructions that allocate poll each time, as they do in
+ * the interpreter, so that the collector keeps pace. */
+void backend_aot_llvm_write_allocation_safepoint(FILE *file, TZrUInt32 opcode);
 /* At the label of an instruction, before anything else. */
 void backend_aot_llvm_write_loop_safepoint(FILE *file,
                                            TZrUInt32 *tempCounter,

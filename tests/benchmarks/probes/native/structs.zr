@@ -96,6 +96,19 @@ fn collected(): int {
     return sum;
 }
 
+// Structs that a library function and an operator return.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub static @add(left: Vec, right: Vec): Vec { return new Vec(left.x + right.x, left.y + right.y); }
+}
+fn outsideResults(): int {
+    var stats = system.gc.get_stats();
+    if (stats.managedMemoryBytes < 1000 || !stats.enabled) { return -1; }
+    var sum = new Vec(1, 2) + new Vec(30, 40);
+    return sum.x * 100 + sum.y;
+}
 var total = copies();
 total = (total * 31 + nested()) % 1000003;
 total = (total * 31 + results()) % 1000003;
@@ -103,4 +116,5 @@ total = (total * 31 + reusedSlots()) % 1000003;
 total = (total * 31 + methods()) % 1000003;
 total = (total * 31 + members()) % 1000003;
 total = (total * 31 + collected()) % 1000003;
+total = (total * 31 + outsideResults()) % 1000003;
 return total;

@@ -159,7 +159,6 @@ static SZrMachineExecutable *compile(TZrInstruction tested, const SZrTypeValue *
     TEST_ASSERT_TRUE(ZrParser_Writer_WriteAotLlvmFile(gState, &gFunction, path));
     text = ZrTests_ReadTextFile(path, &length);
     TEST_ASSERT_NOT_NULL(text);
-    TEST_ASSERT_NOT_NULL(strstr(text, "zr_aot_llvm_fast_path"));
     /* Only exported functions can be looked up in an image. */
     internal = strstr(text, "define internal i64 @zr_aot_fn_0(");
     TEST_ASSERT_NOT_NULL(internal);

@@ -185,5 +185,7 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
     frame->callInfo = callInfo;
     frame->slotBase = callInfo->functionBase.valuePointer + 1;
     state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+    aot_runtime_store_struct_result_inline(
+            state, frame, destinationSlot, ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
     return ZR_TRUE;
 }

@@ -71,6 +71,21 @@ void backend_aot_llvm_write_entry_safepoint(FILE *file, const SZrAotLlvmSafepoin
     if (safepoints->pollOnEntry) write_poll(file);
 }
 
+void backend_aot_llvm_write_allocation_safepoint(FILE *file, TZrUInt32 opcode) {
+    switch (opcode) {
+        case ZR_INSTRUCTION_ENUM(TO_STRING):
+        case ZR_INSTRUCTION_ENUM(ADD_STRING):
+        case ZR_INSTRUCTION_ENUM(CREATE_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
+        case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
+        case ZR_INSTRUCTION_ENUM(CREATE_INLINE_ARRAY):
+            write_poll(file);
+            break;
+        default:
+            break;
+    }
+}
+
 void backend_aot_llvm_write_loop_safepoint(FILE *file,
                                            TZrUInt32 *tempCounter,
                                            const SZrAotLlvmSafepoints *safepoints,
