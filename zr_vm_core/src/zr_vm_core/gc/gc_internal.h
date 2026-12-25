@@ -497,6 +497,10 @@ TZrSize garbage_collector_finish_generational_major_collection(
 void garbage_collector_mark_object(SZrState *state, SZrRawObject *object);
 void garbage_collector_minor_record_rewrite(SZrGlobalState *global, SZrRawObject *object);
 void garbage_collector_mark_value(SZrState *state, SZrTypeValue *value);
+/* How a frame slot of an inline struct is laid out, for marking and for rewriting moved references. */
+const SZrTypeLayout *garbage_collector_resolve_metadata_frame_type_layout(const SZrFunction *function,
+                                                                          TZrUInt32 typeLayoutId,
+                                                                          TZrPtr userData);
 TZrSize garbage_collector_mark_string_roots(SZrState *state);
 TZrSize garbage_collector_snapshot_ignored_trace_roots(SZrState *state);
 TZrSize garbage_collector_mark_ignored_roots(SZrState *state);
