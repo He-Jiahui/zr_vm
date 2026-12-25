@@ -394,6 +394,12 @@ extern "C" {
         visitor: FZrRustBindingNativeStringVisitor,
         userData: TZrPtr,
     ) -> ZrRustBindingStatus;
+    pub fn ZrRustBinding_NativeArgumentView_WithField(
+        argument: *const ZrRustBindingNativeArgumentView,
+        fieldName: *const c_char,
+        visitor: FZrRustBindingNativeArgumentVisitor,
+        userData: TZrPtr,
+    ) -> ZrRustBindingStatus;
     pub fn ZrRustBinding_NativeCallContext_GetSelf(
         context: *const ZrRustBindingNativeCallContext,
         outSelfValue: *mut *mut ZrRustBindingValue,
