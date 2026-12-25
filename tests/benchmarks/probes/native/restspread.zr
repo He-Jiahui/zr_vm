@@ -1,0 +1,45 @@
+// Rest parameters, and calls that spread an array longer than the caller's scratch slots.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+fn total(first: int, ...xs: int[]): int {
+    var sum = first;
+    var i = 0;
+    while (i < xs.length) { sum = sum + xs[i]; i = i + 1; }
+    return sum;
+}
+fn join(...parts: string[]): string {
+    var text = "";
+    var i = 0;
+    while (i < parts.length) { text = text + parts[i]; i = i + 1; }
+    return text;
+}
+fn area(...vs: Vec[]): int {
+    var sum = 0;
+    var i = 0;
+    while (i < vs.length) { sum = sum + vs[i].x * vs[i].y; i = i + 1; }
+    return sum;
+}
+fn weigh(v: Vec, a: int, b: int): int { return v.x * 1000 + v.y * 100 + a * 10 + b; }
+fn divide(a: int, b: int): int { return a / b; }
+fn deep(n: int, ...xs: int[]): int { if (n == 0) { return xs.length; } return deep(n - 1, ...xs) + 1; }
+fn run(): int {
+    var v = init Vec(1, 2);
+    var w = init Vec(3, 4);
+    var long = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60];
+    var pair = [3, 4];
+    var zero = [1, 0];
+    var sum = 0;
+    var i = 0;
+    while (i < 2000) {
+        sum = sum + total(i, ...long) + total(i) + total(1, 2, 3);
+        sum = sum + weigh(v, ...pair) + area(v, w, init Vec(i, 1));
+        if (join("a" + i, "b", "c" + i) != "a" + i + "bc" + i) { return -1; }
+        try { sum = sum + divide(...zero); } catch (e) { sum = sum + 7; }
+        i = i + 1;
+    }
+    return sum * 100 + v.x * 10 + w.y + deep(100, ...long);
+}
+return run();

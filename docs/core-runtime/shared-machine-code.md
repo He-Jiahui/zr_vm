@@ -154,8 +154,9 @@ returns the same way when the frame has no open capture, value to close, excepti
 reference. Each path checks before it writes and otherwise leaves the call to the general path, which
 also handles debug hooks, variable arguments and stack growth. The same test covers both paths.
 
-`ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
-array can run into that storage.
+`ZrLibrary_AotRuntime_CallSpread` expands its array in a window above the frame too, so a long array
+does not overwrite the caller's structs. The core binds the array of a rest parameter (`...xs`) in frame
+storage, and function entry copies it to the dense slot. Structs in a rest array are objects.
 
 ## Collection
 
