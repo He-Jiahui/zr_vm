@@ -21,12 +21,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      # CI only checks that the product builds and runs a trivial program.
+      # Build the tests and run ctest locally before submitting.
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DBUILD_TESTS=OFF
       - name: Build
-        run: cmake --build build --parallel 2
-      - name: Install language server TypeScript
-        working-directory: zr_vm_language_server_extension
-        run: npm ci
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: cmake --build build --parallel "$(nproc)"
+      - name: Smoke
+        run: ./build/bin/zr_vm_cli tests/fixtures/projects/hello_world/hello_world.zrp

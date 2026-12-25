@@ -2479,8 +2479,9 @@ static void test_aot_c_generated_shared_library_executes_generic_primitive_conve
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_b0 = ZR_TRUE;"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_b0 ? (TZrUInt64)1u : (TZrUInt64)0u;"));
     TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_b0 ? (TZrFloat64)1.0 : (TZrFloat64)0.0;"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_exec_to_bool dstSlot=4 srcSlot=1"));
-    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_b4 = (TZrBool)(zr_aot_s1 != (TZrInt64)0);"));
+    /* The conversion writes the variable (slot 2) itself, without a temporary. */
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_scalar_exec_to_bool dstSlot=2 srcSlot=1"));
+    TEST_ASSERT_NOT_NULL(strstr(generatedCText, "zr_aot_b2 = (TZrBool)(zr_aot_s1 != (TZrInt64)0);"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_ConvertGenericToBool(state, &frame, 4, 1)"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_ToBool(state, &frame"));
     TEST_ASSERT_NULL(strstr(generatedCText, "ZrLibrary_AotRuntime_ToInt(state, &frame"));
