@@ -19,14 +19,15 @@ static ZR_FORCE_INLINE TZrBool value_is_plain(const SZrTypeValue *value) {
 }
 
 /* A closure made by generated code already names its entry and holds its captures. A callee without
- * captures never reads the callable again, so any value for the same function will do. */
+ * captures never reads the callable again, so any value for the same function will do. Without a thunk the
+ * general path leaves the callable as it is too. */
 static ZR_FORCE_INLINE TZrBool callable_names_entry(SZrState *state,
                                                     const SZrTypeValue *callable,
                                                     const SZrFunction *callee,
                                                     FZrAotEntryThunk thunk) {
     const SZrClosureNative *closure;
 
-    if (callee->closureValueLength == 0u) {
+    if (callee->closureValueLength == 0u || thunk == ZR_NULL) {
         return (TZrBool)(ZrCore_Closure_GetMetadataFunctionFromValue(state, callable) == callee);
     }
     if (callable->type != ZR_VALUE_TYPE_CLOSURE || !callable->isNative || !callable->isGarbageCollectable ||
@@ -68,7 +69,7 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
         (caller->metadataFunction != ZR_NULL && caller->metadataFunction != callerFunction) ||
         destinationSlot >= callerSlotCount || functionSlot >= callerSlotCount ||
         argumentCount >= callerSlotCount - functionSlot || callee->hasVariableArguments ||
-        callee->parameterCount != argumentCount || calleeThunk == ZR_NULL ||
+        callee->parameterCount != argumentCount ||
         !ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction) ||
         !ZrCore_Function_HasDirectValueFrameSlotSummary(callee)) {
         return ZR_NULL;
