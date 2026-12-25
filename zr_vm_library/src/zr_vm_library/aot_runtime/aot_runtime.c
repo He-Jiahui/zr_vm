@@ -4055,29 +4055,14 @@ void ZrLibrary_AotRuntime_SafePoint(SZrState *state, ZrAotGeneratedFrame *frame)
     (void)aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo);
 }
 
-TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
-                                              ZrAotGeneratedFrame *frame,
-                                              TZrUInt32 instructionIndex,
-                                              TZrUInt32 stepFlags) {
+static ZR_NO_INLINE TZrBool aot_runtime_begin_observed_instruction(SZrState *state,
+                                                                   ZrAotGeneratedFrame *frame,
+                                                                   TZrUInt32 instructionIndex,
+                                                                   TZrUInt32 stepFlags) {
     SZrCallInfo *callInfo;
     TZrBool publishAllInstructions;
     TZrBool lineDebugEnabled;
 
-    /* Nothing observes single instructions: only refresh the frame and publish the position. */
-    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->callInfo != ZR_NULL &&
-                  frame->callInfo->functionBase.valuePointer != ZR_NULL && !frame->publishAllInstructions &&
-                  state->debugHookSignal == 0u)) {
-        callInfo = frame->callInfo;
-        frame->slotBase = callInfo->functionBase.valuePointer + 1;
-        state->callInfoList = callInfo;
-        state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
-        frame->currentInstructionIndex = instructionIndex;
-        if ((frame->observationMask & stepFlags) != 0u) {
-            callInfo->context.context.programCounter = frame->function->instructionsList + instructionIndex;
-            frame->lastObservedInstructionIndex = instructionIndex;
-        }
-        return ZR_TRUE;
-    }
     if (state == ZR_NULL || frame == ZR_NULL || frame->function == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -4115,6 +4100,29 @@ TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
     }
 
     return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
+                                              ZrAotGeneratedFrame *frame,
+                                              TZrUInt32 instructionIndex,
+                                              TZrUInt32 stepFlags) {
+    /* Nothing observes single instructions: only refresh the frame and publish the position. */
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->callInfo != ZR_NULL &&
+                  frame->callInfo->functionBase.valuePointer != ZR_NULL && !frame->publishAllInstructions &&
+                  state->debugHookSignal == 0u)) {
+        SZrCallInfo *callInfo = frame->callInfo;
+
+        frame->slotBase = callInfo->functionBase.valuePointer + 1;
+        state->callInfoList = callInfo;
+        state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+        frame->currentInstructionIndex = instructionIndex;
+        if ((frame->observationMask & stepFlags) != 0u) {
+            callInfo->context.context.programCounter = frame->function->instructionsList + instructionIndex;
+            frame->lastObservedInstructionIndex = instructionIndex;
+        }
+        return ZR_TRUE;
+    }
+    return aot_runtime_begin_observed_instruction(state, frame, instructionIndex, stepFlags);
 }
 
 TZrBool ZrLibrary_AotRuntime_CopyConstant(SZrState *state,
