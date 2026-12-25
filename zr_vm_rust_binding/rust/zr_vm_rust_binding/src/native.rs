@@ -723,7 +723,7 @@ impl ModuleBuilder {
 }
 
 pub struct NativeModule {
-    raw: *mut sys::ZrRustBindingNativeModule,
+    pub(super) raw: *mut sys::ZrRustBindingNativeModule,
 }
 
 impl Drop for NativeModule {

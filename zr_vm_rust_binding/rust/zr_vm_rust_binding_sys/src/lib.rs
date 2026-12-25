@@ -25,11 +25,13 @@ pub struct ZrRustBindingRuntimeOptionsEx {
 }
 
 mod execution_budget;
+mod interface;
 mod native;
 mod project_session_checkpoint;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod web;
 pub use execution_budget::*;
+pub use interface::*;
 pub use native::*;
 pub use project_session_checkpoint::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

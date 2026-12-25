@@ -37,6 +37,7 @@ typedef int ZrNetworkSockLen;
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 typedef int ZrNetworkSocket;
 typedef socklen_t ZrNetworkSockLen;
@@ -44,6 +45,9 @@ typedef socklen_t ZrNetworkSockLen;
 #define ZR_NETWORK_SHUT_RDWR SHUT_RDWR
 #define ZR_NETWORK_SOCKET_WOULD_BLOCK(errorCode) ((errorCode) == EWOULDBLOCK || (errorCode) == EAGAIN || (errorCode) == EINPROGRESS)
 #endif
+
+/* 须在 winsock2.h 之后：VM 头文件可能引入 windows.h。 */
+#include "network_internal.h"
 
 #define ZR_NETWORK_DEBUG_TOKEN_BYTES 32U
 #define ZR_NETWORK_DEBUG_TOKEN_TEXT_LENGTH (ZR_NETWORK_DEBUG_TOKEN_BYTES * 2U)
@@ -170,7 +174,17 @@ static int network_wait_socket(ZrNetworkSocket socketHandle, TZrUInt32 timeoutMs
 #endif
 }
 
-/* connect 临时采用非阻塞模式以便 select 施加连接超时。 */
+TZrUInt64 zr_network_now_ms(void) {
+#if defined(_WIN32)
+    return (TZrUInt64)GetTickCount64();
+#else
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return (TZrUInt64)now.tv_sec * 1000U + (TZrUInt64)now.tv_nsec / 1000000U;
+#endif
+}
+
+/* connect 与限时写入临时采用非阻塞模式，以便等待函数施加超时。 */
 static TZrBool network_set_nonblocking(ZrNetworkSocket socketHandle, TZrBool enabled) {
 #if defined(_WIN32)
     u_long mode = enabled ? 1UL : 0UL;
@@ -584,6 +598,45 @@ TZrBool ZrNetwork_StreamWrite(SZrNetworkStream *stream, const TZrByte *bytes, TZ
         *outWritten = total;
     }
     return ZR_TRUE;
+}
+
+TZrBool ZrNetwork_StreamWriteTimed(SZrNetworkStream *stream, const TZrByte *bytes, TZrSize length, TZrUInt32 timeoutMs) {
+    ZrNetworkSocket socketHandle;
+    TZrUInt64 deadline;
+    TZrSize total = 0;
+    if (stream == ZR_NULL || !stream->isOpen || bytes == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    socketHandle = network_load_socket(stream->nativeHandle);
+    if (!network_set_nonblocking(socketHandle, ZR_TRUE)) {
+        return ZR_FALSE;
+    }
+    deadline = zr_network_now_ms() + timeoutMs;
+    while (total < length) {
+        TZrSize remaining = length - total;
+        TZrUInt64 now;
+        int sent = send(socketHandle, (const char *)(bytes + total),
+                        remaining > (TZrSize)INT_MAX ? INT_MAX : (int)remaining,
+#if defined(MSG_NOSIGNAL)
+                        MSG_NOSIGNAL
+#else
+                        0
+#endif
+        );
+        if (sent > 0) {
+            total += (TZrSize)sent;
+            continue;
+        }
+        /* 只有发送缓冲区已满才等待；等待时间计入总时限。 */
+        if (sent == 0 || !ZR_NETWORK_SOCKET_WOULD_BLOCK(network_last_error())) {
+            break;
+        }
+        now = zr_network_now_ms();
+        if (now >= deadline || network_wait_socket(socketHandle, (TZrUInt32)(deadline - now), ZR_TRUE) <= 0) {
+            break;
+        }
+    }
+    return network_set_nonblocking(socketHandle, ZR_FALSE) && total == length;
 }
 
 TZrBool ZrNetwork_StreamRead(SZrNetworkStream *stream, TZrUInt32 timeoutMs, TZrByte *buffer, TZrSize bufferSize, TZrSize *outLength) {

@@ -27,6 +27,9 @@ typedef struct ZrNetworkVmHandle {
     } value;
 } ZrNetworkVmHandle;
 
+/** @brief 单调时钟毫秒值，仅用于计算超时。 */
+TZrUInt64 zr_network_now_ms(void);
+
 /** @brief 获取当前原生方法的对象接收者；非对象接收者返回空指针。 */
 SZrObject *zr_network_self_object(const ZrLibCallContext *context);
 /** @brief 将网络层错误规范化为 VM 运行时异常，并返回 ZR_FALSE 便于调用方传播。 */

@@ -244,6 +244,7 @@ typedef struct ZrRustBindingNativeArgumentView ZrRustBindingNativeArgumentView;
 typedef struct ZrRustBindingNativeModuleBuilder ZrRustBindingNativeModuleBuilder;
 typedef struct ZrRustBindingNativeModule ZrRustBindingNativeModule;
 typedef struct ZrRustBindingRuntimeNativeModuleRegistration ZrRustBindingRuntimeNativeModuleRegistration;
+typedef struct ZrRustBindingInterfacePublisher ZrRustBindingInterfacePublisher;
 typedef struct ZrRustBindingValue ZrRustBindingValue;
 
 typedef ZrRustBindingStatus (*FZrRustBindingNativeCallback)(ZrRustBindingNativeCallContext *context,
@@ -605,6 +606,38 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_RegisterNativeModu
         ZrRustBindingRuntimeNativeModuleRegistration **outRegistration);
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_RuntimeNativeModuleRegistration_Free(
         ZrRustBindingRuntimeNativeModuleRegistration *registration);
+
+/**
+ * @brief Describe built native modules as JSON for tools such as the language server.
+ *
+ * No runtime is needed. The text is released with NativeInterface_FreeText.
+ * @note The format is documented in docs/cli-and-tooling/native-interface-description.md.
+ */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeInterface_Describe(
+        const ZrRustBindingNativeModule *const *modules,
+        TZrSize moduleCount,
+        TZrChar **outText);
+ZR_RUST_BINDING_API void ZrRustBinding_NativeInterface_FreeText(TZrChar *text);
+/**
+ * @brief Save a description in directory and serve it on a loopback port until Stop.
+ *
+ * The language server reads <project>/.zircon/zr-language. The publisher owns a thread and a copy of the
+ * text; it never touches a runtime, so it may outlive every runtime and module.
+ */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_Start(
+        const TZrChar *directory,
+        const TZrChar *text,
+        ZrRustBindingInterfacePublisher **outPublisher);
+/** @brief Replace the published text. Any thread may call this while the publisher is alive. */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_Update(
+        ZrRustBindingInterfacePublisher *publisher,
+        const TZrChar *text);
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_GetEndpoint(
+        const ZrRustBindingInterfacePublisher *publisher,
+        TZrChar *buffer,
+        TZrSize bufferSize);
+/** @brief Stop serving and release the publisher. Pending text is saved first. NULL is allowed. */
+ZR_RUST_BINDING_API void ZrRustBinding_InterfacePublisher_Stop(ZrRustBindingInterfacePublisher *publisher);
 
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetModuleName(
         const ZrRustBindingNativeCallContext *context,

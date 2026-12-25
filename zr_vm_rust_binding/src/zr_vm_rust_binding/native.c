@@ -120,6 +120,10 @@ void zr_rust_binding_native_module_retain(ZrRustBindingNativeModule *module) {
     }
 }
 
+const ZrLibModuleDescriptor *zr_rust_binding_native_module_descriptor(const ZrRustBindingNativeModule *module) {
+    return module != ZR_NULL ? &module->descriptor : ZR_NULL;
+}
+
 static ZrRustBindingRuntimeNativeRegistry *zr_rust_binding_runtime_native_registry_ensure(
         ZrRustBindingRuntime *runtime) {
     if (runtime == ZR_NULL) {
