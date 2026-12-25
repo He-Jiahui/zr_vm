@@ -147,6 +147,10 @@ calls. A callee must never start inside the caller's frame, because entering a n
 function clears the stack above its arguments. `aot_runtime_call_window` tests this. A script callee
 reads a struct argument from the caller's frame storage. A library function gets it as an object.
 
+A `ref` or `out` argument that names a local holds the caller's frame and slot. The interpreter keeps
+such a value in the slot's layout storage; generated code keeps it in the dense slot. Generated code
+therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`.
+
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct
 object that a copy may clone. It copies the values once, keeps the caller's closure instead of
