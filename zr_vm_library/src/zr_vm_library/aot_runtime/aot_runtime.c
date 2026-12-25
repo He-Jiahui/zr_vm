@@ -6559,8 +6559,6 @@ static TZrBool aot_runtime_call_temp_base_without_yield(SZrState *state,
     frame->callInfo = state->callInfoList;
     frame->slotBase = state->callInfoList->functionBase.valuePointer + 1;
     state->stackTop.valuePointer = state->callInfoList->functionTop.valuePointer;
-    aot_runtime_store_struct_result_inline(
-            state, frame, destinationSlot, ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
     return ZR_TRUE;
 }
 

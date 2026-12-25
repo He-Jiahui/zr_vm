@@ -57,6 +57,8 @@ static TZrBool gStepped;
 static TZrBool gFailed;
 static TZrUInt32 gReturnedSlot;
 static TZrUInt32 gPolls;
+/* Poll calls in the module that compile() wrote last. */
+static TZrUInt32 gWrittenPolls;
 /* The poll that ends test_loops_poll's loop. */
 static TZrUInt32 gLastPoll;
 
@@ -159,6 +161,8 @@ static SZrMachineExecutable *compile(TZrInstruction tested, const SZrTypeValue *
     TEST_ASSERT_TRUE(ZrParser_Writer_WriteAotLlvmFile(gState, &gFunction, path));
     text = ZrTests_ReadTextFile(path, &length);
     TEST_ASSERT_NOT_NULL(text);
+    gWrittenPolls = 0u;
+    for (const char *at = text; (at = strstr(at, "call void @ZrLibrary_AotRuntime_SafePoint(")) != NULL; at++) gWrittenPolls++;
     /* Only exported functions can be looked up in an image. */
     internal = strstr(text, "define internal i64 @zr_aot_fn_0(");
     TEST_ASSERT_NOT_NULL(internal);
@@ -435,6 +439,21 @@ static void test_jumps(void) {
 }
 
 /* A loop polls every few passes, and a function that calls polls on entry.  Other code never does. */
+/* Loops alone do not poll often enough when each pass allocates. */
+static void test_allocations_poll(void) {
+    static const EZrInstructionCode ALLOCATES[] = {
+            ZR_INSTRUCTION_ENUM(TO_STRING),    ZR_INSTRUCTION_ENUM(ADD_STRING),   ZR_INSTRUCTION_ENUM(CREATE_OBJECT),
+            ZR_INSTRUCTION_ENUM(CREATE_ARRAY)};
+    FNative native;
+
+    for (size_t i = 0u; i < sizeof(ALLOCATES) / sizeof(ALLOCATES[0]); i++) {
+        ZrCore_MachineExecutable_Free(compile(binary(ALLOCATES[i], RIGHT), NO_CONSTANT, &native));
+        TEST_ASSERT_EQUAL_UINT32(1u, gWrittenPolls);
+    }
+    ZrCore_MachineExecutable_Free(compile(binary(ZR_INSTRUCTION_ENUM(ADD_SIGNED), RIGHT), NO_CONSTANT, &native));
+    TEST_ASSERT_EQUAL_UINT32(0u, gWrittenPolls);
+}
+
 static void test_loops_poll(void) {
     TZrInstruction instruction = make(ZR_INSTRUCTION_ENUM(JUMP_IF), DESTINATION);
     FNative native;
@@ -578,6 +597,7 @@ int main(void) {
     RUN_TEST(test_branches);
     RUN_TEST(test_jumps);
     RUN_TEST(test_loops_poll);
+    RUN_TEST(test_allocations_poll);
     RUN_TEST(test_copies_and_constants);
     RUN_TEST(test_line_signal_forces_the_full_step);
     ZrTests_Runtime_State_Destroy(gState);

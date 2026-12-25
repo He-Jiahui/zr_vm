@@ -63,8 +63,8 @@ from the triple, so `wasm32` output describes the 32-bit runtime structures.
 `zr_vm_cli --compile app.zrp --emit-aot-object [--aot-target <triple>]` writes
 `<binary>/aot_native/src/<module>.o`. `--emit-aot-llvm` writes
 `<binary>/aot_llvm/src/<module>.ll`. The object calls the runtime ABI in
-`zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames, GC
-safepoints, exceptions and native transitions are unchanged. Link it with the platform
+`zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames,
+exceptions and native transitions are unchanged. Link it with the platform
 linker into `<binary>/aot_native/lib/`, using the library name the AOT runtime expects
 (`zrvm_aot_<module>`), against the `zr_vm_library` and `zr_vm_core` libraries. The object
 uses no C runtime of its own; with the MSVC linker pass `/NOENTRY`. Execution
@@ -152,6 +152,22 @@ also handles debug hooks, variable arguments and stack growth. The same test cov
 
 `ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
 array can run into that storage.
+
+## Collection
+
+Collection runs only at safepoints, and only when the collector has work. Generated code polls:
+
+- at the head of a loop, on every 16th pass
+- on entry to a function that makes calls, so recursion polls too
+- in each instruction that creates an object, array, closure or string, as in the interpreter.
+
+Between two instructions every live value is in a frame slot, which the collector scans. A poll reloads
+the frame afterwards. As in the interpreter, code that runs inside a nested native callback does not
+collect automatically. Direct paths never allocate, so they need no poll.
+
+A struct result of a library function is also moved into frame storage here, because the statistics
+from `system.gc.get_stats()` are such a struct. `tests/benchmarks/probes/native/autogc.zr` fails if a
+program does not collect or keeps too much memory.
 
 ## Members
 
