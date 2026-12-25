@@ -230,6 +230,13 @@ def main(server):
         change(SOURCE.replace("cam.area", "cam.volume"))
         at("hover", 3, LINES[3].index("cam"))
         assert any("volume" in d["message"] for d in client.diagnostics), client.diagnostics
+
+        # The host does not publish this module. A type from it is tried while the import error is still pending.
+        change('let sound = import("studio.sound");\n'
+               "pub fn play(clip: sound.Clip): int { return clip.length; }\n")
+        at("hover", 1, 5)
+        messages = [d["message"] for d in client.diagnostics]
+        assert "failed to load import metadata for module 'studio.sound'" in messages, messages
         change(SOURCE)
 
         # A new description retypes the open document. Nothing was edited.
