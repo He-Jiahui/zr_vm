@@ -2,13 +2,18 @@
 related_code:
   - zr_vm_library/include/zr_vm_library/native_interface.h
   - zr_vm_library/include/zr_vm_library/native_registry.h
+  - zr_vm_lib_network/include/zr_vm_lib_network/interface_publisher.h
+  - zr_vm_rust_binding/src/zr_vm_rust_binding/interface.c
   - zr_vm_language_server/src/zr_vm_language_server/module/lsp_host_catalog.c
 implementation_files:
   - zr_vm_library/src/zr_vm_library/native_binding/native_interface.c
+  - zr_vm_lib_network/src/zr_vm_lib_network/network/interface_publisher.c
 plan_sources:
   - user: 2026-12-25 publish host native interfaces to the language server
 tests:
   - tests/library/test_native_interface.c
+  - tests/library/test_interface_publisher.c
+  - zr_vm_rust_binding/rust/zr_vm_rust_binding/tests/interface_publisher.rs
 doc_type: module-detail
 ---
 
@@ -33,6 +38,52 @@ descriptors and needs no VM. Both return `NULL` instead of a partial result.
 
 The text holds names, types and documentation. It holds no callbacks, addresses
 or host file paths, and it does not let a tool call the host.
+
+## Publication over loopback
+
+A running host can also serve the description, so a tool sees modules that
+appear or disappear while the host runs.
+
+```c
+ZrNetworkInterfacePublisher *publisher;
+ZrNetwork_InterfacePublisher_Start("project/" ZR_NETWORK_INTERFACE_DIRECTORY, text, &publisher, error, sizeof(error));
+/* After the host registers or removes a module: */
+ZrNetwork_InterfacePublisher_Update(publisher, newText);
+ZrNetwork_InterfacePublisher_Stop(publisher);
+```
+
+`Start` writes two files in the given directory:
+
+| File | Content |
+| --- | --- |
+| `endpoint` | `127.0.0.1:<port>`; removed by `Stop` |
+| `interfaces.json` | the description; kept after `Stop` for offline use |
+
+A client connects, sends `manifest` and a newline, and reads the description
+until the publisher closes the connection. Any other request gets no answer. A
+slow client is dropped after a short time.
+
+The publisher owns a thread and a copy of the text. It never enters a VM, so it
+answers while a script runs. Call the serializer on the VM thread, then pass the
+text to `Update` from any thread. An unchanged `interfaces.json` is not
+rewritten. If a second publisher takes over the directory, the first one stops
+writing there and leaves the newer `endpoint` file in place.
+
+Only processes on the same machine can connect, but any of them can. The
+description holds no secrets and the service accepts no commands, so it uses no
+token.
+
+### Relation to zrdbg/1
+
+The debug agent keeps its own port and protocol. It serves one client, runs
+only during a debug session, and is driven by the thread that runs the script. The interface service must answer several tools without a session,
+so it is separate. Both use the loopback transport in `zr_vm_lib_network`, and
+a host may run them at the same time.
+
+### Rust hosts
+
+`zr_vm_rust_binding` exposes both steps as `describe_native_modules` and
+`InterfacePublisher`. Describing a `NativeModule` needs no runtime.
 
 ## Schema version 1
 

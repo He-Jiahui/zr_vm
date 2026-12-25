@@ -141,5 +141,7 @@ TZrBool zr_rust_binding_runtime_capture_native_modules(const ZrRustBindingRuntim
 void zr_rust_binding_runtime_native_registry_free(ZrRustBindingRuntime *runtime);
 void zr_rust_binding_native_module_retain(ZrRustBindingNativeModule *module);
 void zr_rust_binding_native_module_release(ZrRustBindingNativeModule *module);
+/* Borrowed from the module; valid while the module is retained. */
+const ZrLibModuleDescriptor *zr_rust_binding_native_module_descriptor(const ZrRustBindingNativeModule *module);
 
 #endif

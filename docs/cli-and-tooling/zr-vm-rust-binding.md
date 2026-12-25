@@ -249,6 +249,10 @@ Rust safe 层把闭包装箱后交给 C 层：
 
 这让 Rust callback 可以只面对 binding `Value`，不需要接触 `ZrLibCallContext`。
 
+### 接口描述与发布
+
+`NativeInterface_Describe` 把已 Build 的模块写成 JSON，不需要 runtime；`InterfacePublisher_*` 将该文本保存到目录并经回环端口提供给语言服务器。Rust 层对应 `describe_native_modules` 与 `InterfacePublisher`，后者可跨线程更新，`Drop` 时停止服务。浏览器目标没有套接字，不提供这组接口。格式与协议见 [Native Interface Descriptions](./native-interface-description.md)。
+
 ## Rust API Layers
 
 ### `zr_vm_rust_binding_sys`
