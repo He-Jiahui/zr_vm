@@ -520,10 +520,11 @@ static ZR_FORCE_INLINE SZrHashKeyValuePair *ZrCore_HashSet_Add(struct SZrState *
     return hashElement;
 }
 /** @brief 以原始 GC 对象为 key 新建独立 pair；value 初始为空，按需由调用方填写。
+ * @param spare 调用方提供的闲置独立 pair；非空时不再分配，返回空指针时仍归调用方所有。
  * @pre 分配可能触发 GC；set 与 element 所在地址在调用期间须保持稳定。
  */
 ZR_FORCE_INLINE SZrHashKeyValuePair *ZrCore_HashSet_AddRawObject(struct SZrState *state, SZrHashSet *set,
-                                                           SZrRawObject *element) {
+                                                           SZrRawObject *element, SZrHashKeyValuePair *spare) {
     SZrHashKeyValuePair *object;
     SZrHashKeyValuePair *hashElement;
     TZrUInt64 hash;
@@ -540,7 +541,7 @@ ZR_FORCE_INLINE SZrHashKeyValuePair *ZrCore_HashSet_AddRawObject(struct SZrState
     hash = element->hash;
     object = ZrCore_HashSet_GetBucket(set, hash);
     /* 短串调用方先将 newString 链入根表；GC 的已接受压缩路径保持驻留短串地址稳定。 */
-    hashElement = (SZrHashKeyValuePair *)ZrCore_Memory_GcMalloc(state,
+    hashElement = spare != ZR_NULL ? spare : (SZrHashKeyValuePair *)ZrCore_Memory_GcMalloc(state,
                                                                 ZR_MEMORY_NATIVE_TYPE_HASH_PAIR,
                                                                 sizeof(SZrHashKeyValuePair));
     if (hashElement == ZR_NULL) {
