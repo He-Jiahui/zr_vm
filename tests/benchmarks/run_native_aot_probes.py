@@ -16,7 +16,7 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"constfield": 115}
+CHECKS = {"constfield": 115, "structs": 968588}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
 
 
