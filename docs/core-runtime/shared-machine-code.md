@@ -183,6 +183,7 @@ take the general path. So does the one write that a constructor makes to a const
 The compiler keeps most struct values in frame storage, not as objects. Native modules carry no type
 layout table, so the runtime resolves a struct from its prototype, as the interpreter does.
 
+- The collector also finds the references inside a stored struct through its prototype.
 - Copies to or from a struct slot always go through the runtime.
 - A struct that a library function returns is moved from the dense slot to frame storage.
 - Operators defined on a struct (`a + b`) do not work yet: they read their operands from the dense slots.
