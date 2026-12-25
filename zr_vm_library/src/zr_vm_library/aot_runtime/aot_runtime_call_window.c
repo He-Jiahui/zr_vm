@@ -1,0 +1,105 @@
+#include "aot_runtime_internal.h"
+
+#include "zr_vm_core/call_info.h"
+#include "zr_vm_core/closure.h"
+#include "zr_vm_core/function.h"
+#include "zr_vm_core/ownership.h"
+#include "zr_vm_core/stack.h"
+#include "zr_vm_core/state.h"
+#include "zr_vm_core/value.h"
+
+/* The callable and its arguments sit in the caller's dense slots, below the caller's physical frame
+ * storage. A callee started there would run over that storage: entering a native function clears the
+ * stack above its arguments. The interpreter stages every call above the frame, and so does this. */
+TZrBool aot_runtime_call_above_frame(SZrState *state,
+                                     ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 destinationSlot,
+                                     TZrUInt32 functionSlot,
+                                     TZrUInt32 argumentCount,
+                                     FZrNativeFunction resolvedNative) {
+    const TZrSize valueCount = (TZrSize)argumentCount + 1u;
+    SZrCallInfo *callInfo = state->callInfoList;
+    TZrStackValuePointer window = ZrCore_Function_GetCallInfoFrameStorageTop(state, callInfo);
+    TZrStackValuePointer callerBase;
+    SZrFunctionStackAnchor windowAnchor;
+    SZrTypeValue *callable;
+    TZrBool ownsArguments;
+    TZrBool hasInlineArguments = ZR_FALSE;
+
+    if (window == ZR_NULL || window < state->stackTop.valuePointer) {
+        window = state->stackTop.valuePointer;
+    }
+    window = ZrCore_Function_CheckStackAndGc(state, valueCount, window);
+    if (window == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (TZrSize offset = 0u; offset < valueCount; offset++) {
+        ZrCore_Value_ResetAsNullNoProfile(ZrCore_Stack_GetValue(window + offset));
+    }
+    state->stackTop.valuePointer = window + valueCount;
+    ZrCore_Function_StackAnchorInit(state, window, &windowAnchor);
+
+    for (TZrUInt32 offset = 0u; offset <= argumentCount; offset++) {
+        const SZrFunction *caller = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+        const SZrFunctionFrameSlotLayout *layout =
+                caller != ZR_NULL ? ZrCore_Function_FindFrameSlotLayout(caller, functionSlot + offset) : ZR_NULL;
+
+        if (offset != 0u && layout != ZR_NULL &&
+            layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+            hasInlineArguments = ZR_TRUE;
+            continue;
+        }
+        /* Copying an owned value may move the stack. */
+        callerBase = callInfo->functionBase.valuePointer + 1;
+        aot_runtime_copy_direct_call_staging_value(state,
+                                                   ZrCore_Stack_GetValue(window + offset),
+                                                   ZrCore_Stack_GetValue(callerBase + functionSlot + offset));
+        window = ZrCore_Function_StackAnchorRestore(state, &windowAnchor);
+        if (window == ZR_NULL) {
+            return ZR_FALSE;
+        }
+    }
+
+    /* A script callee drops its own parameters. A native one leaves them in the window. */
+    callable = ZrCore_Stack_GetValue(window);
+    ownsArguments = (TZrBool)(callable->isNative &&
+                              ZrCore_Closure_GetMetadataFunctionFromValue(state, callable) == ZR_NULL);
+    if (hasInlineArguments) {
+        ZrCore_Function_CallWithArgumentSource(
+                state, window, 1u, callInfo->functionBase.valuePointer + 1, functionSlot + 1u);
+    } else if (resolvedNative != ZR_NULL) {
+        ZrCore_Function_CallResolvedNative(state, window, 1u, resolvedNative);
+    } else {
+        ZrCore_Function_Call(state, window, 1u);
+    }
+
+    window = ZrCore_Function_StackAnchorRestore(state, &windowAnchor);
+    callInfo = state->callInfoList;
+    if (window == ZR_NULL || state->threadStatus != ZR_THREAD_STATUS_FINE || callInfo == ZR_NULL ||
+        callInfo->functionBase.valuePointer == ZR_NULL || callInfo->functionTop.valuePointer == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    /* Keep the window live while owners are released: a release can run script code. */
+    state->stackTop.valuePointer = window + valueCount;
+    if (!ownsArguments) {
+        for (TZrSize offset = 1u; offset < valueCount; offset++) {
+            ZrCore_Value_ResetAsNullNoProfile(ZrCore_Stack_GetValue(window + offset));
+        }
+    }
+    callerBase = callInfo->functionBase.valuePointer + 1;
+    ZrCore_Value_AssignMaterializedStackValueNoProfile(
+            state, ZrCore_Stack_GetValue(callerBase + destinationSlot), ZrCore_Stack_GetValue(window));
+    for (TZrSize offset = 0u; offset < valueCount; offset++) {
+        window = ZrCore_Function_StackAnchorRestore(state, &windowAnchor);
+        if (window == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        aot_runtime_discard_direct_call_window(state, window + offset, 1u);
+    }
+
+    frame->callInfo = callInfo;
+    frame->slotBase = callInfo->functionBase.valuePointer + 1;
+    state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+    return ZR_TRUE;
+}

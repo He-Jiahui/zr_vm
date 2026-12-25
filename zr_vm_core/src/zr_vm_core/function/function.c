@@ -1773,7 +1773,9 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
                                                                   TZrUInt32 callIncremental,
                                                                   TZrBool isYield,
                                                                   TZrStackValuePointer returnDestination,
-                                                                  FZrNativeFunction resolvedNative) {
+                                                                  FZrNativeFunction resolvedNative,
+                                                                  TZrStackValuePointer argumentSourceFrameBase,
+                                                                  TZrUInt32 argumentSourceStartSlot) {
     if (ZR_UNLIKELY(state->executionBudget != ZR_NULL) && !ZrCore_ExecutionBudget_Poll(state, ZR_FALSE)) {
         return;
     }
@@ -1783,9 +1785,20 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
         ZrCore_Function_CheckStack(state, 0, stackPointer);
         ZrCore_Function_CheckNativeStack(state);
     }
-    SZrCallInfo *callInfo = resolvedNative != ZR_NULL
-            ? ZrCore_Function_PreCallResolvedNativeFunction(state, stackPointer, resolvedNative, resultCount, returnDestination)
-            : ZrCore_Function_PreCall(state, stackPointer, resultCount, returnDestination);
+    SZrCallInfo *callInfo;
+    if (argumentSourceFrameBase != ZR_NULL) {
+        SZrTypeValue *callable = ZrCore_Stack_GetValue(stackPointer);
+        callInfo = callable->isNative
+                ? ZrCore_Function_PreCallKnownNativeValueWithArgumentSource(state, stackPointer, callable, resultCount,
+                          returnDestination, argumentSourceFrameBase, argumentSourceStartSlot)
+                : ZrCore_Function_PreCallKnownVmValueWithArgumentSource(state, stackPointer, callable, resultCount,
+                          returnDestination, argumentSourceFrameBase, argumentSourceStartSlot);
+    } else if (resolvedNative != ZR_NULL) {
+        callInfo = ZrCore_Function_PreCallResolvedNativeFunction(
+                state, stackPointer, resolvedNative, resultCount, returnDestination);
+    } else {
+        callInfo = ZrCore_Function_PreCall(state, stackPointer, resultCount, returnDestination);
+    }
     if (callInfo != ZR_NULL) {
         callInfo->callStatus = ZR_CALL_STATUS_CREATE_FRAME;
         ZrCore_Execute(state, callInfo);
@@ -1796,7 +1809,8 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
 
 static ZR_FORCE_INLINE void function_call_internal(struct SZrState *state, TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount, TZrUInt32 callIncremental, TZrBool isYield) {
-    function_call_internal_to_destination(state, stackPointer, resultCount, callIncremental, isYield, ZR_NULL, ZR_NULL);
+    function_call_internal_to_destination(state, stackPointer, resultCount, callIncremental, isYield, ZR_NULL, ZR_NULL,
+                                          ZR_NULL, 0u);
 }
 
 static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_known_or_generic(SZrState *state,
@@ -1893,7 +1907,20 @@ void ZrCore_Function_Call(struct SZrState *state, TZrStackValuePointer stackPoin
 void ZrCore_Function_CallResolvedNative(struct SZrState *state, TZrStackValuePointer stackPointer,
                                        TZrSize resultCount, FZrNativeFunction nativeFunction) {
     ZR_ASSERT(nativeFunction != ZR_NULL);
-    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, nativeFunction);
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, nativeFunction, ZR_NULL, 0u);
+}
+
+void ZrCore_Function_CallWithArgumentSource(struct SZrState *state, TZrStackValuePointer stackPointer,
+                                           TZrSize resultCount, TZrStackValuePointer argumentSourceFrameBase,
+                                           TZrUInt32 argumentSourceStartSlot) {
+    const SZrTypeValue *callable = ZrCore_Stack_GetValue(stackPointer);
+    TZrBool isFunction = (TZrBool)(callable->type == ZR_VALUE_TYPE_FUNCTION ||
+                                   callable->type == ZR_VALUE_TYPE_CLOSURE ||
+                                   (callable->isNative && callable->type == ZR_VALUE_TYPE_NATIVE_POINTER));
+
+    /* Anything else goes through @call lookup, which rewrites the window. */
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, ZR_NULL,
+                                          isFunction ? argumentSourceFrameBase : ZR_NULL, argumentSourceStartSlot);
 }
 
 void ZrCore_Function_CallWithoutYield(struct SZrState *state, TZrStackValuePointer stackPointer, TZrSize resultCount) {
@@ -1904,7 +1931,8 @@ void ZrCore_Function_CallWithoutYieldToDestination(struct SZrState *state,
                                                    TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount,
                                                    TZrStackValuePointer returnDestination) {
-    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_TRUE, returnDestination, ZR_NULL);
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_TRUE, returnDestination, ZR_NULL,
+                                          ZR_NULL, 0u);
 }
 
 void ZrCore_Function_StackAnchorInit(struct SZrState *state,

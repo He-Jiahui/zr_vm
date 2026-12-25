@@ -12,6 +12,7 @@ tests:
   - tests/core/test_machine_code.c
   - tests/core/test_aot_ir_machine_code.c
   - tests/parser/test_aot_native_module.c
+  - tests/benchmarks/run_native_aot_probes.py
   - tests/parser/test_aot_receiver_guard_shared_library.c
   - tests/core/test_ssa_host_jit_optional.c
 doc_type: runtime-contract
@@ -73,6 +74,43 @@ The object writer runs the existing LLVM module lowering into a temporary file b
 the output, reads that text back as platform IR, and removes the file. The text is an
 internal exchange format here: no LLVM tool or library takes part, and one lowering
 keeps both outputs equivalent. The C backend remains as a fallback and reference.
+
+## Speed against the interpreter
+
+`tests/benchmarks/run_native_aot_probes.py` compiles the interpreter probes with
+`--emit-aot-object`, links them, and runs each one natively and interpreted in the same
+runner. It checks every result. The `aot_native_probes` test runs it with short loops.
+
+Native programs are currently **slower** than the interpreter on most probes. One run,
+GCC 11 Release under WSL2, median of 3, on 2026-12-25:
+
+| Probe | Interpreter | Native AOT | Speedup |
+| --- | ---: | ---: | ---: |
+| `calls` | 381 ms | 2,603 ms | 0.15 |
+| `fib` | 107 ms | 541 ms | 0.20 |
+| `fields` | 332 ms | 965 ms | 0.34 |
+| `methods` | 656 ms | 1,803 ms | 0.36 |
+| `strdrop` | 622 ms | 1,265 ms | 0.49 |
+| `intloop` | 264 ms | 528 ms | 0.50 |
+| `loop_lt` | 292 ms | 566 ms | 0.52 |
+| `floatloop` | 141 ms | 262 ms | 0.54 |
+| `objauto` | 1,825 ms | 2,572 ms | 0.71 |
+| `closure` | 876 ms | 1,050 ms | 0.83 |
+| `strcat` | 146 ms | 165 ms | 0.89 |
+| `arrays` | 262 ms | 228 ms | 1.15 |
+
+The geometric mean is 0.48. The same run with MSVC Release gave 0.76: `calls` 0.32, `fib` 0.40,
+`methods` 0.49, `strdrop` 0.51, `fields` 0.54, `closure` 0.88, `floatloop` 0.91, `strcat` 0.94,
+`intloop` 1.11, `objauto` 1.27, `loop_lt` 1.30 and `arrays` 1.55.
+
+## Calls out of generated code
+
+A generated frame keeps its values in dense slots, followed by the physical storage of the
+same slots. The runtime copies a callable and its arguments to a window above both before it
+calls. A callee must never start inside the caller's frame, because entering a native
+function clears the stack above its arguments. `aot_runtime_call_window` tests this.
+`ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
+array can run into that storage.
 
 ## AOTIR scalar functions
 

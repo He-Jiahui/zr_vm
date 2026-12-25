@@ -53,6 +53,17 @@ zr_vm_link_parser_core_plus_library(zr_vm_close_proxy_aot_runtime_test)
 add_test(NAME close_proxy_aot_runtime COMMAND $<TARGET_FILE:zr_vm_close_proxy_aot_runtime_test>)
 set_tests_properties(close_proxy_aot_runtime PROPERTIES LABELS "ssa;aot" TIMEOUT 30)
 
+# Generated code must not start a callee inside the caller's own frame storage.
+zr_vm_add_unity_test_target(zr_vm_aot_runtime_call_window_test
+        ${CMAKE_SOURCE_DIR}/tests/library/test_aot_runtime_call_window.c)
+target_include_directories(zr_vm_aot_runtime_call_window_test PRIVATE
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+        ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
+zr_vm_link_parser_core_plus_library(zr_vm_aot_runtime_call_window_test)
+add_test(NAME aot_runtime_call_window COMMAND $<TARGET_FILE:zr_vm_aot_runtime_call_window_test>)
+set_tests_properties(aot_runtime_call_window PROPERTIES LABELS "aot" TIMEOUT 30)
+
 # 用 writer 写出无新 opcode 的二进制，核对 patch 44 输出、patch 43 读取和未来 patch 45 的拒绝门禁。
 zr_vm_add_unity_test_target(zr_vm_close_proxy_legacy_patch_test
         ${CMAKE_SOURCE_DIR}/tests/module/test_close_proxy_legacy_patch.c)

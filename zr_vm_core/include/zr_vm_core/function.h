@@ -878,6 +878,12 @@ ZR_CORE_API void ZrCore_Function_Call(struct SZrState *state, TZrStackValuePoint
 /* Caller has validated the binding and installed its native closure in stackPointer. */
 ZR_CORE_API void ZrCore_Function_CallResolvedNative(struct SZrState *state, TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount, FZrNativeFunction nativeFunction);
+/* Call from a window staged away from the caller's slots. Inline struct arguments have no value in the
+ * window; they are read from argumentSourceStartSlot onwards in the frame at argumentSourceFrameBase. */
+ZR_CORE_API void ZrCore_Function_CallWithArgumentSource(struct SZrState *state, TZrStackValuePointer stackPointer,
+                                                       TZrSize resultCount,
+                                                       TZrStackValuePointer argumentSourceFrameBase,
+                                                       TZrUInt32 argumentSourceStartSlot);
 
 ZR_CORE_API void ZrCore_Function_CallWithoutYield(struct SZrState *state, TZrStackValuePointer stackPointer,
                                             TZrSize resultCount);

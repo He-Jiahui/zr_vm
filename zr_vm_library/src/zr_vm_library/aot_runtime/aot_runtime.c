@@ -2031,9 +2031,9 @@ static TZrBool aot_runtime_resolve_current_closure_capture(SZrState *state,
 }
 
 /* 复制直调窗口值并清除 NONE 值无效的所有权辅助字段；不直接复制未清理的 ownershipControl/WeakRef。 */
-static void aot_runtime_copy_direct_call_staging_value(SZrState *state,
-                                                       SZrTypeValue *destination,
-                                                       const SZrTypeValue *source) {
+void aot_runtime_copy_direct_call_staging_value(SZrState *state,
+                                                SZrTypeValue *destination,
+                                                const SZrTypeValue *source) {
     SZrTypeValue sanitizedSource;
 
     if (state == ZR_NULL || destination == ZR_NULL || source == ZR_NULL) {
@@ -2052,9 +2052,9 @@ static void aot_runtime_copy_direct_call_staging_value(SZrState *state,
 }
 
 /* 释放未提交或已使用临时窗口的 ownership 凭据；按实际窗口计数清理，不能释放 caller 的原操作数。 */
-static void aot_runtime_discard_direct_call_window(SZrState *state,
-                                                   TZrStackValuePointer callBase,
-                                                   TZrUInt32 valueCount) {
+void aot_runtime_discard_direct_call_window(SZrState *state,
+                                            TZrStackValuePointer callBase,
+                                            TZrUInt32 valueCount) {
     if (state == ZR_NULL || callBase == ZR_NULL) {
         return;
     }
@@ -9019,8 +9019,6 @@ TZrBool ZrLibrary_AotRuntime_Call(SZrState *state,
     SZrCallInfo *callInfo;
     TZrStackValuePointer callBase;
     TZrStackValuePointer destinationPointer;
-    SZrFunctionStackAnchor callAnchor;
-    SZrFunctionStackAnchor destinationAnchor;
     SZrTypeValue *callableValue;
     TZrUInt32 callableType;
     TZrBool callableIsNative;
@@ -9055,32 +9053,16 @@ TZrBool ZrLibrary_AotRuntime_Call(SZrState *state,
     callableType = callableValue->type;
     callableIsNative = callableValue->isNative;
 
-    ZrCore_Function_StackAnchorInit(state, callBase, &callAnchor);
-    ZrCore_Function_StackAnchorInit(state, destinationPointer, &destinationAnchor);
-    state->stackTop.valuePointer = callBase + 1 + argumentCount;
-    if (callInfo->functionTop.valuePointer < state->stackTop.valuePointer) {
-        callInfo->functionTop.valuePointer = state->stackTop.valuePointer;
-    }
-
-    callBase = ZrCore_Function_CallAndRestoreAnchor(state, &callAnchor, 1);
-    if (callBase == ZR_NULL || state->threadStatus != ZR_THREAD_STATUS_FINE || state->callInfoList == ZR_NULL) {
+    if (!aot_runtime_call_above_frame(state, frame, destinationSlot, functionSlot, argumentCount, ZR_NULL)) {
         aot_runtime_fail(state,
                          runtimeState,
-                         "CALL: generic invoke failed (callBase=%p threadStatus=%u callInfo=%p callableType=%u isNative=%u)",
-                         (void *)callBase,
+                         "CALL: generic invoke failed (threadStatus=%u callInfo=%p callableType=%u isNative=%u)",
                          (unsigned)state->threadStatus,
                          (void *)state->callInfoList,
                          (unsigned)callableType,
                          (unsigned)callableIsNative);
         return ZR_FALSE;
     }
-
-    destinationPointer = ZrCore_Function_StackAnchorRestore(state, &destinationAnchor);
-    if (destinationPointer == ZR_NULL) return ZR_FALSE;
-    ZrCore_Value_Copy(state, ZrCore_Stack_GetValue(destinationPointer), ZrCore_Stack_GetValue(callBase));
-    frame->callInfo = state->callInfoList;
-    frame->slotBase = state->callInfoList->functionBase.valuePointer + 1;
-    state->stackTop.valuePointer = state->callInfoList->functionTop.valuePointer;
     return ZR_TRUE;
 }
 
