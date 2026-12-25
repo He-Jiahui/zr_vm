@@ -701,11 +701,12 @@ static void test_aot_c_scalar_stack_copy_honors_nonprimitive_overwrite(void) {
     assert_text_file_contains(
             generatedPath,
             "/* zr_aot_scalar_stack_copy_i64 dstSlot=2 srcSlot=3 */");
+    /* copyAcrossMixedJoin: slot 1 holds an int or a Box, so the copy into slot 3 must go through the runtime. */
     assert_text_file_function_contract(
             generatedPath,
-            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CopyStack(state, &frame, 3, 4));",
-            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CopyStack(state, &frame, 3, 4));",
-            "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=4 */");
+            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_GetStack(state, &frame, 3, 1));",
+            "ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_GetStack(state, &frame, 3, 1));",
+            "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=1 */");
     assert_text_file_function_contract(
             generatedPath,
             "/* zr_aot_scalar_stack_copy_i64 dstSlot=3 srcSlot=4 */",
