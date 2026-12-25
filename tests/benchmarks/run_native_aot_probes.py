@@ -15,6 +15,8 @@ from pathlib import Path
 from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
+# Language features that no timed probe uses, with their results. They run with --smoke.
+CHECKS = {"constfield": 115}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
 
 
@@ -30,8 +32,9 @@ def link_command(linker, obj, library, runtime):
 
 
 def prepare(args, name):
-    source = (Path(__file__).parent / "probes" / "interpreter" / f"{name}.zr").read_text()
-    if args.smoke:
+    directory = "native" if name in CHECKS else "interpreter"
+    source = (Path(__file__).parent / "probes" / directory / f"{name}.zr").read_text()
+    if args.smoke and name not in CHECKS:
         for trips in LOOP_TRIPS:
             source = source.replace(str(trips), "20000" if name == "objauto" else "2000")
     project = args.work_dir.resolve() / name
@@ -57,7 +60,7 @@ def sample(args, name, manifest, mode):
     if done.returncode:
         raise RuntimeError(f"{mode} run failed: {(done.stderr + done.stdout).strip()[-600:]}")
     fields = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
-    expected = str(expected_checksum(name, args.smoke))
+    expected = str(CHECKS[name] if name in CHECKS else expected_checksum(name, args.smoke))
     if fields.get("result") != expected or fields.get("executed_via") != mode:
         raise RuntimeError(f"{mode}: expected {expected} via {mode}, got {done.stdout[-300:]!r}")
     return float(fields["run_ms"])
@@ -71,13 +74,14 @@ def main():
                         help="zr_vm_library and zr_vm_core; on Windows their import libraries")
     parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc", help="Linker, or a C compiler as its driver")
     parser.add_argument("--work-dir", required=True, type=Path)
-    parser.add_argument("--cases", default=CASES)
+    parser.add_argument("--cases", help="Default: every timed probe, and with --smoke the language checks too")
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--smoke", action="store_true", help="Reduce loop trips; checks results only")
     args = parser.parse_args()
 
     results, failures = {}, []
-    for name in args.cases.split(","):
+    cases = args.cases or (",".join([CASES, *CHECKS]) if args.smoke else CASES)
+    for name in cases.split(","):
         try:
             manifest = prepare(args, name)
             times = {"interp": [], "aot_native": []}

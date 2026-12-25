@@ -1,0 +1,17 @@
+// A constructor gives a constant field its only value.
+class Box {
+    pub const id: int;
+    pub var next: int;
+    pub @constructor(value: int) {
+        this.id = value;
+        this.next = value + 1;
+    }
+}
+var sum = 0;
+var i = 0;
+while (i < 5) {
+    var box = new Box(i);
+    sum = sum + box.id * 10 + box.next;
+    i = i + 1;
+}
+return sum;
