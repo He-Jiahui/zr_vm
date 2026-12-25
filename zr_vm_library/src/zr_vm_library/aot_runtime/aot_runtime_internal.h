@@ -43,4 +43,24 @@ TZrBool aot_runtime_arithmetic_fault(struct SZrState *state,
                                      ZrAotGeneratedFrame *frame,
                                      EZrAotArithmeticFault kind);
 
+/* Copy one value into a null call-window slot. */
+void aot_runtime_copy_direct_call_staging_value(struct SZrState *state,
+                                                SZrTypeValue *destination,
+                                                const SZrTypeValue *source);
+
+/* Release the owners left in a call window and set its slots to null. */
+void aot_runtime_discard_direct_call_window(struct SZrState *state,
+                                            TZrStackValuePointer callBase,
+                                            TZrUInt32 valueCount);
+
+/* Call the value in functionSlot from a window above the caller's frame, store its result in
+ * destinationSlot and refresh the frame. Returns false, with no diagnostic, when the call failed.
+ * resolvedNative is the bound native target, or null to dispatch on the value. */
+TZrBool aot_runtime_call_above_frame(struct SZrState *state,
+                                     ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 destinationSlot,
+                                     TZrUInt32 functionSlot,
+                                     TZrUInt32 argumentCount,
+                                     FZrNativeFunction resolvedNative);
+
 #endif
