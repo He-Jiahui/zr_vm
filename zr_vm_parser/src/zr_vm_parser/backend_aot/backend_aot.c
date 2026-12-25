@@ -504,6 +504,8 @@ ZR_PARSER_API TZrUInt32 backend_aot_c_step_flags_for_instruction(const SZrFuncti
         case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL):
         case ZR_INSTRUCTION_ENUM(TO_STRING):
         case ZR_INSTRUCTION_ENUM(TYPEOF):
+        case ZR_INSTRUCTION_ENUM(ASYNC_START):
+        case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
         case ZR_INSTRUCTION_ENUM(MUL):
         case ZR_INSTRUCTION_ENUM(MUL_SIGNED):
         case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST):

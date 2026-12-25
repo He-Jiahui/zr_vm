@@ -208,6 +208,14 @@ Frame storage also mirrors value slots, but generated code writes only the dense
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
 
+## Async functions
+
+A native `async` function starts its body as a task and returns the task. The scheduler runs the body in
+the interpreter, from the bytecode embedded in the module, because an `await` keeps the frame on the task's
+own stack until the task resumes. The interpreter closure shares the capture cells of the generated one.
+Functions that the body calls still run natively. Work inside an async body is therefore no faster than
+interpreted code. `tests/benchmarks/probes/native/asynctasks.zr` covers this.
+
 ## AOTIR scalar functions
 
 `ZrCore_AotIr_LowerScalarToMachineIr` lowers an AOTIR function made of integer
