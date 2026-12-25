@@ -4167,6 +4167,89 @@ TZrBool ZrLibrary_AotRuntime_CreateClosure(SZrState *state,
                                                                   ZrCore_Stack_GetValue(destinationPointer));
 }
 
+/* The task scheduler needs a closure that the interpreter can run and suspend. */
+static SZrClosure *aot_runtime_interpreter_closure(SZrState *state, SZrTypeValue *body) {
+    SZrFunction *function = ZrCore_Closure_GetMetadataFunctionFromValue(state, body);
+    SZrClosure *closure;
+
+    if (function == ZR_NULL) {
+        return ZR_NULL;
+    }
+    closure = ZrCore_Closure_New(state, function->closureValueLength);
+    if (closure == ZR_NULL) {
+        return ZR_NULL;
+    }
+    closure->function = function;
+    ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+    for (TZrUInt32 index = 0u; index < function->closureValueLength; index++) {
+        SZrRawObject *owner = aot_runtime_get_closure_capture_owner_from_value(state, body, index);
+
+        if (owner == ZR_NULL || owner->type != ZR_RAW_OBJECT_TYPE_CLOSURE_VALUE) {
+            return ZR_NULL;
+        }
+        closure->closureValuesExtend[index] = ZR_CAST_VM_CLOSURE_VALUE(state, owner);
+        ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), owner);
+    }
+    return closure;
+}
+
+TZrBool ZrLibrary_AotRuntime_AsyncStart(SZrState *state,
+                                        ZrAotGeneratedFrame *frame,
+                                        TZrUInt32 destinationSlot,
+                                        TZrUInt32 bodySlot) {
+    SZrLibraryAotRuntimeState *runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+    TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
+    TZrStackValuePointer bodyPointer = aot_runtime_frame_slot(frame, bodySlot);
+    SZrTypeValue *bodyValue;
+    SZrTypeValue task;
+
+    if (state == ZR_NULL || destinationPointer == ZR_NULL || bodyPointer == ZR_NULL ||
+        state->global->startSourceTask == ZR_NULL) {
+        aot_runtime_fail(state, runtimeState, "ASYNC_START: could not start async task");
+        return ZR_FALSE;
+    }
+
+    bodyValue = ZrCore_Stack_GetValue(bodyPointer);
+    if (bodyValue->type == ZR_VALUE_TYPE_CLOSURE && bodyValue->isNative) {
+        SZrClosure *closure = aot_runtime_interpreter_closure(state, bodyValue);
+
+        if (closure == ZR_NULL) {
+            aot_runtime_fail(state, runtimeState, "ASYNC_START: async body has no interpreter form");
+            return ZR_FALSE;
+        }
+        ZrCore_Value_InitAsRawObject(state, bodyValue, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+        bodyValue->type = ZR_VALUE_TYPE_CLOSURE;
+        bodyValue->isNative = ZR_FALSE;
+    }
+
+    ZrCore_Value_ResetAsNull(&task);
+    if (!state->global->startSourceTask(state, bodyValue, &task)) {
+        aot_runtime_fail(state, runtimeState, "ASYNC_START: could not start async task");
+        return ZR_FALSE;
+    }
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo)) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_AssignMaterializedStackValue(
+            state, ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, destinationSlot)), &task);
+    return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_AwaitTask(SZrState *state,
+                                       ZrAotGeneratedFrame *frame,
+                                       TZrUInt32 destinationSlot,
+                                       TZrUInt32 taskSlot) {
+    ZR_UNUSED_PARAMETER(frame);
+    ZR_UNUSED_PARAMETER(destinationSlot);
+    ZR_UNUSED_PARAMETER(taskSlot);
+    aot_runtime_fail(state,
+                     state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global)
+                                                                  : ZR_NULL,
+                     "AWAIT_TASK: invalid async suspension point");
+    return ZR_FALSE;
+}
+
 TZrBool ZrLibrary_AotRuntime_GetClosureValue(SZrState *state,
                                              ZrAotGeneratedFrame *frame,
                                              TZrUInt32 destinationSlot,
@@ -8142,7 +8225,7 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceCreateLocal(
             : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || function == ZR_NULL ||
         destinationValue == ZR_NULL ||
-        !ZrCore_PropertyReference_CreateFrameSlot(
+        !ZrCore_PropertyReference_CreateStackSlot(
                 state,
                 function,
                 frame->slotBase,
@@ -8604,6 +8687,64 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
         return ZR_FALSE;
     }
     return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(SZrState *state,
+                                               ZrAotGeneratedFrame *frame,
+                                               TZrUInt32 receiverSlot,
+                                               TZrUInt32 cacheIndex) {
+    SZrLibraryAotRuntimeState *runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+    TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
+    const SZrFunction *function = aot_runtime_frame_function(frame);
+    SZrString *memberSymbol = ZR_NULL;
+    TZrStackValuePointer scratchBase = ZR_NULL;
+    TZrUInt32 scratchSlot = 0u;
+    TZrUInt32 memberEntryIndex;
+    TZrBool isInitialization;
+    TZrBool stored;
+    SZrTypeValue nullValue;
+
+    ZrCore_Value_ResetAsNullNoProfile(&nullValue);
+    if (state != ZR_NULL && receiverPointer != ZR_NULL && aot_runtime_slot_holds_value(function, receiverSlot) &&
+        ZrCore_Execution_SetCachedMember(state,
+                                         frame->function,
+                                         frame->currentInstructionIndex,
+                                         cacheIndex,
+                                         ZrCore_Stack_GetValue(receiverPointer),
+                                         &nullValue)) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
+    if (state == ZR_NULL || receiverPointer == ZR_NULL ||
+        !aot_runtime_resolve_cached_member_symbol(
+                function, cacheIndex, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, &memberSymbol)) {
+        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT_NULL: invalid cached member");
+        return ZR_FALSE;
+    }
+
+    memberEntryIndex = function->callSiteCaches[cacheIndex].memberEntryIndex;
+    isInitialization = (TZrBool)(memberEntryIndex < function->memberEntryLength &&
+                                 (function->memberEntries[memberEntryIndex].reserved0 &
+                                  ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u);
+    /* The store to a struct in frame storage reads its source from a slot. A reserved scratch slot is null. */
+    if (!aot_runtime_reserve_temp_call_base(state, frame, 1u, &scratchBase, &scratchSlot)) {
+        return ZR_FALSE;
+    }
+    stored = isInitialization ? ZrCore_Function_InitializeFrameSlotInlineMember(
+                                        state, function, frame->slotBase, scratchSlot, receiverSlot, memberSymbol)
+                              : ZrCore_Function_SetFrameSlotInlineMember(
+                                        state, function, frame->slotBase, scratchSlot, receiverSlot, memberSymbol);
+    if (!stored) {
+        SZrTypeValue *receiver = ZrCore_Stack_GetValue(frame->slotBase + receiverSlot);
+
+        stored = isInitialization ? ZrCore_Object_InitializeMember(state, receiver, memberSymbol, &nullValue)
+                                  : ZrCore_Object_SetMember(state, receiver, memberSymbol, &nullValue);
+    }
+    if (!stored) {
+        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT_NULL: receiver must be a writable object member");
+        return ZR_FALSE;
+    }
+    return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
 }
 
 /** @brief 为缓存成员的对象退路提供免屏障提示。

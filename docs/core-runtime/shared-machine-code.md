@@ -144,7 +144,12 @@ and compares each result with the runtime helper.
 A generated frame keeps its values in dense slots, followed by the physical storage of the
 same slots. The runtime copies a callable and its arguments to a window above both before it
 calls. A callee must never start inside the caller's frame, because entering a native
-function clears the stack above its arguments. `aot_runtime_call_window` tests this.
+function clears the stack above its arguments. `aot_runtime_call_window` tests this. A script callee
+reads a struct argument from the caller's frame storage. A library function gets it as an object.
+
+A `ref` or `out` argument that names a local holds the caller's frame and slot. The interpreter keeps
+such a value in the slot's layout storage; generated code keeps it in the dense slot. Generated code
+therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`.
 
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct
@@ -202,6 +207,14 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+
+## Async functions
+
+A native `async` function starts its body as a task and returns the task. The scheduler runs the body in
+the interpreter, from the bytecode embedded in the module, because an `await` keeps the frame on the task's
+own stack until the task resumes. The interpreter closure shares the capture cells of the generated one.
+Functions that the body calls still run natively. Work inside an async body is therefore no faster than
+interpreted code. `tests/benchmarks/probes/native/asynctasks.zr` covers this.
 
 ## AOTIR scalar functions
 

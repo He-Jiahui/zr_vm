@@ -331,6 +331,19 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_CreateClosure(struct SZrState *state
                                                           TZrUInt32 destinationSlot,
                                                           TZrUInt32 constantIndex);
 
+/** @brief Start an async body as a task and store the task in destinationSlot.
+ * @note The scheduler runs the body in the interpreter, which can suspend it at an await. The interpreter closure
+ * shares the capture cells of the generated closure in bodySlot. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_AsyncStart(struct SZrState *state,
+                                                       ZrAotGeneratedFrame *frame,
+                                                       TZrUInt32 destinationSlot,
+                                                       TZrUInt32 bodySlot);
+/** @brief Report an await that generated code reached. Async bodies run in the interpreter, so this always fails. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_AwaitTask(struct SZrState *state,
+                                                      ZrAotGeneratedFrame *frame,
+                                                      TZrUInt32 destinationSlot,
+                                                      TZrUInt32 taskSlot);
+
 /** @brief 将当前 closure 的 capture 复制到生成槽。
  * @note closureIndex 按当前 closure capture 数量校验。
  */
@@ -1859,6 +1872,12 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_SetMemberSlot(struct SZrState *state
                                                           TZrUInt32 sourceSlot,
                                                           TZrUInt32 receiverSlot,
                                                           TZrUInt32 cacheIndex);
+
+/** @brief Store null in the member that a MEMBER_SET cache entry names. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(struct SZrState *state,
+                                                              ZrAotGeneratedFrame *frame,
+                                                              TZrUInt32 receiverSlot,
+                                                              TZrUInt32 cacheIndex);
 
 /** @brief 为缓存成员的对象退路提供免屏障提示。
  * @note 内联字段仍走普通布局写入接口；仅对象退路使用带实际年轻存储校验的优化入口，不能把全部路径称为免屏障写。

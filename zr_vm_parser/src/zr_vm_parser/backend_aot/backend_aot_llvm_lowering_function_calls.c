@@ -100,6 +100,7 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
     }
 
     if (instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL) ||
+        instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8) ||
         instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL) ||
         instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8)) {
         TZrChar memberOkLabel[96];
@@ -153,6 +154,28 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
                                                      argumentCopyOkLabel,
                                                      context->failLabel);
             fprintf(context->file, "%s:\n", argumentCopyOkLabel);
+        } else if (instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8)) {
+            TZrChar receiverCopyOkLabel[96];
+
+            cacheIndex = instruction->operandU8A;
+            argumentCount = instruction->operandU8C;
+            backend_aot_llvm_make_instruction_label(receiverCopyOkLabel,
+                                                    sizeof(receiverCopyOkLabel),
+                                                    context->entry->flatIndex,
+                                                    instruction->instructionIndex,
+                                                    "receiver_copy_ok");
+            snprintf(argsBuffer,
+                     sizeof(argsBuffer),
+                     "ptr %%state, ptr %%frame, i32 %u, i32 %u",
+                     (unsigned)(instruction->destinationSlot + 1u),
+                     (unsigned)instruction->operandU8B);
+            backend_aot_llvm_write_guarded_call_text(context->file,
+                                                     context->tempCounter,
+                                                     "ZrLibrary_AotRuntime_CopyStack",
+                                                     argsBuffer,
+                                                     receiverCopyOkLabel,
+                                                     context->failLabel);
+            fprintf(context->file, "%s:\n", receiverCopyOkLabel);
         } else {
             argumentCount = instruction->operandB1;
         }
