@@ -99,7 +99,18 @@ GCC 11 Release under WSL2, median of 3, on 2026-12-25:
 | `strcat` | 146 ms | 165 ms | 0.89 |
 | `arrays` | 262 ms | 228 ms | 1.15 |
 
-The geometric mean is 0.48.
+The geometric mean is 0.48. The same run with MSVC Release gave 0.76: `calls` 0.32, `fib` 0.40,
+`methods` 0.49, `strdrop` 0.51, `fields` 0.54, `closure` 0.88, `floatloop` 0.91, `strcat` 0.94,
+`intloop` 1.11, `objauto` 1.27, `loop_lt` 1.30 and `arrays` 1.55.
+
+## Calls out of generated code
+
+A generated frame keeps its values in dense slots, followed by the physical storage of the
+same slots. The runtime copies a callable and its arguments to a window above both before it
+calls. A callee must never start inside the caller's frame, because entering a native
+function clears the stack above its arguments. `aot_runtime_call_window` tests this.
+`ZrLibrary_AotRuntime_CallSpread` still expands its array in the caller's slots, so a long
+array can run into that storage.
 
 ## AOTIR scalar functions
 
