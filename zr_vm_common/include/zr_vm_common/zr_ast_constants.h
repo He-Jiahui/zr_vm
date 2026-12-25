@@ -48,5 +48,7 @@
 
 // Compiled member modifier bits shared by parser serialization and core layout readers.
 #define ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD ((TZrUInt32)(1u << 7u))
+// A struct field that keeps a class, interface, enum, array or function reference in a full value slot.
+#define ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD ((TZrUInt32)(1u << 10u))
 
 #endif // ZR_AST_CONSTANTS_H

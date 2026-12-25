@@ -1380,6 +1380,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                         memberInfo.fieldTypeName = ZrCore_String_CreateFromNative(cs->state, "object");
                         memberInfo.fieldSize = sizeof(SZrTypeValue);
                     }
+                    compiler_struct_field_select_reference_storage(cs, &memberInfo);
 
                     if (cs->state->global->strictProjectTyping && !field->typeInfo &&
                         (!memberInfo.fieldTypeName || !strcmp(ZrCore_String_GetNativeString(memberInfo.fieldTypeName), "object"))) {
@@ -1661,10 +1662,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         // 只处理非静态字段
         if (memberInfo->memberType == ZR_AST_STRUCT_FIELD && !memberInfo->isStatic) {
             // 获取字段对齐要求
-            TZrUInt32 align = (TZrUInt32)_Alignof(SZrTypeValue); // 默认对齐
-            if (memberInfo->fieldType != ZR_NULL) {
-                align = get_type_alignment(cs, memberInfo->fieldType);
-            }
+            TZrUInt32 align = compiler_struct_field_alignment(cs, memberInfo);
             if (align > maxAlign) {
                 maxAlign = align;
             }

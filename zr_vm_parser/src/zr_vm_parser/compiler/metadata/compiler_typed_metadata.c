@@ -1657,8 +1657,7 @@ static void compiler_finalize_current_struct_inline_layout(SZrCompilerState *cs,
             continue;
         }
 
-        align = memberInfo->fieldType != ZR_NULL ? get_type_alignment(cs, memberInfo->fieldType)
-                                                : (TZrUInt32)_Alignof(SZrTypeValue);
+        align = compiler_struct_field_alignment(cs, memberInfo);
         if (align > maxAlign) {
             maxAlign = align;
         }

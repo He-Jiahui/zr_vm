@@ -1313,6 +1313,10 @@ TZrUInt32 align_offset(TZrUInt32 offset, TZrUInt32 align) ;
 
 TZrUInt32 get_type_alignment(SZrCompilerState *cs, SZrType *type) ;
 
+void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTypeMemberInfo *field);
+
+TZrUInt32 compiler_struct_field_alignment(SZrCompilerState *cs, const SZrTypeMemberInfo *field);
+
 void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) ;
 
 
