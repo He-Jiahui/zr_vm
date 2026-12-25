@@ -490,6 +490,18 @@ void ZrCore_StringTable_New(SZrGlobalState *global) {
     stringTable->minorYoungBucketCount = 0u;
     stringTable->shortStringListHead = ZR_NULL;
     stringTable->minorOldShortStringBoundary = ZR_NULL;
+    stringTable->sparePairs = ZR_NULL;
+    stringTable->sparePairCount = 0u;
+}
+
+void ZrCore_StringTable_FreeSparePairs(struct SZrGlobalState *global, SZrStringTable *stringTable) {
+    while (stringTable->sparePairs != ZR_NULL) {
+        SZrHashKeyValuePair *pair = stringTable->sparePairs;
+
+        stringTable->sparePairs = pair->next;
+        ZrCore_Memory_RawFreeWithType(global, pair, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR);
+    }
+    stringTable->sparePairCount = 0u;
 }
 
 /* 全局状态销毁时释放驻留表原生索引；字符串对象本身交由 GC 管理。 */
@@ -501,6 +513,7 @@ void ZrCore_StringTable_Free(struct SZrGlobalState *global, SZrStringTable *stri
 
     string_table_resize_minor_young_bucket_flags(global, stringTable, 0u);
     ZrCore_HashSet_Deconstruct(mainThread, &stringTable->stringHashSet);
+    ZrCore_StringTable_FreeSparePairs(global, stringTable);
 
     // 字符串对象由 GC 管理；这里只释放驻留表的原生索引。
     ZrCore_Memory_RawFreeWithType(global, stringTable, sizeof(SZrStringTable), ZR_MEMORY_NATIVE_TYPE_MANAGER);
@@ -617,7 +630,27 @@ typedef struct SZrShortStringInsertion {
 static void string_insert_short_run(SZrState *state, TZrPtr arguments) {
     SZrShortStringInsertion *context = arguments;
     context->result = ZrCore_HashSet_AddRawObject(state, &context->table->stringHashSet,
-                                               &context->candidate->super);
+                                               &context->candidate->super, ZR_NULL);
+}
+
+/* Neither allocates an entry nor throws. A null result leaves the table as it
+ * was, so the caller can go on with the allocating path. */
+static SZrHashKeyValuePair *string_insert_short_with_spare_pair(SZrState *state,
+                                                                SZrStringTable *table,
+                                                                SZrString *candidate) {
+    SZrHashKeyValuePair *spare = table->sparePairs;
+    SZrHashKeyValuePair *next;
+
+    if (spare == ZR_NULL) return ZR_NULL;
+    next = spare->next;
+    if (ZrCore_HashSet_AddRawObject(state, &table->stringHashSet, &candidate->super, spare) == ZR_NULL) {
+        return ZR_NULL;
+    }
+    table->sparePairs = next;
+    table->sparePairCount--;
+    /* Count it like a new allocation, so that collections start when they did. */
+    ZrCore_GarbageCollector_AddDebtSpace(state->global, (TZrMemoryOffset)sizeof(*spare));
+    return spare;
 }
 
 /* Rollback removes only this candidate; normalization may prepend strings. */
@@ -681,7 +714,11 @@ static SZrString *string_create_short(SZrState *state, TZrNativeString string, T
                      (unsigned long long)hash,
                      (void *)stringTable->stringHashSet.buckets);
         SZrShortStringInsertion insertion = {stringTable, newString, ZR_NULL};
-        EZrThreadStatus status = ZrCore_Exception_TryRun(state, string_insert_short_run, &insertion);
+        EZrThreadStatus status = ZR_THREAD_STATUS_FINE;
+        insertion.result = string_insert_short_with_spare_pair(state, stringTable, newString);
+        if (insertion.result == ZR_NULL) {
+            status = ZrCore_Exception_TryRun(state, string_insert_short_run, &insertion);
+        }
         if (status != ZR_THREAD_STATUS_FINE || insertion.result == ZR_NULL) {
             string_unlink_short_candidate(stringTable, newString);
             ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);

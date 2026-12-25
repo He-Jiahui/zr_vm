@@ -442,6 +442,41 @@ static void test_string_cleanup_restarts_when_the_table_grows(void) {
         for (unsigned i = 0u; i < DEAD; ++i) TEST_ASSERT_TRUE(string != dead[i]);
     (void)numbered_string("added", 0u);
 }
+static TZrSize spare_pair_count(void) {
+    const SZrStringTable *table = state->global->stringTable;
+    TZrSize count = 0u;
+    for (const SZrHashKeyValuePair *pair = table->sparePairs; pair != ZR_NULL; pair = pair->next) count++;
+    TEST_ASSERT_EQUAL_UINT64(table->sparePairCount, count);
+    return count;
+}
+static void test_new_strings_reuse_the_table_entries_of_dead_ones(void) {
+    enum { COUNT = 64 };
+    SZrStringTable *table = state->global->stringTable;
+    SZrHashKeyValuePair *spare;
+    SZrString *string;
+    TZrSize count, elements;
+    run_incremental_cycle();
+    for (unsigned i = 0u; i < COUNT; ++i) (void)numbered_string("replaced", i);
+    start_incremental_cycle();
+    step_until_status(ZR_GARBAGE_COLLECT_RUNNING_STATUS_PAUSED);
+    count = spare_pair_count();
+    TEST_ASSERT_TRUE(count >= COUNT);
+
+    spare = table->sparePairs;
+    elements = table->stringHashSet.elementCount;
+    string = numbered_string("replacement", 0u);
+    TEST_ASSERT_EQUAL_PTR(&string->super, spare->key.value.object);
+    TEST_ASSERT_EQUAL_UINT64(count - 1u, spare_pair_count());
+    TEST_ASSERT_EQUAL_UINT64(elements + 1u, table->stringHashSet.elementCount);
+    /* A string that is already there takes no entry. */
+    TEST_ASSERT_EQUAL_PTR(string, numbered_string("replacement", 0u));
+    TEST_ASSERT_EQUAL_UINT64(count - 1u, spare_pair_count());
+
+    /* A full collection gives the rest back. */
+    ZrCore_GarbageCollector_GcFull(state, ZR_FALSE);
+    TEST_ASSERT_EQUAL_UINT64(0u, spare_pair_count());
+    (void)numbered_string("replacement", 1u);
+}
 static void count_finalizer(SZrState *vm, SZrRawObject *raw) {
     (void)vm;
     (void)raw;
@@ -659,6 +694,7 @@ int main(void) {
     RUN_TEST(test_finalizers_run_with_their_object_graph_intact);
     RUN_TEST(test_lookup_revives_a_string_the_cleanup_has_not_reached);
     RUN_TEST(test_string_cleanup_restarts_when_the_table_grows);
+    RUN_TEST(test_new_strings_reuse_the_table_entries_of_dead_ones);
     RUN_TEST(test_finalizers_found_while_marking_run_before_the_sweep);
     RUN_TEST(test_full_collection_replaces_an_unfinished_string_cleanup);
     RUN_TEST(test_allocation_debt_is_repaid_at_interpreter_boundaries);

@@ -51,9 +51,15 @@ struct ZR_STRUCT_ALIGN SZrStringTable {
     TZrSize minorYoungBucketCount;
     SZrString *shortStringListHead;
     SZrString *minorOldShortStringBoundary;
+    /* Unused entries, linked by next. An incremental cycle adds them, new short strings take them. */
+    SZrHashKeyValuePair *sparePairs;
+    TZrSize sparePairCount;
 };
 
 typedef struct SZrStringTable SZrStringTable;
+
+/** Gives the unused entries back to the allocator. */
+ZR_CORE_API void ZrCore_StringTable_FreeSparePairs(struct SZrGlobalState *global, SZrStringTable *stringTable);
 
 /** 格式化器的暂存窗口上限；超出窗口时把片段转入当前 state 的值栈。 */
 #define ZR_STRING_FORMAT_BUFFER_SIZE (ZR_LOG_DEBUG_FUNCTION_STR_SIZE_MAX + ZR_NUMBER_TO_STRING_LENGTH_MAX + 95)

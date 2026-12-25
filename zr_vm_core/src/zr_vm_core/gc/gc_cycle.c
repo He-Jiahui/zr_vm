@@ -1499,6 +1499,19 @@ static void garbage_collector_begin_weak_string_prune(SZrState *state) {
     collector->weakStringPruneActive = ZR_TRUE;
 }
 
+static ZR_FORCE_INLINE void garbage_collector_release_string_pair(SZrGlobalState *global,
+                                                                 SZrStringTable *table,
+                                                                 SZrHashKeyValuePair *pair) {
+    if (zr_hash_pair_pool_contains(&table->stringHashSet, pair)) return;
+    if (table->sparePairCount >= ZR_GC_SPARE_STRING_PAIRS_MAX) {
+        ZrCore_Memory_RawFreeWithType(global, pair, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR);
+        return;
+    }
+    pair->next = table->sparePairs;
+    table->sparePairs = pair;
+    table->sparePairCount++;
+}
+
 static TZrSize garbage_collector_weak_string_prune_slice(SZrState *state) {
     SZrGlobalState *global = state->global;
     SZrGarbageCollector *collector = global->garbageCollector;
@@ -1526,8 +1539,7 @@ static TZrSize garbage_collector_weak_string_prune_slice(SZrState *state) {
                 if (garbage_collector_object_is_unreferenced_fast(collector, pair->key.value.object)) {
                     *pairLink = pair->next;
                     set->elementCount--;
-                    if (!zr_hash_pair_pool_contains(set, pair))
-                        ZrCore_Memory_RawFreeWithType(global, pair, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR);
+                    garbage_collector_release_string_pair(global, table, pair);
                 } else {
                     pairLink = &pair->next;
                 }

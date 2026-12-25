@@ -127,6 +127,10 @@ void ZrCore_GarbageCollector_GcFull(SZrState *state, TZrBool isImmediate) {
         garbage_collector_full_abandon_mark(state, &context);
     }
     collector->isImmediateGcFlag = context.previousImmediate;
+    /* A failed allocation retries after this, so give back what is only spare. */
+    if (state->global->stringTable != ZR_NULL) {
+        ZrCore_StringTable_FreeSparePairs(state->global, state->global->stringTable);
+    }
     /* Release only the layers acquired above, preserving an outer pause and
      * recursive lock owner. Restore the scanner Error after GcEnd's Poll, which
      * may latch cancellation and clear hasCurrentException without changing its

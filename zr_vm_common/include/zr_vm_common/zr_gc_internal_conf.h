@@ -13,6 +13,8 @@
 #define ZR_GC_DEFAULT_PAUSE_BUDGET 64U
 #define ZR_GC_DEFAULT_SWEEP_SLICE_BUDGET 32U
 #define ZR_GC_DEFAULT_WEAK_STRING_SLICE_BUDGET 8192U
+/* Removed intern table entries kept for new strings, instead of a free and an allocation each. */
+#define ZR_GC_SPARE_STRING_PAIRS_MAX 262144U
 #define ZR_GC_FINALIZER_SCAN_PER_MARK_STEP 16U
 #define ZR_GC_FINALIZER_BATCH_MAX 10U
 #define ZR_GC_FINALIZER_WORK_COST 50U
