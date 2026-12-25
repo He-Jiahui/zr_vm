@@ -64,7 +64,8 @@ from the triple, so `wasm32` output describes the 32-bit runtime structures.
 `zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames, GC
 safepoints, exceptions and native transitions are unchanged. Link it with the platform
 linker into `<binary>/aot_native/lib/`, using the library name the AOT runtime expects
-(`zrvm_aot_<module>`), against the `zr_vm_library` and `zr_vm_core` libraries. Execution
+(`zrvm_aot_<module>`), against the `zr_vm_library` and `zr_vm_core` libraries. The object
+uses no C runtime of its own; with the MSVC linker pass `/NOENTRY`. Execution
 mode `ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE` loads it and reports
 `aot_native`. The mode is also available on platforms that have a JIT.
 

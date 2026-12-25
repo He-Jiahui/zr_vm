@@ -52,6 +52,10 @@ if (NOT TARGET zr_vm_machine_code_test)
                 RUNTIME_OUTPUT_DIRECTORY "${_zr_native_project}/bin/aot_native/lib"
                 ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/implib")
         target_link_libraries(zr_vm_aot_native_module PRIVATE zr_vm_library_shared zr_vm_core_shared)
+        if (MSVC)
+            # The object names no C runtime library, so there is no DLL startup code to call.
+            target_link_options(zr_vm_aot_native_module PRIVATE /NOENTRY)
+        endif ()
         add_test(NAME aot_native_module_run
                 COMMAND zr_vm_aot_native_module_test run "${_zr_native_project}")
         set_tests_properties(aot_native_module_run PROPERTIES TIMEOUT 300)
