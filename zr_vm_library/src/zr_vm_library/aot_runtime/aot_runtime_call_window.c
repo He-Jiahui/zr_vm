@@ -38,6 +38,32 @@ TZrBool aot_runtime_call_updates_object_receiver(const SZrFunction *callee,
                      source != ZR_NULL && source->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE);
 }
 
+void aot_runtime_refresh_argument_storage(SZrState *state,
+                                          const SZrFunction *caller,
+                                          TZrStackValuePointer callerBase,
+                                          TZrUInt32 firstSlot,
+                                          TZrUInt32 argumentCount) {
+    for (TZrUInt32 slot = firstSlot; slot - firstSlot < argumentCount; slot++) {
+        const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(caller, slot);
+        const SZrTypeValue *dense = ZrCore_Stack_GetValue(callerBase + slot);
+        SZrTypeValue *stored;
+        SZrStackFramePlace place;
+
+        if (layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE ||
+            layout->byteSize < (TZrUInt32)sizeof(SZrTypeValue) || ZR_VALUE_IS_TYPE_NULL(dense->type) ||
+            dense->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+            !ZrCore_Function_MakeFrameSlotPlace(state, caller, callerBase, slot, &place)) {
+            continue;
+        }
+        stored = (SZrTypeValue *)place.address;
+        /* The core reads the dense slot itself when the storage is null. */
+        if (!ZR_VALUE_IS_TYPE_NULL(stored->type) && stored->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+            !ZrCore_Value_SlotsOverlapNoProfile(stored, dense)) {
+            *stored = *dense;
+        }
+    }
+}
+
 /* The callable and its arguments sit in the caller's dense slots, below the caller's physical frame
  * storage. A callee started there would run over that storage: entering a native function clears the
  * stack above its arguments. The interpreter stages every call above the frame, and so does this. */
@@ -108,6 +134,11 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
                                         functionSlot + 1u,
                                         argumentCount));
     if (hasInlineArguments) {
+        aot_runtime_refresh_argument_storage(state,
+                                             ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo),
+                                             callInfo->functionBase.valuePointer + 1,
+                                             functionSlot + 1u,
+                                             argumentCount);
         ZrCore_Function_CallWithArgumentSource(
                 state, window, 1u, callInfo->functionBase.valuePointer + 1, functionSlot + 1u);
     } else if (resolvedNative != ZR_NULL) {

@@ -2355,6 +2355,9 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
         state->stackTop.valuePointer = callerCallInfo->functionTop.valuePointer;
         return ZR_FALSE;
     }
+    if (hasInlineArguments) {
+        aot_runtime_refresh_argument_storage(state, callerFunction, callerFrameBase, functionSlot + 1u, argumentCount);
+    }
     callInfo = ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource(
             state,
             callBase,

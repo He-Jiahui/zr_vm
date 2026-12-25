@@ -83,6 +83,14 @@ TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *calle
                                                  TZrUInt32 receiverSlot,
                                                  TZrUInt32 argumentCount);
 
+/* Before a call whose arguments the core reads from the caller's frame: bring the frame storage of plain value
+ * arguments up to date with their dense slots, which are the ones that generated code writes. */
+void aot_runtime_refresh_argument_storage(struct SZrState *state,
+                                          const struct SZrFunction *caller,
+                                          TZrStackValuePointer callerBase,
+                                          TZrUInt32 firstSlot,
+                                          TZrUInt32 argumentCount);
+
 /* Call the value in functionSlot from a window above the caller's frame, store its result in
  * destinationSlot and refresh the frame. Returns false, with no diagnostic, when the call failed.
  * resolvedNative is the bound native target, or null to dispatch on the value. */
