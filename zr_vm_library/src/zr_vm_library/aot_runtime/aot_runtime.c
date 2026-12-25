@@ -7907,6 +7907,50 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceLoad(
     return ZR_TRUE;
 }
 
+/* A slot about to be stored outside the frame. A struct in frame storage first becomes an object, which stays
+ * rooted until the source is closed. */
+typedef struct SZrAotStoreSource {
+    const SZrTypeValue *value;
+    SZrTypeValue object;
+    SZrRawObject *root;
+    SZrAotGcRootFrame rootFrame;
+    TZrBool rooted;
+} SZrAotStoreSource;
+
+static TZrBool aot_runtime_open_store_source(SZrState *state,
+                                             ZrAotGeneratedFrame *frame,
+                                             TZrUInt32 slot,
+                                             SZrAotStoreSource *source) {
+    static const SZrAotGcRootSlot rootSlot = {0u, 0u, 0u, 0u, ZR_AOT_GC_ROOT_LOCATION_LOCAL_ADDRESS, 0u, 0u};
+    static const SZrAotGcRootMap rootMap = {1u, &rootSlot};
+    const SZrFunction *function = aot_runtime_frame_function(frame);
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+
+    source->value = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, slot));
+    source->rooted = ZR_FALSE;
+    if (layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+        return ZR_TRUE;
+    }
+    ZrCore_Value_ResetAsNull(&source->object);
+    if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(state, function, frame->slotBase, slot, &source->object)) {
+        return ZR_FALSE;
+    }
+    source->root = source->object.value.object;
+    if (!ZrCore_Gc_AotRootFramePush(state, &source->rootFrame, (TZrStackValuePointer)&source->root, &rootMap)) {
+        return ZR_FALSE;
+    }
+    source->rooted = ZR_TRUE;
+    source->value = &source->object;
+    return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+}
+
+static void aot_runtime_close_store_source(SZrState *state, SZrAotStoreSource *source) {
+    if (source->rooted) {
+        ZrCore_Gc_AotRootFramePop(state, &source->rootFrame);
+        source->rooted = ZR_FALSE;
+    }
+}
+
 /** @brief 向已捕获的位置写入源值。
  * @note 成员分支仍验证可写性，帧槽分支同步关闭语义的物理镜像；返回失败仅是操作未成功，不撤销已执行回调或部分写入。
  */
@@ -7920,16 +7964,7 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceStore(
     TZrStackValuePointer referencePointer = aot_runtime_frame_slot(frame, referenceSlot);
     SZrTypeValue *sourceValue;
     SZrTypeValue *referenceValue;
-    SZrTypeValue materializedValue;
-    const SZrFunction *function = aot_runtime_frame_function(frame);
-    const SZrFunctionFrameSlotLayout *layout;
-    static const SZrAotGcRootSlot rootSlot = {
-        0u, 0u, 0u, 0u, ZR_AOT_GC_ROOT_LOCATION_LOCAL_ADDRESS, 0u, 0u
-    };
-    static const SZrAotGcRootMap rootMap = {1u, &rootSlot};
-    SZrAotGcRootFrame rootFrame;
-    SZrRawObject *root = ZR_NULL;
-    TZrBool rooted = ZR_FALSE;
+    SZrAotStoreSource source;
     TZrBool stored;
 
     runtimeState =
@@ -7946,24 +7981,13 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceStore(
                 "PROPERTY_REF_STORE: invalid managed property reference");
         return ZR_FALSE;
     }
-    layout = ZrCore_Function_FindFrameSlotLayout(function, sourceSlot);
-    if (layout != ZR_NULL && layout->slotKind == ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
-        if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(
-                    state, function, frame->slotBase, sourceSlot, &materializedValue)) {
-            aot_runtime_fail(state, runtimeState, "PROPERTY_REF_STORE: failed to materialize inline value");
-            return ZR_FALSE;
-        }
-        root = materializedValue.value.object;
-        if (!ZrCore_Gc_AotRootFramePush(state, &rootFrame, (TZrStackValuePointer)&root, &rootMap)) {
-            aot_runtime_fail(state, runtimeState, "PROPERTY_REF_STORE: failed to root inline value");
-            return ZR_FALSE;
-        }
-        rooted = ZR_TRUE;
-        sourceValue = &materializedValue;
-        referenceValue = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, referenceSlot));
+    if (!aot_runtime_open_store_source(state, frame, sourceSlot, &source)) {
+        aot_runtime_fail(state, runtimeState, "PROPERTY_REF_STORE: failed to materialize inline value");
+        return ZR_FALSE;
     }
-    stored = ZrCore_PropertyReference_Store(state, referenceValue, sourceValue);
-    if (rooted) ZrCore_Gc_AotRootFramePop(state, &rootFrame);
+    referenceValue = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, referenceSlot));
+    stored = ZrCore_PropertyReference_Store(state, referenceValue, source.value);
+    aot_runtime_close_store_source(state, &source);
     if (!stored) {
         aot_runtime_fail(state, runtimeState, "PROPERTY_REF_STORE: invalid managed property reference");
         return ZR_FALSE;
@@ -8040,18 +8064,28 @@ static TZrBool aot_runtime_store_member(SZrState *state,
                                         TZrUInt32 receiverSlot,
                                         SZrString *memberName) {
     const SZrFunction *function = aot_runtime_frame_function(frame);
-    SZrTypeValue *receiver = ZrCore_Stack_GetValue(frame->slotBase + receiverSlot);
-    const SZrTypeValue *value = ZrCore_Stack_GetValue(frame->slotBase + sourceSlot);
+    const TZrBool isInitialization =
+            (TZrBool)(memberEntryIndex < function->memberEntryLength &&
+                      (function->memberEntries[memberEntryIndex].reserved0 &
+                       ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u);
+    SZrAotStoreSource source;
+    SZrTypeValue *receiver;
+    TZrBool stored;
 
-    if (memberEntryIndex < function->memberEntryLength &&
-        (function->memberEntries[memberEntryIndex].reserved0 & ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u) {
-        return (TZrBool)(ZrCore_Function_InitializeFrameSlotInlineMember(
-                                 state, function, frame->slotBase, sourceSlot, receiverSlot, memberName) ||
-                         ZrCore_Object_InitializeMember(state, receiver, memberName, value));
+    if (isInitialization ? ZrCore_Function_InitializeFrameSlotInlineMember(
+                                   state, function, frame->slotBase, sourceSlot, receiverSlot, memberName)
+                         : ZrCore_Function_SetFrameSlotInlineMember(
+                                   state, function, frame->slotBase, sourceSlot, receiverSlot, memberName)) {
+        return ZR_TRUE;
     }
-    return (TZrBool)(ZrCore_Function_SetFrameSlotInlineMember(
-                             state, function, frame->slotBase, sourceSlot, receiverSlot, memberName) ||
-                     ZrCore_Object_SetMember(state, receiver, memberName, value));
+    if (!aot_runtime_open_store_source(state, frame, sourceSlot, &source)) {
+        return ZR_FALSE;
+    }
+    receiver = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, receiverSlot));
+    stored = isInitialization ? ZrCore_Object_InitializeMember(state, receiver, memberName, source.value)
+                              : ZrCore_Object_SetMember(state, receiver, memberName, source.value);
+    aot_runtime_close_store_source(state, &source);
+    return stored;
 }
 
 /** @brief 按成员表符号写入对象成员。
@@ -8404,6 +8438,7 @@ TZrBool ZrLibrary_AotRuntime_GetByIndex(SZrState *state,
     }
 
     ZrCore_Value_Copy(state, destinationValue, &stableResult);
+    aot_runtime_store_member_result_inline(state, frame, destinationSlot, destinationValue);
     return ZR_TRUE;
 }
 
@@ -8425,6 +8460,7 @@ TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,
     SZrTypeValue stableReceiver;
     SZrTypeValue stableKey;
     SZrTypeValue stableValue;
+    SZrAotStoreSource source;
     SZrCallInfo *callInfo;
     TZrBool resolved;
 
@@ -8447,9 +8483,6 @@ TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,
         return ZR_FALSE;
     }
 
-    stableReceiver = *receiverValue;
-    stableKey = *keyValue;
-    stableValue = *sourceValue;
     callInfo = frame->callInfo != ZR_NULL ? frame->callInfo : state->callInfoList;
     if (callInfo == ZR_NULL || callInfo->functionBase.valuePointer == ZR_NULL ||
         callInfo->functionTop.valuePointer == ZR_NULL) {
@@ -8458,7 +8491,15 @@ TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,
     }
 
     state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+    if (!aot_runtime_open_store_source(state, frame, sourceSlot, &source)) {
+        aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: failed to materialize inline value");
+        return ZR_FALSE;
+    }
+    stableReceiver = *ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, receiverSlot));
+    stableKey = *ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, keySlot));
+    stableValue = *source.value;
     resolved = ZrCore_Object_SetByIndex(state, &stableReceiver, &stableKey, &stableValue);
+    aot_runtime_close_store_source(state, &source);
     if (!aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo)) {
         aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: failed to refresh frame after index write");
         return ZR_FALSE;
