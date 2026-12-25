@@ -23,6 +23,10 @@ static TZrStackValuePointer aot_runtime_value_frame_slot(const ZrAotGeneratedFra
     return frame->slotBase + slotIndex;
 }
 
+static TZrBool aot_runtime_value_slot_is_inline(const SZrFunctionFrameSlotLayout *layout) {
+    return (TZrBool)(layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 /* lowering_values 在需要物化转移时选择 CopyStack；inline struct 使用物理布局复制，
  * 普通 VALUE 则委托 core 的 materialized ownership 赋值。 */
 /* TODO: 源为 inline struct、目标为非同布局的普通 VALUE 时会落到普通值赋值；
@@ -57,7 +61,8 @@ TZrBool ZrLibrary_AotRuntime_CopyStack(SZrState *state,
     if (destinationLayout != ZR_NULL && sourceLayout != ZR_NULL &&
         destinationLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
         sourceLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
-        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId) {
+        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId &&
+        ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId) != ZR_NULL) {
         const SZrTypeLayout *inlineLayout =
                 ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId);
         if (inlineLayout == ZR_NULL) {
@@ -70,6 +75,13 @@ TZrBool ZrLibrary_AotRuntime_CopyStack(SZrState *state,
             aot_runtime_fail(state, runtimeState, "COPY_STACK: failed inline frame copy");
             return ZR_FALSE;
         }
+        return ZR_TRUE;
+    }
+
+    /* Only generated C registers type layouts. Without them the core resolves the struct from its prototype. */
+    if ((aot_runtime_value_slot_is_inline(destinationLayout) || aot_runtime_value_slot_is_inline(sourceLayout)) &&
+        ZrCore_Function_CopyFrameSlotWithInlineStruct(
+                state, frame->function, frame->slotBase, destinationSlot, sourceSlot)) {
         return ZR_TRUE;
     }
 
@@ -131,7 +143,8 @@ TZrBool ZrLibrary_AotRuntime_GetStack(SZrState *state,
     if (destinationLayout != ZR_NULL && sourceLayout != ZR_NULL &&
         destinationLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
         sourceLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
-        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId) {
+        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId &&
+        ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId) != ZR_NULL) {
         const SZrTypeLayout *inlineLayout =
                 ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId);
         if (inlineLayout == ZR_NULL ||
@@ -141,6 +154,13 @@ TZrBool ZrLibrary_AotRuntime_GetStack(SZrState *state,
             aot_runtime_fail(state, runtimeState, "GET_STACK: failed inline frame copy");
             return ZR_FALSE;
         }
+        return ZR_TRUE;
+    }
+
+    /* Only generated C registers type layouts. Without them the core resolves the struct from its prototype. */
+    if ((aot_runtime_value_slot_is_inline(destinationLayout) || aot_runtime_value_slot_is_inline(sourceLayout)) &&
+        ZrCore_Function_CopyFrameSlotWithInlineStruct(
+                state, frame->function, frame->slotBase, destinationSlot, sourceSlot)) {
         return ZR_TRUE;
     }
 

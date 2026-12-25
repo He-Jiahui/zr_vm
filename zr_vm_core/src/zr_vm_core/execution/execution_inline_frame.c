@@ -2352,13 +2352,14 @@ TZrBool ZrCore_Function_GetFrameSlotInlineMember(
     return ZR_TRUE;
 }
 
-TZrBool ZrCore_Function_SetFrameSlotInlineMember(
+static TZrBool execution_inline_frame_store_member_from_slot(
         SZrState *state,
         const SZrFunction *function,
         TZrStackValuePointer frameBase,
         TZrUInt32 sourceStackSlot,
         TZrUInt32 receiverStackSlot,
-        SZrString *memberName) {
+        SZrString *memberName,
+        TZrBool isInitialization) {
     SZrTypeValue *denseSource;
     SZrTypeValue *physicalSource;
     const SZrTypeValue *effectiveSource;
@@ -2377,12 +2378,57 @@ TZrBool ZrCore_Function_SetFrameSlotInlineMember(
     effectiveSource = !ZR_VALUE_IS_TYPE_NULL(denseSource->type)
             ? denseSource
             : physicalSource;
-    return execution_inline_frame_try_set_member_by_name_from_slot(
+    return execution_inline_frame_try_set_member_by_name_from_slot_core(
             state,
             function,
             frameBase,
             receiverStackSlot,
             memberName,
             sourceStackSlot,
-            effectiveSource);
+            effectiveSource,
+            isInitialization);
+}
+
+TZrBool ZrCore_Function_SetFrameSlotInlineMember(
+        SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 sourceStackSlot,
+        TZrUInt32 receiverStackSlot,
+        SZrString *memberName) {
+    return execution_inline_frame_store_member_from_slot(
+            state, function, frameBase, sourceStackSlot, receiverStackSlot, memberName, ZR_FALSE);
+}
+
+TZrBool ZrCore_Function_InitializeFrameSlotInlineMember(
+        SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 sourceStackSlot,
+        TZrUInt32 receiverStackSlot,
+        SZrString *memberName) {
+    return execution_inline_frame_store_member_from_slot(
+            state, function, frameBase, sourceStackSlot, receiverStackSlot, memberName, ZR_TRUE);
+}
+
+TZrBool ZrCore_Function_CopyFrameSlotWithInlineStruct(
+        SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 destinationStackSlot,
+        TZrUInt32 sourceStackSlot) {
+    SZrTypeValue *denseDestination;
+    SZrTypeValue *physicalDestination;
+
+    if (!execution_inline_frame_try_copy_stack_slot(
+                state, function, frameBase, destinationStackSlot, sourceStackSlot)) {
+        return ZR_FALSE;
+    }
+    denseDestination = &frameBase[destinationStackSlot].value;
+    physicalDestination = execution_inline_frame_get_value_slot(
+            state, function, frameBase, destinationStackSlot);
+    if (physicalDestination != denseDestination) {
+        ZrCore_Value_Copy(state, denseDestination, physicalDestination);
+    }
+    return ZR_TRUE;
 }
