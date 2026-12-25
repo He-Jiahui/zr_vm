@@ -163,6 +163,7 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare void @ZrCore_Ownership_ReleaseValue(ptr, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_BeginGeneratedFunction(ptr, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_BeginInstruction(ptr, ptr, i32, i32)\n");
+    fprintf(file, "declare void @ZrLibrary_AotRuntime_SafePoint(ptr, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CopyConstant(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetConstant(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CreateClosure(ptr, ptr, i32, i32)\n");

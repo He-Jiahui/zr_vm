@@ -302,6 +302,11 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_BeginInstruction(struct SZrState *st
                                                              TZrUInt32 instructionIndex,
                                                              TZrUInt32 stepFlags);
 
+/** @brief Lets the collector and other threads' pause requests run between two instructions of generated code.
+ * @note The frame's slots must hold every live value. The stack may move, so reload the slot base afterwards.
+ */
+ZR_LIBRARY_API void ZrLibrary_AotRuntime_SafePoint(struct SZrState *state, ZrAotGeneratedFrame *frame);
+
 /** @brief 将函数常量物化到生成槽供值指令使用。
  * @note 函数常量可转成 callable；constantIndex 必须属于当前函数。
  */

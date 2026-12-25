@@ -3995,6 +3995,20 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
 }
 
 /* 每个可观察指令经此处同步 PC、行钩子和栈帧位置，让异常/调试链定位回生成代码。 */
+void ZrLibrary_AotRuntime_SafePoint(SZrState *state, ZrAotGeneratedFrame *frame) {
+    SZrCallInfo *callInfo;
+
+    if (state == ZR_NULL || frame == ZR_NULL || !ZrCore_Gc_SafePointHasWork(state)) {
+        return;
+    }
+    callInfo = frame->callInfo;
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo)) {
+        return;
+    }
+    ZrCore_Gc_SafePoint(state);
+    (void)aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo);
+}
+
 TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
                                               ZrAotGeneratedFrame *frame,
                                               TZrUInt32 instructionIndex,
@@ -7883,11 +7897,6 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceCreateLocal(
     return ZR_TRUE;
 }
 
-static void aot_runtime_store_member_result_inline(SZrState *state,
-                                                   ZrAotGeneratedFrame *frame,
-                                                   TZrUInt32 destinationSlot,
-                                                   SZrTypeValue *destination);
-
 /** @brief 经位置种类读取到目的槽。
  * @note 由 core 校验帧锚点、成员描述符或动态索引；目的槽覆盖沿值所有权规则，回调失败不保证保留原目的值。
  */
@@ -7919,7 +7928,7 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceLoad(
                 "PROPERTY_REF_LOAD: invalid managed property reference");
         return ZR_FALSE;
     }
-    aot_runtime_store_member_result_inline(state, frame, destinationSlot, destinationValue);
+    aot_runtime_store_struct_result_inline(state, frame, destinationSlot, destinationValue);
     return ZR_TRUE;
 }
 
@@ -8011,10 +8020,10 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceStore(
     return ZR_TRUE;
 }
 
-static void aot_runtime_store_member_result_inline(SZrState *state,
-                                                    ZrAotGeneratedFrame *frame,
-                                                    TZrUInt32 destinationSlot,
-                                                    SZrTypeValue *destination) {
+void aot_runtime_store_struct_result_inline(SZrState *state,
+                                            ZrAotGeneratedFrame *frame,
+                                            TZrUInt32 destinationSlot,
+                                            SZrTypeValue *destination) {
     const SZrFunctionFrameSlotLayout *layout;
     const SZrFunction *function;
     if (destination->type != ZR_VALUE_TYPE_OBJECT) {
@@ -8066,7 +8075,7 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
         aot_runtime_fail(state, runtimeState, "GET_MEMBER: missing member");
         return ZR_FALSE;
     }
-    aot_runtime_store_member_result_inline(
+    aot_runtime_store_struct_result_inline(
             state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
     return ZR_TRUE;
 }
@@ -8261,7 +8270,7 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
             aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: implementation thunk mismatch");
             return ZR_FALSE;
         }
-        aot_runtime_store_member_result_inline(
+        aot_runtime_store_struct_result_inline(
                 state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
         return ZR_TRUE;
     }
@@ -8288,7 +8297,7 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
         aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: missing member");
         return ZR_FALSE;
     }
-    aot_runtime_store_member_result_inline(
+    aot_runtime_store_struct_result_inline(
             state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
     return ZR_TRUE;
 }
@@ -8454,7 +8463,7 @@ TZrBool ZrLibrary_AotRuntime_GetByIndex(SZrState *state,
     }
 
     ZrCore_Value_Copy(state, destinationValue, &stableResult);
-    aot_runtime_store_member_result_inline(state, frame, destinationSlot, destinationValue);
+    aot_runtime_store_struct_result_inline(state, frame, destinationSlot, destinationValue);
     return ZR_TRUE;
 }
 
