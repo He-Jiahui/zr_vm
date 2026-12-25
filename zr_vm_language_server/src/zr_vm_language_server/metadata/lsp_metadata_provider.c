@@ -1263,6 +1263,19 @@ static void metadata_provider_append_binary_module_completions(SZrState *state,
     }
 }
 
+static const TZrChar *metadata_provider_native_type_kind(const ZrLibTypeDescriptor *type) {
+    switch (type->prototypeType) {
+        case ZR_OBJECT_PROTOTYPE_TYPE_CLASS:
+            return "class";
+        case ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE:
+            return "interface";
+        case ZR_OBJECT_PROTOTYPE_TYPE_ENUM:
+            return "enum";
+        default:
+            return "struct";
+    }
+}
+
 /* 原生 descriptor 的链接、常量、函数和类型共用本次补全请求的结果数组。 */
 static void metadata_provider_append_native_module_completions(SZrState *state,
                                                                const ZrLibModuleDescriptor *descriptor,
@@ -1351,7 +1364,7 @@ static void metadata_provider_append_native_module_completions(SZrState *state,
             continue;
         }
 
-        kind = typeDescriptor->prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS ? "class" : "struct";
+        kind = metadata_provider_native_type_kind(typeDescriptor);
         snprintf(detail, sizeof(detail), "%s %s", kind, typeDescriptor->name);
         item = ZrLanguageServer_CompletionItem_New(state,
                                                    typeDescriptor->name,
@@ -1547,7 +1560,8 @@ TZrBool ZrLanguageServer_LspMetadataProvider_ResolveNativeTypeMemberDeclaration(
     }
 
     declarationIdentity = resolvedMember->memberKind == ZR_LSP_METADATA_MEMBER_FIELD
-            ? (const void *)resolvedMember->fieldDescriptor
+            ? (resolvedMember->fieldDescriptor != ZR_NULL ? (const void *)resolvedMember->fieldDescriptor
+                                                           : (const void *)resolvedMember->enumMemberDescriptor)
             : (const void *)resolvedMember->methodDescriptor;
     if (!ZrLanguageServer_LspMetadataProvider_ResolveNativeModuleUri(provider,
                                                                      projectIndex,
@@ -1760,9 +1774,7 @@ TZrBool ZrLanguageServer_LspMetadataProvider_FindNativeTypeMemberDeclaration(
     outResolved->declarationUri = uri;
     outResolved->declarationRange = match.range;
 
-    /* BUG: 虚拟投影把 enumMembers 也记成 FIELD，identity 指向 enumMember；这里只查 fields，
-     * 因此原生虚拟文档中的合法枚举成员无法反向导航。见 lsp_native_declaration_projection.c
-     * 的 enumMembers 投影及 tests/module/test_module_system.c 的枚举 descriptor。 */
+    /* The projection records enum members as FIELD too, with the enum member as identity. */
     if (match.kind == ZR_LSP_VIRTUAL_DECLARATION_FIELD) {
         outResolved->memberKind = ZR_LSP_METADATA_MEMBER_FIELD;
         for (TZrSize fieldIndex = 0; fieldIndex < ownerTypeDescriptor->fieldCount; fieldIndex++) {
@@ -1771,6 +1783,14 @@ TZrBool ZrLanguageServer_LspMetadataProvider_FindNativeTypeMemberDeclaration(
                 outResolved->fieldDescriptor = fieldDescriptor;
                 outResolved->hasDeclaration = ZR_TRUE;
                 metadata_provider_set_type_text(provider->state, outResolved, fieldDescriptor->typeName);
+                return ZR_TRUE;
+            }
+        }
+        for (TZrSize memberIndex = 0; memberIndex < ownerTypeDescriptor->enumMemberCount; memberIndex++) {
+            if (&ownerTypeDescriptor->enumMembers[memberIndex] == match.declarationIdentity) {
+                outResolved->enumMemberDescriptor = &ownerTypeDescriptor->enumMembers[memberIndex];
+                outResolved->hasDeclaration = ZR_TRUE;
+                metadata_provider_set_type_text(provider->state, outResolved, ownerTypeDescriptor->name);
                 return ZR_TRUE;
             }
         }
@@ -2100,14 +2120,12 @@ TZrBool ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(SZrLspMet
                 snprintf(buffer,
                          sizeof(buffer),
                          "**%s** `%s`\n\nType: %s\n\nSource: %s%s%s",
-                         resolvedMember->typeDescriptor != ZR_NULL &&
-                                 resolvedMember->typeDescriptor->prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS
-                             ? "class"
-                             : (resolvedMember->typeDescriptor != ZR_NULL ? "struct"
-                                                                           : (resolvedMember->typeHintDescriptor != ZR_NULL &&
-                                                                                      resolvedMember->typeHintDescriptor->symbolKind != ZR_NULL
-                                                                                  ? resolvedMember->typeHintDescriptor->symbolKind
-                                                                                  : "type")),
+                         resolvedMember->typeDescriptor != ZR_NULL
+                             ? metadata_provider_native_type_kind(resolvedMember->typeDescriptor)
+                         : resolvedMember->typeHintDescriptor != ZR_NULL &&
+                                         resolvedMember->typeHintDescriptor->symbolKind != ZR_NULL
+                                 ? resolvedMember->typeHintDescriptor->symbolKind
+                                 : "type",
                          memberText != ZR_NULL ? memberText : "",
                          resolvedMember->resolvedTypeText != ZR_NULL
                              ? metadata_provider_string_text(resolvedMember->resolvedTypeText)
@@ -2126,10 +2144,17 @@ TZrBool ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(SZrLspMet
                                     ? resolvedMember->typeHintDescriptor->documentation
                                     : ""));
                 break;
-            case ZR_LSP_METADATA_MEMBER_FIELD:
+            case ZR_LSP_METADATA_MEMBER_FIELD: {
+                const TZrChar *documentation =
+                        resolvedMember->fieldDescriptor != ZR_NULL ? resolvedMember->fieldDescriptor->documentation
+                        : resolvedMember->enumMemberDescriptor != ZR_NULL
+                                ? resolvedMember->enumMemberDescriptor->documentation
+                                : ZR_NULL;
+
                 snprintf(buffer,
                          sizeof(buffer),
-                         "**field** `%s`\n\nType: %s\n\nReceiver: %s\n\nSource: %s%s%s",
+                         "**%s** `%s`\n\nType: %s\n\nReceiver: %s\n\nSource: %s%s%s",
+                         resolvedMember->enumMemberDescriptor != ZR_NULL ? "enum member" : "field",
                          memberText != ZR_NULL ? memberText : "",
                          resolvedMember->resolvedTypeText != ZR_NULL
                              ? metadata_provider_string_text(resolvedMember->resolvedTypeText)
@@ -2138,13 +2163,10 @@ TZrBool ZrLanguageServer_LspMetadataProvider_CreateImportedMemberHover(SZrLspMet
                              ? metadata_provider_string_text(resolvedMember->ownerTypeName)
                              : metadata_provider_exact_type_failure_text(),
                          hoverSourceText != ZR_NULL ? hoverSourceText : "unresolved",
-                         resolvedMember->fieldDescriptor != ZR_NULL && resolvedMember->fieldDescriptor->documentation != ZR_NULL
-                             ? "\n\n"
-                             : "",
-                         resolvedMember->fieldDescriptor != ZR_NULL && resolvedMember->fieldDescriptor->documentation != ZR_NULL
-                             ? resolvedMember->fieldDescriptor->documentation
-                             : "");
+                         documentation != ZR_NULL ? "\n\n" : "",
+                         documentation != ZR_NULL ? documentation : "");
                 break;
+            }
             case ZR_LSP_METADATA_MEMBER_PROPERTY:
                 if (!resolvedMember->hasPropertyContract ||
                     resolvedMember->resolvedTypeText == ZR_NULL) {

@@ -76,6 +76,20 @@ ZR_LIBRARY_API TZrBool ZrLibrary_NativeRegistry_RegisterModule(SZrGlobalState *g
 /** @brief 按模块名借用已注册描述符，供编译器、加载器及测试查询。 */
 ZR_LIBRARY_API const ZrLibModuleDescriptor *ZrLibrary_NativeRegistry_FindModule(SZrGlobalState *global,
                                                                                 const TZrChar *moduleName);
+/** @brief Interface descriptions of modules that live in another process. See SetContractModules. */
+typedef struct ZrLibContractModules {
+    const ZrLibModuleDescriptor *modules;
+    TZrSize count;
+} ZrLibContractModules;
+/**
+ * @brief Let FindModule answer with these contract-only modules, before registered ones. For type analysis.
+ *
+ * They are borrowed, not registered: imports can be typed, but no module is materialized and enumeration does
+ * not list them. Entries that are not contract-only are ignored.
+ * @return The previous view, which the caller sets again when its analysis ends.
+ */
+ZR_LIBRARY_API ZrLibContractModules ZrLibrary_NativeRegistry_SetContractModules(SZrGlobalState *global,
+                                                                               ZrLibContractModules modules);
 /** @brief 按唯一提供者角色借用描述符，避免静态类型系统依赖模块别名。 */
 ZR_LIBRARY_API const ZrLibModuleDescriptor *ZrLibrary_NativeRegistry_FindModuleByProviderRole(
         SZrGlobalState *global,

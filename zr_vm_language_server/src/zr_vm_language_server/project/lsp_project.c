@@ -83,6 +83,7 @@ typedef struct SZrLspProjectAnalysisInvocation {
     TZrPtr previousSourceLoaderUserData;
     FZrSemanticVirtualDeclarationUriResolver previousResolver;
     TZrPtr previousResolverUserData;
+    ZrLibContractModules previousContractModules;
     TZrBool installed;
     TZrBool loaderInstalled;
     TZrBool probeInstalled;
@@ -597,7 +598,11 @@ static TZrBool project_analyze_with_source_view(
     invocation.resolver.state = state;
     invocation.resolver.context = context;
     invocation.resolver.projectIndex = projectIndex;
+    /* Catalogs belong to one project, while the registry is shared by all of them. */
+    invocation.previousContractModules = ZrLibrary_NativeRegistry_SetContractModules(
+            state->global, ZrLspHostCatalog_Modules(projectIndex != ZR_NULL ? projectIndex->hostCatalog : ZR_NULL));
     status = ZrCore_Exception_TryRun(state, project_analysis_call, &invocation);
+    ZrLibrary_NativeRegistry_SetContractModules(state->global, invocation.previousContractModules);
 
     if (invocation.probeInstalled && state->global->compileSource == project_compile_import) {
         state->global->compileSource = ZrParser_Source_CompileImportMetadata;
@@ -2254,6 +2259,24 @@ static TZrBool project_collect_loaded_source_uris(SZrState *state,
     }
 
     return ZR_TRUE;
+}
+
+/* Analyzed files keep types copied from the previous host catalog. Errors stay per file, as after an edit. */
+void ZrLanguageServer_LspProject_ReanalyzeForHostCatalog(SZrState *state, SZrLspContext *context,
+                                                         SZrLspProjectIndex *project) {
+    SZrArray uris;
+
+    ZrCore_Array_Construct(&uris);
+    if (project_collect_loaded_source_uris(state, context, project, &uris)) {
+        for (TZrSize i = 0; i < uris.length; ++i) {
+            SZrString *uri = *(SZrString **)ZrCore_Array_Get(&uris, i);
+            if (ZrLanguageServer_Lsp_FindAnalyzerUntracked(state, context, uri) != ZR_NULL &&
+                ZrLanguageServer_LspProject_FindProjectForUri(context, uri) == project) {
+                (void)project_reanalyze_loaded_document(state, context, project, uri, ZR_TRUE);
+            }
+        }
+    }
+    ZrCore_Array_Free(state, &uris);
 }
 
 /* Host declarations are shared by every component in this source root, including

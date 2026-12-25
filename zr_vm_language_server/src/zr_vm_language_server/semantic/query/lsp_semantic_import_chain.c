@@ -228,17 +228,59 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_IsBoundReceiver(
            range.end.offset == binding->aliasLocation.end.offset;
 }
 
-/* Inheritance uses a chain of SZrType names, not a primary expression. Use
+/* The index-th type written directly on a node: an annotation, a return type, a base or a generic argument. */
+static const SZrType *semantic_import_chain_written_type(const SZrAstNode *node, TZrSize index) {
+    const SZrAstNodeArray *types = ZR_NULL;
+
+    switch (node->type) {
+        case ZR_AST_CLASS_DECLARATION:
+            types = node->data.classDeclaration.inherits;
+            break;
+        case ZR_AST_GENERIC_TYPE:
+            types = node->data.genericType.params;
+            break;
+        case ZR_AST_PARAMETER:
+            return index == 0 ? node->data.parameter.typeInfo : ZR_NULL;
+        case ZR_AST_VARIABLE_DECLARATION:
+            return index == 0 ? node->data.variableDeclaration.typeInfo : ZR_NULL;
+        case ZR_AST_FUNCTION_DECLARATION:
+            return index == 0 ? node->data.functionDeclaration.returnType : ZR_NULL;
+        case ZR_AST_LAMBDA_EXPRESSION:
+            return index == 0 ? node->data.lambdaExpression.returnType : ZR_NULL;
+        case ZR_AST_CLASS_FIELD:
+            return index == 0 ? node->data.classField.typeInfo : ZR_NULL;
+        case ZR_AST_CLASS_METHOD:
+            return index == 0 ? node->data.classMethod.returnType : ZR_NULL;
+        case ZR_AST_STRUCT_FIELD:
+            return index == 0 ? node->data.structField.typeInfo : ZR_NULL;
+        case ZR_AST_STRUCT_METHOD:
+            return index == 0 ? node->data.structMethod.returnType : ZR_NULL;
+        default:
+            return ZR_NULL;
+    }
+    return types != ZR_NULL && types->nodes != ZR_NULL && index < types->count && types->nodes[index] != ZR_NULL &&
+                           types->nodes[index]->type == ZR_AST_TYPE
+                   ? &types->nodes[index]->data.type
+                   : ZR_NULL;
+}
+
+/* A class can extend a class or implement an interface, but not a struct or an enum. */
+static TZrBool semantic_import_chain_type_fits(const SZrAstNode *node, const SZrLspSemanticImportChainHit *hit) {
+    EZrObjectPrototypeType kind = hit->resolvedMember.typeDescriptor->prototypeType;
+    return node->type != ZR_AST_CLASS_DECLARATION || kind == ZR_OBJECT_PROTOTYPE_TYPE_CLASS ||
+           kind == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE;
+}
+
+/* A written type is a chain of SZrType names, not a primary expression. Use
  * the identifier ranges: the enclosing type node can start after the name. */
-static TZrBool semantic_import_chain_host_base(SZrState *state, SZrLspMetadataProvider *provider,
+static TZrBool semantic_import_chain_host_type(SZrState *state, SZrLspMetadataProvider *provider,
                                                SZrSemanticAnalyzer *analyzer, SZrLspProjectIndex *project,
-                                               SZrArray *bindings, const SZrAstNode *base,
+                                               SZrArray *bindings, const SZrType *type,
                                                const SZrFileRange *cursor, SZrString *targetName,
                                                SZrLspSemanticImportChainHit *hit) {
-    if (!project || !project->hostCatalog || !base || base->type != ZR_AST_TYPE) {
+    if (!project || !project->hostCatalog || !type) {
         return ZR_FALSE;
     }
-    const SZrType *type = &base->data.type;
     SZrAstNode *receiver = type->name;
     if (!receiver || receiver->type != ZR_AST_IDENTIFIER_LITERAL || !type->subType || type->dimensions) {
         return ZR_FALSE;
@@ -274,8 +316,7 @@ static TZrBool semantic_import_chain_host_base(SZrState *state, SZrLspMetadataPr
             member.module.nativeDescriptor != host) {
             return ZR_FALSE;
         }
-        if (!type->subType && member.memberKind == ZR_LSP_METADATA_MEMBER_TYPE && member.typeDescriptor &&
-            member.typeDescriptor->prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+        if (!type->subType && member.memberKind == ZR_LSP_METADATA_MEMBER_TYPE && member.typeDescriptor) {
             hit->moduleName = module;
             hit->memberName = name->data.identifier.name;
             hit->location = name->location;
@@ -589,20 +630,10 @@ static TZrBool semantic_import_chain_resolve_recursive(SZrState *state,
                                                            node->data.structMetaFunction.body,
                                                            queryRange,
                                                            outHit);
-        case ZR_AST_CLASS_DECLARATION: {
-            SZrAstNodeArray *bases = node->data.classDeclaration.inherits;
-            for (TZrSize i = 0; bases && bases->nodes && i < bases->count; ++i) {
-                SZrLspSemanticImportChainHit hit = {0};
-                if (semantic_import_chain_host_base(state, provider, analyzer, projectIndex, bindings,
-                                                    bases->nodes[i], &queryRange, ZR_NULL, &hit)) {
-                    *outHit = hit;
-                    return ZR_TRUE;
-                }
-            }
+        case ZR_AST_CLASS_DECLARATION:
             return semantic_import_chain_resolve_in_node_array(state, provider, analyzer, projectIndex,
                                                                bindings, node->data.classDeclaration.members,
                                                                queryRange, outHit);
-        }
         case ZR_AST_CLASS_METHOD:
             return semantic_import_chain_resolve_recursive(state,
                                                            provider,
@@ -2090,6 +2121,32 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_ResolveCompletionModuleAtOffset(
                                                                     outResolvedModule);
 }
 
+typedef struct SZrHostTypeAtCursor {
+    SZrState *state;
+    SZrLspMetadataProvider *provider;
+    SZrSemanticAnalyzer *analyzer;
+    SZrLspProjectIndex *project;
+    SZrArray *bindings;
+    const SZrFileRange *cursor;
+    SZrLspSemanticImportChainHit *hit;
+    TZrBool found;
+} SZrHostTypeAtCursor;
+
+static TZrBool semantic_import_chain_visit_type_at_cursor(const SZrAstNode *node, void *userData) {
+    SZrHostTypeAtCursor *query = userData;
+    const SZrType *type;
+    for (TZrSize i = 0; !query->found && (type = semantic_import_chain_written_type(node, i)); ++i) {
+        SZrLspSemanticImportChainHit hit = {0};
+        if (semantic_import_chain_host_type(query->state, query->provider, query->analyzer, query->project,
+                                            query->bindings, type, query->cursor, ZR_NULL, &hit) &&
+            semantic_import_chain_type_fits(node, &hit)) {
+            *query->hit = hit;
+            query->found = ZR_TRUE;
+        }
+    }
+    return !query->found;
+}
+
 /** @brief 在当前 analyzer 的 AST 中找到光标上的导入链段；命中别名时不构造成员元数据。 */
 TZrBool ZrLanguageServer_LspSemanticImportChain_ResolveAtRange(SZrState *state,
                                                                SZrLspContext *context,
@@ -2109,14 +2166,23 @@ TZrBool ZrLanguageServer_LspSemanticImportChain_ResolveAtRange(SZrState *state,
     }
 
     ZrLanguageServer_LspMetadataProvider_Init(&provider, state, context);
-    return semantic_import_chain_resolve_recursive(state,
+    if (semantic_import_chain_resolve_recursive(state,
                                                    &provider,
                                                    analyzer,
                                                    projectIndex,
                                                    bindings,
                                                    analyzer->ast,
                                                    queryRange,
-                                                   outHit);
+                                                   outHit)) {
+        return ZR_TRUE;
+    }
+
+    SZrHostTypeAtCursor query = {.state = state, .provider = &provider, .analyzer = analyzer,
+                                 .project = projectIndex, .bindings = bindings, .cursor = &queryRange, .hit = outHit};
+    if (projectIndex != ZR_NULL && projectIndex->hostCatalog != ZR_NULL) {
+        (void)ZrParser_Ast_Visit(analyzer->ast, semantic_import_chain_visit_type_at_cursor, &query);
+    }
+    return query.found;
 }
 
 typedef struct SZrHostReferenceScan {
@@ -2139,16 +2205,16 @@ static TZrBool semantic_import_chain_visit_host(const SZrAstNode *node, void *us
         semantic_import_chain_append_primary_expression_matches(
                 scan->state, &scan->provider, scan->analyzer, scan->project, &scan->bindings,
                 node, scan->uri, scan->module, scan->member, scan->host, scan->result);
-    } else if (node->type == ZR_AST_CLASS_DECLARATION && scan->host->typeCount) {
-        const SZrAstNodeArray *bases = node->data.classDeclaration.inherits;
-        for (TZrSize i = 0; bases && bases->nodes && i < bases->count; ++i) {
-            SZrLspSemanticImportChainHit hit = {0};
-            if (semantic_import_chain_host_base(scan->state, &scan->provider, scan->analyzer, scan->project,
-                                                &scan->bindings, bases->nodes[i], ZR_NULL, scan->member, &hit) &&
-                hit.resolvedMember.module.nativeDescriptor == scan->host) {
-                semantic_import_chain_append_location(scan->state, &scan->provider, scan->result,
-                                                      scan->uri, hit.location);
-            }
+    }
+    const SZrType *type;
+    for (TZrSize i = 0; scan->host->typeCount && (type = semantic_import_chain_written_type(node, i)); ++i) {
+        SZrLspSemanticImportChainHit hit = {0};
+        if (semantic_import_chain_host_type(scan->state, &scan->provider, scan->analyzer, scan->project,
+                                            &scan->bindings, type, ZR_NULL, scan->member, &hit) &&
+            hit.resolvedMember.module.nativeDescriptor == scan->host &&
+            semantic_import_chain_type_fits(node, &hit)) {
+            semantic_import_chain_append_location(scan->state, &scan->provider, scan->result,
+                                                  scan->uri, hit.location);
         }
     }
     return !ZrLanguageServer_LspContext_IsRequestCancellationRequested(scan->provider.context);

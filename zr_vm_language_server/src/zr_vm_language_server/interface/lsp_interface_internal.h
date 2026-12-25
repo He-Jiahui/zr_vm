@@ -161,6 +161,9 @@ TZrBool ZrLanguageServer_Lsp_TryCollectReceiverCompletions(SZrState *state,
                                                            TZrBool *outFailClosed);
 /** 无法可靠识别接收者时避免回退为无关的全局候选。 */
 TZrBool ZrLanguageServer_Lsp_ShouldFailClosedReceiverCompletion(
+        SZrState *state,
+        SZrLspProjectIndex *projectIndex,
+        SZrString *uri,
         SZrSemanticAnalyzer *analyzer,
         SZrAstNode *ast,
         const TZrChar *content,

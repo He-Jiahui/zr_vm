@@ -3249,7 +3249,8 @@ TZrBool ensure_native_module_compile_info(SZrCompilerState *cs, SZrString *modul
 
     module = ZrCore_Module_GetFromCache(cs->state, moduleName);
     if (nativeDescriptor != ZR_NULL &&
-        nativeDescriptor->providerPhase != ZR_LIBRARY_PROVIDER_PHASE_RUNTIME) {
+        (nativeDescriptor->providerPhase != ZR_LIBRARY_PROVIDER_PHASE_RUNTIME ||
+         nativeDescriptor->isContractOnly)) {
         goto load_descriptor_fallback;
     }
     if (module == ZR_NULL && global->nativeModuleLoader != ZR_NULL) {

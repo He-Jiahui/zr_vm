@@ -238,7 +238,7 @@ TZrBool ZrLanguageServer_LspVirtualDocumentIdentity_ResolveNativeUri(
     if (ZrLanguageServer_LspVirtualDocuments_IsDeclarationUri(origin)) {
         EZrLspImportedModuleSourceKind sourceKind = ZR_LSP_IMPORTED_MODULE_SOURCE_UNRESOLVED;
         if (ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(
-                    state, ZrCore_String_GetNativeString(moduleName), &sourceKind) == ZR_NULL ||
+                    state, ZR_NULL, ZrCore_String_GetNativeString(moduleName), &sourceKind) == ZR_NULL ||
             sourceKind != ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_BUILTIN) {
             return ZR_FALSE;
         }
