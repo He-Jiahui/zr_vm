@@ -16,7 +16,7 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"asynctasks": 121560, "autogc": 1352500, "classprops": 1503500, "constfield": 115, "fieldsites": 61352303, "libcalls": 1461501, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 904505177, "structs": 916657}
+CHECKS = {"asynctasks": 121560, "autogc": 1352500, "calleechoice": 10, "classprops": 1503500, "constfield": 115, "fieldsites": 61352303, "libcalls": 1461501, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 904505177, "structs": 916657}
 # The interpreter does not resume correctly after an error inside an operator.
 NATIVE_ONLY = {"operatorerrors"}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
