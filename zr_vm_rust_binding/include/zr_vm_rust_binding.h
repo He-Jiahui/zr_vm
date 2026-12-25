@@ -688,6 +688,12 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_WithStr
         const ZrRustBindingNativeArgumentView *argument,
         FZrRustBindingNativeStringVisitor visitor,
         TZrPtr userData);
+/** @brief Visits one field of an object argument. The view ends when the visitor returns. */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_WithField(
+        const ZrRustBindingNativeArgumentView *argument,
+        const TZrChar *fieldName,
+        FZrRustBindingNativeArgumentVisitor visitor,
+        TZrPtr userData);
 /** @brief 在 native 回调中把 self 转为 Value 句柄；调用方负责 Value_Free。
  * BUG: 当前句柄的 owner 不持有 VM global，若句柄逃逸到 session 释放之后，读取或释放会访问失效 global。 */
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetSelf(
