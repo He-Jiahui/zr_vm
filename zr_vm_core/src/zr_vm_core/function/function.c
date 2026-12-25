@@ -29,6 +29,7 @@
 #include "function/function_ir_owners_internal.h"
 #include "function/function_return_internal.h"
 #include "function/function_rest_parameters.h"
+#include "gc/gc_internal.h"
 #include "gc/gc_temporary_roots.h"
 
 /*
@@ -1431,6 +1432,7 @@ void ZrCore_Function_Free(struct SZrState *state, SZrFunction *function) {
         ZR_MEMORY_RAW_FREE_LIST(global, function->instructionsList, function->instructionsLength);
     }
     if (function->childFunctionList != ZR_NULL && function->childFunctionLength > 0) {
+        garbage_collector_forget_child_functions(state, function->childFunctionList, function->childFunctionLength);
         ZR_MEMORY_RAW_FREE_LIST(global, function->childFunctionList, function->childFunctionLength);
     }
     if (function->constantValueList != ZR_NULL && function->constantValueLength > 0) {
