@@ -44,6 +44,22 @@ if (TARGET zr_vm_lib_network_shared OR TARGET zr_vm_lib_network_static)
             ${CMAKE_SOURCE_DIR}/zr_vm_core/include
             ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
     add_test(NAME debug_token_generation COMMAND zr_vm_debug_token_generation_test)
+
+    zr_vm_add_unity_test_target(zr_vm_interface_publisher_test
+            ${CMAKE_SOURCE_DIR}/tests/library/test_interface_publisher.c)
+    zr_vm_link_parser_core(zr_vm_interface_publisher_test)
+    if (TARGET zr_vm_lib_network_shared)
+        target_link_libraries(zr_vm_interface_publisher_test PRIVATE zr_vm_lib_network_shared zr_vm_library_shared)
+    else ()
+        target_link_libraries(zr_vm_interface_publisher_test PRIVATE zr_vm_lib_network_static zr_vm_library_static)
+    endif ()
+    target_include_directories(zr_vm_interface_publisher_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_network/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
+    target_compile_definitions(zr_vm_interface_publisher_test PRIVATE
+            ZR_TEST_PUBLISHER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/interface-publisher")
+    add_test(NAME interface_publisher COMMAND zr_vm_interface_publisher_test)
 endif ()
 
 add_test(NAME build_macro_keyword_link_contract

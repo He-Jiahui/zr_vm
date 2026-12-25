@@ -244,6 +244,7 @@ typedef struct ZrRustBindingNativeArgumentView ZrRustBindingNativeArgumentView;
 typedef struct ZrRustBindingNativeModuleBuilder ZrRustBindingNativeModuleBuilder;
 typedef struct ZrRustBindingNativeModule ZrRustBindingNativeModule;
 typedef struct ZrRustBindingRuntimeNativeModuleRegistration ZrRustBindingRuntimeNativeModuleRegistration;
+typedef struct ZrRustBindingInterfacePublisher ZrRustBindingInterfacePublisher;
 typedef struct ZrRustBindingValue ZrRustBindingValue;
 
 typedef ZrRustBindingStatus (*FZrRustBindingNativeCallback)(ZrRustBindingNativeCallContext *context,
@@ -337,8 +338,7 @@ typedef struct ZrRustBindingNativeTypeDescriptor {
     const TZrChar *ffiReleaseHook;
 } ZrRustBindingNativeTypeDescriptor;
 
-/** @brief 复制最近一次 C ABI 错误信息；应紧跟失败调用读取。
- * BUG: api.c 使用进程级 g_zr_rust_binding_last_error，两个线程交错调用会互相覆盖错误快照。 */
+/** @brief 复制当前线程最近一次 C ABI 错误信息；应在同一线程紧跟失败调用读取。 */
 ZR_RUST_BINDING_API void ZrRustBinding_GetLastErrorInfo(ZrRustBindingErrorInfo *outErrorInfo);
 
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_NewBareEx(const ZrRustBindingRuntimeOptionsEx *options,
@@ -536,7 +536,7 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_ProjectSession_CallModuleE
         ZrRustBindingCallUsage *outUsage,
         ZrRustBindingValue **outResult);
 ZR_RUST_BINDING_API TZrUInt64 ZrRustBinding_ExecutionNowMicros(void);
-/* Token operations do not access the binding's process-global error snapshot.
+/* Token operations do not access the calling thread's error snapshot.
  * Cancel and IsCancelled are atomic and may run on other threads. Free requires
  * all calls and token readers/writers to have finished. Cancellation is one-shot. */
 ZR_RUST_BINDING_API ZrRustBindingCancellationToken *ZrRustBinding_CancellationToken_New(void);
@@ -606,6 +606,38 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_Runtime_RegisterNativeModu
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_RuntimeNativeModuleRegistration_Free(
         ZrRustBindingRuntimeNativeModuleRegistration *registration);
 
+/**
+ * @brief Describe built native modules as JSON for tools such as the language server.
+ *
+ * No runtime is needed. The text is released with NativeInterface_FreeText.
+ * @note The format is documented in docs/cli-and-tooling/native-interface-description.md.
+ */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeInterface_Describe(
+        const ZrRustBindingNativeModule *const *modules,
+        TZrSize moduleCount,
+        TZrChar **outText);
+ZR_RUST_BINDING_API void ZrRustBinding_NativeInterface_FreeText(TZrChar *text);
+/**
+ * @brief Save a description in directory and serve it on a loopback port until Stop.
+ *
+ * The language server reads <project>/.zircon/zr-language. The publisher owns a thread and a copy of the
+ * text; it never touches a runtime, so it may outlive every runtime and module.
+ */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_Start(
+        const TZrChar *directory,
+        const TZrChar *text,
+        ZrRustBindingInterfacePublisher **outPublisher);
+/** @brief Replace the published text. Any thread may call this while the publisher is alive. */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_Update(
+        ZrRustBindingInterfacePublisher *publisher,
+        const TZrChar *text);
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_InterfacePublisher_GetEndpoint(
+        const ZrRustBindingInterfacePublisher *publisher,
+        TZrChar *buffer,
+        TZrSize bufferSize);
+/** @brief Stop serving and release the publisher. Pending text is saved first. NULL is allowed. */
+ZR_RUST_BINDING_API void ZrRustBinding_InterfacePublisher_Stop(ZrRustBindingInterfacePublisher *publisher);
+
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_GetModuleName(
         const ZrRustBindingNativeCallContext *context,
         TZrChar *buffer,
@@ -655,6 +687,12 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_ByteArr
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_WithString(
         const ZrRustBindingNativeArgumentView *argument,
         FZrRustBindingNativeStringVisitor visitor,
+        TZrPtr userData);
+/** @brief Visits one field of an object argument. The view ends when the visitor returns. */
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_WithField(
+        const ZrRustBindingNativeArgumentView *argument,
+        const TZrChar *fieldName,
+        FZrRustBindingNativeArgumentVisitor visitor,
         TZrPtr userData);
 /** @brief 在 native 回调中把 self 转为 Value 句柄；调用方负责 Value_Free。
  * BUG: 当前句柄的 owner 不持有 VM global，若句柄逃逸到 session 释放之后，读取或释放会访问失效 global。 */

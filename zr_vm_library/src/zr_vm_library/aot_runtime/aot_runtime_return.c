@@ -8,7 +8,6 @@
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/execution_control.h"
 #include "zr_vm_core/function.h"
-#include "zr_vm_core/function_call_spread.h"
 #include "zr_vm_core/metadata_runtime.h"
 #include "zr_vm_core/ownership.h"
 #include "zr_vm_core/stack.h"
@@ -283,10 +282,7 @@ static SZrFunctionCallSiteCacheEntry *aot_native_provider_site(const ZrAotGenera
     return entry;
 }
 
-/* 动态/deopt/展开调用共享此桥接：锚定 callable 与结果槽以跨越 core 调用期间的栈迁移。 */
-/* TODO: 当前检查到的生成调用使 destinationSlot==functionSlot；接口未强制此关系。
- * 若两槽不同，末尾原始 SZrTypeValue 赋值绕过 Value_Copy 的旧目标释放及新值所有权处理；
- * 需枚举所有生成器与外部调用，加入不同槽的 ownership 测试后确定契约或修正。 */
+/* 动态/deopt/展开调用共享此桥接；实际调用在 caller 帧存储之上的窗口中执行。 */
 TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
                                             ZrAotGeneratedFrame *frame,
                                             TZrUInt32 destinationSlot,
@@ -296,13 +292,7 @@ TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
     SZrLibraryAotRuntimeState *runtimeState;
     const TZrChar *label = errorLabel != ZR_NULL ? errorLabel : "function call";
     TZrStackValuePointer callBase;
-    TZrStackValuePointer destinationPointer;
-    TZrStackValuePointer resultBase;
-    SZrFunctionStackAnchor callAnchor;
-    SZrFunctionStackAnchor destinationAnchor;
     SZrTypeValue *callableValue;
-    SZrTypeValue *destinationValue;
-    SZrTypeValue *resultValue;
     ZrAotGeneratedDirectCall directCall;
 
     runtimeState = state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
@@ -313,7 +303,6 @@ TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
     }
 
     callBase = frame->slotBase + functionSlot;
-    destinationPointer = frame->slotBase + destinationSlot;
     if (state->callInfoList == ZR_NULL || state->stackTop.valuePointer == ZR_NULL ||
         state->stackTop.valuePointer < callBase + 1 + argumentCount) {
         aot_runtime_fail(state, runtimeState, "generated AOT %s has invalid stack range", label);
@@ -360,122 +349,11 @@ TZrBool ZrLibrary_AotRuntime_CallStackValue(SZrState *state,
         }
     }
 
-    ZrCore_Function_StackAnchorInit(state, callBase, &callAnchor);
-    ZrCore_Function_StackAnchorInit(state, destinationPointer, &destinationAnchor);
-    state->stackTop.valuePointer = callBase + 1 + argumentCount;
-    if (state->callInfoList->functionTop.valuePointer == ZR_NULL ||
-        state->callInfoList->functionTop.valuePointer < state->stackTop.valuePointer) {
-        state->callInfoList->functionTop.valuePointer = state->stackTop.valuePointer;
-    }
-
-    if (resolvedNative != ZR_NULL) {
-        ZrCore_Function_CallResolvedNative(state, callBase, 1, resolvedNative);
-        resultBase = ZrCore_Function_StackAnchorRestore(state, &callAnchor);
-    } else {
-        resultBase = ZrCore_Function_CallAndRestoreAnchor(state, &callAnchor, 1);
-    }
-    if (resultBase == ZR_NULL || state->threadStatus != ZR_THREAD_STATUS_FINE ||
-        state->callInfoList == ZR_NULL || state->callInfoList->functionBase.valuePointer == ZR_NULL ||
-        state->callInfoList->functionTop.valuePointer == ZR_NULL) {
+    if (!aot_runtime_call_above_frame(state, frame, destinationSlot, functionSlot, argumentCount, resolvedNative)) {
         aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
         return ZR_FALSE;
     }
-
-    destinationPointer = ZrCore_Function_StackAnchorRestore(state, &destinationAnchor);
-    if (destinationPointer == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "generated AOT %s lost destination slot", label);
-        return ZR_FALSE;
-    }
-
-    destinationValue = ZrCore_Stack_GetValue(destinationPointer);
-    resultValue = ZrCore_Stack_GetValue(resultBase);
-    if (destinationValue == ZR_NULL || resultValue == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "generated AOT %s has invalid result slot", label);
-        return ZR_FALSE;
-    }
-
-    *destinationValue = *resultValue;
-    frame->callInfo = state->callInfoList;
-    frame->slotBase = state->callInfoList->functionBase.valuePointer + 1;
-    state->stackTop.valuePointer = state->callInfoList->functionTop.valuePointer;
     return ZR_TRUE;
-}
-
-/* 先展开尾部数组实参，再用同一 CallStackValue 桥接保留调用约定和栈锚点。 */
-TZrBool ZrLibrary_AotRuntime_CallSpread(
-        SZrState *state,
-        ZrAotGeneratedFrame *frame,
-        TZrUInt32 destinationSlot,
-        TZrUInt32 functionSlot,
-        TZrUInt32 prefixArgumentCount,
-        const TZrChar *errorLabel) {
-    SZrLibraryAotRuntimeState *runtimeState;
-    const TZrChar *label = errorLabel != ZR_NULL
-                                   ? errorLabel
-                                   : "spread function call";
-    TZrUInt32 spreadSlot;
-    TZrSize spreadArgumentCount;
-    TZrSize argumentCount;
-    TZrStackValuePointer callBase;
-    SZrFunctionStackAnchor frameBaseAnchor;
-    SZrFunctionStackAnchor callBaseAnchor;
-    const SZrTypeValue *spreadValue;
-
-    runtimeState = state != ZR_NULL && state->global != ZR_NULL
-                           ? aot_runtime_get_state_from_global(state->global)
-                           : ZR_NULL;
-    if (state == ZR_NULL || frame == ZR_NULL || frame->function == ZR_NULL ||
-        frame->slotBase == ZR_NULL ||
-        functionSlot >= frame->generatedFrameSlotCount ||
-        destinationSlot >= frame->generatedFrameSlotCount ||
-        prefixArgumentCount > UINT32_MAX - functionSlot - 1u) {
-        aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
-        return ZR_FALSE;
-    }
-
-    spreadSlot = functionSlot + prefixArgumentCount + 1u;
-    if (spreadSlot >= frame->generatedFrameSlotCount) {
-        aot_runtime_fail(
-                state, runtimeState, "generated AOT %s has invalid spread slot", label);
-        return ZR_FALSE;
-    }
-    spreadValue = ZrCore_Stack_GetValue(frame->slotBase + spreadSlot);
-    if (!ZrCore_Function_CallSpread_TryGetArgumentCount(
-                spreadValue, &spreadArgumentCount)) {
-        aot_runtime_fail(
-                state, runtimeState, "generated AOT %s requires an array operand", label);
-        return ZR_FALSE;
-    }
-    if (spreadArgumentCount > (TZrSize)UINT32_MAX - prefixArgumentCount) {
-        aot_runtime_fail(
-                state, runtimeState, "generated AOT %s argument count overflow", label);
-        return ZR_FALSE;
-    }
-
-    callBase = frame->slotBase + functionSlot;
-    ZrCore_Function_StackAnchorInit(state, frame->slotBase, &frameBaseAnchor);
-    ZrCore_Function_StackAnchorInit(state, callBase, &callBaseAnchor);
-    callBase = ZrCore_Function_CheckStackAndGc(
-            state,
-            prefixArgumentCount + spreadArgumentCount + 1u,
-            callBase);
-    frame->slotBase = ZrCore_Function_StackAnchorRestore(
-            state, &frameBaseAnchor);
-    callBase = ZrCore_Function_StackAnchorRestore(state, &callBaseAnchor);
-    if (frame->slotBase == ZR_NULL || callBase == ZR_NULL ||
-        !ZrCore_Function_CallSpread_ExpandPrepared(
-                state, callBase, prefixArgumentCount, &argumentCount)) {
-        aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
-        return ZR_FALSE;
-    }
-
-    return ZrLibrary_AotRuntime_CallStackValue(
-            state,
-            frame,
-            destinationSlot,
-            functionSlot,
-            (TZrUInt32)argumentCount,
-            label);
 }
 
 /* 动态退优化先验证 deopt id，再回到值槽调用，以保留 VM 的实际 callable 语义。 */

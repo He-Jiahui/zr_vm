@@ -35,6 +35,8 @@ typedef struct SZrLspResolvedMetadataMember {
     const ZrLibFunctionDescriptor *functionDescriptor;
     const ZrLibTypeDescriptor *typeDescriptor;
     const ZrLibFieldDescriptor *fieldDescriptor;
+    /* An enum member is a FIELD whose type is its owner. */
+    const ZrLibEnumMemberDescriptor *enumMemberDescriptor;
     const ZrLibMethodDescriptor *methodDescriptor;
     const ZrLibTypeDescriptor *ownerTypeDescriptor;
     const ZrLibTypeHintDescriptor *typeHintDescriptor;

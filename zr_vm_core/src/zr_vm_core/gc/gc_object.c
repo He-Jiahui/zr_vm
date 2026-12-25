@@ -848,6 +848,18 @@ void garbage_collector_forget_object_from_registries(SZrGarbageCollector *collec
     collector->statsSnapshot.rememberedObjectCount = (TZrUInt32)collector->rememberedObjectCount;
 }
 
+void garbage_collector_forget_child_functions(SZrState *state, struct SZrFunction *children, TZrUInt32 count) {
+    if (state == ZR_NULL || state->global == ZR_NULL || state->global->garbageCollector == ZR_NULL ||
+        children == ZR_NULL) {
+        return;
+    }
+    ZrCore_GcDomain_MutationLock(state->gcDomain);
+    for (TZrUInt32 index = 0u; index < count; index++) {
+        garbage_collector_forget_object_from_registries(state->global->garbageCollector, &children[index].super);
+    }
+    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+}
+
 TZrBool garbage_collector_ensure_remembered_registry_capacity(SZrGlobalState *global, TZrSize minCapacity) {
     SZrGarbageCollector *collector;
     SZrRawObject **newItems;

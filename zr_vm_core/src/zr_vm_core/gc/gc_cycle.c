@@ -1577,27 +1577,6 @@ typedef struct SZrGcInlineFrameRewriteWork {
     TZrSize work;
 } SZrGcInlineFrameRewriteWork;
 
-static const SZrTypeLayout *garbage_collector_resolve_metadata_frame_type_layout(
-        const SZrFunction *function,
-        TZrUInt32 typeLayoutId,
-        TZrPtr userData) {
-    const SZrTypeLayout *layout = ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(function, typeLayoutId);
-    const SZrFunction *registryFunction = function;
-
-    if (layout != ZR_NULL) {
-        return layout;
-    }
-    if (registryFunction != ZR_NULL &&
-        registryFunction->metadataCodeRegistration == ZR_NULL &&
-        registryFunction->prototypeContextFunction != ZR_NULL) {
-        registryFunction = registryFunction->prototypeContextFunction;
-    }
-    if (registryFunction != ZR_NULL && registryFunction->metadataCodeRegistration != ZR_NULL) {
-        return ZR_NULL;
-    }
-    return ZrCore_Function_ResolvePrototypeFrameTypeLayout(function, typeLayoutId, userData);
-}
-
 static TZrBool garbage_collector_function_has_frame_gc_layouts(SZrState *threadState,
                                                                const SZrFunction *function) {
     TZrBool hasGcLayout = ZrCore_Function_HasFrameGcLayouts(function);

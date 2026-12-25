@@ -541,18 +541,18 @@ static void test_aot_c_typed_i64_scalar_uses_plain_c_and_matches_interpreter(voi
             "zr_aot_s2 = frame.slotBase[2].value.value.nativeObject.nativeInt64;\n"
             "        zr_aot_s3 = frame.slotBase[3].value.value.nativeObject.nativeInt64;\n"
             "        zr_aot_s6 = ZrCore_Integer_Add(state, zr_aot_s2, zr_aot_s3);");
-    assert_text_contains(generatedCText, "zr_aot_b7 = (TZrBool)(zr_aot_s2 > zr_aot_s4);");
+    assert_text_contains(generatedCText, "zr_aot_b5 = (TZrBool)(zr_aot_s2 > zr_aot_s4);");
     assert_text_does_not_contain(
             generatedCText,
-            "/* zr_aot_scalar_exec_i64_compare semirOpcode=36 dstSlot=7 leftSlot=2 rightSlot=4 */\n"
+            "/* zr_aot_scalar_exec_i64_compare semirOpcode=36 dstSlot=5 leftSlot=2 rightSlot=4 */\n"
             "        SZrTypeValue *zr_aot_destination = ZR_NULL;");
     assert_text_does_not_contain(generatedCText,
-                                 "zr_aot_destination = &frame.slotBase[7].value;\n"
-                                 "        zr_aot_b7 = (TZrBool)(zr_aot_s2 > zr_aot_s4);");
+                                 "zr_aot_destination = &frame.slotBase[5].value;\n"
+                                 "        zr_aot_b5 = (TZrBool)(zr_aot_s2 > zr_aot_s4);");
     assert_text_does_not_contain(generatedCText,
-                                 "zr_aot_b7 = (TZrBool)(zr_aot_s2 > zr_aot_s4);\n"
-                                 "        zr_aot_s_result = zr_aot_b7;");
-    assert_text_contains(generatedCText, "zr_aot_b5 = (TZrBool)(zr_aot_b7 != 0u);");
+                                 "zr_aot_b5 = (TZrBool)(zr_aot_s2 > zr_aot_s4);\n"
+                                 "        zr_aot_s_result = zr_aot_b5;");
+    assert_text_does_not_contain(generatedCText, "zr_aot_b5 = (TZrBool)(zr_aot_b7 != 0u);");
     assert_text_does_not_contain(generatedCText,
                                  "zr_aot_source = &frame.slotBase[7].value;\n"
                                  "        if (!ZR_VALUE_IS_TYPE_BOOL(zr_aot_source->type))");

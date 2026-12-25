@@ -5,6 +5,7 @@
 #include "tests/harness/runtime_support.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/closure.h"
+#include "zr_vm_core/execution.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
 #include "zr_vm_core/profile.h"
@@ -2916,6 +2917,102 @@ static void test_execution_member_get_cached_descriptor_stack_receiver_hits_from
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* Generated code reads and writes members through these two entries, with every operand on the stack. */
+static void test_execution_cached_member_entries_read_and_write_through_the_call_site(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    TZrInstruction instruction = {0};
+    SZrTypeValue *receiver;
+    SZrTypeValue *value;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    fixture.function.instructionsList = &instruction;
+    fixture.function.instructionsLength = 1u;
+    memset(fixture.cacheEntry.picSlots, 0, sizeof(fixture.cacheEntry.picSlots));
+    fixture.cacheEntry.picSlotCount = 0u;
+    receiver = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 1);
+    value = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 2);
+    *receiver = fixture.receiverValue;
+    ZrCore_Value_ResetAsNull(value);
+
+    /* The first read fills an empty cache and the second one hits it. */
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        ZrCore_Value_ResetAsNull(value);
+        TEST_ASSERT_TRUE(ZrCore_Execution_GetCachedMember(state, &fixture.function, 0u, 0u, receiver, value));
+        TEST_ASSERT_EQUAL_INT64(73, value->value.nativeObject.nativeInt64);
+        TEST_ASSERT_EQUAL_UINT32(1u, fixture.cacheEntry.runtimeMissCount);
+        TEST_ASSERT_EQUAL_INT(round > 0u, fixture.cacheEntry.runtimeHitCount > 0u);
+    }
+
+    fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+    memset(fixture.cacheEntry.picSlots, 0, sizeof(fixture.cacheEntry.picSlots));
+    fixture.cacheEntry.picSlotCount = 0u;
+    for (TZrInt64 stored = 90; stored < 93; stored++) {
+        ZrCore_Value_InitAsInt(state, value, stored);
+        TEST_ASSERT_TRUE(ZrCore_Execution_SetCachedMember(state, &fixture.function, 0u, 0u, receiver, value));
+        ZrCore_Value_ResetAsNull(value);
+        TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, receiver, fixture.memberName, value));
+        TEST_ASSERT_EQUAL_INT64(stored, value->value.nativeObject.nativeInt64);
+    }
+
+    /* The result may replace its own receiver. */
+    fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
+    memset(fixture.cacheEntry.picSlots, 0, sizeof(fixture.cacheEntry.picSlots));
+    fixture.cacheEntry.picSlotCount = 0u;
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        *receiver = fixture.receiverValue;
+        TEST_ASSERT_TRUE(ZrCore_Execution_GetCachedMember(state, &fixture.function, 0u, 0u, receiver, receiver));
+        TEST_ASSERT_EQUAL_INT64(92, receiver->value.nativeObject.nativeInt64);
+    }
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_execution_cached_member_entries_leave_other_sites_to_the_caller(void) {
+    for (TZrUInt32 reason = 0u; reason < 6u; reason++) {
+        SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+        SZrMemberAccessFixture fixture;
+        TZrInstruction instruction = {0};
+        SZrTypeValue *receiver;
+        SZrTypeValue *value;
+        SZrTypeValue stored;
+        TZrUInt32 instructionIndex = 0u;
+        TZrUInt32 cacheIndex = 0u;
+
+        TEST_ASSERT_NOT_NULL(state);
+        init_member_access_fixture(state, &fixture, 73);
+        fixture.function.instructionsList = &instruction;
+        fixture.function.instructionsLength = 1u;
+        fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+        receiver = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 1);
+        value = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 2);
+        *receiver = fixture.receiverValue;
+        ZrCore_Value_InitAsInt(state, value, 5);
+        switch (reason) {
+            case 0u: fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_NONE; break;
+            case 1u: fixture.cacheEntry.binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL; break;
+            case 2u: fixture.memberEntry.reserved0 = ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE; break;
+            case 3u: ZrCore_Value_InitAsInt(state, receiver, 9); break;
+            case 4u: cacheIndex = 1u; break;
+            default: instructionIndex = 1u; break;
+        }
+        TEST_ASSERT_FALSE(ZrCore_Execution_SetCachedMember(
+                state, &fixture.function, instructionIndex, cacheIndex, receiver, value));
+        if (reason != 2u) {
+            /* The constant-field rule is only about writes. */
+            if (reason != 0u) fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
+            TEST_ASSERT_FALSE(ZrCore_Execution_GetCachedMember(
+                    state, &fixture.function, instructionIndex, cacheIndex, receiver, value));
+        }
+        TEST_ASSERT_EQUAL_INT64(5, value->value.nativeObject.nativeInt64);
+        TEST_ASSERT_EQUAL_UINT32(0u, fixture.cacheEntry.runtimeHitCount);
+        TEST_ASSERT_EQUAL_UINT32(0u, fixture.cacheEntry.runtimeMissCount);
+        TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, &fixture.receiverValue, fixture.memberName, &stored));
+        TEST_ASSERT_EQUAL_INT64(73, stored.value.nativeObject.nativeInt64);
+        ZrTests_Runtime_State_Destroy(state);
+    }
+}
+
 static void test_execution_member_set_cached_descriptor_stack_operands_reuse_vm_stack_roots_without_ignore_registry_growth(
         void) {
     SZrSelectiveAllocatorContext allocatorContext = {0};
@@ -4564,6 +4661,8 @@ int main(void) {
     RUN_TEST(test_member_cached_known_vm_call_fast_path_version_mismatch_clears_cache_and_falls_back);
     RUN_TEST(test_member_get_cached_refresh_marks_non_hidden_plain_value_fast_set_flag_for_instance_field);
     RUN_TEST(test_member_get_cached_refresh_replaces_oldest_pic_slot_when_capacity_is_full);
+    RUN_TEST(test_execution_cached_member_entries_read_and_write_through_the_call_site);
+    RUN_TEST(test_execution_cached_member_entries_leave_other_sites_to_the_caller);
 
     return UNITY_END();
 }

@@ -1,0 +1,140 @@
+// Structs live in frame storage. Each function covers one way that native code reads, copies, passes or stores them.
+let system = import("zr.system");
+struct Pair {
+    pub var left: int;
+    pub var right: int;
+    pub @constructor(left: int, right: int) {
+        this.left = left;
+        this.right = right;
+    }
+    pub fn sum(): int { return this.left + this.right; }
+    pub fn grow(by: int): int {
+        this.left = this.left + by;
+        return this.left;
+    }
+}
+struct Outer {
+    pub const id: int;
+    pub var pair: Pair;
+    pub @constructor(id: int) {
+        this.id = id;
+        this.pair = new Pair(id, id + 1);
+    }
+}
+struct Named {
+    pub var name: string;
+    pub var id: int;
+    pub @constructor(name: string, id: int) {
+        this.name = name;
+        this.id = id;
+    }
+}
+class Holder {
+    pub var pair: Pair;
+    pub @constructor(value: int) { this.pair = new Pair(value, value + 1); }
+}
+
+fn copies(): int {
+    var a = new Pair(3, 4);
+    var b = a;
+    b.left = 50;
+    return a.left * 1000 + b.left;
+}
+fn nested(): int {
+    var outer = new Outer(4);
+    var other = outer;
+    var named = new Named("ab", 4);
+    var renamed = named;
+    renamed.name = "cd";
+    if (named.name != "ab" || renamed.name != "cd") { return 0; }
+    return other.pair.left * 100 + other.pair.right * 10 + renamed.id;
+}
+fn make(value: int): Pair { return new Pair(value, value * 2); }
+fn changed(pair: Pair): Pair {
+    pair.left = pair.left + 1;
+    return pair;
+}
+fn results(): int {
+    var made = make(5);
+    var next = changed(made);
+    return made.sum() * 100 + next.left;
+}
+fn mix(pair: Pair, value: int): int { return pair.left * 100 + value; }
+fn reusedSlots(): int {
+    var sum = 0;
+    var i = 0;
+    while (i < 10) {
+        var pair = new Pair(i, 1);
+        sum = sum + mix(pair, i) + mix(pair, 7);
+        if (i % 2 == 0) { pair.right = 5; }
+        sum = sum + pair.right;
+        i = i + 1;
+    }
+    return sum;
+}
+fn methods(): int {
+    var pair = new Pair(5, 0);
+    var first = pair.grow(2);
+    var second = pair.grow(3);
+    return pair.left * 10000 + first * 100 + second;
+}
+fn members(): int {
+    var holder = new Holder(6);
+    var before = holder.pair.left;
+    holder.pair = new Pair(7, 8);
+    var copy = holder.pair;
+    copy.left = 1;
+    return before * 1000 + holder.pair.left * 100 + copy.left * 10 + holder.pair.right;
+}
+fn collected(): int {
+    var sum = 0;
+    var i = 0;
+    while (i < 20000) {
+        var holder = new Holder(i);
+        sum = sum + holder.pair.right - holder.pair.left;
+        i = i + 1;
+    }
+    return sum;
+}
+
+// A struct that a library function returns.
+fn libraryResult(): int {
+    var stats = system.gc.get_stats();
+    if (stats.managedMemoryBytes < 1000 || !stats.enabled) { return -1; }
+    return 7;
+}
+// Operators read their operands from frame storage and may mix structs with plain values.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub static @add(a: Vec, b: Vec): Vec { return init Vec(a.x + b.x, a.y + b.y); }
+    pub static @sub(a: Vec, b: Vec): Vec { return init Vec(a.x - b.x, a.y - b.y); }
+    pub static @mul(a: Vec, b: int): Vec { return init Vec(a.x * b, a.y * b); }
+    pub static @div(a: Vec, b: Vec): Vec { return init Vec(a.x / b.x, a.y / b.y); }
+    pub static @mod(a: Vec, b: int): Vec { return init Vec(a.x % b, a.y % b); }
+    pub static @neg(a: Vec): Vec { return init Vec(-a.x, -a.y); }
+}
+fn operators(): int {
+    var a = init Vec(1, 2);
+    var b = init Vec(30, 40);
+    var factor = 7;
+    var sum = (a + b) * factor - -a;
+    var rest = (b / a) % 7;
+    var total = sum.x * 1000 + sum.y * 100 + rest.x * 10 + rest.y;
+    var i = 0;
+    while (i < 200) { a = a + a % 5; b = b - a; i = i + 1; }
+    if (total > 0) { var c = a + b; total = total + c.x + c.y; }
+    if (total > 1) { var p = 10; var q = p + factor; total = total * 3 + q; }
+    return total;
+}
+var total = copies();
+total = (total * 31 + nested()) % 1000003;
+total = (total * 31 + results()) % 1000003;
+total = (total * 31 + reusedSlots()) % 1000003;
+total = (total * 31 + methods()) % 1000003;
+total = (total * 31 + members()) % 1000003;
+total = (total * 31 + collected()) % 1000003;
+total = (total * 31 + libraryResult()) % 1000003;
+total = (total * 31 + operators()) % 1000003;
+return total;

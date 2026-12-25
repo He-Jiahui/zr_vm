@@ -878,6 +878,12 @@ ZR_CORE_API void ZrCore_Function_Call(struct SZrState *state, TZrStackValuePoint
 /* Caller has validated the binding and installed its native closure in stackPointer. */
 ZR_CORE_API void ZrCore_Function_CallResolvedNative(struct SZrState *state, TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount, FZrNativeFunction nativeFunction);
+/* Call from a window staged away from the caller's slots. Inline struct arguments have no value in the
+ * window; they are read from argumentSourceStartSlot onwards in the frame at argumentSourceFrameBase. */
+ZR_CORE_API void ZrCore_Function_CallWithArgumentSource(struct SZrState *state, TZrStackValuePointer stackPointer,
+                                                       TZrSize resultCount,
+                                                       TZrStackValuePointer argumentSourceFrameBase,
+                                                       TZrUInt32 argumentSourceStartSlot);
 
 ZR_CORE_API void ZrCore_Function_CallWithoutYield(struct SZrState *state, TZrStackValuePointer stackPointer,
                                             TZrSize resultCount);
@@ -1086,6 +1092,22 @@ ZR_CORE_API TZrBool ZrCore_Function_SetFrameSlotInlineMember(
         TZrUInt32 sourceStackSlot,
         TZrUInt32 receiverStackSlot,
         struct SZrString *memberName);
+/** Like SetFrameSlotInlineMember, for the one write that a constructor makes to a constant field. */
+ZR_CORE_API TZrBool ZrCore_Function_InitializeFrameSlotInlineMember(
+        struct SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 sourceStackSlot,
+        TZrUInt32 receiverStackSlot,
+        struct SZrString *memberName);
+/** Copy a slot to another slot of the frame when at least one of them is an inline struct, as the interpreter
+ * does. A struct copied to a value slot becomes an object. Returns false, with nothing copied, if it cannot. */
+ZR_CORE_API TZrBool ZrCore_Function_CopyFrameSlotWithInlineStruct(
+        struct SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer frameBase,
+        TZrUInt32 destinationStackSlot,
+        TZrUInt32 sourceStackSlot);
 ZR_CORE_API TZrBool ZrCore_Function_BindFrameSlotInlineArrayElement(
         struct SZrState *state,
         const SZrFunction *function,

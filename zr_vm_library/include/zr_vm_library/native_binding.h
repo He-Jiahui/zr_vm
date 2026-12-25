@@ -186,12 +186,16 @@ typedef struct ZrLibTempValueRoot {
 
 /** @brief 描述符的运行时调用入口；成功时按 dispatchFlags 写入 result。 */
 typedef TZrBool (*FZrLibBoundCallback)(ZrLibCallContext *context, SZrTypeValue *result);
-/** @brief 只读内联 getter 的受限快速路径，绕开通用调用上下文。 */
+/** @brief 只读内联 getter 的受限快速路径，绕开通用调用上下文。
+ * @note 参数和 result 都可能指向 VM 栈槽；回调执行用户代码后栈可能搬移，不得再用旧指针。
+ */
 typedef TZrBool (*FZrLibMetaMethodReadonlyInlineGetFastCallback)(SZrState *state,
                                                                  const SZrTypeValue *selfValue,
                                                                  const SZrTypeValue *argument0,
                                                                  SZrTypeValue *result);
-/** @brief 无结果内联 setter 的受限快速路径；调用方负责保证接收者布局有效。 */
+/** @brief 无结果内联 setter 的受限快速路径；调用方负责保证接收者布局有效。
+ * @note 参数可指向 VM 栈槽，执行用户代码后必须重取。
+ */
 typedef TZrBool (*FZrLibMetaMethodReadonlyInlineSetNoResultFastCallback)(SZrState *state,
                                                                          const SZrTypeValue *selfValue,
                                                                          const SZrTypeValue *argument0,

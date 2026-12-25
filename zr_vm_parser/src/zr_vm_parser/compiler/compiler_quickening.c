@@ -256,6 +256,7 @@ static TZrBool compiler_quicken_member_slot_accesses(SZrState *state, SZrFunctio
 static TZrBool compiler_quickening_fuse_known_native_member_calls(SZrFunction *function);
 static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunction *function);
 static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunction *function);
+static TZrBool compiler_quickening_slot_has_inline_struct_layout(const SZrFunction *function, TZrUInt32 stackSlot);
 static TZrBool compiler_quickening_rewrite_null_constant_loads(SZrFunction *function);
 static TZrBool compiler_quickening_try_fold_direct_result_store(SZrFunction *function,
                                                                 const TZrBool *blockStarts,
@@ -3733,7 +3734,9 @@ static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunc
         if (receiverDestinationSlot != resultSlot + 1u ||
             (TZrUInt32)receiverStage->instruction.operand.operand2[0] != resultSlot ||
             resultSlot > UINT16_MAX ||
-            receiverSourceSlot > 0xFFu) {
+            receiverSourceSlot > 0xFFu ||
+            compiler_quickening_slot_has_inline_struct_layout(function, receiverSourceSlot) ||
+            compiler_quickening_slot_has_inline_struct_layout(function, receiverDestinationSlot)) {
             continue;
         }
 
@@ -3780,6 +3783,19 @@ static TZrBool compiler_quickening_fuse_known_native_member_call_recv_u8(SZrFunc
     success = ZR_TRUE;
     free(blockStarts);
     return success;
+}
+
+/* The fused calls copy dense slots only. An inline struct has its payload
+ * elsewhere in the frame, so its loads stay separate instructions. */
+static TZrBool compiler_quickening_call_window_copies_inline_struct(const SZrFunction *function,
+                                                                    TZrUInt32 receiverSourceSlot,
+                                                                    TZrUInt32 receiverDestinationSlot,
+                                                                    TZrUInt32 argumentSourceSlot,
+                                                                    TZrUInt32 argumentDestinationSlot) {
+    return compiler_quickening_slot_has_inline_struct_layout(function, receiverSourceSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, receiverDestinationSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, argumentSourceSlot) ||
+           compiler_quickening_slot_has_inline_struct_layout(function, argumentDestinationSlot);
 }
 
 static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunction *function) {
@@ -3840,7 +3856,10 @@ static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunctio
                 resultSlot <= UINT16_MAX &&
                 cacheIndex <= 0xFFu &&
                 receiverSourceSlot <= 0xFFu &&
-                argumentSourceSlot <= 0xFFu) {
+                argumentSourceSlot <= 0xFFu &&
+                !compiler_quickening_call_window_copies_inline_struct(
+                        function, receiverSourceSlot, receiverDestinationSlot,
+                        argumentSourceSlot, argumentDestinationSlot)) {
                 *stagedCallInstruction = create_instruction_4(
                         ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8),
                         (TZrUInt16)resultSlot,
@@ -3878,7 +3897,10 @@ static TZrBool compiler_quickening_fuse_known_vm_member_call_load1_u8(SZrFunctio
             resultSlot > UINT16_MAX ||
             cacheIndex > 0xFFu ||
             receiverSourceSlot > 0xFFu ||
-            argumentSourceSlot > 0xFFu) {
+            argumentSourceSlot > 0xFFu ||
+            compiler_quickening_call_window_copies_inline_struct(
+                    function, receiverSourceSlot, receiverDestinationSlot,
+                    argumentSourceSlot, argumentDestinationSlot)) {
             continue;
         }
 
@@ -7708,6 +7730,285 @@ static TZrBool compiler_quickening_forward_get_stack_copy_reads(SZrFunction *fun
     return success;
 }
 
+/* Handlers of these opcodes replace the destination bits without releasing an owner. */
+static TZrBool compiler_quickening_opcode_writes_scalar_result(EZrInstructionCode opcode) {
+    switch (opcode) {
+        case ZR_INSTRUCTION_ENUM(TO_BOOL):
+        case ZR_INSTRUCTION_ENUM(TO_INT):
+        case ZR_INSTRUCTION_ENUM(TO_UINT):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT_SIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_FLOAT_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_INT_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_INT_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(TO_UINT_FLOAT):
+        case ZR_INSTRUCTION_ENUM(TO_UINT_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_STRING):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_STRING):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT):
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
+static TZrBool compiler_quickening_slot_has_unowned_scalar_type(const SZrFunction *function,
+                                                                TZrUInt32 stackSlot,
+                                                                TZrUInt32 instructionIndex) {
+    const SZrFunctionTypedLocalBinding *binding =
+            compiler_quickening_find_active_typed_local_binding(function, stackSlot, instructionIndex);
+
+    return (TZrBool)(binding != ZR_NULL && !binding->type.isArray &&
+                     binding->type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
+                     (ZR_VALUE_IS_TYPE_BOOL(binding->type.baseType) ||
+                      ZR_VALUE_IS_TYPE_INT(binding->type.baseType) ||
+                      ZR_VALUE_IS_TYPE_FLOAT(binding->type.baseType)));
+}
+
+/* Leaves the slot without an owner, whatever it held before. */
+static TZrBool compiler_quickening_instruction_leaves_slot_unowned(const SZrFunction *function,
+                                                                   TZrUInt32 instructionIndex,
+                                                                   TZrUInt32 slot) {
+    const TZrInstruction *instruction = &function->instructionsList[instructionIndex];
+    EZrInstructionCode opcode = (EZrInstructionCode)instruction->instruction.operationCode;
+
+    switch (opcode) {
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL):
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL2):
+            return compiler_quickening_instruction_writes_slot(instruction, slot);
+        case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE):
+            /* The jump raises unless its operand is a bool. */
+            return instruction->instruction.operandExtra == slot;
+        case ZR_INSTRUCTION_ENUM(GET_STACK):
+        case ZR_INSTRUCTION_ENUM(SET_STACK):
+            return (TZrBool)(instruction->instruction.operandExtra == slot &&
+                             compiler_quickening_slot_has_unowned_scalar_type(
+                                     function,
+                                     (TZrUInt32)instruction->instruction.operand.operand2[0],
+                                     instructionIndex));
+        default:
+            return (TZrBool)(instruction->instruction.operandExtra == slot &&
+                             compiler_quickening_opcode_writes_scalar_result(opcode));
+    }
+}
+
+/* Follows every path from the entry; the function must not contain TRY. */
+static TZrBool compiler_quickening_slot_is_unowned_before_instruction(const SZrFunction *function,
+                                                                      TZrUInt32 slot,
+                                                                      TZrUInt32 instructionIndex) {
+    enum { SLOT_UNREACHED = 0, SLOT_UNOWNED = 1, SLOT_UNKNOWN = 2 };
+    const SZrFunctionFrameSlotLayout *layout = compiler_quickening_find_frame_slot_layout(function, slot);
+    TZrUInt8 *states;
+    TZrUInt32 *queue;
+    size_t capacity = (size_t)function->instructionsLength * 2u;
+    size_t head = 0u;
+    size_t tail = 0u;
+    TZrBool result = ZR_FALSE;
+
+    states = (TZrUInt8 *)calloc(function->instructionsLength, sizeof(*states));
+    queue = (TZrUInt32 *)malloc(capacity * sizeof(*queue));
+    if (states == ZR_NULL || queue == ZR_NULL) {
+        free(states);
+        free(queue);
+        return ZR_FALSE;
+    }
+
+    /* A frame starts with every slot null except its parameters. */
+    states[0] = (slot < function->parameterCount || (layout != ZR_NULL && layout->isParameter)) &&
+                                !compiler_quickening_slot_has_unowned_scalar_type(function, slot, 0u)
+                        ? SLOT_UNKNOWN
+                        : SLOT_UNOWNED;
+    queue[tail++] = 0u;
+    /* A state only grows, so each instruction is queued at most twice. */
+    while (head < tail) {
+        TZrUInt32 index = queue[head++];
+        TZrUInt32 successors[2];
+        TZrUInt32 successorCount;
+        TZrUInt8 output = states[index];
+
+        if (compiler_quickening_instruction_leaves_slot_unowned(function, index, slot)) {
+            output = SLOT_UNOWNED;
+        } else if (compiler_quickening_instruction_writes_slot(&function->instructionsList[index], slot)) {
+            output = SLOT_UNKNOWN;
+        }
+        successorCount = compiler_quickening_collect_block_successor_indices(function, index, successors);
+        for (TZrUInt32 edge = 0u; edge < successorCount; edge++) {
+            if (output > states[successors[edge]]) {
+                states[successors[edge]] = output;
+                queue[tail++] = successors[edge];
+            }
+        }
+    }
+    result = (TZrBool)(states[instructionIndex] == SLOT_UNOWNED);
+    free(states);
+    free(queue);
+    return result;
+}
+
+/* Something other than this function's own stack instructions watches the slot. */
+static TZrBool compiler_quickening_slot_is_captured_or_registered(const SZrFunction *function, TZrUInt32 slot) {
+    for (TZrUInt32 childIndex = 0u; childIndex < function->childFunctionLength; childIndex++) {
+        const SZrFunction *child = &function->childFunctionList[childIndex];
+        for (TZrUInt32 index = 0u; index < child->closureValueLength; index++) {
+            if (child->closureValueList[index].inStack && child->closureValueList[index].index == slot) {
+                return ZR_TRUE;
+            }
+        }
+    }
+    for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
+        const TZrInstruction *instruction = &function->instructionsList[index];
+        switch ((EZrInstructionCode)instruction->instruction.operationCode) {
+            case ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED):
+            case ZR_INSTRUCTION_ENUM(MARK_CLOSE_PROXY):
+                if (instruction->instruction.operandExtra == slot) {
+                    return ZR_TRUE;
+                }
+                break;
+            case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL):
+                if ((TZrUInt32)instruction->instruction.operand.operand2[0] == slot) {
+                    return ZR_TRUE;
+                }
+                break;
+            case ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_MEMBER):
+                if (instruction->instruction.operand.operand1[0] == slot) {
+                    return ZR_TRUE;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/*
+ * Rewrites "temp = result; SET_STACK dst, temp" to write dst at once when temp is
+ * dead afterwards, or read only by the branch that follows.
+ *
+ * GET_STACK, GET_CONSTANT and GET_MEMBER already copy with full value semantics:
+ * they clone structs, add owner references and release the old destination.
+ * SET_STACK then only moves that copy, so these need no proof about the value.
+ * Scalar results overwrite the destination, which must not hold an owner.
+ *
+ * Copies of variables with a declared scalar type stay as they are: the AOT
+ * writers match that pair to keep the value in a C local.
+ */
+static TZrBool compiler_quickening_try_fold_result_move(SZrFunction *function,
+                                                        const TZrBool *blockStarts,
+                                                        TZrUInt32 instructionIndex) {
+    TZrInstruction *producer = &function->instructionsList[instructionIndex];
+    TZrInstruction *store = producer + 1;
+    TZrInstruction *branch = ZR_NULL;
+    EZrInstructionCode opcode = (EZrInstructionCode)producer->instruction.operationCode;
+    TZrUInt32 temporarySlot = producer->instruction.operandExtra;
+    TZrUInt32 destinationSlot = store->instruction.operandExtra;
+    TZrUInt32 lastRead = instructionIndex + 1u;
+    TZrBool isScalar = compiler_quickening_opcode_writes_scalar_result(opcode);
+
+    if ((!isScalar && opcode != ZR_INSTRUCTION_ENUM(GET_STACK) && opcode != ZR_INSTRUCTION_ENUM(GET_CONSTANT) &&
+         opcode != ZR_INSTRUCTION_ENUM(GET_MEMBER)) ||
+        (EZrInstructionCode)store->instruction.operationCode != ZR_INSTRUCTION_ENUM(SET_STACK) ||
+        blockStarts[instructionIndex + 1u] ||
+        (TZrUInt32)store->instruction.operand.operand2[0] != temporarySlot || temporarySlot == destinationSlot ||
+        temporarySlot >= function->stackSize || destinationSlot >= function->stackSize ||
+        compiler_quickening_instruction_may_read_slot(producer, destinationSlot) ||
+        compiler_quickening_slot_has_inline_struct_layout(function, temporarySlot) ||
+        (opcode == ZR_INSTRUCTION_ENUM(GET_STACK) &&
+         (compiler_quickening_slot_has_inline_struct_layout(
+                  function, (TZrUInt32)producer->instruction.operand.operand2[0]) ||
+          compiler_quickening_slot_has_unowned_scalar_type(
+                  function, (TZrUInt32)producer->instruction.operand.operand2[0], instructionIndex))) ||
+        compiler_quickening_slot_requires_materialized_stack_store(function,
+                                                                   destinationSlot,
+                                                                   instructionIndex + 1u)) {
+        return ZR_FALSE;
+    }
+
+    if (instructionIndex + 2u < function->instructionsLength && !blockStarts[instructionIndex + 2u]) {
+        TZrInstruction *next = producer + 2;
+        EZrInstructionCode nextOpcode = (EZrInstructionCode)next->instruction.operationCode;
+
+        /* SET_STACK can empty an owner's temp, so a truthiness test keeps reading it. */
+        if (next->instruction.operandExtra == temporarySlot &&
+            (nextOpcode == ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE) ||
+             (nextOpcode == ZR_INSTRUCTION_ENUM(JUMP_IF) && isScalar))) {
+            branch = next;
+            lastRead = instructionIndex + 2u;
+        }
+    }
+
+    if (!compiler_quickening_temp_slot_is_dead_after_instruction_cfg(function,
+                                                                     blockStarts,
+                                                                     lastRead,
+                                                                     temporarySlot) ||
+        compiler_quickening_slot_is_captured_or_registered(function, destinationSlot) ||
+        (isScalar &&
+         !compiler_quickening_slot_is_unowned_before_instruction(function, destinationSlot, instructionIndex))) {
+        return ZR_FALSE;
+    }
+
+    producer->instruction.operandExtra = (TZrUInt16)destinationSlot;
+    compiler_quickening_write_nop(store);
+    if (branch != ZR_NULL) {
+        branch->instruction.operandExtra = (TZrUInt16)destinationSlot;
+    }
+    return ZR_TRUE;
+}
+
+static TZrBool compiler_quickening_fold_result_moves(SZrFunction *function) {
+    TZrBool *blockStarts;
+
+    if (function == ZR_NULL || function->instructionsList == ZR_NULL || function->instructionsLength < 2u ||
+        function->exceptionHandlerCount != 0u) {
+        return ZR_TRUE;
+    }
+    /* A handler could observe which of the two slots was written before a raise. */
+    for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
+        if (function->instructionsList[index].instruction.operationCode == ZR_INSTRUCTION_ENUM(TRY)) {
+            return ZR_TRUE;
+        }
+    }
+
+    blockStarts = (TZrBool *)malloc(sizeof(*blockStarts) * function->instructionsLength);
+    if (blockStarts == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (!compiler_quickening_build_block_starts(function, blockStarts)) {
+        free(blockStarts);
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 index = 0u; index + 1u < function->instructionsLength; index++) {
+        compiler_quickening_try_fold_result_move(function, blockStarts, index);
+    }
+    free(blockStarts);
+    return ZR_TRUE;
+}
+
 static TZrBool compiler_quickening_opcode_is_false_branch(EZrInstructionCode opcode) {
     return (TZrBool)(opcode == ZR_INSTRUCTION_ENUM(JUMP_IF) ||
                      opcode == ZR_INSTRUCTION_ENUM(JUMP_IF_BOOL_FALSE));
@@ -11498,6 +11799,9 @@ static TZrBool compiler_quicken_child_functions(SZrState *state,
                            compiler_quickening_compact_nops(state, function));
     ZR_QUICKENING_RUN_PASS("promote_plain_destination_after_items_cache_forward",
                            compiler_quickening_promote_plain_destination_opcodes_with_fresh_blocks(function));
+    /* Last, because earlier passes match on the separate temp and store. */
+    ZR_QUICKENING_RUN_PASS("fold_result_moves", compiler_quickening_fold_result_moves(function));
+    ZR_QUICKENING_RUN_PASS("compact_nops_after_result_moves", compiler_quickening_compact_nops(state, function));
     ZR_QUICKENING_RUN_PASS("unused_scratch_resets", compiler_quickening_remove_unused_scratch_resets(function));
     ZR_QUICKENING_RUN_PASS("compact_unused_resets", compiler_quickening_compact_nops(state, function));
     ZR_QUICKENING_RUN_PASS("sync_value_semir_operands",

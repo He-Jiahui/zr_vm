@@ -1,0 +1,39 @@
+// Async functions started from native code. The interpreter runs and suspends their bodies.
+let t = import("zr.task");
+let ex = import("zr.system.exception");
+class Counter {
+    pub var base: int;
+    pub @constructor(base: int) { this.base = base; }
+    pub async fn add(value: int): t.Task<int> { await t.yieldNow(); return this.base + value; }
+}
+fn square(x: int): int { return x * x; }
+async fn immediate(value: int): t.Task<int> { return value + 1; }
+async fn sum(count: int): t.Task<int> {
+    var total = 0;
+    var i = 0;
+    while (i < count) { await t.yieldNow(); total = total + square(i); i = i + 1; }
+    return total;
+}
+async fn nested(value: int): t.Task<int> { return 2 + await sum(value); }
+async fn text(count: int): t.Task<string> {
+    var parts = "";
+    var i = 0;
+    while (i < count) { parts = parts + i; await t.yieldNow(); i = i + 1; }
+    return parts;
+}
+async fn broken(): t.Task<int> { await t.yieldNow(); throw new ex.RuntimeError("broken"); }
+async fn recover(): t.Task<int> { var n = 1; try { n = await broken(); } catch (e) { n = 40; } return n + 2; }
+async fn slow(value: int): t.Task<int> { await t.delay(3); return value; }
+fn run(): int {
+    var total = 0;
+    var i = 0;
+    while (i < 20) { total = total + nested(i).result() + immediate(i).result(); i = i + 1; }
+    var word: string = text(12).result();
+    total = total + word.length;
+    var counter = new Counter(7);
+    total = total + counter.add(3).result() + recover().result();
+    var first = slow(100);
+    var second = slow(1000);
+    return (total + second.result()) * 10 + first.result();
+}
+return run();

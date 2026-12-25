@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -1260,6 +1261,142 @@ static void test_container_map_runtime_supports_pair_keys_and_value_overwrite(vo
     timer.endTime = clock();
     TEST_PASS_CUSTOM(timer, summary);
     TEST_DIVIDER();
+}
+
+/*
+ * 键的 hashCode/equals 执行 VM 代码时栈会扩容搬移。包装分配器让每次扩容都换新块，
+ * 并把旧块清零保留到用例结束，使仍读写旧槽的代码稳定失败；ASan 构建直接走上游 realloc 以报告释放后访问。
+ */
+#if defined(__SANITIZE_ADDRESS__)
+#define ZR_CONTAINER_TEST_KEEP_RETIRED_STACKS 0
+#else
+#define ZR_CONTAINER_TEST_KEEP_RETIRED_STACKS 1
+#endif
+
+typedef struct ContainerStackMoveProbe {
+    FZrAllocator upstream;
+    TZrSize moveCount;
+    TZrPtr retired[256];
+    TZrSize retiredCount;
+} ContainerStackMoveProbe;
+
+static ContainerStackMoveProbe g_stackMoveProbe;
+
+static TZrPtr stack_move_probe_allocator(TZrPtr userData,
+                                         TZrPtr pointer,
+                                         TZrSize originalSize,
+                                         TZrSize newSize,
+                                         TZrInt64 flag) {
+    if (flag == ZR_MEMORY_NATIVE_TYPE_STACK && pointer != ZR_NULL && newSize > originalSize) {
+        g_stackMoveProbe.moveCount++;
+#if ZR_CONTAINER_TEST_KEEP_RETIRED_STACKS
+        if (g_stackMoveProbe.retiredCount < sizeof(g_stackMoveProbe.retired) / sizeof(g_stackMoveProbe.retired[0])) {
+            TZrPtr moved = g_stackMoveProbe.upstream(userData, ZR_NULL, 0, newSize, flag);
+            if (moved != ZR_NULL) {
+                memcpy(moved, pointer, originalSize);
+                memset(pointer, 0, originalSize);
+                g_stackMoveProbe.retired[g_stackMoveProbe.retiredCount++] = pointer;
+            }
+            return moved;
+        }
+#endif
+    }
+    return g_stackMoveProbe.upstream(userData, pointer, originalSize, newSize, flag);
+}
+
+/* 每个新的 depth 都比之前更深，保证紧随其后的那次键回调必定扩容。 */
+static const char *const kStackMovingKeySource =
+        "let container = import(\"zr.container\");\n"
+        "let builtin = import(\"zr.builtin\");\n"
+        "fn sink(depth: int): int {\n"
+        "    if (depth <= 0) { return 0; }\n"
+        "    return 1 + sink(depth - 1);\n"
+        "}\n"
+        "class Key: builtin.IHashable, builtin.IEquatable<Key> {\n"
+        "    pub var id: int = 0;\n"
+        "    pub var depth: int = 0;\n"
+        "    pub @constructor(id: int, depth: int) {\n"
+        "        this.id = id;\n"
+        "        this.depth = depth;\n"
+        "    }\n"
+        "    pub fn hashCode(): int { return this.id + sink(this.depth) - this.depth; }\n"
+        "    pub fn equals(other: Key): bool { return this.id == other.id; }\n"
+        "}\n"
+        "var map = new container.Map<Key, int>();\n";
+
+static void run_stack_moving_key_script(const char *path, const char *body, TZrInt64 expected) {
+    char source[4096];
+    SZrState *state;
+    SZrFunction *entryFunction;
+    TZrInt64 result = 0;
+    TZrBool executed;
+    TZrSize moveCount;
+
+    TEST_ASSERT_TRUE(snprintf(source, sizeof(source), "%s%s", kStackMovingKeySource, body) < (int)sizeof(source));
+    state = ZrContainerTests_CreateState();
+    TEST_ASSERT_NOT_NULL(state);
+    entryFunction = compile_test_script(state, path, source);
+    TEST_ASSERT_NOT_NULL(entryFunction);
+
+    memset(&g_stackMoveProbe, 0, sizeof(g_stackMoveProbe));
+    g_stackMoveProbe.upstream = state->global->upstreamAllocator;
+    state->global->upstreamAllocator = stack_move_probe_allocator;
+    executed = ZrTests_Runtime_Function_ExecuteExpectInt64(state, entryFunction, &result);
+    state->global->upstreamAllocator = g_stackMoveProbe.upstream;
+    moveCount = g_stackMoveProbe.moveCount;
+
+    /* 键的方法闭包仍引用入口函数的子函数，只释放宿主根，由全局状态统一回收。 */
+    ZrCore_Function_ReleaseHostRoot(state, entryFunction);
+    ZrContainerTests_DestroyState(state);
+    while (g_stackMoveProbe.retiredCount > 0) {
+        free(g_stackMoveProbe.retired[--g_stackMoveProbe.retiredCount]);
+    }
+    TEST_ASSERT_TRUE(executed);
+    TEST_ASSERT_TRUE_MESSAGE(moveCount > 0, "the key callback must grow the VM stack");
+    TEST_ASSERT_EQUAL_INT64(expected, result);
+}
+
+static void test_container_map_set_item_inserts_after_key_callback_moves_stack(void) {
+    run_stack_moving_key_script("container_map_insert_stack_move_test.zr",
+                                "map[new Key(1, 40)] = 41;\n"
+                                "map[new Key(2, 80)] = 42;\n"
+                                "var total = map.count * 1000;\n"
+                                "for (var pair in map) { total = total + pair.first.id * 100 + pair.second; }\n"
+                                "return total;\n",
+                                2383);
+}
+
+static void test_container_map_set_item_overwrites_after_key_callback_moves_stack(void) {
+    run_stack_moving_key_script("container_map_overwrite_stack_move_test.zr",
+                                "map[new Key(1, 0)] = 1;\n"
+                                "map[new Key(1, 60)] = 7;\n"
+                                "var total = map.count * 1000;\n"
+                                "for (var pair in map) { total = total + pair.first.id * 100 + pair.second; }\n"
+                                "return total;\n",
+                                1107);
+}
+
+static void test_container_map_get_item_returns_value_after_key_callback_moves_stack(void) {
+    run_stack_moving_key_script("container_map_get_stack_move_test.zr",
+                                "map[new Key(1, 0)] = 5;\n"
+                                "map[new Key(2, 0)] = 6;\n"
+                                "var found = map[new Key(2, 60)];\n"
+                                "if (found == null) { return -1; }\n"
+                                "var missing = map[new Key(3, 120)];\n"
+                                "if (missing != null) { return -2; }\n"
+                                "return found;\n",
+                                6);
+}
+
+static void test_container_map_contains_and_remove_after_key_callback_moves_stack(void) {
+    run_stack_moving_key_script("container_map_find_stack_move_test.zr",
+                                "map[new Key(1, 0)] = 5;\n"
+                                "map[new Key(2, 0)] = 6;\n"
+                                "if (!map.containsKey(new Key(2, 60))) { return -1; }\n"
+                                "if (map.containsKey(new Key(3, 120))) { return -2; }\n"
+                                "if (!map.remove(new Key(1, 180))) { return -3; }\n"
+                                "return map.count;\n",
+                                1);
 }
 
 /* 字符串索引与同名原型方法冲突时，检查键访问优先级。 */
@@ -2737,6 +2874,10 @@ int main(void) {
     RUN_TEST(test_container_array_runtime_normalizes_negative_capacity_before_append);
     RUN_TEST(test_container_array_runtime_rejects_invalid_indexes);
     RUN_TEST(test_container_map_runtime_supports_pair_keys_and_value_overwrite);
+    RUN_TEST(test_container_map_set_item_inserts_after_key_callback_moves_stack);
+    RUN_TEST(test_container_map_set_item_overwrites_after_key_callback_moves_stack);
+    RUN_TEST(test_container_map_get_item_returns_value_after_key_callback_moves_stack);
+    RUN_TEST(test_container_map_contains_and_remove_after_key_callback_moves_stack);
     RUN_TEST(test_container_map_runtime_computed_access_beats_prototype_method_names);
     RUN_TEST(test_container_map_runtime_iterator_aggregates_pairs_without_order_assumptions);
     RUN_TEST(test_container_map_runtime_repeated_index_access_primes_entries_and_pair_field_caches);

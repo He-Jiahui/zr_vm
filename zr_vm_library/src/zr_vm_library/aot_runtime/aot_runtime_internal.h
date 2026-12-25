@@ -43,4 +43,68 @@ TZrBool aot_runtime_arithmetic_fault(struct SZrState *state,
                                      ZrAotGeneratedFrame *frame,
                                      EZrAotArithmeticFault kind);
 
+/* Copy one value into a null call-window slot. */
+void aot_runtime_copy_direct_call_staging_value(struct SZrState *state,
+                                                SZrTypeValue *destination,
+                                                const SZrTypeValue *source);
+
+/* Enter a callee whose frame, caller frame, callable and arguments hold only plain values. Returns null
+ * with nothing changed when the call needs the general path. */
+struct SZrCallInfo *aot_runtime_try_enter_plain_call(struct SZrState *state,
+                                                     const ZrAotGeneratedFrame *frame,
+                                                     TZrUInt32 destinationSlot,
+                                                     TZrUInt32 functionSlot,
+                                                     TZrUInt32 argumentCount,
+                                                     struct SZrFunction *callee,
+                                                     FZrAotEntryThunk calleeThunk,
+                                                     TZrSize calleeSlotCount);
+
+/* Store a plain return value for the caller when the frame has nothing to close, publish or unwind.
+ * Returns false with nothing changed when the return needs the general path. */
+TZrBool aot_runtime_try_return_plain(struct SZrState *state,
+                                     const ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 sourceSlot);
+
+/* Whether an open capture or a value waiting to be closed lies at or above frameBase. */
+TZrBool aot_runtime_frame_has_open_values(const struct SZrState *state, TZrStackValuePointer frameBase);
+
+/* Release the owners left in a call window and set its slots to null. */
+void aot_runtime_discard_direct_call_window(struct SZrState *state,
+                                            TZrStackValuePointer callBase,
+                                            TZrUInt32 valueCount);
+
+/* Whether the value is a struct held as an object, which a struct slot stores inline. */
+TZrBool aot_runtime_value_is_struct_object(struct SZrState *state, const SZrTypeValue *value);
+
+/* Whether a call must bring its receiver back: the callee changes a struct in its own frame, and the caller
+ * holds that struct as an object in a value slot. */
+TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *callee,
+                                                 const struct SZrFunction *caller,
+                                                 TZrUInt32 receiverSlot,
+                                                 TZrUInt32 argumentCount);
+
+/* A slot that keeps a struct inline is read from frame storage. Move a struct result there from the dense slot. */
+void aot_runtime_store_struct_result_inline(struct SZrState *state,
+                                            ZrAotGeneratedFrame *frame,
+                                            TZrUInt32 destinationSlot,
+                                            struct SZrTypeValue *destination);
+
+/* Before a call whose arguments the core reads from the caller's frame: bring the frame storage of plain value
+ * arguments up to date with their dense slots, which are the ones that generated code writes. */
+void aot_runtime_refresh_argument_storage(struct SZrState *state,
+                                          const struct SZrFunction *caller,
+                                          TZrStackValuePointer callerBase,
+                                          TZrUInt32 firstSlot,
+                                          TZrUInt32 argumentCount);
+
+/* Call the value in functionSlot from a window above the caller's frame, store its result in
+ * destinationSlot and refresh the frame. Returns false, with no diagnostic, when the call failed.
+ * resolvedNative is the bound native target, or null to dispatch on the value. */
+TZrBool aot_runtime_call_above_frame(struct SZrState *state,
+                                     ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 destinationSlot,
+                                     TZrUInt32 functionSlot,
+                                     TZrUInt32 argumentCount,
+                                     FZrNativeFunction resolvedNative);
+
 #endif

@@ -460,6 +460,13 @@ if (TARGET zr_vm_aot_c_descriptor_diagnostics_test)
     )
 endif ()
 
+if (TARGET zr_vm_native_interface_test)
+    add_test(
+            NAME native_interface
+            COMMAND $<TARGET_FILE:zr_vm_native_interface_test>
+    )
+endif ()
+
 if (TARGET zr_vm_official_provider_convergence_test)
     add_test(
             NAME official_provider_convergence

@@ -166,6 +166,10 @@ static TZrBool execution_context_has_gc_work(const SZrState *state) {
              (collector->heapLimitBytes > 0 && collector->managedMemories >= collector->heapLimitBytes)));
 }
 
+TZrBool ZrCore_Gc_SafePointHasWork(const SZrState *state) {
+    return (TZrBool)(ZrCore_GcDomain_HasPauseRequest(state) || execution_context_has_gc_work(state));
+}
+
 EZrExecutionBoundaryStatus ZrCore_Execution_SafepointPoll(
         SZrExecutionContext *context,
         SZrState *state,

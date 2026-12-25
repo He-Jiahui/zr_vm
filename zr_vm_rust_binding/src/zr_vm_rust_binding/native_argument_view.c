@@ -119,6 +119,82 @@ ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeCallContext_WithArgu
     return status;
 }
 
+static ZrRustBindingStatus zr_rust_binding_native_argument_view_init_field(
+        ZrRustBindingNativeArgumentView *field,
+        const ZrRustBindingNativeArgumentView *argument,
+        const TZrChar *fieldName) {
+    const SZrTypeValue *value = zr_rust_binding_native_argument_view_value(argument);
+    ZrRustBindingValueKind kind;
+
+    if (value == ZR_NULL || fieldName == ZR_NULL) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT,
+                                         "native argument view or field name is invalid");
+    }
+    if (zr_rust_binding_map_value_kind(value->type) != ZR_RUST_BINDING_VALUE_KIND_OBJECT) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT,
+                                         "native argument view is not object");
+    }
+
+    field->context = argument->context;
+    if (!ZrLib_CallContext_BeginTempValueRoot(argument->context->context, &field->root)) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                                         "failed to root native argument field");
+    }
+    field->hasRoot = ZR_TRUE;
+    /* Opening the root may move the stack that holds the argument. */
+    value = zr_rust_binding_native_argument_view_value(argument);
+    value = value == ZR_NULL
+                    ? ZR_NULL
+                    : ZrLib_Object_GetFieldCString(argument->context->context->state,
+                                                   ZR_CAST_OBJECT(argument->context->context->state,
+                                                                  value->value.object),
+                                                   fieldName);
+    if (value == ZR_NULL) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_NOT_FOUND,
+                                         "native argument has no such field");
+    }
+    kind = zr_rust_binding_map_value_kind(value->type);
+    if (!ZrLib_TempValueRoot_SetValue(&field->root, value)) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                                         "failed to preserve native argument field");
+    }
+    if (kind != ZR_RUST_BINDING_VALUE_KIND_STRING && kind != ZR_RUST_BINDING_VALUE_KIND_ARRAY) {
+        return ZR_RUST_BINDING_STATUS_OK;
+    }
+    value = ZrLib_TempValueRoot_Value(&field->root);
+    if (value == ZR_NULL ||
+        !ZrCore_Gc_NativeCallPinValue(argument->context->context->state, value, &field->pin)) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                                         "failed to pin native argument field");
+    }
+    field->isPinned = ZR_TRUE;
+    return ZR_RUST_BINDING_STATUS_OK;
+}
+
+ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_WithField(
+        const ZrRustBindingNativeArgumentView *argument,
+        const TZrChar *fieldName,
+        FZrRustBindingNativeArgumentVisitor visitor,
+        TZrPtr userData) {
+    ZrRustBindingNativeArgumentView field = {0};
+    ZrRustBindingStatus status;
+
+    if (visitor == ZR_NULL) {
+        return zr_rust_binding_set_error(ZR_RUST_BINDING_STATUS_INVALID_ARGUMENT,
+                                         "native argument visitor is null");
+    }
+
+    status = zr_rust_binding_native_argument_view_init_field(&field, argument, fieldName);
+    if (status == ZR_RUST_BINDING_STATUS_OK) {
+        status = visitor(&field, userData);
+    }
+    zr_rust_binding_native_argument_view_cleanup(&field);
+    if (status == ZR_RUST_BINDING_STATUS_OK) {
+        zr_rust_binding_clear_error();
+    }
+    return status;
+}
+
 ZR_RUST_BINDING_API ZrRustBindingStatus ZrRustBinding_NativeArgumentView_GetKind(
         const ZrRustBindingNativeArgumentView *argument,
         ZrRustBindingValueKind *outKind) {

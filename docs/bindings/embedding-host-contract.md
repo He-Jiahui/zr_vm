@@ -107,7 +107,7 @@ A project session (`ProjectSession_Start`, `api.c:1084-1150`) runs the entry mod
 
 - Design rule, Syntax 10 §5.0.3 (`docs/plans/syntax/2026-07-19-10-native-ffi-module-package-design.md:329`): static host injection must provide the same descriptor catalog or contract hash before compile. Registration that exists only as a runtime callback cannot satisfy a static `import` or TypeRef; it can only back dynamic `loadModule`/`loadPlugin`. §4.6 (same file, `:216-232`) names `ZrLibModuleDescriptor` as the single descriptor source and forbids a second core registry.
 - Today, `Project_Compile(runtime, …)` runs the CLI compile pipeline with the same bootstrap. Host modules registered on that runtime are therefore visible to a compile **inside the same host process** (`api.c:783-812`). With `runtime == NULL`, no host modules are installed.
-- At `18d902d6c` I found no ABI entry, CLI flag, or LSP path that exports a host descriptor catalog for an offline compile or the language server. (`git grep` for "descriptor catalog", "dump-native", and "native-catalog" over `zr_vm_cli`, `zr_vm_rust_binding`, and `zr_vm_language_server` returns nothing.)
+- At `18d902d6c` I found no ABI entry, CLI flag, or LSP path that exports a host descriptor catalog for an offline compile or the language server. (`git grep` for "descriptor catalog", "dump-native", and "native-catalog" over `zr_vm_cli`, `zr_vm_rust_binding`, and `zr_vm_language_server` returns nothing.) Since 2026-12-25, `NativeInterface_Describe` and `InterfacePublisher_*` export one for the language server; see [Native Interface Descriptions](../cli-and-tooling/native-interface-description.md). An offline compile still cannot read it.
 - The §5.0.3 manifest key `nativeProviders` appears only in docs, the fixture `tests/fixtures/projects/syntax_reference_v1/syntax_reference_v1.zrp:26-32`, and a string assertion in `tests/parser/test_syntax_reference_v1.c:557`. No product C source parses it. The separate shared-library plugin path looks up the entry symbol `ZrVm_GetNativeModule_v1` (`native_binding_registry_plugin.c:239`).
 
 ## 7. RegisteredNative naming
@@ -125,7 +125,7 @@ A project session (`ProjectSession_Start`, `api.c:1084-1150`) runs the entry mod
 
 - **Script → host.** When an export call fails, the binding copies the current exception message into the error snapshot as `RUNTIME_ERROR` (`api.c:220-236`).
 - **Host → script: the failure text is lost.** The Rust trampoline returns only `error.status` (`native.rs:1873`). The C bridge logs "native callback failed" and returns `ZR_FALSE` (`native.c:259-268`). The dispatcher treats `false` with no thread error as "return null" (`native_binding_dispatch.c:619-625`). A failing host callback is therefore observed by the script as `null`.
-- **Threading of errors.** The error snapshot is one process-global variable (`api.c:17`). The header records the bug that threads calling at the same time overwrite each other's snapshot (`zr_vm_rust_binding.h:333-335`). Cancellation-token operations do not touch it and may run on other threads (`zr_vm_rust_binding.h:491-493`).
+- **Threading of errors.** Each thread has its own error snapshot (`api.c`). Read it on the thread whose call failed, before that thread makes another binding call. Cancellation-token operations do not touch it and may run on other threads.
 
 ## 9. Threading (as provided)
 
@@ -153,7 +153,7 @@ These are absent at the binding ABI. The core features listed exist but are not 
 | GC domain selection / mapping | Domain identity, share, and mutator APIs in `zr_vm_core/include/zr_vm_core/gc_domain.h` | No domain parameter, query, or mapping in the binding header or sources. |
 | `Gc<T>` / root handle for host-held script objects | `SZrGcRootHandle` with `ZrCore_GcRootHandle_Create/Clone/Update/Resolve/Release` (`gc_domain.h:54-58`, `gc_domain.h:189-218`) | Not exposed. Host-held values use temp roots plus owner references (§4). |
 | Script-visible error raise from a host callback | — | No error-raising entry on `NativeCallContext`. Callback failure becomes `null` (§8). |
-| Offline descriptor catalog for static import / LSP | Required by Syntax 10 §5.0.3 | None found (§6). |
+| Offline descriptor catalog for static import / LSP | Required by Syntax 10 §5.0.3 | Exported for the language server only (§6). |
 | Bare-runtime execution | — | `UNSUPPORTED` (§1). |
 | AOT/JIT execution through the binding | — | Only `INTERP`/`BINARY` (§1). |
 

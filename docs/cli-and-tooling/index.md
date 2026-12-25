@@ -137,6 +137,7 @@ doc_type: category-index
   - declaration/typeDefinition alias 撤销与四类查询的语义边界
   - canonical implementation 准确目标集合、范围与未完成 provider 门槛
 - [lsp-workspace-file-operation-contract.md](lsp-workspace-file-operation-contract.md)
+- [native-interface-description.md](native-interface-description.md)
   - file operation 注册、版本化重命名编辑和过期磁盘快照拒绝
 - `lsp-pull-push-diagnostics.md`
   - native lint 与 WASM semantic store 的 diagnostic resultId 与 dependency identity

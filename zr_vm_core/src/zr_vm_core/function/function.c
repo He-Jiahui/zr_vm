@@ -30,6 +30,7 @@
 #include "function/function_ir_owners_internal.h"
 #include "function/function_return_internal.h"
 #include "function/function_rest_parameters.h"
+#include "gc/gc_internal.h"
 #include "gc/gc_temporary_roots.h"
 
 /*
@@ -1093,6 +1094,48 @@ TZrBool ZrCore_Function_ApplyReturnEscape(struct SZrState *state,
     return ZR_TRUE;
 }
 
+static TZrBool function_owns_prototypes(const SZrFunction *function) {
+    return (TZrBool)(function != ZR_NULL && function->prototypeData != ZR_NULL &&
+                     function->prototypeDataLength > 0u && function->prototypeCount > 0u);
+}
+
+static SZrFunction *function_from_constant(const SZrTypeValue *constant) {
+    SZrRawObject *rawObject = constant->value.object;
+
+    if ((constant->type != ZR_VALUE_TYPE_FUNCTION && constant->type != ZR_VALUE_TYPE_CLOSURE) ||
+        rawObject == ZR_NULL) {
+        return ZR_NULL;
+    }
+    if (rawObject->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
+        return ZR_CAST(SZrFunction *, rawObject);
+    }
+    if (rawObject->type == ZR_RAW_OBJECT_TYPE_CLOSURE && !constant->isNative) {
+        return ZR_CAST(SZrClosure *, rawObject)->function;
+    }
+    return ZR_NULL;
+}
+
+/* A function assembled before its module can name a context that owns no prototypes. Replace it here, also in
+ * functions reached only through another function's constants. A valid context is kept, which ends cycles. */
+static void function_adopt_prototype_context(SZrFunction *function, SZrFunction *owner) {
+    if (function == ZR_NULL || function == owner || function_owns_prototypes(function) ||
+        function_owns_prototypes(function->prototypeContextFunction)) {
+        return;
+    }
+
+    function->prototypeContextFunction = owner;
+    if (function->childFunctionList != ZR_NULL) {
+        for (TZrUInt32 index = 0u; index < function->childFunctionLength; index++) {
+            function_adopt_prototype_context(&function->childFunctionList[index], owner);
+        }
+    }
+    if (function->constantValueList != ZR_NULL) {
+        for (TZrUInt32 index = 0u; index < function->constantValueLength; index++) {
+            function_adopt_prototype_context(function_from_constant(&function->constantValueList[index]), owner);
+        }
+    }
+}
+
 void ZrCore_Function_RebindConstantFunctionValuesToChildren(SZrFunction *function) {
     /* Binding identity is resolved through explicit metadata when available. */
     SZrFunction *prototypeContextFunction;
@@ -1127,29 +1170,17 @@ void ZrCore_Function_RebindConstantFunctionValuesToChildren(SZrFunction *functio
 
     for (TZrUInt32 constantIndex = 0; constantIndex < function->constantValueLength; constantIndex++) {
         SZrTypeValue *constant = &function->constantValueList[constantIndex];
+        SZrFunction *constantFunction = function_from_constant(constant);
         SZrRawObject *rawObject;
-        SZrFunction *constantFunction = ZR_NULL;
-
-        if ((constant->type != ZR_VALUE_TYPE_FUNCTION && constant->type != ZR_VALUE_TYPE_CLOSURE) ||
-            constant->value.object == ZR_NULL) {
-            continue;
-        }
-
-        rawObject = constant->value.object;
-        if (rawObject->type == ZR_RAW_OBJECT_TYPE_FUNCTION) {
-            constantFunction = ZR_CAST(SZrFunction *, rawObject);
-        } else if (rawObject->type == ZR_RAW_OBJECT_TYPE_CLOSURE && !constant->isNative) {
-            SZrClosure *closure = ZR_CAST(SZrClosure *, rawObject);
-            if (closure != ZR_NULL) {
-                constantFunction = closure->function;
-            }
-        }
 
         if (constantFunction == ZR_NULL) {
             continue;
         }
 
-        if (constantFunction != function &&
+        rawObject = constant->value.object;
+        if (function_owns_prototypes(prototypeContextFunction)) {
+            function_adopt_prototype_context(constantFunction, prototypeContextFunction);
+        } else if (constantFunction != function &&
             constantFunction->prototypeContextFunction == ZR_NULL &&
             prototypeContextFunction != constantFunction) {
             constantFunction->prototypeContextFunction = prototypeContextFunction;
@@ -1448,6 +1479,7 @@ void ZrCore_Function_Free(struct SZrState *state, SZrFunction *function) {
         ZR_MEMORY_RAW_FREE_LIST(global, function->instructionsList, function->instructionsLength);
     }
     if (function->childFunctionList != ZR_NULL && function->childFunctionLength > 0) {
+        garbage_collector_forget_child_functions(state, function->childFunctionList, function->childFunctionLength);
         ZR_MEMORY_RAW_FREE_LIST(global, function->childFunctionList, function->childFunctionLength);
     }
     if (function->constantValueList != ZR_NULL && function->constantValueLength > 0) {
@@ -1790,7 +1822,9 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
                                                                   TZrUInt32 callIncremental,
                                                                   TZrBool isYield,
                                                                   TZrStackValuePointer returnDestination,
-                                                                  FZrNativeFunction resolvedNative) {
+                                                                  FZrNativeFunction resolvedNative,
+                                                                  TZrStackValuePointer argumentSourceFrameBase,
+                                                                  TZrUInt32 argumentSourceStartSlot) {
     if (ZR_UNLIKELY(state->executionBudget != ZR_NULL) && !ZrCore_ExecutionBudget_Poll(state, ZR_FALSE)) {
         return;
     }
@@ -1800,9 +1834,20 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
         ZrCore_Function_CheckStack(state, 0, stackPointer);
         ZrCore_Function_CheckNativeStack(state);
     }
-    SZrCallInfo *callInfo = resolvedNative != ZR_NULL
-            ? ZrCore_Function_PreCallResolvedNativeFunction(state, stackPointer, resolvedNative, resultCount, returnDestination)
-            : ZrCore_Function_PreCall(state, stackPointer, resultCount, returnDestination);
+    SZrCallInfo *callInfo;
+    if (argumentSourceFrameBase != ZR_NULL) {
+        SZrTypeValue *callable = ZrCore_Stack_GetValue(stackPointer);
+        callInfo = callable->isNative
+                ? ZrCore_Function_PreCallKnownNativeValueWithArgumentSource(state, stackPointer, callable, resultCount,
+                          returnDestination, argumentSourceFrameBase, argumentSourceStartSlot)
+                : ZrCore_Function_PreCallKnownVmValueWithArgumentSource(state, stackPointer, callable, resultCount,
+                          returnDestination, argumentSourceFrameBase, argumentSourceStartSlot);
+    } else if (resolvedNative != ZR_NULL) {
+        callInfo = ZrCore_Function_PreCallResolvedNativeFunction(
+                state, stackPointer, resolvedNative, resultCount, returnDestination);
+    } else {
+        callInfo = ZrCore_Function_PreCall(state, stackPointer, resultCount, returnDestination);
+    }
     if (callInfo != ZR_NULL) {
         callInfo->callStatus = ZR_CALL_STATUS_CREATE_FRAME;
         ZrCore_Execute(state, callInfo);
@@ -1813,7 +1858,8 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
 
 static ZR_FORCE_INLINE void function_call_internal(struct SZrState *state, TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount, TZrUInt32 callIncremental, TZrBool isYield) {
-    function_call_internal_to_destination(state, stackPointer, resultCount, callIncremental, isYield, ZR_NULL, ZR_NULL);
+    function_call_internal_to_destination(state, stackPointer, resultCount, callIncremental, isYield, ZR_NULL, ZR_NULL,
+                                          ZR_NULL, 0u);
 }
 
 static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_known_or_generic(SZrState *state,
@@ -1910,7 +1956,20 @@ void ZrCore_Function_Call(struct SZrState *state, TZrStackValuePointer stackPoin
 void ZrCore_Function_CallResolvedNative(struct SZrState *state, TZrStackValuePointer stackPointer,
                                        TZrSize resultCount, FZrNativeFunction nativeFunction) {
     ZR_ASSERT(nativeFunction != ZR_NULL);
-    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, nativeFunction);
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, nativeFunction, ZR_NULL, 0u);
+}
+
+void ZrCore_Function_CallWithArgumentSource(struct SZrState *state, TZrStackValuePointer stackPointer,
+                                           TZrSize resultCount, TZrStackValuePointer argumentSourceFrameBase,
+                                           TZrUInt32 argumentSourceStartSlot) {
+    const SZrTypeValue *callable = ZrCore_Stack_GetValue(stackPointer);
+    TZrBool isFunction = (TZrBool)(callable->type == ZR_VALUE_TYPE_FUNCTION ||
+                                   callable->type == ZR_VALUE_TYPE_CLOSURE ||
+                                   (callable->isNative && callable->type == ZR_VALUE_TYPE_NATIVE_POINTER));
+
+    /* Anything else goes through @call lookup, which rewrites the window. */
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_FALSE, ZR_NULL, ZR_NULL,
+                                          isFunction ? argumentSourceFrameBase : ZR_NULL, argumentSourceStartSlot);
 }
 
 void ZrCore_Function_CallWithoutYield(struct SZrState *state, TZrStackValuePointer stackPointer, TZrSize resultCount) {
@@ -1921,7 +1980,8 @@ void ZrCore_Function_CallWithoutYieldToDestination(struct SZrState *state,
                                                    TZrStackValuePointer stackPointer,
                                                    TZrSize resultCount,
                                                    TZrStackValuePointer returnDestination) {
-    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_TRUE, returnDestination, ZR_NULL);
+    function_call_internal_to_destination(state, stackPointer, resultCount, 1, ZR_TRUE, returnDestination, ZR_NULL,
+                                          ZR_NULL, 0u);
 }
 
 void ZrCore_Function_StackAnchorInit(struct SZrState *state,
@@ -3802,7 +3862,15 @@ void ZrCore_Function_TryCopyInlineConstructorReceiverBack(SZrState *state,
                                                callerFrameBase,
                                                (TZrUInt32)callerArgumentStartSlot,
                                                &destinationPlace)) {
-            ZrCore_Value_Copy(state, (SZrTypeValue *)destinationPlace.address, &materializedValue);
+            SZrTypeValue *frameDestination = (SZrTypeValue *)destinationPlace.address;
+            SZrTypeValue *denseDestination = ZrCore_Stack_GetValue(callerFrameBase + callerArgumentStartSlot);
+
+            ZrCore_Value_Copy(state, frameDestination, &materializedValue);
+            /* Generated code reads the dense slot, as after a method call. */
+            if (denseDestination != frameDestination &&
+                !ZrCore_Value_SlotsOverlapNoProfile(denseDestination, frameDestination)) {
+                ZrCore_Value_Copy(state, denseDestination, &materializedValue);
+            }
         }
         ZrCore_Value_ResetAsNull(&materializedValue);
     }
@@ -5711,6 +5779,53 @@ static ZR_FORCE_INLINE void function_post_call_single_result_no_debug_fast(
     state->callInfoList = callInfo->previous;
     ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
 }
+/* One plain result between two frames that hold only value slots. Nothing can be inline, owned or cloned, so
+ * the result goes straight to the caller's dense slot and to its frame slot, as function_move_returns does. */
+static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *state,
+                                                                   SZrCallInfo *callInfo,
+                                                                   TZrStackValuePointer destination,
+                                                                   TZrSize resultCount) {
+    SZrCallInfo *caller = callInfo->previous;
+    TZrStackValuePointer source = state->stackTop.valuePointer - resultCount;
+    TZrStackValuePointer callerBase;
+    SZrFunction *callee;
+    SZrFunction *callerFunction;
+    const SZrTypeValue *value;
+    SZrTypeValue *frameValue = ZR_NULL;
+
+    if (resultCount != 1u || callInfo->expectedReturnCount != 1u || caller == ZR_NULL ||
+        caller->functionBase.valuePointer == ZR_NULL || source != callInfo->functionBase.valuePointer) {
+        return ZR_FALSE;
+    }
+    callee = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+    callerFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, caller);
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callee) ||
+        !ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction)) {
+        return ZR_FALSE;
+    }
+    callerBase = caller->functionBase.valuePointer + 1;
+    if (destination < callerBase || destination >= callerBase + callerFunction->frameSlotLayoutLength ||
+        callerFunction->frameSlotLayoutLength > callerFunction->stackSize) {
+        return ZR_FALSE;
+    }
+    value = ZrCore_Stack_GetValueNoProfile(source);
+    if (!(function_precall_value_is_plain_scalar(value) || function_precall_value_is_plain_reference(value)) ||
+        ZrCore_Stack_GetValueNoProfile(destination)->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    if (ZR_CALL_INFO_IS_VM(caller)) {
+        frameValue = ZrCore_Stack_GetValueNoProfile(destination + callerFunction->stackSize);
+        if (frameValue->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) return ZR_FALSE;
+        *frameValue = *value;
+    }
+    *ZrCore_Stack_GetValueNoProfile(destination) = *value;
+    state->stackTop.valuePointer = destination + 1;
+    function_drop_inline_frame_values_for_function_if_available(
+            state, callee, function_inline_frame_base_from_call_info(callInfo));
+    state->callInfoList = caller;
+    return ZR_TRUE;
+}
+
 void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callInfo, TZrSize resultCount) {
     TZrSize expectedReturnCount = callInfo->expectedReturnCount;
     SZrFunction *inlineDropFunction;
@@ -5723,6 +5838,7 @@ void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callIn
     TZrStackValuePointer dest = (callInfo->hasReturnDestination)
                                     ? callInfo->returnDestination
                                     : callInfo->functionBase.valuePointer;
+    if (function_try_post_call_plain_result(state, callInfo, dest, resultCount)) return;
     inlineDropFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
     inlineDropFrameBase = function_inline_frame_base_from_call_info(callInfo);
     (void)ZrCore_Function_TryCopyInlineReceiverParameterBack(state, callInfo);

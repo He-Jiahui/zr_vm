@@ -8,6 +8,7 @@
 struct SZrState;
 struct SZrCallInfo;
 struct SZrTypeValue;
+struct SZrFunction;
 /** @brief 执行已准备好的 VM 调用帧，供 Function 调用入口进入解释器派发。
  * @pre state、callInfo 非空，帧的 callable 元数据、续行 PC 与栈范围由 PreCall 等入口准备。
  * @note 借用当前 state/帧，在所属执行现场运行；不接管帧所有权，也不另建异常捕获边界。
@@ -47,6 +48,30 @@ ZR_CORE_API TZrBool ZrCore_Execution_ToStruct(struct SZrState *state,
                                               struct SZrTypeValue *destination,
                                               const struct SZrTypeValue *source,
                                               const struct SZrTypeValue *typeNameValue);
+/** @brief Read an object member through the call site's member cache, as the interpreter does.
+ * @pre receiver and result are slots of the current thread's stack; they may be the same slot.
+ * @return False when the site is not a plain member read, the receiver is not an object, or there is no
+ * such member. The caller then uses its general lookup.
+ * @note A miss can call a getter and move the stack, so reread slot addresses from the frame afterwards.
+ */
+ZR_CORE_API TZrBool ZrCore_Execution_GetCachedMember(struct SZrState *state,
+                                                     struct SZrFunction *function,
+                                                     TZrUInt32 instructionIndex,
+                                                     TZrUInt32 cacheIndex,
+                                                     struct SZrTypeValue *receiver,
+                                                     struct SZrTypeValue *result);
+/** @brief Write an object member through the call site's member cache, as the interpreter does.
+ * @pre receiver and value are slots of the current thread's stack.
+ * @return False when the site is not a plain member write, the receiver is not an object, or the member
+ * is not writable. Constant-field initialization is never handled here.
+ * @note A miss can call a setter and move the stack, so reread slot addresses from the frame afterwards.
+ */
+ZR_CORE_API TZrBool ZrCore_Execution_SetCachedMember(struct SZrState *state,
+                                                     struct SZrFunction *function,
+                                                     TZrUInt32 instructionIndex,
+                                                     TZrUInt32 cacheIndex,
+                                                     struct SZrTypeValue *receiver,
+                                                     const struct SZrTypeValue *value);
 
 
 #endif //ZR_VM_CORE_EXECUTION_H

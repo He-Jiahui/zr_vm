@@ -54,6 +54,18 @@ ZR_CORE_API TZrBool ZrCore_PropertyReference_CreateFrameSlot(
         TZrUInt32 sourceSlot,
         SZrTypeValue *result);
 
+/** @brief Reference a local of a frame that keeps plain values in its stack slots, as AOT code does.
+ * @pre Same as ZrCore_PropertyReference_CreateFrameSlot. A struct slot is referenced in its layout storage.
+ * @note The frame must stay active while the reference is used.
+ * @return True on success; on failure result may hold a partly built reference.
+ */
+ZR_CORE_API TZrBool ZrCore_PropertyReference_CreateStackSlot(
+        struct SZrState *state,
+        struct SZrFunction *function,
+        struct SZrTypeValueOnStack *frameBase,
+        TZrUInt32 sourceSlot,
+        SZrTypeValue *result);
+
 /** @brief 识别引用对象的基础外形与已知种类。
  * @note 不验证种类专属字段、成员描述符或来源帧仍有效；Load/Store 会再解析。
  */

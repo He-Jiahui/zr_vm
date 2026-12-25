@@ -383,6 +383,9 @@ ZR_CORE_API void ZrCore_GarbageCollector_CheckGc(struct SZrState *state);
 ZR_CORE_API TZrBool ZrCore_GarbageCollector_IsWaitingForGrowth(const struct SZrGlobalState *global);
 /** @brief 执行线程暂停轮询及 GC 债务检查，是解释器和 AOT 的合作式安全点。 */
 ZR_CORE_API void ZrCore_Gc_SafePoint(struct SZrState *state);
+/** @brief True when a safepoint has a pause request or collector work to handle, by the interpreter's rules.
+ * @note False inside nested native calls, whose callers may hold unrooted pointers. */
+ZR_CORE_API TZrBool ZrCore_Gc_SafePointHasWork(const struct SZrState *state);
 /** @brief 对对象字段写入执行增量/分代屏障并计入性能遥测。 */
 ZR_CORE_API void ZrCore_Gc_WriteBarrier(struct SZrState *state,
                                         SZrRawObject *ownerObject,

@@ -382,7 +382,7 @@ static TZrBool lsp_editor_resolve_missing_import_candidate(SZrState *state,
     memcpy(candidate->alias, alias, aliasLength);
     candidate->alias[aliasLength] = '\0';
     snprintf(nativeModule, sizeof(nativeModule), "zr.%s", candidate->alias);
-    if (ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state, nativeModule, ZR_NULL) != ZR_NULL) {
+    if (ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state, ZR_NULL, nativeModule, ZR_NULL) != ZR_NULL) {
         strcpy(candidate->moduleName, nativeModule);
         return ZR_TRUE;
     }

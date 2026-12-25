@@ -163,9 +163,12 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare void @ZrCore_Ownership_ReleaseValue(ptr, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_BeginGeneratedFunction(ptr, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_BeginInstruction(ptr, ptr, i32, i32)\n");
+    fprintf(file, "declare void @ZrLibrary_AotRuntime_SafePoint(ptr, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CopyConstant(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetConstant(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CreateClosure(ptr, ptr, i32, i32)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_AsyncStart(ptr, ptr, i32, i32)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_AwaitTask(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_GetSubFunction(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_GetClosureValue(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetClosureValue(ptr, ptr, i32, i32)\n");
@@ -297,6 +300,7 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetMember(ptr, ptr, i32, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_GetMemberSlot(ptr, ptr, i32, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetMemberSlot(ptr, ptr, i32, i32, i32)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetMemberSlotNull(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_GetByIndex(ptr, ptr, i32, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SetByIndex(ptr, ptr, i32, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_SuperArrayBindItems(ptr, ptr, i32, i32)\n");
@@ -365,7 +369,7 @@ void backend_aot_llvm_write_module_prelude(FILE *file,
     fprintf(file, "%%SZrTypeValueOnStack = type { [%llu x i8] }\n",
             (unsigned long long)backend_aot_llvm_target_layout()->slotSize);
     fprintf(file,
-            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32 }\n");
+            "%%ZrAotGeneratedFrame = type { ptr, ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, i8, ptr, ptr, ptr, i32, ptr, ptr, i32, i32, ptr }\n");
     fprintf(file, "%%ZrAotGeneratedDirectCall = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, i1, i1 }\n");
     fprintf(file,
             "%%SZrFfiAggregateFieldContract = type { [32 x i8], i32, i32, i32, i32 }\n"

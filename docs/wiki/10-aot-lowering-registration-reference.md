@@ -144,6 +144,8 @@ return ZrLibrary_AotRuntime_Return(state, &frame, resultSlot, ZR_FALSE);
 `SetObservationPolicy` / `ResetObservationPolicy` / `GetObservationPolicy` 控制当前 state 的观测。
 `BeginInstruction` 在生成代码进入一条可能需要观测的指令时记录 index/flag。优化不能绕过这些
 边界，否则 debugger、coverage/profile 或 exception resume 会和解释器产生不同可见行为。
+普通标量指令的直接路径是唯一例外：它不会抛错、分配或调用，且先检查 `ZrAotGeneratedFrame.stepSignal`；
+要求行调试或逐条发布时，仍从 `BeginInstruction` 开始执行。
 
 ## 4. 从 SemIR/ExecIR 到 helper 的 lowering 矩阵
 
@@ -270,7 +272,7 @@ full-AOT 模式将其作为拒绝条件。
 
 1. 输入来自已验证 canonical type、SemIR/CFG、layout 和 call binding，而非 token/名称猜测。
 2. 每个 generated function 通过 `BeginGeneratedFunction` 建立 frame，并有对称的 return/cleanup 路径。
-3. 每个可见 instruction 根据 observation policy 调用 `BeginInstruction`。
+3. 每个可见 instruction 根据 observation policy 调用 `BeginInstruction`；直接路径必须先检查 `stepSignal`。
 4. managed slot 都在 GC root map 中，且任何退出路径都会移除 root frame。
 5. typed direct call 有 `CanUse`/prepare/finish 或正确的 deopt bridge，不把 guard miss 当 success。
 6. try/finally/return/break/continue 通过 AOT runtime pending-control helper，不手写无 cleanup 的 C `goto`。

@@ -1,0 +1,37 @@
+// Errors thrown inside operators must reach the handler around the expression, on structs and on objects.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub static @div(a: Vec, b: Vec): Vec { return init Vec(a.x / b.x, a.y / b.y); }
+}
+class Num {
+    pub var v: int;
+    pub @constructor(v: int) { this.v = v; }
+    pub static @add(a: Num, b: Num): Num { return new Num(a.v / b.v); }
+    pub static @neg(a: Num): Num { return new Num(1 / a.v); }
+}
+fn structs(): int {
+    var a = init Vec(8, 9);
+    var zero = init Vec(0, 0);
+    var two = init Vec(2, 3);
+    var total = 0;
+    var i = 0;
+    while (i < 300) {
+        try { var c = a / zero; total = total + c.x; } catch (e) { total = total + 7; } finally { total = total + 1; }
+        var d = a / two;
+        total = total + d.x * 10 + d.y;
+        i = i + 1;
+    }
+    return total;
+}
+fn divide(a: Vec, b: Vec): int { var c = a / b; return c.x; }
+fn objects(): int {
+    var zero = new Num(0);
+    var total = 0;
+    try { var c = new Num(4) + zero; total = c.v; } catch (e) { total = total + 1; }
+    try { var c = -zero; total = c.v; } catch (e) { total = total + 10; }
+    try { total = divide(init Vec(1, 2), init Vec(0, 0)); } catch (e) { total = total + 100; }
+    return total;
+}
+return structs() * 1000 + objects();

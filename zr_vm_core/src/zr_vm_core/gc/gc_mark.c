@@ -305,22 +305,18 @@ typedef struct SZrGcInlineFrameMarkWork {
     SZrState *collectorState;
 } SZrGcInlineFrameMarkWork;
 
-static const SZrTypeLayout *garbage_collector_resolve_metadata_frame_type_layout(
-        const SZrFunction *function,
-        TZrUInt32 typeLayoutId,
-        TZrPtr userData) {
+/* A generated module either registers a type layout table, which is then the only source, or none at all. Only the
+ * C backend writes one. Without it the struct's prototype describes the storage, as for interpreted frames. */
+const SZrTypeLayout *garbage_collector_resolve_metadata_frame_type_layout(const SZrFunction *function,
+                                                                          TZrUInt32 typeLayoutId,
+                                                                          TZrPtr userData) {
     const SZrTypeLayout *layout = ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(function, typeLayoutId);
-    const SZrFunction *registryFunction = function;
+    SZrTypeLayoutRegistryView registry;
 
     if (layout != ZR_NULL) {
         return layout;
     }
-    if (registryFunction != ZR_NULL &&
-        registryFunction->metadataCodeRegistration == ZR_NULL &&
-        registryFunction->prototypeContextFunction != ZR_NULL) {
-        registryFunction = registryFunction->prototypeContextFunction;
-    }
-    if (registryFunction != ZR_NULL && registryFunction->metadataCodeRegistration != ZR_NULL) {
+    if (ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(function, &registry)) {
         return ZR_NULL;
     }
     return ZrCore_Function_ResolvePrototypeFrameTypeLayout(function, typeLayoutId, userData);

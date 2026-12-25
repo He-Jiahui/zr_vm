@@ -1998,6 +1998,35 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {
+    if (cs == ZR_NULL || !cs->stackSlotTypeHints.isValid) {
+        return;
+    }
+
+    for (TZrSize index = cs->stackSlotTypeHintScopeStart; index < cs->stackSlotTypeHints.length; index++) {
+        SZrCompilerStackSlotTypeHint *hint =
+                (SZrCompilerStackSlotTypeHint *)ZrCore_Array_Get(&cs->stackSlotTypeHints, index);
+        SZrCompilerStackSlotTypeHint *last;
+
+        if (hint == ZR_NULL || hint->stackSlot != stackSlot) {
+            continue;
+        }
+        if (hint->isInlineReceiverArgument || hint->isReadonlyAggregateArgument ||
+            hint->isReadonlyAggregateCallWindowSlot || hint->isArrayElementAlias || hint->isFieldAlias) {
+            return;
+        }
+
+        ZrParser_InferredType_Free(cs->state, &hint->type);
+        last = (SZrCompilerStackSlotTypeHint *)ZrCore_Array_Get(
+                &cs->stackSlotTypeHints, cs->stackSlotTypeHints.length - 1u);
+        if (hint != last) {
+            *hint = *last;
+        }
+        cs->stackSlotTypeHints.length--;
+        return;
+    }
+}
+
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,

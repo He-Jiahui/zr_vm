@@ -539,15 +539,26 @@ TZrBool ZrLanguageServer_LspModuleMetadata_ResolveImportedModule(SZrState *state
            outResolved->sourceKind == ZR_LSP_IMPORTED_MODULE_SOURCE_BINARY_METADATA;
 }
 
-/* 无项目上下文的查询用于内建模块和已注册描述符；结果由静态表或注册表持有。 */
+/* 无项目上下文的查询用于内建模块和已注册描述符；结果由静态表、注册表或项目 catalog 持有。 */
 const ZrLibModuleDescriptor *ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(SZrState *state,
+                                                                                               SZrLspProjectIndex *projectIndex,
                                                                                                const TZrChar *moduleName,
                                                                                                EZrLspImportedModuleSourceKind *outSourceKind) {
+    const ZrLibModuleDescriptor *host =
+            projectIndex != ZR_NULL ? ZrLspHostCatalog_Find(projectIndex->hostCatalog, moduleName) : ZR_NULL;
+
+    if (host != ZR_NULL) {
+        if (outSourceKind != ZR_NULL) {
+            *outSourceKind = ZR_LSP_IMPORTED_MODULE_SOURCE_NATIVE_DESCRIPTOR_PLUGIN;
+        }
+        return host;
+    }
     return module_metadata_resolve_native_module_descriptor_internal(state, ZR_NULL, moduleName, outSourceKind);
 }
 
 /* 限定类型优先找指定模块；无命中时扫描注册表供缺少导入上下文的查询回退。 */
 const ZrLibTypeDescriptor *ZrLanguageServer_LspModuleMetadata_FindNativeTypeDescriptor(SZrState *state,
+                                                                                       SZrLspProjectIndex *projectIndex,
                                                                                        const TZrChar *typeName,
                                                                                        const ZrLibModuleDescriptor **outModule) {
     const ZrLibModuleDescriptor *module;
@@ -571,7 +582,8 @@ const ZrLibTypeDescriptor *ZrLanguageServer_LspModuleMetadata_FindNativeTypeDesc
         if (moduleLength > 0 && moduleLength < sizeof(moduleName)) {
             memcpy(moduleName, typeName, moduleLength);
             moduleName[moduleLength] = '\0';
-            module = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(state, moduleName, ZR_NULL);
+            module = ZrLanguageServer_LspModuleMetadata_ResolveNativeModuleDescriptor(
+                    state, projectIndex, moduleName, ZR_NULL);
             typeDescriptor = module_metadata_find_type_descriptor_in_module(module, typeName);
             if (typeDescriptor != ZR_NULL) {
                 if (outModule != ZR_NULL) {
@@ -579,6 +591,17 @@ const ZrLibTypeDescriptor *ZrLanguageServer_LspModuleMetadata_FindNativeTypeDesc
                 }
                 return typeDescriptor;
             }
+        }
+    }
+
+    for (TZrSize index = 0; projectIndex != ZR_NULL &&
+                            (module = ZrLspHostCatalog_At(projectIndex->hostCatalog, index)) != ZR_NULL; index++) {
+        typeDescriptor = module_metadata_find_type_descriptor_in_module(module, typeName);
+        if (typeDescriptor != ZR_NULL) {
+            if (outModule != ZR_NULL) {
+                *outModule = module;
+            }
+            return typeDescriptor;
         }
     }
 

@@ -26,6 +26,21 @@ zr_link_internal_for_module(${zr_curr_module_name} Threads::Threads)
 if (NOT WIN32)
     zr_link_internal_for_module(${zr_curr_module_name} m)
 endif ()
+# ZrCore_Execute is too large for MSVC's full optimiser: it computes operands of many
+# opcodes ahead of the opcode switch, so every instruction pays for them (about 20 times
+# slower), and it needs hours to compile. The option limits the optimiser for functions
+# of that size only. It is undocumented, hence the check.
+if (CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    include(CheckCCompilerFlag)
+    check_c_compiler_flag(/d2ReducedOptimizeHugeFunctions ZR_VM_HAS_REDUCED_OPTIMIZE_HUGE_FUNCTIONS)
+    if (ZR_VM_HAS_REDUCED_OPTIMIZE_HUGE_FUNCTIONS)
+        set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/zr_vm_core/execution/execution_dispatch.c
+                APPEND PROPERTY COMPILE_OPTIONS /d2ReducedOptimizeHugeFunctions)
+    else ()
+        message(WARNING "This MSVC does not accept /d2ReducedOptimizeHugeFunctions; "
+                "an optimised interpreter will be slow to compile and to run")
+    endif ()
+endif ()
 zr_install_module(${zr_curr_module_name}) # 安装启用的变体，并向本构建图的链接使用者传播模块名定义。
 
 # Keep strict ownership independently linkable from the managed runtime.

@@ -12,6 +12,8 @@ tests:
   - tests/core/test_machine_code.c
   - tests/core/test_aot_ir_machine_code.c
   - tests/parser/test_aot_native_module.c
+  - tests/benchmarks/run_native_aot_probes.py
+  - tests/core/test_execution_member_access_fast_paths.c
   - tests/parser/test_aot_receiver_guard_shared_library.c
   - tests/core/test_ssa_host_jit_optional.c
 doc_type: runtime-contract
@@ -61,8 +63,8 @@ from the triple, so `wasm32` output describes the 32-bit runtime structures.
 `zr_vm_cli --compile app.zrp --emit-aot-object [--aot-target <triple>]` writes
 `<binary>/aot_native/src/<module>.o`. `--emit-aot-llvm` writes
 `<binary>/aot_llvm/src/<module>.ll`. The object calls the runtime ABI in
-`zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames, GC
-safepoints, exceptions and native transitions are unchanged. Link it with the platform
+`zr_aot_abi.h`/`aot_runtime.h` exactly as the C and LLVM output does: frames,
+exceptions and native transitions are unchanged. Link it with the platform
 linker into `<binary>/aot_native/lib/`, using the library name the AOT runtime expects
 (`zrvm_aot_<module>`), against the `zr_vm_library` and `zr_vm_core` libraries. The object
 uses no C runtime of its own; with the MSVC linker pass `/NOENTRY`. Execution
@@ -73,6 +75,146 @@ The object writer runs the existing LLVM module lowering into a temporary file b
 the output, reads that text back as platform IR, and removes the file. The text is an
 internal exchange format here: no LLVM tool or library takes part, and one lowering
 keeps both outputs equivalent. The C backend remains as a fallback and reference.
+
+## Speed against the interpreter
+
+`tests/benchmarks/run_native_aot_probes.py` compiles the interpreter probes with
+`--emit-aot-object`, links them, and runs each one natively and interpreted in the same
+runner. It checks every result. The `aot_native_probes` test runs it with short loops.
+
+Loops over plain values run faster than the interpreter. Calls and member access are close to it
+under WSL and faster on Windows.
+
+The table predates [automatic collection](#collection) in native code. With it, three runs under WSL gave
+`strdrop` 1.11 and `objauto` 0.87, with peak memory down from 303 to 12 MiB and from 1,471 to 9 MiB.
+`calls` (0.73), `methods` (0.91), `closure` (1.99) and `fib` (1.02) pay for the polls; the mean is
+1.40. One run each on 2026-12-25, median of 3, GCC 11 Release under WSL2 and MSVC Release on
+Windows. "Before" is the same measurement without call-site caches for members:
+
+| Probe | WSL interpreter | WSL native AOT | WSL speedup | Before | Windows speedup | Before |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `objauto` | 1,915 ms | 2,877 ms | 0.67 | 0.69 | 1.23 | 1.19 |
+| `strdrop` | 852 ms | 1,196 ms | 0.71 | 0.62 | 0.59 | 0.59 |
+| `calls` | 366 ms | 495 ms | 0.74 | 0.87 | 1.37 | 1.31 |
+| `methods` | 650 ms | 678 ms | 0.96 | 0.70 | 1.26 | 1.04 |
+| `strcat` | 149 ms | 153 ms | 0.97 | 1.01 | 1.15 | 1.18 |
+| `fields` | 340 ms | 337 ms | 1.01 | 0.40 | 1.64 | 0.74 |
+| `fib` | 106 ms | 99 ms | 1.07 | 1.10 | 1.24 | 1.27 |
+| `intloop` | 267 ms | 146 ms | 1.83 | 1.80 | 4.82 | 4.76 |
+| `arrays` | 264 ms | 112 ms | 2.36 | 2.46 | 3.71 | 3.47 |
+| `closure` | 1,073 ms | 436 ms | 2.46 | 2.13 | 2.20 | 2.07 |
+| `floatloop` | 142 ms | 48 ms | 3.00 | 3.09 | 8.23 | 9.70 |
+| `loop_lt` | 295 ms | 81 ms | 3.67 | 3.60 | 13.36 | 13.08 |
+| geometric mean | | | 1.36 | 1.23 | 2.20 | 2.02 |
+
+The MSVC interpreter is slower in these loops, so its ratios are higher. Only `fields` and
+`methods` changed by more than the runs normally vary; `objauto`, `strdrop` and `calls` vary most.
+
+## Direct paths
+
+Every VM instruction in generated code can take a full step: `BeginInstruction` publishes the
+instruction and rereads the frame, and a runtime helper does the work. Common operations on
+plain values now have a direct path in front of that step, written by
+`backend_aot_llvm_fast_path.c` for both the LLVM and the native backend:
+
+| Instructions | Values |
+| --- | --- |
+| stack copies, scalar constants, null | anything unowned except heap objects (strings are copied) |
+| add, subtract, multiply | `int` (64-bit) without overflow; multiply needs 32-bit operands |
+| divide, modulo by a constant | `int` with a positive constant |
+| and, or, xor, comparisons, compare-and-jump | `int` |
+| add, subtract, multiply, divide, order | `float` (64-bit) |
+| jump, jump if false | any, `bool` |
+
+A direct path checks first and writes last. If a check fails it has changed nothing, and the full
+step runs from the start. So it never raises, allocates, releases or calls, and it does not publish
+the instruction: `programCounter` and `currentInstructionIndex` are those of the last full step.
+
+Line debugging still sees every instruction. Each direct path starts by reading the word that
+`ZrAotGeneratedFrame.stepSignal` points to and takes the full step while the line bit is set. The
+word is `state->debugHookSignal`, so a debugger can attach inside a loop; a frame that must
+publish every instruction points to a constant with the bit set. The slot address is read through
+`callInfo` each time, so a moved stack needs no refresh.
+
+`aot_llvm_fast_path` encodes one instruction at a time, runs it in process over edge-case operands,
+and compares each result with the runtime helper.
+
+## Calls out of generated code
+
+A generated frame keeps its values in dense slots, followed by the physical storage of the
+same slots. The runtime copies a callable and its arguments to a window above both before it
+calls. A callee must never start inside the caller's frame, because entering a native
+function clears the stack above its arguments. `aot_runtime_call_window` tests this. A script callee
+reads a struct argument from the caller's frame storage. A library function gets it as an object.
+
+A `ref` or `out` argument that names a local holds the caller's frame and slot. The interpreter keeps
+such a value in the slot's layout storage; generated code keeps it in the dense slot. Generated code
+therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`.
+
+A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
+both frames hold only value slots and the callable and arguments are plain: no owner and no struct
+object that a copy may clone. It copies the values once, keeps the caller's closure instead of
+allocating one, and enters the callee through the interpreter's exact-argument entry. A plain result
+returns the same way when the frame has no open capture, value to close, exception handler or escaping
+reference. Each path checks before it writes and otherwise leaves the call to the general path, which
+also handles debug hooks, variable arguments and stack growth. The same test covers both paths.
+
+`ZrLibrary_AotRuntime_CallSpread` expands its array in a window above the frame too, so a long array
+does not overwrite the caller's structs. The core binds the array of a rest parameter (`...xs`) in frame
+storage, and function entry copies it to the dense slot. Structs in a rest array are objects.
+
+## Collection
+
+Collection runs only at safepoints, and only when the collector has work. Generated code polls:
+
+- at the head of a loop, on every 16th pass
+- on entry to a function that makes calls, so recursion polls too
+- in each instruction that creates an object, array, closure or string, as in the interpreter.
+
+Between two instructions every live value is in a frame slot, which the collector scans. A poll reloads
+the frame afterwards. As in the interpreter, code that runs inside a nested native callback does not
+collect automatically. Direct paths never allocate, so they need no poll.
+
+`tests/benchmarks/probes/native/autogc.zr` fails if a program does not collect or keeps too much memory.
+
+## Members
+
+Generated code reads and writes object members through `ZrCore_Execution_GetCachedMember` and
+`ZrCore_Execution_SetCachedMember`, which use the call-site cache that the interpreter fills for the
+same instruction. They need a receiver and value in dense slots. Bound call sites and inline structs
+take the general path. So does the one write that a constructor makes to a constant field.
+
+## Structs
+
+The compiler keeps most struct values in frame storage, not as objects. Native modules carry no type
+layout table, so the runtime resolves a struct from its prototype, as the interpreter does.
+
+- The collector also finds the references inside a stored struct through its prototype.
+- Copies to or from a struct slot always go through the runtime.
+- A struct that a library function returns is moved from the dense slot to frame storage.
+- An operator defined on a struct (`a + b`) gets its operands as objects in the call window. The window lies above
+  the frame and is given back after the call.
+- An error thrown inside an operator resumes at the handler in the calling frame. The interpreter does not do this
+  yet: it runs an operator in a nested loop, which also runs the handler. So `operatorerrors.zr` runs natively only.
+- `return init Vec(1, 2)` returns a temporary, and the compiler records no type for it. The execution IR then
+  claims no inline return layout for the function.
+- A struct stored in an object member, an array or a property, or returned from a function, first
+  becomes an object.
+- A method or constructor called on a struct that the caller holds as an object writes the changed
+  struct back to the caller.
+- The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
+
+Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
+that takes a struct argument, the runtime updates the mirror of the other arguments.
+`tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+
+## Async functions
+
+A native `async` function starts its body as a task and returns the task. The scheduler runs the body in
+the interpreter, from the bytecode embedded in the module, because an `await` keeps the frame on the task's
+own stack until the task resumes. The interpreter closure shares the capture cells of the generated one.
+Functions that the body calls still run natively. Work inside an async body is therefore no faster than
+interpreted code. `tests/benchmarks/probes/native/asynctasks.zr` covers this.
 
 ## AOTIR scalar functions
 

@@ -162,6 +162,7 @@ export const ZrRustBinding_NativeArgumentView_ReadFloat = forward('ZrRustBinding
 export const ZrRustBinding_NativeArgumentView_ByteArrayLength = forward('ZrRustBinding_NativeArgumentView_ByteArrayLength');
 export const ZrRustBinding_NativeArgumentView_ByteArrayGet = forward('ZrRustBinding_NativeArgumentView_ByteArrayGet');
 export const ZrRustBinding_NativeArgumentView_WithString = forward('ZrRustBinding_NativeArgumentView_WithString');
+export const ZrRustBinding_NativeArgumentView_WithField = forward('ZrRustBinding_NativeArgumentView_WithField');
 export const ZrRustBinding_NativeCallContext_GetSelf = forward('ZrRustBinding_NativeCallContext_GetSelf');
 export const ZrRustBinding_ExecutionNowMicros = forward('ZrRustBinding_ExecutionNowMicros');
 export const ZrRustBinding_CancellationToken_New = forward('ZrRustBinding_CancellationToken_New');

@@ -67,6 +67,8 @@ if(TARGET zr_vm_language_server_stdio AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND 
         "${CMAKE_CURRENT_SOURCE_DIR}/lsp_component_outline_stdio.py" $<TARGET_FILE:zr_vm_language_server_stdio>)
     add_test(NAME lsp_host_catalog_stdio COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/lsp_host_catalog_stdio.py" $<TARGET_FILE:zr_vm_language_server_stdio>)
+    add_test(NAME lsp_host_members_stdio COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/lsp_host_members_stdio.py" $<TARGET_FILE:zr_vm_language_server_stdio>)
 endif()
 if(UNIX AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE)
     add_test(NAME distribution_unix_install COMMAND "${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE}"

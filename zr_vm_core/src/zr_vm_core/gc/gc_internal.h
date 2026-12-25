@@ -458,6 +458,8 @@ TZrUInt32 garbage_collector_reassign_region_id(SZrGlobalState *global,
                                                EZrGarbageCollectRegionKind newRegionKind,
                                                TZrSize objectSize); /* TODO: 仓内未发现调用；确认该默认 descriptor 查找 wrapper 的保留目的。 */
 void garbage_collector_forget_object_from_registries(SZrGarbageCollector *collector, SZrRawObject *object);
+/* Child functions are stored inline in one block. Call this before freeing the block. */
+void garbage_collector_forget_child_functions(SZrState *state, struct SZrFunction *children, TZrUInt32 count);
 void garbage_collector_free_object_sized(SZrState *state, SZrRawObject *object, TZrSize objectSize);
 void garbage_collector_free_object(SZrState *state, SZrRawObject *object);
 /* maxCount bounds visited nodes; the returned cursor resumes the next slice. */
@@ -495,6 +497,10 @@ TZrSize garbage_collector_finish_generational_major_collection(
 void garbage_collector_mark_object(SZrState *state, SZrRawObject *object);
 void garbage_collector_minor_record_rewrite(SZrGlobalState *global, SZrRawObject *object);
 void garbage_collector_mark_value(SZrState *state, SZrTypeValue *value);
+/* How a frame slot of an inline struct is laid out, for marking and for rewriting moved references. */
+const SZrTypeLayout *garbage_collector_resolve_metadata_frame_type_layout(const SZrFunction *function,
+                                                                          TZrUInt32 typeLayoutId,
+                                                                          TZrPtr userData);
 TZrSize garbage_collector_mark_string_roots(SZrState *state);
 TZrSize garbage_collector_snapshot_ignored_trace_roots(SZrState *state);
 TZrSize garbage_collector_mark_ignored_roots(SZrState *state);

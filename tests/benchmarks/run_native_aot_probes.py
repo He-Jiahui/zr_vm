@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Run the interpreter probes as native AOT programs and compare both.
+
+Each probe is compiled with --emit-aot-object and linked with the platform linker; no C
+or LLVM source is involved. Both modes run in the same runner, which times only the
+program. Results must match the known checksum. Use a Release build for timings.
+"""
+import argparse
+import json
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+from run_interpreter_probes import expected_checksum
+
+CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
+# Language features that no timed probe uses, with their results. They run with --smoke.
+CHECKS = {"asynctasks": 121560, "autogc": 3980000, "classprops": 1503500, "constfield": 115, "libcalls": 1461501, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 40030005177, "structs": 253606}
+# The interpreter does not resume correctly after an error inside an operator.
+NATIVE_ONLY = {"operatorerrors"}
+LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
+
+
+def run(command, timeout=300):
+    return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=timeout)
+
+
+def link_command(linker, obj, library, runtime):
+    if sys.platform == "win32":
+        return [linker, "/NOLOGO", "/DLL", "/NOENTRY", f"/OUT:{library}", obj, *runtime]
+    # The runner has already loaded the runtime libraries, so no search path is needed.
+    return [linker, "-dynamiclib" if sys.platform == "darwin" else "-shared", "-o", library, obj, *runtime]
+
+
+def prepare(args, name):
+    directory = "native" if name in CHECKS else "interpreter"
+    source = (Path(__file__).parent / "probes" / directory / f"{name}.zr").read_text()
+    if args.smoke and name not in CHECKS:
+        for trips in LOOP_TRIPS:
+            source = source.replace(str(trips), "20000" if name == "objauto" else "2000")
+    project = args.work_dir.resolve() / name
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src" / "main.zr").write_text(source)
+    manifest = project / f"{name}.zrp"
+    manifest.write_text(json.dumps(dict(name=name, source="src", binary="bin", entry="main")))
+    extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+    library = project / "bin" / "aot_native" / "lib" / f"zrvm_aot_main{extension}"
+    library.parent.mkdir(parents=True, exist_ok=True)
+    steps = {"compile": [args.cli.resolve(), "--compile", manifest, "--emit-aot-object"],
+             "link": link_command(args.linker, project / "bin" / "aot_native" / "src" / "main.o",
+                                  library, [path.resolve() for path in args.runtime_library])}
+    for step, command in steps.items():
+        done = run(command)
+        if done.returncode:
+            raise RuntimeError(f"{step} failed: {(done.stderr + done.stdout).strip()[-600:]}")
+    return manifest
+
+
+def sample(args, name, manifest, mode):
+    done = run([args.runner.resolve(), mode, manifest])
+    if done.returncode:
+        raise RuntimeError(f"{mode} run failed: {(done.stderr + done.stdout).strip()[-600:]}")
+    fields = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+    expected = str(CHECKS[name] if name in CHECKS else expected_checksum(name, args.smoke))
+    if fields.get("result") != expected or fields.get("executed_via") != mode:
+        raise RuntimeError(f"{mode}: expected {expected} via {mode}, got {done.stdout[-300:]!r}")
+    return float(fields["run_ms"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--runner", required=True, type=Path, help="zr_vm_aot_project_runner")
+    parser.add_argument("--runtime-library", required=True, type=Path, action="append",
+                        help="zr_vm_library and zr_vm_core; on Windows their import libraries")
+    parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc", help="Linker, or a C compiler as its driver")
+    parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--cases", help="Default: every timed probe, and with --smoke the language checks too")
+    parser.add_argument("--repeat", type=int, default=5)
+    parser.add_argument("--smoke", action="store_true", help="Reduce loop trips; checks results only")
+    args = parser.parse_args()
+
+    results, failures = {}, []
+    cases = args.cases or (",".join([CASES, *CHECKS]) if args.smoke else CASES)
+    for name in cases.split(","):
+        try:
+            manifest = prepare(args, name)
+            times = {mode: [] for mode in ("interp", "aot_native") if mode == "aot_native" or name not in NATIVE_ONLY}
+            for index in range(args.repeat):
+                for mode in list(times)[:: 1 if index % 2 else -1]:
+                    times[mode].append(sample(args, name, manifest, mode))
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            failures.append(name)
+            results[name] = dict(error=str(error))
+            print(f"{name}: FAILED {error}", flush=True)
+            continue
+        if name in NATIVE_ONLY:
+            results[name] = dict(samples=times)
+            print(f"{name}: aot_native {statistics.median(times['aot_native']):.1f} ms, not run interpreted", flush=True)
+            continue
+        interp, native = (statistics.median(times[mode]) for mode in ("interp", "aot_native"))
+        results[name] = dict(interp_ms=interp, aot_native_ms=native, speedup=interp / native, samples=times)
+        print(f"{name}: interp {interp:.1f} ms, aot_native {native:.1f} ms, {interp / native:.2f}x", flush=True)
+    speedups = [row["speedup"] for row in results.values() if "speedup" in row]
+    if speedups:
+        print(f"geometric mean over {len(speedups)} cases: {statistics.geometric_mean(speedups):.2f}x")
+    (args.work_dir / "native_aot_results.json").write_text(json.dumps(results, indent=2) + "\n")
+    if failures:
+        raise SystemExit("failed: " + ", ".join(failures))
+
+
+if __name__ == "__main__":
+    main()
