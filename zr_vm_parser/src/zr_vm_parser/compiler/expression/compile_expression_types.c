@@ -1609,6 +1609,8 @@ static TZrUInt32 compile_call_argument_into_slot(
                     (TZrUInt16)targetSlot, (TZrInt32)sourceSlot));
             return cs->hasError ? ZR_PARSER_SLOT_NONE : targetSlot;
         }
+        /* The callee uses a slot of this frame, so the frame must outlive the call. */
+        cs->isInTailCallContext = ZR_FALSE;
         emit_instruction(
                 cs,
                 create_instruction_1(
@@ -1631,6 +1633,8 @@ static TZrUInt32 compile_call_argument_into_slot(
         needsReference = argumentType.referenceAccess == ZR_REFERENCE_ACCESS_NONE;
         ZrParser_InferredType_Free(cs->state, &argumentType);
         if (needsReference) {
+            /* The place may be a field of an inline struct in this frame. */
+            cs->isInTailCallContext = ZR_FALSE;
             sourceSlot = compile_property_reference_place(cs, argument, argument->location);
             if (sourceSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 return ZR_PARSER_SLOT_NONE;

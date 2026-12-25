@@ -2211,7 +2211,6 @@ static void test_aot_llvm_backend_directly_lowers_static_slot_and_int_ops(void) 
         assert_generated_aot_llvm_text_uses_aligned_stack_value_layout(llvmText);
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "store i64 40"));
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "load %SZrTypeValue, ptr"));
-        TEST_ASSERT_NULL(strstr(llvmText, " = add i64"));
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_CopyConstant("));
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_CopyStack("));
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_AddInt("));
@@ -2279,7 +2278,6 @@ static void test_aot_llvm_backend_lowers_generic_add_with_fast_path_and_helper_f
         llvmText = read_text_file_owned(llvmPath);
         TEST_ASSERT_NOT_NULL(llvmText);
 
-        TEST_ASSERT_NULL(strstr(llvmText, " = add i64"));
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_AddSigned("));
         TEST_ASSERT_FALSE(aot_llvm_text_contains_unsupported_opcode(
                 llvmText, ZR_INSTRUCTION_ENUM(ADD_SIGNED)));

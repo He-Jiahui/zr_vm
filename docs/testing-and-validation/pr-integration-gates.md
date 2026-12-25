@@ -24,9 +24,12 @@ doc_type: testing-guide
 
 # PR integration regression gates
 
-GitHub pull requests to main now run one Ubuntu Release build and CTest job in
-`.github/workflows/ci.yml`. The earlier supplemental, sanitizer, multi-platform,
-and swarm workflows are retired. The notes below describe that retired gate.
+GitHub pull requests to main now run one Ubuntu Release build in
+`.github/workflows/ci.yml`. It builds the product with `BUILD_TESTS=OFF` and runs
+the hello_world project once. It does not build or run the tests: build them and
+run `ctest` locally before submitting, and do not add test cases to CI. The
+earlier supplemental, sanitizer, multi-platform, and swarm workflows are
+retired. The notes below describe that retired gate.
 
 Linux jobs configure independent GCC and Clang Debug build trees outside the
 checkout and build the registered native test dependencies. Their selected
