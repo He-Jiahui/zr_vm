@@ -261,6 +261,14 @@ TZrBool backend_aot_llvm_lower_type_conversion_value_family(const SZrAotLlvmLowe
             return backend_aot_llvm_lower_pair_slot_type_conversion_call(context,
                                                                          instruction,
                                                                          "ZrLibrary_AotRuntime_TypeOf");
+        case ZR_INSTRUCTION_ENUM(ASYNC_START):
+            return backend_aot_llvm_lower_pair_slot_type_conversion_call(context,
+                                                                         instruction,
+                                                                         "ZrLibrary_AotRuntime_AsyncStart");
+        case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+            return backend_aot_llvm_lower_pair_slot_type_conversion_call(context,
+                                                                         instruction,
+                                                                         "ZrLibrary_AotRuntime_AwaitTask");
         case ZR_INSTRUCTION_ENUM(TO_BOOL):
             return backend_aot_llvm_lower_pair_slot_type_conversion_call(context,
                                                                          instruction,

@@ -4167,6 +4167,89 @@ TZrBool ZrLibrary_AotRuntime_CreateClosure(SZrState *state,
                                                                   ZrCore_Stack_GetValue(destinationPointer));
 }
 
+/* The task scheduler needs a closure that the interpreter can run and suspend. */
+static SZrClosure *aot_runtime_interpreter_closure(SZrState *state, SZrTypeValue *body) {
+    SZrFunction *function = ZrCore_Closure_GetMetadataFunctionFromValue(state, body);
+    SZrClosure *closure;
+
+    if (function == ZR_NULL) {
+        return ZR_NULL;
+    }
+    closure = ZrCore_Closure_New(state, function->closureValueLength);
+    if (closure == ZR_NULL) {
+        return ZR_NULL;
+    }
+    closure->function = function;
+    ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+    for (TZrUInt32 index = 0u; index < function->closureValueLength; index++) {
+        SZrRawObject *owner = aot_runtime_get_closure_capture_owner_from_value(state, body, index);
+
+        if (owner == ZR_NULL || owner->type != ZR_RAW_OBJECT_TYPE_CLOSURE_VALUE) {
+            return ZR_NULL;
+        }
+        closure->closureValuesExtend[index] = ZR_CAST_VM_CLOSURE_VALUE(state, owner);
+        ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure), owner);
+    }
+    return closure;
+}
+
+TZrBool ZrLibrary_AotRuntime_AsyncStart(SZrState *state,
+                                        ZrAotGeneratedFrame *frame,
+                                        TZrUInt32 destinationSlot,
+                                        TZrUInt32 bodySlot) {
+    SZrLibraryAotRuntimeState *runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+    TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
+    TZrStackValuePointer bodyPointer = aot_runtime_frame_slot(frame, bodySlot);
+    SZrTypeValue *bodyValue;
+    SZrTypeValue task;
+
+    if (state == ZR_NULL || destinationPointer == ZR_NULL || bodyPointer == ZR_NULL ||
+        state->global->startSourceTask == ZR_NULL) {
+        aot_runtime_fail(state, runtimeState, "ASYNC_START: could not start async task");
+        return ZR_FALSE;
+    }
+
+    bodyValue = ZrCore_Stack_GetValue(bodyPointer);
+    if (bodyValue->type == ZR_VALUE_TYPE_CLOSURE && bodyValue->isNative) {
+        SZrClosure *closure = aot_runtime_interpreter_closure(state, bodyValue);
+
+        if (closure == ZR_NULL) {
+            aot_runtime_fail(state, runtimeState, "ASYNC_START: async body has no interpreter form");
+            return ZR_FALSE;
+        }
+        ZrCore_Value_InitAsRawObject(state, bodyValue, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+        bodyValue->type = ZR_VALUE_TYPE_CLOSURE;
+        bodyValue->isNative = ZR_FALSE;
+    }
+
+    ZrCore_Value_ResetAsNull(&task);
+    if (!state->global->startSourceTask(state, bodyValue, &task)) {
+        aot_runtime_fail(state, runtimeState, "ASYNC_START: could not start async task");
+        return ZR_FALSE;
+    }
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo)) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_AssignMaterializedStackValue(
+            state, ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, destinationSlot)), &task);
+    return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_AwaitTask(SZrState *state,
+                                       ZrAotGeneratedFrame *frame,
+                                       TZrUInt32 destinationSlot,
+                                       TZrUInt32 taskSlot) {
+    ZR_UNUSED_PARAMETER(frame);
+    ZR_UNUSED_PARAMETER(destinationSlot);
+    ZR_UNUSED_PARAMETER(taskSlot);
+    aot_runtime_fail(state,
+                     state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global)
+                                                                  : ZR_NULL,
+                     "AWAIT_TASK: invalid async suspension point");
+    return ZR_FALSE;
+}
+
 TZrBool ZrLibrary_AotRuntime_GetClosureValue(SZrState *state,
                                              ZrAotGeneratedFrame *frame,
                                              TZrUInt32 destinationSlot,
