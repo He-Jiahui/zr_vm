@@ -2452,11 +2452,22 @@ static void execution_profile_record_load_typed_arithmetic_probe(
     }
 }
 
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+#include "execution_jit.inc"
+#endif
+
 void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     SZrClosure *closure = ZR_NULL;
     TZrStackValuePointer frameFunctionBase = ZR_NULL;
     SZrRawObject *frameCallableObject = ZR_NULL;
     SZrFunction *frameFunction = ZR_NULL;
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+    TZrBool enteringMethod = ZR_FALSE;
+    SZrJitLoopCounter jitLoops[16] = {0};
+    TZrUInt32 jitRegion = 0, jitPc = 0;
+    TZrBool jitHasLoops = ZR_FALSE;
+    EZrJitEntryKind jitKind = ZR_JIT_METHOD;
+#endif
     SZrTypeValue *constants = ZR_NULL;
     TZrStackValuePointer base = ZR_NULL;
     SZrTypeValue ret;
@@ -6207,6 +6218,9 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     }
 
 LZrStart:
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+    enteringMethod = ZR_TRUE;
+#endif
     trap = state->debugHookSignal;
     profileRuntime = (state != ZR_NULL && state->global != ZR_NULL) ? state->global->profileRuntime : ZR_NULL;
     recordInstructions = (profileRuntime != ZR_NULL && profileRuntime->recordInstructions) ? ZR_TRUE : ZR_FALSE;
@@ -6249,6 +6263,72 @@ LZrReturning: {
         profilePreviousFrameFunction = ZR_NULL;
         UPDATE_FAST_DISPATCH_MODE();
 }
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+    if (state->global->jitDispatch && trap == ZR_DEBUG_SIGNAL_NONE && frameFunction->instructionsLength) {
+        jitPc = (TZrUInt32)(programCounter + 1 - frameFunction->instructionsList);
+        if (enteringMethod && !jitPc) {
+            jitKind = ZR_JIT_METHOD;
+            jitRegion = frameFunction->instructionsList[0].instruction.operationCode == ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT);
+            goto LZrTryNative;
+        }
+        if (jitHasLoops && jitPc && jitPc < frameFunction->instructionsLength && execution_jit_known_call(*programCounter)) {
+            for (unsigned j = 0; j < 16; ++j) {
+                if (jitLoops[j].words == frameFunction->instructionsList && jitLoops[j].count >= 256 && jitLoops[j].header < jitPc) {
+                    jitRegion = jitLoops[j].header + 1;
+                    jitKind = ZR_JIT_CALL_RESUME;
+                    goto LZrTryNative;
+                }
+            }
+        }
+    }
+    goto LZrAfterNative;
+LZrJitBackedge: {
+        jitPc = (TZrUInt32)(programCounter + 1 - frameFunction->instructionsList);
+        SZrJitLoopCounter *loop = &jitLoops[(((uintptr_t)frameFunction->instructionsList >> 4) ^ jitPc) & 15];
+        if (loop->words != frameFunction->instructionsList || loop->header != jitPc) {
+            loop->words = frameFunction->instructionsList;
+            loop->header = jitPc;
+            loop->count = 0;
+        }
+        if (++loop->count < 256 || (loop->count & 31)) goto LZrAfterNative;
+        jitHasLoops = ZR_TRUE;
+        jitRegion = jitPc + 1;
+        jitKind = ZR_JIT_LOOP;
+        execution_admission_refresh(&admission, state);
+    }
+LZrTryNative: {
+        SZrJitExitState exitState = {0};
+        enteringMethod = ZR_FALSE;
+        if (execution_try_jit(state, frameFunction, base, admission.mutatorRemaining, jitPc, jitRegion, jitKind, &exitState)) {
+            admission.mutatorRemaining -= exitState.executed;
+            programCounter = frameFunction->instructionsList + exitState.resumePc - 1;
+            if (exitState.kind == ZR_JIT_SAFEPOINT && !admission.mutatorRemaining) {
+                callInfo->context.context.programCounter = programCounter + 1;
+                state->previousProgramCounter = exitState.resumePc;
+                state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+                admission.mutatorRemaining = ZR_EXECUTION_SAFEPOINT_POLL_INSTRUCTION_BUDGET;
+                executionBoundaryStatus = execution_poll_with_result_root(&executionContext, state, programCounter + 1, &ret);
+                if (executionBoundaryStatus == ZR_EXECUTION_BOUNDARY_RELOADED) {
+                    callInfo = executionContext.callInfo;
+                    goto LZrReturning;
+                }
+                if (executionBoundaryStatus != ZR_EXECUTION_BOUNDARY_OK)
+                    ZrCore_Debug_RunError(state, "execution safepoint poll failed: %s", ZrCore_Execution_BoundaryStatusName(executionBoundaryStatus));
+                if (!state->global->jitDispatch || state->debugHookSignal || state->executionBudget ||
+                    callInfo != state->callInfoList || callInfo->metadataFunction != frameFunction) {
+                    callInfo = state->callInfoList;
+                    goto LZrReturning;
+                }
+                base = callInfo->functionBase.valuePointer + 1;
+                jitPc = exitState.resumePc;
+                jitKind = ZR_JIT_POLL_RESUME;
+                goto LZrTryNative;
+            }
+        } else if (state->global->jitSkip) state->global->jitSkip(state->global->jitRuntime);
+    }
+LZrAfterNative:
+    enteringMethod = ZR_FALSE;
+#endif
     if (ZR_UNLIKELY(trap != ZR_DEBUG_SIGNAL_NONE)) {
         // todo
     }
@@ -9437,10 +9517,22 @@ LZrFastInstruction_ITER_CURRENT: {
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
-LZrFastInstruction_JUMP: { JUMP_FAST(callInfo, instruction, 0); }
+LZrFastInstruction_JUMP: {
+                JUMP_FAST(callInfo, instruction, 0);
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+                if (ZR_UNLIKELY(state->global->jitDispatch && A2(instruction) < 0 && trap == ZR_DEBUG_SIGNAL_NONE))
+                    goto LZrJitBackedge;
+#endif
+            }
             DONE_AFTER_TRAP_FAST_ONE();
 #endif
-            ZR_INSTRUCTION_LABEL(JUMP) { JUMP(callInfo, instruction, 0); }
+            ZR_INSTRUCTION_LABEL(JUMP) {
+                JUMP(callInfo, instruction, 0);
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+                if (ZR_UNLIKELY(state->global->jitDispatch && A2(instruction) < 0 && trap == ZR_DEBUG_SIGNAL_NONE))
+                    goto LZrJitBackedge;
+#endif
+            }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
 LZrFastInstruction_JUMP_IF: {
@@ -10203,6 +10295,9 @@ LZrFastInstruction_BIND_INLINE_ARRAY_ELEMENT_PLACE:
 
 LZrExecutionDone:
     execution_admission_suspend(&admission);
+#ifdef ZR_VM_HOST_JIT_DISPATCH
+    if (state->global->jitAccount) state->global->jitAccount(state->global->jitRuntime, admission.interpreted);
+#endif
     state->executionAdmission = admission.previous;
     ZrCore_GcDomain_MutatorLeave(state);
 

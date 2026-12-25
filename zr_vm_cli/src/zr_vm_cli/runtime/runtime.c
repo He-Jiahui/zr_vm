@@ -1,4 +1,8 @@
 #include "runtime/runtime.h"
+#if ZR_CLI_HAS_JIT
+#include "zr_vm_jit/tiered.h"
+#endif
+#include <inttypes.h>
 #include "runtime/startup_probe.h"
 #include "runtime/cache_storage.h"
 
@@ -893,6 +897,14 @@ TZrBool ZrCli_Runtime_PrepareProjectExecutionWithBootstrap(const SZrCliCommand *
         return ZR_FALSE;
     }
 
+    if (command->jitMode && !command->debugEnabled && !command->coverageEnabled && !command->profileEnabled) {
+#if ZR_CLI_HAS_JIT
+        SZrJitOptions options = ZrJit_DefaultOptions();
+        options.mode = command->jitMode;
+        if (!ZrJit_Configure(outPrepared->global, &options))
+#endif
+            fprintf(stderr, "JIT unavailable on this build or target, using ExecBC\n");
+    }
     zr_cli_runtime_trace("register standard modules");
     if (!ZrCli_Project_RegisterStandardModulesWithBootstrap(outPrepared->global, bootstrap, userData)) {
         ZrCore_Log_Error(outPrepared->global->mainThreadState, "failed to register standard modules\n");
@@ -1250,6 +1262,34 @@ TZrBool ZrCli_Runtime_RunPreparedProjectCapture(SZrCliPreparedProjectRuntime *pr
     }
 
     /* 仅在所有附加报告完成后转移 VM；result 中的 GC 对象依赖此 global 的有效期。 */
+    if (command->jitStats) {
+#if ZR_CLI_HAS_JIT
+        SZrJitStats stats;
+        if (ZrJit_Stats(prepared->global, &stats)) {
+            fprintf(stderr, "jit mode=%s tier0_calls=%" PRIu64 " tier1_calls=%" PRIu64
+                    " tier0_published=%" PRIu64 " tier1_published=%" PRIu64
+                    " tier0_compile_us=%" PRIu64 " tier1_compile_us=%" PRIu64 " promotion_us=%" PRIu64
+                    " fallback=%" PRIu64 " rejected=%" PRIu64 " failed=%" PRIu64 " guard_exits=%" PRIu64
+                    " polls=%" PRIu64 " branches=%" PRIu64 " backedges=%" PRIu64
+                    " native_instructions=%" PRIu64 " code_bytes=%" PRIu64
+                    " interpreted_instructions=%" PRIu64 " native_coverage=%.3f tier0_instructions=%" PRIu64
+                    " tier1_instructions=%" PRIu64 " osr_entries=%" PRIu64 " native_resumes=%" PRIu64
+                    " field_hits=%" PRIu64 " field_misses=%" PRIu64 " call_resumes=%" PRIu64
+                    " queue_wait_us=%" PRIu64 " cache_evictions=%" PRIu64 " fallback_pending=%" PRIu64
+                    " fallback_unsupported=%" PRIu64 "\n",
+                    command->jitMode == 1 ? "quick" : "tiered", stats.calls[0], stats.calls[1],
+                    stats.published[0], stats.published[1], stats.compileMicros[0], stats.compileMicros[1],
+                    stats.promotionMicros, stats.fallbacks, stats.rejected, stats.failures, stats.guardExits,
+                    stats.polls, stats.branches, stats.backedges, stats.nativeInstructions, stats.codeBytes,
+                    stats.interpretedInstructions, stats.nativeInstructions ? 100.0 * stats.nativeInstructions /
+                    ((double)stats.nativeInstructions + stats.interpretedInstructions) : 0.0,
+                    stats.tierInstructions[0], stats.tierInstructions[1], stats.osrEntries, stats.nativeResumes,
+                    stats.fieldHits, stats.fieldMisses, stats.callResumes, stats.queueWaitMicros, stats.cacheEvictions,
+                    stats.pending, stats.unsupported);
+        } else
+#endif
+            fprintf(stderr, "jit mode=off tier0_calls=0 tier1_calls=0\n");
+    }
     prepared->global->scriptEntryKey = NULL;
     outCapture->global = prepared->global;
     outCapture->result = result;

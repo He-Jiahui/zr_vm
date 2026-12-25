@@ -19,6 +19,8 @@ status: proposed
 
 # JIT-R1: machine-code provider pre-gate RFC (non-authorizing)
 
+> **2026-12-24 update.** The [opt-in tiered JIT](../../../core-runtime/tiered-jit.md) now develops independently of the historical AOT performance prerequisite. Both native tiers compile on workers. The older gate remains relevant to default activation and broader rollout. Historical capability statements below describe their recorded revisions.
+
 > **Non-authorizing. The Task 4 JIT decision gate is CLOSED.** This page does not authorize any provider code, ORC/JITLink linking, executable-memory allocation, or setting `machineCodeAvailable = true`. It turns the gate into a checklist and collects what a future provider must satisfy. It is not a 10.0x leaf: it has no requirement ID in `tests/core/test_ssa_release_acceptance.c`, it is not listed as a milestone in the [SSA index](../index.md), and it changes no leaf `status:`.
 >
 > 摘要：本文**不授权**实现。Task 4 JIT 决策门仍关闭。本文把门禁条件整理成检查表，并收集未来机器码 provider 必须满足的义务、留待 provider 决定的 facade 问题，以及后端比较维度（不选定任何后端）。本文不是 10.0x 叶子计划，不改变任何叶子的 `status:`。
