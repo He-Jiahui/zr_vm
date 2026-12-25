@@ -16,7 +16,9 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"autogc": 3980000, "constfield": 115, "structs": 253606}
+CHECKS = {"autogc": 3980000, "constfield": 115, "operatorerrors": 15300111, "structs": 253606}
+# The interpreter does not resume correctly after an error inside an operator.
+NATIVE_ONLY = {"operatorerrors"}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
 
 
@@ -84,7 +86,7 @@ def main():
     for name in cases.split(","):
         try:
             manifest = prepare(args, name)
-            times = {"interp": [], "aot_native": []}
+            times = {mode: [] for mode in ("interp", "aot_native") if mode == "aot_native" or name not in NATIVE_ONLY}
             for index in range(args.repeat):
                 for mode in list(times)[:: 1 if index % 2 else -1]:
                     times[mode].append(sample(args, name, manifest, mode))
@@ -92,6 +94,10 @@ def main():
             failures.append(name)
             results[name] = dict(error=str(error))
             print(f"{name}: FAILED {error}", flush=True)
+            continue
+        if name in NATIVE_ONLY:
+            results[name] = dict(samples=times)
+            print(f"{name}: aot_native {statistics.median(times['aot_native']):.1f} ms, not run interpreted", flush=True)
             continue
         interp, native = (statistics.median(times[mode]) for mode in ("interp", "aot_native"))
         results[name] = dict(interp_ms=interp, aot_native_ms=native, speedup=interp / native, samples=times)

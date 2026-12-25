@@ -188,8 +188,8 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 - A struct that a library function returns is moved from the dense slot to frame storage.
 - An operator defined on a struct (`a + b`) gets its operands as objects in the call window. The window lies above
   the frame and is given back after the call.
-- An error thrown inside an operator, on a struct or a class, does not reach a `catch` around the expression. The
-  program stops with that error. The interpreter does not handle this case correctly either.
+- An error thrown inside an operator resumes at the handler in the calling frame. The interpreter does not do this
+  yet: it runs an operator in a nested loop, which also runs the handler. So `operatorerrors.zr` runs natively only.
 - A struct stored in an object member, an array or a property, or returned from a function, first
   becomes an object.
 - A method or constructor called on a struct that the caller holds as an object writes the changed
