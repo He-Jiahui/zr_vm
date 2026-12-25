@@ -4,11 +4,6 @@
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/gc.h"
 
-ZR_CORE_API TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
-                                                   SZrTypeValue *receiver,
-                                                   struct SZrString *memberName,
-                                                   const SZrTypeValue *value);
-
 TZrBool ZrCore_Object_InvokePropertyInitializer(struct SZrState *state,
                                                 SZrTypeValue *receiver,
                                                 struct SZrString *memberName,

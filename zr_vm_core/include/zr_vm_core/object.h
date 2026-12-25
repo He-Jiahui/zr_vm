@@ -339,6 +339,12 @@ ZR_CORE_API TZrBool ZrCore_Object_SetMember(struct SZrState *state,
                                             struct SZrString *memberName,
                                             const SZrTypeValue *value);
 
+/** Give a constant field its only value. Fails if the field is not constant or already has a value. */
+ZR_CORE_API TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
+                                                   SZrTypeValue *receiver,
+                                                   struct SZrString *memberName,
+                                                   const SZrTypeValue *value);
+
 ZR_CORE_API TZrBool ZrCore_Object_SetMemberAssumeNewOwnerNoWriteBarrier(struct SZrState *state,
                                                                         SZrTypeValue *receiver,
                                                                         struct SZrString *memberName,

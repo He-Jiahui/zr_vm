@@ -8007,6 +8007,20 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Store a value in a member. The compiler marks the one write a constructor makes to a constant field. */
+static TZrBool aot_runtime_store_member(SZrState *state,
+                                        const SZrFunction *function,
+                                        TZrUInt32 memberEntryIndex,
+                                        SZrTypeValue *receiver,
+                                        SZrString *memberName,
+                                        const SZrTypeValue *value) {
+    if (memberEntryIndex < function->memberEntryLength &&
+        (function->memberEntries[memberEntryIndex].reserved0 & ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u) {
+        return ZrCore_Object_InitializeMember(state, receiver, memberName, value);
+    }
+    return ZrCore_Object_SetMember(state, receiver, memberName, value);
+}
+
 /** @brief 按成员表符号写入对象成员。
  * @note 调用方借用活动生成帧和源槽，写权限、域校验及写屏障交给 core；属性回调副作用不因桥接返回失败撤销。
  */
@@ -8033,7 +8047,8 @@ TZrBool ZrLibrary_AotRuntime_SetMember(SZrState *state,
     receiverValue = ZrCore_Stack_GetValue(receiverPointer);
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
-        !ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)) {
+        !aot_runtime_store_member(state, aot_runtime_frame_function(frame), memberId,
+                                  receiverValue, memberSymbol, sourceValue)) {
         aot_runtime_fail(state, runtimeState, "SET_MEMBER: receiver must be a writable object member");
         return ZR_FALSE;
     }
@@ -8251,7 +8266,8 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     receiverValue = ZrCore_Stack_GetValue(receiverPointer);
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
-        !ZrCore_Object_SetMember(state, receiverValue, memberSymbol, sourceValue)) {
+        !aot_runtime_store_member(state, function, function->callSiteCaches[cacheIndex].memberEntryIndex,
+                                  receiverValue, memberSymbol, sourceValue)) {
         aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT: receiver must be a writable object member");
         return ZR_FALSE;
     }
