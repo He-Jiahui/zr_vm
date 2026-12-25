@@ -8134,6 +8134,17 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
     SZrTypeValue stableReceiver;
     const SZrFunction *function = aot_runtime_frame_function(frame);
 
+    if (state != ZR_NULL && destinationPointer != ZR_NULL && receiverPointer != ZR_NULL &&
+        aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, destinationSlot) &&
+        ZrCore_Execution_GetCachedMember(state,
+                                         frame->function,
+                                         frame->currentInstructionIndex,
+                                         cacheIndex,
+                                         ZrCore_Stack_GetValue(receiverPointer),
+                                         ZrCore_Stack_GetValue(destinationPointer))) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
+
     runtimeState = state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state != ZR_NULL && destinationPointer != ZR_NULL && receiverPointer != ZR_NULL &&
         function != ZR_NULL && function->callSiteCaches != ZR_NULL &&
@@ -8161,16 +8172,6 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
         aot_runtime_store_member_result_inline(
                 state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
         return ZR_TRUE;
-    }
-    if (state != ZR_NULL && destinationPointer != ZR_NULL && receiverPointer != ZR_NULL &&
-        aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, destinationSlot) &&
-        ZrCore_Execution_GetCachedMember(state,
-                                         frame->function,
-                                         frame->currentInstructionIndex,
-                                         cacheIndex,
-                                         ZrCore_Stack_GetValue(receiverPointer),
-                                         ZrCore_Stack_GetValue(destinationPointer))) {
-        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
     }
     if (state == ZR_NULL || destinationPointer == ZR_NULL || receiverPointer == ZR_NULL ||
         !aot_runtime_resolve_cached_member_symbol(function,
@@ -8216,8 +8217,6 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     SZrTypeValue *sourceValue;
     const SZrFunction *function = aot_runtime_frame_function(frame);
 
-    runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state != ZR_NULL && sourcePointer != ZR_NULL && receiverPointer != ZR_NULL &&
         aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, sourceSlot) &&
         ZrCore_Execution_SetCachedMember(state,
@@ -8228,6 +8227,9 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
                                          ZrCore_Stack_GetValue(sourcePointer))) {
         return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
     }
+
+    runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || sourcePointer == ZR_NULL || receiverPointer == ZR_NULL ||
         !aot_runtime_resolve_cached_member_symbol(function,
                                                   cacheIndex,
