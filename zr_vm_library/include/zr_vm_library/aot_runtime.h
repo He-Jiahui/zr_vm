@@ -1860,6 +1860,12 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_SetMemberSlot(struct SZrState *state
                                                           TZrUInt32 receiverSlot,
                                                           TZrUInt32 cacheIndex);
 
+/** @brief Store null in the member that a MEMBER_SET cache entry names. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(struct SZrState *state,
+                                                              ZrAotGeneratedFrame *frame,
+                                                              TZrUInt32 receiverSlot,
+                                                              TZrUInt32 cacheIndex);
+
 /** @brief 为缓存成员的对象退路提供免屏障提示。
  * @note 内联字段仍走普通布局写入接口；仅对象退路使用带实际年轻存储校验的优化入口，不能把全部路径称为免屏障写。
  * TODO: 对照物理内联字段写入与对象退路的实际屏障，核查布局或别名变化后生成器新接收者提示是否仍适用。

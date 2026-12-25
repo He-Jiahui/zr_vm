@@ -8606,6 +8606,64 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     return ZR_TRUE;
 }
 
+TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(SZrState *state,
+                                               ZrAotGeneratedFrame *frame,
+                                               TZrUInt32 receiverSlot,
+                                               TZrUInt32 cacheIndex) {
+    SZrLibraryAotRuntimeState *runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+    TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
+    const SZrFunction *function = aot_runtime_frame_function(frame);
+    SZrString *memberSymbol = ZR_NULL;
+    TZrStackValuePointer scratchBase = ZR_NULL;
+    TZrUInt32 scratchSlot = 0u;
+    TZrUInt32 memberEntryIndex;
+    TZrBool isInitialization;
+    TZrBool stored;
+    SZrTypeValue nullValue;
+
+    ZrCore_Value_ResetAsNullNoProfile(&nullValue);
+    if (state != ZR_NULL && receiverPointer != ZR_NULL && aot_runtime_slot_holds_value(function, receiverSlot) &&
+        ZrCore_Execution_SetCachedMember(state,
+                                         frame->function,
+                                         frame->currentInstructionIndex,
+                                         cacheIndex,
+                                         ZrCore_Stack_GetValue(receiverPointer),
+                                         &nullValue)) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
+    if (state == ZR_NULL || receiverPointer == ZR_NULL ||
+        !aot_runtime_resolve_cached_member_symbol(
+                function, cacheIndex, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, &memberSymbol)) {
+        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT_NULL: invalid cached member");
+        return ZR_FALSE;
+    }
+
+    memberEntryIndex = function->callSiteCaches[cacheIndex].memberEntryIndex;
+    isInitialization = (TZrBool)(memberEntryIndex < function->memberEntryLength &&
+                                 (function->memberEntries[memberEntryIndex].reserved0 &
+                                  ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u);
+    /* The store to a struct in frame storage reads its source from a slot. A reserved scratch slot is null. */
+    if (!aot_runtime_reserve_temp_call_base(state, frame, 1u, &scratchBase, &scratchSlot)) {
+        return ZR_FALSE;
+    }
+    stored = isInitialization ? ZrCore_Function_InitializeFrameSlotInlineMember(
+                                        state, function, frame->slotBase, scratchSlot, receiverSlot, memberSymbol)
+                              : ZrCore_Function_SetFrameSlotInlineMember(
+                                        state, function, frame->slotBase, scratchSlot, receiverSlot, memberSymbol);
+    if (!stored) {
+        SZrTypeValue *receiver = ZrCore_Stack_GetValue(frame->slotBase + receiverSlot);
+
+        stored = isInitialization ? ZrCore_Object_InitializeMember(state, receiver, memberSymbol, &nullValue)
+                                  : ZrCore_Object_SetMember(state, receiver, memberSymbol, &nullValue);
+    }
+    if (!stored) {
+        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT_NULL: receiver must be a writable object member");
+        return ZR_FALSE;
+    }
+    return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+}
+
 /** @brief 为缓存成员的对象退路提供免屏障提示。
  * @note 内联字段仍走普通布局写入接口；仅对象退路使用带实际年轻存储校验的优化入口，不能把全部路径称为免屏障写。
  * TODO: 对照物理内联字段写入与对象退路的实际屏障，核查布局或别名变化后生成器新接收者提示是否仍适用。
