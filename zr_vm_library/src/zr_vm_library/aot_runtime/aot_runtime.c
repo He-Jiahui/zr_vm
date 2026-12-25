@@ -4055,10 +4055,10 @@ void ZrLibrary_AotRuntime_SafePoint(SZrState *state, ZrAotGeneratedFrame *frame)
     (void)aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo);
 }
 
-TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
-                                              ZrAotGeneratedFrame *frame,
-                                              TZrUInt32 instructionIndex,
-                                              TZrUInt32 stepFlags) {
+static ZR_NO_INLINE TZrBool aot_runtime_begin_observed_instruction(SZrState *state,
+                                                                   ZrAotGeneratedFrame *frame,
+                                                                   TZrUInt32 instructionIndex,
+                                                                   TZrUInt32 stepFlags) {
     SZrCallInfo *callInfo;
     TZrBool publishAllInstructions;
     TZrBool lineDebugEnabled;
@@ -4100,6 +4100,29 @@ TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
     }
 
     return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
+                                              ZrAotGeneratedFrame *frame,
+                                              TZrUInt32 instructionIndex,
+                                              TZrUInt32 stepFlags) {
+    /* Nothing observes single instructions: only refresh the frame and publish the position. */
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->callInfo != ZR_NULL &&
+                  frame->callInfo->functionBase.valuePointer != ZR_NULL && !frame->publishAllInstructions &&
+                  state->debugHookSignal == 0u)) {
+        SZrCallInfo *callInfo = frame->callInfo;
+
+        frame->slotBase = callInfo->functionBase.valuePointer + 1;
+        state->callInfoList = callInfo;
+        state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+        frame->currentInstructionIndex = instructionIndex;
+        if ((frame->observationMask & stepFlags) != 0u) {
+            callInfo->context.context.programCounter = frame->function->instructionsList + instructionIndex;
+            frame->lastObservedInstructionIndex = instructionIndex;
+        }
+        return ZR_TRUE;
+    }
+    return aot_runtime_begin_observed_instruction(state, frame, instructionIndex, stepFlags);
 }
 
 TZrBool ZrLibrary_AotRuntime_CopyConstant(SZrState *state,
@@ -8423,6 +8446,16 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Whether the slot's value is the one in the dense slot, and not an inline struct in frame storage. */
+static TZrBool aot_runtime_slot_holds_value(const SZrFunction *function, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout;
+
+    if (function == ZR_NULL) return ZR_FALSE;
+    if (ZrCore_Function_HasDirectValueFrameSlotSummary(function)) return ZR_TRUE;
+    layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+    return (TZrBool)(layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 /* Store a slot in a member of an inline struct or an object. The compiler marks the one write that a
  * constructor makes to a constant field. */
 static TZrBool aot_runtime_store_member(SZrState *state,
@@ -8440,6 +8473,16 @@ static TZrBool aot_runtime_store_member(SZrState *state,
     SZrTypeValue *receiver;
     TZrBool stored;
 
+    if (!isInitialization && aot_runtime_slot_holds_value(function, receiverSlot) &&
+        aot_runtime_slot_holds_value(function, sourceSlot) &&
+        ZrCore_Execution_SetMemberByName(state,
+                                         function,
+                                         frame->currentInstructionIndex,
+                                         ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, receiverSlot)),
+                                         memberName,
+                                         ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, sourceSlot)))) {
+        return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
+    }
     if (isInitialization ? ZrCore_Function_InitializeFrameSlotInlineMember(
                                    state, function, frame->slotBase, sourceSlot, receiverSlot, memberName)
                          : ZrCore_Function_SetFrameSlotInlineMember(
@@ -8553,24 +8596,14 @@ static TZrBool aot_runtime_bind_dispatched_member(SZrState *state, SZrLibraryAot
     return ZR_TRUE;
 }
 
-/* Whether the slot's value is the one in the dense slot, and not an inline struct in frame storage. */
-static TZrBool aot_runtime_slot_holds_value(const SZrFunction *function, TZrUInt32 slot) {
-    const SZrFunctionFrameSlotLayout *layout;
-
-    if (function == ZR_NULL) return ZR_FALSE;
-    if (ZrCore_Function_HasDirectValueFrameSlotSummary(function)) return ZR_TRUE;
-    layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
-    return (TZrBool)(layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
-}
-
 /** @brief 按成员缓存契约选择读取路径。
  * @note 已绑定缓存准备可调用目标而非读取普通字段，失配返回失败且不降级；无绑定缓存先试物理内联成员，再以符号访问对象。
  */
-TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
-                                           ZrAotGeneratedFrame *frame,
-                                           TZrUInt32 destinationSlot,
-                                           TZrUInt32 receiverSlot,
-                                           TZrUInt32 cacheIndex) {
+static ZR_NO_INLINE TZrBool aot_runtime_get_member_slot(SZrState *state,
+                                                        ZrAotGeneratedFrame *frame,
+                                                        TZrUInt32 destinationSlot,
+                                                        TZrUInt32 receiverSlot,
+                                                        TZrUInt32 cacheIndex) {
     SZrLibraryAotRuntimeState *runtimeState;
     TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
@@ -8645,14 +8678,32 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
     return ZR_TRUE;
 }
 
+TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
+                                           ZrAotGeneratedFrame *frame,
+                                           TZrUInt32 destinationSlot,
+                                           TZrUInt32 receiverSlot,
+                                           TZrUInt32 cacheIndex) {
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->slotBase != ZR_NULL &&
+                  destinationSlot < frame->generatedFrameSlotCount && receiverSlot < frame->generatedFrameSlotCount &&
+                  ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function)) &&
+        ZrCore_Execution_TryReadRepeatedField(state,
+                                              frame->function,
+                                              cacheIndex,
+                                              ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot),
+                                              ZrCore_Stack_GetValueNoProfile(frame->slotBase + destinationSlot))) {
+        return ZR_TRUE;
+    }
+    return aot_runtime_get_member_slot(state, frame, destinationSlot, receiverSlot, cacheIndex);
+}
+
 /** @brief 按成员缓存符号写入物理字段或对象成员。
  * @note 内联路径成功即完成，不能继续动态写入；内联不适用时才走对象权限和屏障。cacheIndex 不是成员表索引。
  */
-TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
-                                           ZrAotGeneratedFrame *frame,
-                                           TZrUInt32 sourceSlot,
-                                           TZrUInt32 receiverSlot,
-                                           TZrUInt32 cacheIndex) {
+static ZR_NO_INLINE TZrBool aot_runtime_set_member_slot(SZrState *state,
+                                                        ZrAotGeneratedFrame *frame,
+                                                        TZrUInt32 sourceSlot,
+                                                        TZrUInt32 receiverSlot,
+                                                        TZrUInt32 cacheIndex) {
     SZrLibraryAotRuntimeState *runtimeState;
     TZrStackValuePointer sourcePointer = aot_runtime_frame_slot(frame, sourceSlot);
     TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
@@ -8687,6 +8738,24 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
         return ZR_FALSE;
     }
     return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
+                                           ZrAotGeneratedFrame *frame,
+                                           TZrUInt32 sourceSlot,
+                                           TZrUInt32 receiverSlot,
+                                           TZrUInt32 cacheIndex) {
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->slotBase != ZR_NULL &&
+                  sourceSlot < frame->generatedFrameSlotCount && receiverSlot < frame->generatedFrameSlotCount &&
+                  ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function)) &&
+        ZrCore_Execution_TryWriteRepeatedField(state,
+                                               frame->function,
+                                               cacheIndex,
+                                               ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot),
+                                               ZrCore_Stack_GetValueNoProfile(frame->slotBase + sourceSlot))) {
+        return ZR_TRUE;
+    }
+    return aot_runtime_set_member_slot(state, frame, sourceSlot, receiverSlot, cacheIndex);
 }
 
 TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(SZrState *state,

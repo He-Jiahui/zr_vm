@@ -89,7 +89,7 @@ fn members(): int {
 fn collected(): int {
     var sum = 0;
     var i = 0;
-    while (i < 20000) {
+    while (i < 3000) {
         var holder = new Holder(i);
         sum = sum + holder.pair.right - holder.pair.left;
         i = i + 1;

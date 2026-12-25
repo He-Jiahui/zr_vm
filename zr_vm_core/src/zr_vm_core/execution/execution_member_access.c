@@ -2670,6 +2670,84 @@ static ZR_FORCE_INLINE SZrFunctionCallSiteCacheEntry *execution_member_site_for_
                    : ZR_NULL;
 }
 
+static ZR_FORCE_INLINE TZrBool execution_member_field_is_writable_site(const SZrFunction *function,
+                                                                       const SZrFunctionCallSiteCacheEntry *entry) {
+    /* Writing a constant field during construction is a different operation. */
+    return (TZrBool)(function->memberEntries != ZR_NULL && entry->memberEntryIndex < function->memberEntryLength &&
+                     (function->memberEntries[entry->memberEntryIndex].reserved0 &
+                      ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) == 0u);
+}
+
+/* The one cache slot of a site whose receiver is the object it saw last, or null. The full path
+ * handles everything that has to be recorded or checked. */
+static ZR_FORCE_INLINE SZrFunctionCallSitePicSlot *execution_member_repeated_field_slot(
+        const SZrState *state,
+        SZrFunctionCallSiteCacheEntry *entry,
+        EZrFunctionCallSiteCacheKind kind,
+        const SZrTypeValue *receiver) {
+    if ((EZrFunctionCallSiteCacheKind)entry->kind != kind || entry->picSlotCount != 1u ||
+        entry->binding.contract.bindingKind != ZR_CALL_BINDING_NONE || state->global->profileRuntime != ZR_NULL ||
+        execution_member_try_exact_cached_receiver_object_fast(receiver, &entry->picSlots[0]) == ZR_NULL ||
+        entry->picSlots[0].cachedReceiverPair == ZR_NULL || execution_member_callsite_sanitize_enabled()) {
+        return ZR_NULL;
+    }
+    return &entry->picSlots[0];
+}
+
+TZrBool ZrCore_Execution_TryReadRepeatedField(SZrState *state,
+                                              SZrFunction *function,
+                                              TZrUInt32 cacheIndex,
+                                              const SZrTypeValue *receiver,
+                                              SZrTypeValue *result) {
+    SZrFunctionCallSiteCacheEntry *entry;
+    const SZrFunctionCallSitePicSlot *slot;
+    const SZrTypeValue *source;
+
+    if (function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
+    entry = &function->callSiteCaches[cacheIndex];
+    slot = execution_member_repeated_field_slot(
+            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, receiver);
+    if (slot == ZR_NULL) return ZR_FALSE;
+    source = &slot->cachedReceiverPair->value;
+    if (!execution_member_can_copy_transient_result_by_bits(state, result, source)) return ZR_FALSE;
+    *result = *source;
+    entry->runtimeHitCount++;
+    return ZR_TRUE;
+}
+
+TZrBool ZrCore_Execution_TryWriteRepeatedField(SZrState *state,
+                                               SZrFunction *function,
+                                               TZrUInt32 cacheIndex,
+                                               const SZrTypeValue *receiver,
+                                               const SZrTypeValue *value) {
+    SZrFunctionCallSiteCacheEntry *entry;
+    const SZrFunctionCallSitePicSlot *slot;
+
+    if (function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
+    entry = &function->callSiteCaches[cacheIndex];
+    slot = execution_member_repeated_field_slot(
+            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, receiver);
+    if (slot == ZR_NULL || !execution_member_field_is_writable_site(function, entry) ||
+        (slot->cachedIsStatic & ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET) == 0u ||
+        !object_try_set_existing_string_pair_plain_value_assume_non_hidden_unchecked(
+                state, slot->cachedReceiverObject, slot->cachedReceiverPair, value)) {
+        return ZR_FALSE;
+    }
+    entry->runtimeHitCount++;
+    return ZR_TRUE;
+}
+
+TZrBool ZrCore_Execution_SetMemberByName(SZrState *state,
+                                         const SZrFunction *function,
+                                         TZrUInt32 instructionIndex,
+                                         SZrTypeValue *receiver,
+                                         SZrString *memberName,
+                                         const SZrTypeValue *value) {
+    if (function == ZR_NULL || instructionIndex >= function->instructionsLength) return ZR_FALSE;
+    return execution_member_set_by_name(
+            state, function->instructionsList + instructionIndex, receiver, memberName, value);
+}
+
 TZrBool ZrCore_Execution_GetCachedMember(SZrState *state,
                                          SZrFunction *function,
                                          TZrUInt32 instructionIndex,
@@ -2695,11 +2773,8 @@ TZrBool ZrCore_Execution_SetCachedMember(SZrState *state,
             execution_member_site_for_object(function, instructionIndex, cacheIndex,
                                              ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, receiver);
 
-    /* Writing a constant field during construction is a different operation. */
-    if (state == ZR_NULL || value == ZR_NULL || entry == ZR_NULL || function->memberEntries == ZR_NULL ||
-        entry->memberEntryIndex >= function->memberEntryLength ||
-        (function->memberEntries[entry->memberEntryIndex].reserved0 &
-         ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) != 0u) {
+    if (state == ZR_NULL || value == ZR_NULL || entry == ZR_NULL ||
+        !execution_member_field_is_writable_site(function, entry)) {
         return ZR_FALSE;
     }
     return execution_member_set_cached_impl(state, function->instructionsList + instructionIndex, function,
