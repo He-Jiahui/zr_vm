@@ -24,6 +24,16 @@ static ZR_FORCE_INLINE TZrBool function_precall_value_is_plain_reference(const S
                       ((const SZrObject *)value->value.object)->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT));
 }
 
+static ZR_FORCE_INLINE TZrBool function_precall_values_are_identical(const SZrTypeValue *left,
+                                                                     const SZrTypeValue *right) {
+    return (TZrBool)(left->type == right->type &&
+                     left->value.nativeObject.nativeUInt64 == right->value.nativeObject.nativeUInt64 &&
+                     left->isGarbageCollectable == right->isGarbageCollectable && left->isNative == right->isNative &&
+                     left->ownershipKind == right->ownershipKind &&
+                     left->ownershipControl == right->ownershipControl &&
+                     left->ownershipWeakRef == right->ownershipWeakRef);
+}
+
 static ZR_FORCE_INLINE void function_set_call_info_frame_storage_slot_count(
         SZrCallInfo *callInfo,
         TZrSize frameStorageSlotCount) {
