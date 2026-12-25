@@ -4,6 +4,7 @@
 
 #include "zr_vm_core/function.h"
 #include <stdlib.h>
+#include <string.h>
 #include "zr_vm_core/function_identity.h"
 
 #include "zr_vm_core/closure.h"
@@ -137,19 +138,35 @@ static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_known_or_generic(SZrState 
                                                                        const SZrTypeValue *knownCallable,
                                                                        TZrSize resultCount);
 
-static const SZrTypeValueOnStack CZrFunctionNullStackSlotTemplate = {
-        .value =
-                {
-                        .type = ZR_VALUE_TYPE_NULL,
-                        .value.nativeObject.nativeUInt64 = 0,
-                        .isGarbageCollectable = ZR_FALSE,
-                        .isNative = ZR_TRUE,
-                        .ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE,
-                        .ownershipControl = ZR_NULL,
-                        .ownershipWeakRef = ZR_NULL,
-                },
-        .toBeClosedValueOffset = 0u,
+#define ZR_FUNCTION_NULL_STACK_SLOT                                                                                    \
+    {                                                                                                                  \
+        .value =                                                                                                       \
+                {                                                                                                      \
+                        .type = ZR_VALUE_TYPE_NULL,                                                                    \
+                        .value.nativeObject.nativeUInt64 = 0,                                                          \
+                        .isGarbageCollectable = ZR_FALSE,                                                              \
+                        .isNative = ZR_TRUE,                                                                           \
+                        .ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE,                                                 \
+                        .ownershipControl = ZR_NULL,                                                                   \
+                        .ownershipWeakRef = ZR_NULL,                                                                   \
+                },                                                                                                     \
+        .toBeClosedValueOffset = 0u,                                                                                   \
+    }
+#define ZR_FUNCTION_NULL_STACK_SLOTS_4                                                                                 \
+    ZR_FUNCTION_NULL_STACK_SLOT, ZR_FUNCTION_NULL_STACK_SLOT, ZR_FUNCTION_NULL_STACK_SLOT, ZR_FUNCTION_NULL_STACK_SLOT
+#define ZR_FUNCTION_NULL_STACK_SLOTS_16                                                                                \
+    ZR_FUNCTION_NULL_STACK_SLOTS_4, ZR_FUNCTION_NULL_STACK_SLOTS_4, ZR_FUNCTION_NULL_STACK_SLOTS_4,                    \
+            ZR_FUNCTION_NULL_STACK_SLOTS_4
+
+/* Frames are cleared on every call, so whole runs of slots are copied from here. */
+static const SZrTypeValueOnStack CZrFunctionNullStackSlots[] = {
+        ZR_FUNCTION_NULL_STACK_SLOTS_16,
+        ZR_FUNCTION_NULL_STACK_SLOTS_16,
+        ZR_FUNCTION_NULL_STACK_SLOTS_16,
+        ZR_FUNCTION_NULL_STACK_SLOTS_16,
 };
+
+#define ZR_FUNCTION_NULL_STACK_SLOT_COUNT (sizeof(CZrFunctionNullStackSlots) / sizeof(CZrFunctionNullStackSlots[0]))
 
 static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_vm(struct SZrState *state,
                                                          TZrStackValuePointer stackPointer,
@@ -2302,8 +2319,14 @@ static ZR_FORCE_INLINE void function_reset_stack_slots_to_null(TZrStackValuePoin
     ZR_ASSERT(end != ZR_NULL);
     ZR_ASSERT(end >= start);
 
-    for (; start < end; start++) {
-        *start = CZrFunctionNullStackSlotTemplate;
+    while (start < end) {
+        TZrSize count = (TZrSize)(end - start);
+
+        if (count > ZR_FUNCTION_NULL_STACK_SLOT_COUNT) {
+            count = ZR_FUNCTION_NULL_STACK_SLOT_COUNT;
+        }
+        memcpy(start, CZrFunctionNullStackSlots, count * sizeof(*start));
+        start += count;
     }
 }
 
@@ -2723,7 +2746,7 @@ static ZR_FORCE_INLINE void function_reuse_vm_frame_slots(struct SZrState *state
                                             state, previousFunction, functionBase + 1, stackSlot));
 
         if (isTyped) {
-            *stackSlot = CZrFunctionNullStackSlotTemplate;
+            *stackSlot = CZrFunctionNullStackSlots[0];
             continue;
         }
 
@@ -5080,12 +5103,19 @@ static ZR_FORCE_INLINE SZrCallInfo *function_try_pre_call_prepared_resolved_vm_p
             function->instructionsList);
     callInfo->metadataFunction = function;
     state->callInfoList = callInfo;
-    if (entryClearStackSize > argumentsCount) {
-        function_initialize_vm_frame_slots(
-                stackPointer, argumentsCount, entryClearStackSize);
+    if (entryClearStackSize == stackSize && argumentsCount <= stackSize) {
+        /* The packed copy starts where the slots end, so one run covers both. */
+        function_reset_stack_slots_to_null(
+                stackPointer + 1u + argumentsCount,
+                stackPointer + 1u + frameStorageSlotCount);
+    } else {
+        if (entryClearStackSize > argumentsCount) {
+            function_initialize_vm_frame_slots(
+                    stackPointer, argumentsCount, entryClearStackSize);
+        }
+        function_initialize_vm_frame_storage_padding(
+                stackPointer, stackSize, frameStorageSlotCount);
     }
-    function_initialize_vm_frame_storage_padding(
-            stackPointer, stackSize, frameStorageSlotCount);
     function_copy_packed_direct_value_frame_parameters_exact_args(
             state, function, stackPointer, argumentsCount);
 

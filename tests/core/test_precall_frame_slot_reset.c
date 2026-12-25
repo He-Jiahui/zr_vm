@@ -996,6 +996,76 @@ static void test_packed_direct_prepared_precall_clears_and_initializes_complete_
     ZrTests_Runtime_State_Destroy(state);
 }
 
+// 帧槽按整块复制清空；跨越多块的帧必须逐槽归零，且不得写到帧外。
+static void test_packed_direct_prepared_precall_clears_frames_longer_than_one_block(void) {
+    enum { FRAME_SLOTS = 100u, STORAGE_SLOTS = 2u * FRAME_SLOTS };
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    SZrFunctionFrameSlotLayout *layouts;
+    TZrStackValuePointer callBase;
+    SZrTypeValueOnStack untouched;
+
+    TEST_ASSERT_NOT_NULL(state);
+    function = ZrCore_Function_New(state);
+    TEST_ASSERT_NOT_NULL(function);
+    layouts = (SZrFunctionFrameSlotLayout *)ZrCore_Memory_RawMallocWithType(
+            state->global, FRAME_SLOTS * sizeof(*layouts), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    TEST_ASSERT_NOT_NULL(layouts);
+    memset(layouts, 0, FRAME_SLOTS * sizeof(*layouts));
+    function->stackSize = FRAME_SLOTS;
+    function->parameterCount = 1u;
+    function->frameByteSize = STORAGE_SLOTS * (TZrUInt32)sizeof(SZrTypeValueOnStack);
+    function->frameByteAlign = (TZrUInt32)_Alignof(SZrTypeValueOnStack);
+    function->frameSlotLayouts = layouts;
+    function->frameSlotLayoutLength = FRAME_SLOTS;
+    for (TZrUInt32 index = 0u; index < FRAME_SLOTS; index++) {
+        layouts[index].stackSlot = index;
+        layouts[index].byteOffset = (FRAME_SLOTS + index) * (TZrUInt32)sizeof(SZrTypeValueOnStack);
+        layouts[index].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+        layouts[index].byteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+        layouts[index].slotKind = (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE;
+        layouts[index].isParameter = index == 0u;
+    }
+    ZrCore_Function_FinalizeDirectFrameValueSlots(function);
+    TEST_ASSERT_TRUE(ZrCore_Function_HasDirectValueFrameSlotSummary(function));
+
+    callBase = ZrCore_Function_CheckStackAndGc(state, STORAGE_SLOTS + 2u, state->stackTop.valuePointer);
+    init_function_callable_value(state, callBase, function);
+    write_int_argument_slot(state, callBase, 0u, 73, 0u);
+    memset(callBase + 2u, 0xCD, STORAGE_SLOTS * sizeof(*callBase));
+    memset(&untouched, 0xCD, sizeof(untouched));
+    state->callInfoList = &state->baseCallInfo;
+    TEST_ASSERT_NOT_NULL(ZrCore_CallInfo_Extend(state));
+    state->stackTop.valuePointer = callBase + 2u;
+
+    TEST_ASSERT_NOT_NULL(ZrCore_Function_PreCallPreparedResolvedVmFunction(
+            state, callBase, function, 1u, 1u, ZR_NULL));
+
+    TEST_ASSERT_EQUAL_INT64(73, callBase[1u].value.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_INT64(73, callBase[1u + FRAME_SLOTS].value.value.nativeObject.nativeInt64);
+    for (TZrUInt32 slot = 1u; slot < STORAGE_SLOTS; slot++) {
+        const SZrTypeValueOnStack *cleared = &callBase[1u + slot];
+
+        if (slot == FRAME_SLOTS) {
+            continue;
+        }
+        TEST_ASSERT_TRUE(ZR_VALUE_IS_TYPE_NULL(cleared->value.type));
+        TEST_ASSERT_EQUAL_UINT64(0u, cleared->value.value.nativeObject.nativeUInt64);
+        TEST_ASSERT_FALSE(cleared->value.isGarbageCollectable);
+        TEST_ASSERT_TRUE(cleared->value.isNative);
+        TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_NONE, cleared->value.ownershipKind);
+        TEST_ASSERT_NULL(cleared->value.ownershipControl);
+        TEST_ASSERT_NULL(cleared->value.ownershipWeakRef);
+        TEST_ASSERT_EQUAL_UINT32(0u, cleared->toBeClosedValueOffset);
+    }
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &callBase[1u + STORAGE_SLOTS], sizeof(untouched));
+
+    /* The poisoned slot past the frame must not reach a stack scan. */
+    ZrCore_Value_ResetAsNull(&callBase[1u + STORAGE_SLOTS].value);
+    callBase[1u + STORAGE_SLOTS].toBeClosedValueOffset = 0u;
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 // 栈扩容后新露出的入口局部槽来自非零内存，预调用必须主动归零。
 static void test_precall_growth_clears_newly_exposed_entry_local_slots_with_dirty_allocator(void) {
     TestDirtyAllocatorContext allocatorContext = {0};
@@ -1458,6 +1528,7 @@ int main(void) {
     RUN_TEST(test_frame_gc_visitor_includes_value_layout_slots);
     RUN_TEST(test_prepared_resolved_vm_precall_reserves_byte_frame_storage_after_fast_probe_fallback);
     RUN_TEST(test_packed_direct_prepared_precall_clears_and_initializes_complete_frame);
+    RUN_TEST(test_packed_direct_prepared_precall_clears_frames_longer_than_one_block);
     RUN_TEST(test_precall_growth_clears_newly_exposed_entry_local_slots_with_dirty_allocator);
     RUN_TEST(test_precall_growth_reuses_cached_zero_capture_closure_across_repeated_growths_with_dirty_allocator);
     RUN_TEST(test_precall_growth_with_existing_vm_closure_clears_newly_exposed_entry_local_slots_with_dirty_allocator);
