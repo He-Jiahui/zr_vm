@@ -1745,6 +1745,28 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
     return ZR_NULL;
 }
 
+/* Generated code passes its own table index, so an exact match needs no search. */
+static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_entry(SZrLibraryAotRuntimeState *runtimeState,
+                                                                    const SZrFunction *function,
+                                                                    TZrUInt32 functionIndex,
+                                                                    TZrUInt32 *outFunctionIndex) {
+    SZrLibraryAotLoadedModule *record;
+
+    if (runtimeState != ZR_NULL && function != ZR_NULL) {
+        for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
+            record = &runtimeState->records[recordIndex];
+            if (record->functionTable != ZR_NULL && functionIndex < record->functionCount &&
+                record->functionTable[functionIndex] == function) {
+                *outFunctionIndex = functionIndex;
+                return record;
+            }
+        }
+    }
+    record = aot_runtime_find_record_for_function(runtimeState, function);
+    *outFunctionIndex = aot_runtime_find_function_index_in_record(record, function);
+    return record;
+}
+
 /* 为已链接AOT调用目标确认methodInfo与thunk来自同一注册表；要求两种指针和索引都匹配；不退到仅名称相似的函数。 */
 static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_bound_target(
         SZrLibraryAotRuntimeState *runtimeState, const SZrCallBindingTarget *target) {
@@ -2162,6 +2184,30 @@ static TZrBool aot_runtime_materialize_static_direct_call_base(
 }
 
 /* 建立 core 可识别的 callee 帧，生成 thunk 才能与异常展开、栈锚点和 PostCall 共用 VM 调用协议。 */
+/* A value that a copy stores bit for bit: no owner, and not a struct object that a copy may clone. */
+static ZR_FORCE_INLINE TZrBool aot_runtime_value_is_plain(const SZrTypeValue *value) {
+    return (TZrBool)(value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE && value->ownershipControl == ZR_NULL &&
+                     value->ownershipWeakRef == ZR_NULL &&
+                     (!value->isGarbageCollectable || value->type != ZR_VALUE_TYPE_OBJECT ||
+                      (value->value.object != ZR_NULL &&
+                       ((const SZrObject *)value->value.object)->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT)));
+}
+
+/* Neither frame has inline structs and every staged value is plain, so staging cannot run a release. */
+static TZrBool aot_runtime_call_window_is_plain(const SZrFunction *callerFunction,
+                                                const SZrFunction *calleeFunction,
+                                                TZrStackValuePointer source,
+                                                TZrUInt32 argumentCount) {
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction) ||
+        !ZrCore_Function_HasDirectValueFrameSlotSummary(calleeFunction)) {
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 offset = 0u; offset <= argumentCount; offset++) {
+        if (!aot_runtime_value_is_plain(ZrCore_Stack_GetValueNoProfile(source + offset))) return ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
                                                         ZrAotGeneratedFrame *frame,
                                                         TZrUInt32 destinationSlot,
@@ -2187,6 +2233,7 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     TZrSize frameSlotCount;
     TZrSize allocationSlotCount;
     TZrBool hasInlineArguments = ZR_FALSE;
+    TZrBool plainWindow;
 
     if (directCall != ZR_NULL) {
         memset(directCall, 0, sizeof(*directCall));
@@ -2258,12 +2305,19 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     frame->callInfo = callerCallInfo;
     frame->slotBase = callerFrameBase;
     /* 临时窗口先纳入活动 top，再逐个复制值；复制可触发释放回调，因此每次按锚点恢复窗口与 caller 基址。 */
+    plainWindow = aot_runtime_call_window_is_plain(
+            callerFunction, metadataFunction, callerFrameBase + functionSlot, argumentCount);
     for (TZrUInt32 offset = 0u; offset <= argumentCount; offset++) {
-        ZrCore_Value_ResetAsNullNoProfile(ZrCore_Stack_GetValue(callBase + offset));
+        if (plainWindow) {
+            *ZrCore_Stack_GetValueNoProfile(callBase + offset) =
+                    *ZrCore_Stack_GetValueNoProfile(callerFrameBase + functionSlot + offset);
+        } else {
+            ZrCore_Value_ResetAsNullNoProfile(ZrCore_Stack_GetValue(callBase + offset));
+        }
     }
     state->stackTop.valuePointer = callBase + 1 + argumentCount;
     ZrCore_Function_StackAnchorInit(state, callBase, &callWindowAnchor);
-    for (TZrUInt32 offset = 0u; offset <= argumentCount; offset++) {
+    for (TZrUInt32 offset = 0u; !plainWindow && offset <= argumentCount; offset++) {
         TZrUInt32 logicalSlot = functionSlot + offset;
         const SZrFunctionFrameSlotLayout *slotLayout =
                 ZrCore_Function_FindFrameSlotLayout(callerFunction, logicalSlot);
@@ -2311,7 +2365,10 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
         state->stackTop.valuePointer = callerCallInfo->functionTop.valuePointer;
         return ZR_FALSE;
     }
-    callInfo = ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource(
+    /* Plain arguments need no source frame, so the callee can take the exact-argument entry. */
+    callInfo = plainWindow ? ZrCore_Function_PreCallPreparedResolvedVmFunction(
+            state, callBase, metadataFunction, argumentCount, 1u, destinationPointer)
+                           : ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource(
             state,
             callBase,
             metadataFunction,
@@ -3845,13 +3902,12 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
     runtimeState = aot_runtime_get_state_from_global(state->global);
     callInfo = state->callInfoList;
     metadataFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
-    record = aot_runtime_find_record_for_function(runtimeState, metadataFunction);
+    record = aot_runtime_find_record_for_entry(runtimeState, metadataFunction, functionIndex, &resolvedIndex);
     if (runtimeState == ZR_NULL || callInfo == ZR_NULL || metadataFunction == ZR_NULL || record == ZR_NULL) {
         aot_runtime_fail(state, runtimeState, "generated AOT function invoked without matching runtime record");
         return ZR_FALSE;
     }
 
-    resolvedIndex = aot_runtime_find_function_index_in_record(record, metadataFunction);
     if (resolvedIndex == UINT32_MAX || resolvedIndex != functionIndex) {
         aot_runtime_fail(state,
                          runtimeState,

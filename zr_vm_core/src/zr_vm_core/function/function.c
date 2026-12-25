@@ -5709,6 +5709,53 @@ static ZR_FORCE_INLINE void function_post_call_single_result_no_debug_fast(
     state->callInfoList = callInfo->previous;
     ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
 }
+/* One plain result between two frames that hold only value slots. Nothing can be inline, owned or cloned, so
+ * the result goes straight to the caller's dense slot and to its frame slot, as function_move_returns does. */
+static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *state,
+                                                                   SZrCallInfo *callInfo,
+                                                                   TZrStackValuePointer destination,
+                                                                   TZrSize resultCount) {
+    SZrCallInfo *caller = callInfo->previous;
+    TZrStackValuePointer source = state->stackTop.valuePointer - resultCount;
+    TZrStackValuePointer callerBase;
+    SZrFunction *callee;
+    SZrFunction *callerFunction;
+    const SZrTypeValue *value;
+    SZrTypeValue *frameValue = ZR_NULL;
+
+    if (resultCount != 1u || callInfo->expectedReturnCount != 1u || caller == ZR_NULL ||
+        caller->functionBase.valuePointer == ZR_NULL || source != callInfo->functionBase.valuePointer) {
+        return ZR_FALSE;
+    }
+    callee = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+    callerFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, caller);
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callee) ||
+        !ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction)) {
+        return ZR_FALSE;
+    }
+    callerBase = caller->functionBase.valuePointer + 1;
+    if (destination < callerBase || destination >= callerBase + callerFunction->frameSlotLayoutLength ||
+        callerFunction->frameSlotLayoutLength > callerFunction->stackSize) {
+        return ZR_FALSE;
+    }
+    value = ZrCore_Stack_GetValueNoProfile(source);
+    if (!(function_precall_value_is_plain_scalar(value) || function_precall_value_is_plain_reference(value)) ||
+        ZrCore_Stack_GetValueNoProfile(destination)->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    if (ZR_CALL_INFO_IS_VM(caller)) {
+        frameValue = ZrCore_Stack_GetValueNoProfile(destination + callerFunction->stackSize);
+        if (frameValue->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) return ZR_FALSE;
+        *frameValue = *value;
+    }
+    *ZrCore_Stack_GetValueNoProfile(destination) = *value;
+    state->stackTop.valuePointer = destination + 1;
+    function_drop_inline_frame_values_for_function_if_available(
+            state, callee, function_inline_frame_base_from_call_info(callInfo));
+    state->callInfoList = caller;
+    return ZR_TRUE;
+}
+
 void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callInfo, TZrSize resultCount) {
     TZrSize expectedReturnCount = callInfo->expectedReturnCount;
     SZrFunction *inlineDropFunction;
@@ -5721,6 +5768,7 @@ void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callIn
     TZrStackValuePointer dest = (callInfo->hasReturnDestination)
                                     ? callInfo->returnDestination
                                     : callInfo->functionBase.valuePointer;
+    if (function_try_post_call_plain_result(state, callInfo, dest, resultCount)) return;
     inlineDropFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
     inlineDropFrameBase = function_inline_frame_base_from_call_info(callInfo);
     (void)ZrCore_Function_TryCopyInlineReceiverParameterBack(state, callInfo);
