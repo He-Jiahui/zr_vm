@@ -2124,6 +2124,17 @@ static TZrBool aot_runtime_materialize_static_direct_call_base(
     }
 
     captureCount = metadataFunction->closureValueLength;
+    /* A closure made by generated code already has this entry and shares its capture cells. */
+    callValue = ZrCore_Stack_GetValue(*callBase);
+    if (callValue != ZR_NULL && callValue->type == ZR_VALUE_TYPE_CLOSURE && callValue->isNative &&
+        callValue->isGarbageCollectable && callValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+        callValue->value.object != ZR_NULL) {
+        closure = ZR_CAST_NATIVE_CLOSURE(state, callValue->value.object);
+        if (closure->nativeFunction == (FZrNativeFunction)nativeThunk &&
+            closure->aotShimFunction == metadataFunction && closure->closureValueCount == captureCount) {
+            return ZR_TRUE;
+        }
+    }
     ZrCore_Function_StackAnchorInit(state, *callBase, &callBaseAnchor);
     closure = ZrCore_ClosureNative_New(state, captureCount);
     *callBase = ZrCore_Function_StackAnchorRestore(state, &callBaseAnchor);
