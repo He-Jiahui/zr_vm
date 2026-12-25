@@ -103,6 +103,31 @@ fn libraryResult(): int {
     if (stats.managedMemoryBytes < 1000 || !stats.enabled) { return -1; }
     return 7;
 }
+// Operators read their operands from frame storage and may mix structs with plain values.
+struct Vec {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub static @add(a: Vec, b: Vec): Vec { return init Vec(a.x + b.x, a.y + b.y); }
+    pub static @sub(a: Vec, b: Vec): Vec { return init Vec(a.x - b.x, a.y - b.y); }
+    pub static @mul(a: Vec, b: int): Vec { return init Vec(a.x * b, a.y * b); }
+    pub static @div(a: Vec, b: Vec): Vec { return init Vec(a.x / b.x, a.y / b.y); }
+    pub static @mod(a: Vec, b: int): Vec { return init Vec(a.x % b, a.y % b); }
+    pub static @neg(a: Vec): Vec { return init Vec(-a.x, -a.y); }
+}
+fn operators(): int {
+    var a = init Vec(1, 2);
+    var b = init Vec(30, 40);
+    var factor = 7;
+    var sum = (a + b) * factor - -a;
+    var rest = (b / a) % 7;
+    var total = sum.x * 1000 + sum.y * 100 + rest.x * 10 + rest.y;
+    var i = 0;
+    while (i < 200) { a = a + a % 5; b = b - a; i = i + 1; }
+    if (total > 0) { var c = a + b; total = total + c.x + c.y; }
+    if (total > 1) { var p = 10; var q = p + factor; total = total * 3 + q; }
+    return total;
+}
 var total = copies();
 total = (total * 31 + nested()) % 1000003;
 total = (total * 31 + results()) % 1000003;
@@ -111,4 +136,5 @@ total = (total * 31 + methods()) % 1000003;
 total = (total * 31 + members()) % 1000003;
 total = (total * 31 + collected()) % 1000003;
 total = (total * 31 + libraryResult()) % 1000003;
+total = (total * 31 + operators()) % 1000003;
 return total;
