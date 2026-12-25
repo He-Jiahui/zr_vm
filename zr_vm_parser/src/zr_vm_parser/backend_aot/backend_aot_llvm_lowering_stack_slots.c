@@ -1,6 +1,12 @@
 /* 栈槽复制区分所有权转移、弱引用及可直接位拷贝值，其他情况走慢路径。 */
 #include "backend_aot/backend_aot_llvm_emitter.h"
 
+static TZrBool backend_aot_llvm_slot_is_inline_struct(const SZrFunction *function, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+
+    return (TZrBool)(layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLoweringContext *context,
                                                              const SZrAotLlvmInstructionContext *instruction) {
     TZrUInt32 destinationValueTemp;
@@ -40,7 +46,12 @@ static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLow
             backend_aot_get_callable_slot_function_index(context->callableSlotFunctionIndices,
                                                          context->entry->function,
                                                          (TZrUInt32)instruction->operandA2));
-    if (instruction->operandA2 < 0) {
+    /* The copy below moves a dense value. A struct in frame storage needs the runtime. */
+    if (instruction->operandA2 < 0 ||
+        (instruction->opcode == ZR_INSTRUCTION_ENUM(SET_STACK) &&
+         instruction->destinationSlot != (TZrUInt32)instruction->operandA2 &&
+         (backend_aot_llvm_slot_is_inline_struct(context->entry->function, instruction->destinationSlot) ||
+          backend_aot_llvm_slot_is_inline_struct(context->entry->function, (TZrUInt32)instruction->operandA2)))) {
         snprintf(argsBuffer,
                  sizeof(argsBuffer),
                  "ptr %%state, ptr %%frame, i32 %u, i32 %u",

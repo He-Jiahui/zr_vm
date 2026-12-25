@@ -4372,6 +4372,21 @@ TZrBool ZrLibrary_AotRuntime_TypeOf(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A conversion leaves an object in the dense slot. An inline struct slot also needs its fields in frame storage. */
+static TZrBool aot_runtime_store_conversion_inline(SZrState *state,
+                                                   ZrAotGeneratedFrame *frame,
+                                                   TZrUInt32 destinationSlot) {
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo)) {
+        return ZR_FALSE;
+    }
+    (void)ZrCore_Function_CopyObjectValueToFrameSlotInline(state,
+                                                           aot_runtime_frame_function(frame),
+                                                           frame->slotBase,
+                                                           destinationSlot,
+                                                           ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
+    return ZR_TRUE;
+}
+
 TZrBool ZrLibrary_AotRuntime_ToObject(SZrState *state,
                                       ZrAotGeneratedFrame *frame,
                                       TZrUInt32 destinationSlot,
@@ -4406,7 +4421,7 @@ TZrBool ZrLibrary_AotRuntime_ToObject(SZrState *state,
         aot_runtime_fail(state, runtimeState, "TO_OBJECT: failed to materialize object conversion");
         return ZR_FALSE;
     }
-    return ZR_TRUE;
+    return aot_runtime_store_conversion_inline(state, frame, destinationSlot);
 }
 
 TZrBool ZrLibrary_AotRuntime_ToStruct(SZrState *state,
@@ -4443,7 +4458,7 @@ TZrBool ZrLibrary_AotRuntime_ToStruct(SZrState *state,
         aot_runtime_fail(state, runtimeState, "TO_STRUCT: failed to materialize struct conversion");
         return ZR_FALSE;
     }
-    return ZR_TRUE;
+    return aot_runtime_store_conversion_inline(state, frame, destinationSlot);
 }
 
 TZrBool ZrLibrary_AotRuntime_MetaGet(SZrState *state,
