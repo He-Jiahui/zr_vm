@@ -3,6 +3,7 @@
 
 #include "backend_aot/backend_aot_llvm_emitter.h"
 #include "backend_aot/backend_aot_llvm_fast_path.h"
+#include "backend_aot/backend_aot_llvm_safepoint.h"
 
 void backend_aot_write_llvm_function_body(FILE *file,
                                           SZrState *state,
@@ -18,8 +19,13 @@ void backend_aot_write_llvm_function_body(FILE *file,
     TZrChar startLabel[96];
     TZrUInt32 instructionCount;
     SZrAotLlvmLoweringContext loweringContext;
+    SZrAotLlvmSafepoints safepoints;
 
     if (file == ZR_NULL || entry == ZR_NULL || entry->function == ZR_NULL) {
+        return;
+    }
+    if (!backend_aot_llvm_safepoints_init(&safepoints, entry->function)) {
+        /* The module then calls a function it does not define, so the build fails. */
         return;
     }
 
@@ -61,8 +67,12 @@ void backend_aot_write_llvm_function_body(FILE *file,
     fprintf(file, "  %%direct_call = alloca %%ZrAotGeneratedDirectCall, align 8\n");
     fprintf(file, "  %%resume_instruction = alloca i32, align 4\n");
     fprintf(file, "  %%truthy_value = alloca i8, align 1\n");
+    backend_aot_llvm_write_safepoint_budget(file, &safepoints);
     {
         TZrUInt32 beginTemp = backend_aot_llvm_next_temp(&tempCounter);
+        TZrChar readyLabel[96];
+
+        backend_aot_llvm_make_function_label(readyLabel, sizeof(readyLabel), entry->flatIndex, "ready");
         fprintf(file,
                 "  %%t%u = call i1 @ZrLibrary_AotRuntime_BeginGeneratedFunction(ptr %%state, i32 %u, ptr %%frame)\n",
                 (unsigned)beginTemp,
@@ -70,8 +80,11 @@ void backend_aot_write_llvm_function_body(FILE *file,
         fprintf(file,
                 "  br i1 %%t%u, label %%%s, label %%%s\n\n",
                 (unsigned)beginTemp,
-                startLabel,
+                readyLabel,
                 failLabel);
+        fprintf(file, "%s:\n", readyLabel);
+        backend_aot_llvm_write_entry_safepoint(file, &safepoints);
+        fprintf(file, "  br label %%%s\n\n", startLabel);
     }
 
     /* 普通值的直接路径先行；条件不满足时，指令仍从运行时步进点开始，以同步异常和恢复状态。 */
@@ -114,6 +127,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
         instructionContext.nextLabel = nextLabel;
 
         fprintf(file, "%s:\n", instructionLabel);
+        backend_aot_llvm_write_loop_safepoint(file, &tempCounter, &safepoints, instructionIndex);
         backend_aot_llvm_write_fast_path(&loweringContext, &instructionContext);
         backend_aot_llvm_write_begin_instruction(file,
                                                  &tempCounter,
@@ -177,5 +191,6 @@ void backend_aot_write_llvm_function_body(FILE *file,
         fprintf(file, "  ret i64 %%t%u\n", (unsigned)failedTemp);
     }
     fprintf(file, "}\n\n");
+    backend_aot_llvm_safepoints_free(&safepoints);
     backend_aot_release_callable_slot_function_indices(state, entry->function, callableSlotFunctionIndices);
 }

@@ -1,0 +1,37 @@
+// Allocates about 100 MB in total and keeps almost nothing. Memory must stay small without an explicit collection.
+let system = import("zr.system");
+class Node {
+    pub var value: int;
+    pub var next: Node;
+    pub @constructor(value: int) { this.value = value; }
+}
+fn inLoop(count: int): int {
+    var kept = new Node(0);
+    var i = 0;
+    while (i < count) {
+        var node = new Node(i);
+        if (i % 1000 == 0) { node.next = kept; kept = node; }
+        i = i + 1;
+    }
+    var sum = 0;
+    var steps = 0;
+    while (steps < 50) { sum = sum + kept.value; kept = kept.next; steps = steps + 1; }
+    return sum;
+}
+fn recurse(depth: int): int {
+    var node = new Node(depth);
+    var text = "d" + <string> depth;
+    if (depth == 0) { return 0; }
+    var below = recurse(depth - 1);
+    if (text != "d" + <string> depth) { return -1000000; }
+    return below + node.value;
+}
+var result = inLoop(100000);
+var round = 0;
+while (round < 200) {
+    result = result + recurse(50);
+    round = round + 1;
+}
+var stats = system.gc.get_stats();
+if (stats.managedMemoryBytes > 8000000) { return -1; }
+return result;

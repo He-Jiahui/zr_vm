@@ -56,6 +56,9 @@ static ZrAotGeneratedFrame gFrame;
 static TZrBool gStepped;
 static TZrBool gFailed;
 static TZrUInt32 gReturnedSlot;
+static TZrUInt32 gPolls;
+/* The poll that ends test_loops_poll's loop. */
+static TZrUInt32 gLastPoll;
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -96,6 +99,13 @@ static TZrInt64 return_slot(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt
     return 1;
 }
 
+static void safe_point(SZrState *state, ZrAotGeneratedFrame *frame) {
+    TEST_ASSERT_EQUAL_PTR(gState, state);
+    TEST_ASSERT_EQUAL_PTR(&gFunction, frame->function);
+    gPolls++;
+    if (gPolls == gLastPoll) ZrCore_Value_InitAsBool(gState, slot(DESTINATION), ZR_TRUE);
+}
+
 static void unexpected(void) {
     fprintf(stderr, "a direct path called a runtime helper\n");
     abort();
@@ -107,6 +117,7 @@ static TZrPtr resolve(const TZrChar *name, TZrPtr userData) {
     if (strcmp(name, "ZrLibrary_AotRuntime_BeginInstruction") == 0) return (TZrPtr)begin_instruction;
     if (strcmp(name, "ZrLibrary_AotRuntime_FailGeneratedFunction") == 0) return (TZrPtr)fail_function;
     if (strcmp(name, "ZrLibrary_AotRuntime_Return") == 0) return (TZrPtr)return_slot;
+    if (strcmp(name, "ZrLibrary_AotRuntime_SafePoint") == 0) return (TZrPtr)safe_point;
     return (TZrPtr)unexpected;
 }
 
@@ -200,6 +211,7 @@ static TZrBool run(FNative native, SZrTypeValue *result) {
     gStepped = ZR_FALSE;
     gFailed = ZR_FALSE;
     gReturnedSlot = 0u;
+    gPolls = 0u;
     returned = native(gState);
     TEST_ASSERT_EQUAL_INT64(gStepped ? 0 : 1, returned);
     TEST_ASSERT_EQUAL(gStepped, gFailed);
@@ -423,6 +435,37 @@ static void test_jumps(void) {
     ZrCore_MachineExecutable_Free(image);
 }
 
+/* A loop polls every few passes, and a function that calls polls on entry.  Other code never does. */
+static void test_loops_poll(void) {
+    TZrInstruction instruction = make(ZR_INSTRUCTION_ENUM(JUMP_IF), DESTINATION);
+    FNative native;
+    SZrMachineExecutable *image;
+
+    /* Jumps to itself until the slot is true, and only a poll sets it. */
+    instruction.instruction.operand.operand2[0] = -1;
+    image = compile(instruction, NO_CONSTANT, &native);
+    fill(ZR_NULL, ZR_NULL);
+    ZrCore_Value_InitAsBool(gState, slot(DESTINATION), ZR_FALSE);
+    gLastPoll = 3u;
+    TEST_ASSERT_TRUE(run(native, ZR_NULL));
+    gLastPoll = 0u;
+    TEST_ASSERT_EQUAL_UINT32(3u, gPolls);
+    TEST_ASSERT_EQUAL_UINT32(NOT_TAKEN, gReturnedSlot);
+    ZrCore_MachineExecutable_Free(image);
+
+    image = compile(make(ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL), DESTINATION), NO_CONSTANT, &native);
+    TEST_ASSERT_FALSE(run(native, ZR_NULL));
+    TEST_ASSERT_EQUAL_UINT32(1u, gPolls);
+    ZrCore_MachineExecutable_Free(image);
+
+    instruction = make(ZR_INSTRUCTION_ENUM(JUMP), 0u);
+    instruction.instruction.operand.operand2[0] = 1;
+    image = compile(instruction, NO_CONSTANT, &native);
+    TEST_ASSERT_TRUE(run(native, ZR_NULL));
+    TEST_ASSERT_EQUAL_UINT32(0u, gPolls);
+    ZrCore_MachineExecutable_Free(image);
+}
+
 /* Owned values and heap objects need the runtime; everything else is a plain copy. */
 static void test_copies_and_constants(void) {
     static const EZrInstructionCode COPIES[] = {ZR_INSTRUCTION_ENUM(GET_STACK), ZR_INSTRUCTION_ENUM(SET_STACK)};
@@ -535,6 +578,7 @@ int main(void) {
     RUN_TEST(test_constant_operands);
     RUN_TEST(test_branches);
     RUN_TEST(test_jumps);
+    RUN_TEST(test_loops_poll);
     RUN_TEST(test_copies_and_constants);
     RUN_TEST(test_line_signal_forces_the_full_step);
     ZrTests_Runtime_State_Destroy(gState);

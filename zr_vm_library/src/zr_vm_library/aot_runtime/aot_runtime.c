@@ -3995,6 +3995,20 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
 }
 
 /* 每个可观察指令经此处同步 PC、行钩子和栈帧位置，让异常/调试链定位回生成代码。 */
+void ZrLibrary_AotRuntime_SafePoint(SZrState *state, ZrAotGeneratedFrame *frame) {
+    SZrCallInfo *callInfo;
+
+    if (state == ZR_NULL || frame == ZR_NULL || !ZrCore_Gc_SafePointHasWork(state)) {
+        return;
+    }
+    callInfo = frame->callInfo;
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo)) {
+        return;
+    }
+    ZrCore_Gc_SafePoint(state);
+    (void)aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo);
+}
+
 TZrBool ZrLibrary_AotRuntime_BeginInstruction(SZrState *state,
                                               ZrAotGeneratedFrame *frame,
                                               TZrUInt32 instructionIndex,
