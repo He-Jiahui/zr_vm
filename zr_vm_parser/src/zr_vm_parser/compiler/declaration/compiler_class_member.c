@@ -775,8 +775,8 @@ static SZrFunction *compile_type_member_function(
     }
 
     if (!cs->hasError && isConstructor && injectThis &&
-        node->type == ZR_AST_CLASS_DECLARATION && superTypeName != ZR_NULL &&
-        compiler_type_has_constructor(cs, superTypeName)) {
+        node->type == ZR_AST_CLASS_DECLARATION &&
+        compiler_type_has_parameterless_constructor(cs, superTypeName)) {
         emit_super_constructor_call(cs, superTypeName, ZR_NULL);
     }
 

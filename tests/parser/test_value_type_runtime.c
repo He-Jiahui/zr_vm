@@ -1085,6 +1085,36 @@ static void test_a_returned_member_chain_runs_past_its_first_call(void) {
     }
 }
 
+/* The callee reads or writes the caller's local, so the caller's frame must outlive the call. */
+static void test_a_returned_call_reaches_a_referenced_local(void) {
+    static const char *const calls[] = {
+            "var p = init Point(40, 2); return sum(ref p);",
+            "var p = new Point(40, 2); return sum(ref p);",
+            "var p = init Point(42, 0); return first(ref p);",
+            "var p = init Point(41, 0); return next(ref p.x);",
+            "var n = 41; return next(ref n);",
+            "var n = 0; return put(out n, 42);",
+            "var n = 41; return forward(ref n);",
+            "var n = 41; let writer = new Writer(); return writer.next(ref n);",
+            "var n = 41; let call = next; return call(ref n);"};
+    for (TZrSize index = 0u; index < sizeof(calls) / sizeof(calls[0]); index++) {
+        char source[1280];
+        snprintf(source, sizeof(source),
+                 "struct Point { pub var x: int; pub var y: int;\n"
+                 "pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
+                 "class Writer { pub fn next(n: ref int): int { n = n + 1; return n; } }\n"
+                 "fn sum(p: ref Point): int { return p.x + p.y; }\n"
+                 "fn first(p: ref Point): int { return p.x; }\n"
+                 "fn next(n: ref int): int { n = n + 1; return n; }\n"
+                 "fn put(n: out int, value: int): int { n = value; return n; }\n"
+                 "fn forward(n: ref int): int { return next(ref n); }\n"
+                 "fn run(): int { %s }\n"
+                 "return run();",
+                 calls[index]);
+        expect_script_int(source, "returned_reference_call.zr", 42);
+    }
+}
+
 // 独立 Unity 入口覆盖局部、参数、返回、嵌套布局和 GC 根扫描路径。
 int main(void) {
     UNITY_BEGIN();
@@ -1108,6 +1138,7 @@ int main(void) {
     RUN_TEST(test_inline_struct_returns_reach_boxed_destinations_with_debug_hooks);
     RUN_TEST(test_one_struct_argument_reaches_a_class_method);
     RUN_TEST(test_a_returned_member_chain_runs_past_its_first_call);
+    RUN_TEST(test_a_returned_call_reaches_a_referenced_local);
     RUN_TEST(test_inline_frame_reference_load_store_rejects_incompatible_values);
     return UNITY_END();
 }

@@ -210,6 +210,8 @@ attached to the property contract. Runtime cache entries may accelerate that loo
 member spelling, and hidden accessor text do not decide behavior. The focused hierarchy also freezes
 the language's explicit base-constructor rule: a derived constructor calls `super()` when it needs
 base-field initialization; inherited accessor dispatch does not synthesize constructor inheritance.
+A class that declares no constructor has nowhere to write `super()`, so the compiler calls the base
+constructor for it when that constructor takes no parameters.
 
 ## M3 Boundary
 
