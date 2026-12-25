@@ -3148,6 +3148,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     } while (0)
 #define EXECUTE_RESET_STACK_NULL_BODY()                                                                                \
     do {                                                                                                               \
+        if (ZR_LIKELY(packedDirectValueBase != ZR_NULL && !recordHelpers &&                                            \
+                      execution_try_reset_packed_value(BASE(E(instruction)),                                           \
+                                                       &packedDirectValueBase[E(instruction)].value))) {               \
+            break;                                                                                                     \
+        }                                                                                                              \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \
             profileRuntime->helperCounts[ZR_PROFILE_HELPER_VALUE_RESET_NULL]++;                                        \
         }                                                                                                              \
@@ -3158,6 +3163,14 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     } while (0)
 #define EXECUTE_RESET_STACK_NULL2_BODY()                                                                               \
     do {                                                                                                               \
+        /* When only the first is reset here, the general path resets it again. */                                     \
+        if (ZR_LIKELY(packedDirectValueBase != ZR_NULL && !recordHelpers &&                                            \
+                      execution_try_reset_packed_value(BASE(E(instruction)),                                           \
+                                                       &packedDirectValueBase[E(instruction)].value) &&                \
+                      execution_try_reset_packed_value(BASE(A1(instruction)),                                          \
+                                                       &packedDirectValueBase[A1(instruction)].value))) {              \
+            break;                                                                                                     \
+        }                                                                                                              \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \
             profileRuntime->helperCounts[ZR_PROFILE_HELPER_VALUE_RESET_NULL] += 2u;                                   \
         }                                                                                                              \
@@ -4938,6 +4951,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     } while (0)
 #define EXECUTE_GET_STACK_BODY_FAST()                                                                                  \
     do {                                                                                                               \
+        if (ZR_LIKELY(packedDirectValueBase != ZR_NULL && !recordHelpers &&                                            \
+                      E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                                                 \
+                      execution_try_copy_packed_value(&packedDirectValueBase[E(instruction)].value,                    \
+                                                      &packedDirectValueBase[(TZrUInt32)A2(instruction)].value))) {    \
+            break;                                                                                                     \
+        }                                                                                                              \
         TZrUInt16 destinationOffset__ = E(instruction);                                                                \
         const SZrTypeValue *source = FRAME_VALUE_SLOT(A2(instruction));                                                \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \
@@ -4972,6 +4991,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     } while (0)
 #define EXECUTE_SET_STACK_BODY_FAST()                                                                                  \
     do {                                                                                                               \
+        if (ZR_LIKELY(packedDirectValueBase != ZR_NULL && !recordHelpers &&                                            \
+                      execution_try_assign_packed_value(BASE(E(instruction)),                                          \
+                                                        &packedDirectValueBase[E(instruction)].value,                  \
+                                                        &packedDirectValueBase[(TZrUInt32)A2(instruction)].value))) {  \
+            break;                                                                                                     \
+        }                                                                                                              \
         TZrStackValuePointer destinationBase__ = BASE(E(instruction));                                                 \
         SZrTypeValue *srcValue = FRAME_VALUE_SLOT(A2(instruction));                                                    \
         SZrTypeValue *stackDestination = FRAME_VALUE_SLOT(E(instruction));                                             \
@@ -4992,6 +5017,12 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     } while (0)
 #define EXECUTE_GET_CONSTANT_BODY_FAST()                                                                               \
     do {                                                                                                               \
+        if (ZR_LIKELY(packedDirectValueBase != ZR_NULL && !recordHelpers &&                                            \
+                      E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                                                 \
+                      execution_try_copy_packed_value(&packedDirectValueBase[E(instruction)].value,                    \
+                                                      CONST(A2(instruction))))) {                                      \
+            break;                                                                                                     \
+        }                                                                                                              \
         TZrUInt16 destinationOffset__ = E(instruction);                                                                \
         const SZrTypeValue *source = CONST(A2(instruction));                                                           \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \
