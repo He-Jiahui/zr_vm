@@ -61,6 +61,19 @@ if (NOT TARGET zr_vm_machine_code_test)
         set_tests_properties(aot_native_module_run PROPERTIES TIMEOUT 300)
     endif ()
 
+    # Runs a project natively or interpreted, for tests/benchmarks/run_native_aot_probes.py.
+    zr_vm_add_support_target(zr_vm_aot_project_runner
+            ${CMAKE_SOURCE_DIR}/tests/benchmarks/aot_runner/project_runner.c)
+    target_include_directories(zr_vm_aot_project_runner PRIVATE
+            ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_library/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_math/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_system/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_container/include)
+    target_compile_definitions(zr_vm_aot_project_runner PRIVATE _CRT_SECURE_NO_WARNINGS)
+    zr_vm_link_parser_core_plus_library(zr_vm_aot_project_runner)
+
     # Every LLVM case of the shared-library suite again, through the native writer.
     if (UNIX)
         zr_vm_add_unity_test_target(zr_vm_aot_native_shared_library_test
