@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "compiler_instruction_slots.h"
 #include "compiler_internal.h"
 #include "compiler_native_call_binding.h"
 #include "compiler_quickening_null_state.h"
