@@ -403,8 +403,7 @@ void finalize_generic_instance_inline_layout(SZrCompilerState *cs,
         align = 0u;
         if (!generic_instance_type_name_layout(cs, memberInfo->fieldTypeName, &fieldSize, &align)) {
             fieldSize = fieldSize != 0u ? fieldSize : ZR_ALIGN_SIZE;
-            align = memberInfo->fieldType != ZR_NULL ? get_type_alignment(cs, memberInfo->fieldType)
-                                                     : (TZrUInt32)_Alignof(SZrTypeValue);
+            align = compiler_struct_field_alignment(cs, memberInfo);
         }
 
         if (fieldSize == 0u) {

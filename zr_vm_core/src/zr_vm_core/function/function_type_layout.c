@@ -259,6 +259,12 @@ static TZrBool function_type_layout_member_is_ref_field(
                       ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u);
 }
 
+/* The parser marks fields that keep a reference; their type name need not be known here. */
+static TZrBool function_type_layout_member_is_reference_field(const SZrCompiledMemberInfo *member) {
+    return (TZrBool)(function_type_layout_member_is_field(member) &&
+                     (member->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u);
+}
+
 static TZrBool function_type_layout_member_field_is_within_prototype(const SZrCompiledPrototypeInfo *prototype,
                                                                      const SZrCompiledMemberInfo *member) {
     TZrUInt32 fieldEnd;
@@ -753,6 +759,15 @@ static TZrBool function_type_layout_resolve_non_lifecycle_field(
     }
 
     if (!function_type_layout_member_is_field(member)) {
+        return ZR_TRUE;
+    }
+    if (function_type_layout_member_is_reference_field(member)) {
+        if (!function_type_layout_member_value_field_is_safe(prototype, member)) {
+            return ZR_FALSE;
+        }
+        if (outField != ZR_NULL) {
+            outField->kind = ZR_FUNCTION_TYPE_LAYOUT_RESOLVED_FIELD_VALUE;
+        }
         return ZR_TRUE;
     }
     if (member->fieldTypeNameStringIndex == 0u) {
@@ -1458,6 +1473,18 @@ static TZrBool function_type_layout_resolve_record_frame_field_layout(
             outFieldLayout->reserved0 = member->isConst
                                                 ? ZR_FUNCTION_FRAME_FIELD_FLAG_IMMUTABLE
                                                 : 0u;
+        }
+        if (function_type_layout_member_is_reference_field(member)) {
+            if (!function_type_layout_member_value_field_is_safe(record->prototype, member)) {
+                return ZR_FALSE;
+            }
+            if (outFieldLayout != ZR_NULL) {
+                outFieldLayout->isValueSlot = ZR_TRUE;
+            }
+            if (outResolvedConcrete != ZR_NULL) {
+                *outResolvedConcrete = ZR_TRUE;
+            }
+            return ZR_TRUE;
         }
         if (member->fieldTypeNameStringIndex == 0u) {
             if (outResolvedConcrete != ZR_NULL) {
