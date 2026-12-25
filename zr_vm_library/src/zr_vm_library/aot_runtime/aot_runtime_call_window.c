@@ -106,11 +106,26 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
             const SZrTypeValue *dense =
                     ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer + 1 + functionSlot + offset);
 
-            hasInlineArguments = ZR_TRUE;
             /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
             if (ZR_VALUE_IS_TYPE_NULL(dense->type) || aot_runtime_value_is_struct_object(state, dense)) {
+                const SZrFunction *callee =
+                        ZrCore_Closure_GetMetadataFunctionFromValue(state, ZrCore_Stack_GetValue(window));
+
+                /* A rest array holds structs as objects. */
+                if (callee != ZR_NULL && callee->hasVariableArguments && offset > callee->parameterCount) {
+                    if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(state,
+                                                                          caller,
+                                                                          callInfo->functionBase.valuePointer + 1,
+                                                                          functionSlot + offset,
+                                                                          ZrCore_Stack_GetValue(window + offset))) {
+                        return ZR_FALSE;
+                    }
+                } else {
+                    hasInlineArguments = ZR_TRUE;
+                }
                 continue;
             }
+            hasInlineArguments = ZR_TRUE;
         }
         /* Copying an owned value may move the stack. */
         callerBase = callInfo->functionBase.valuePointer + 1;

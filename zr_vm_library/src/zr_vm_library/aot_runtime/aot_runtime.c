@@ -22,6 +22,7 @@
 #include "zr_vm_core/execution.h"
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/function_call_spread.h"
 #include "zr_vm_core/function_identity.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/gc_domain.h"
@@ -1913,6 +1914,37 @@ static TZrBool aot_runtime_refresh_frame_from_callinfo(SZrState *state, ZrAotGen
     return ZR_TRUE;
 }
 
+/* Accessors, operators and spread calls stage a call in scratch slots beyond the generated frame, which the
+ * current call frame owns. */
+static TZrStackValuePointer aot_runtime_call_slot(const SZrState *state,
+                                                  const ZrAotGeneratedFrame *frame,
+                                                  TZrUInt32 functionSlot) {
+    TZrStackValuePointer slot = aot_runtime_frame_slot(frame, functionSlot);
+    const SZrCallInfo *callInfo = state != ZR_NULL ? state->callInfoList : ZR_NULL;
+
+    if (slot == ZR_NULL && frame != ZR_NULL && frame->slotBase != ZR_NULL && callInfo != ZR_NULL &&
+        callInfo->functionTop.valuePointer > frame->slotBase &&
+        functionSlot < (TZrSize)(callInfo->functionTop.valuePointer - frame->slotBase)) {
+        slot = frame->slotBase + functionSlot;
+    }
+    return slot;
+}
+
+/* The core binds the array of a rest parameter in frame storage. Generated code reads the dense slot. */
+static void aot_runtime_load_rest_parameter(SZrState *state,
+                                            const SZrFunction *function,
+                                            TZrStackValuePointer slotBase) {
+    const TZrUInt32 slot = function->parameterCount;
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+    SZrStackFramePlace place;
+
+    if (layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE &&
+        layout->byteSize >= (TZrUInt32)sizeof(SZrTypeValue) &&
+        ZrCore_Function_MakeFrameSlotPlace(state, function, slotBase, slot, &place)) {
+        *ZrCore_Stack_GetValue(slotBase + slot) = *(const SZrTypeValue *)place.address;
+    }
+}
+
 /* 转换元方法完成后重取结果槽；不能继续使用调用前的 destination 指针。 */
 static SZrTypeValue *aot_runtime_refresh_destination_after_meta(SZrState *state,
                                                                 ZrAotGeneratedFrame *frame,
@@ -2248,14 +2280,7 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     callerFunction = callerCallInfo != ZR_NULL
                              ? ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callerCallInfo)
                              : ZR_NULL;
-    sourceCallBase = aot_runtime_frame_slot(frame, functionSlot);
-    /* Accessors and meta operators stage arguments in reserved scratch slots
-     * beyond the generated frame. The current call frame owns that window. */
-    if (sourceCallBase == ZR_NULL && frame != ZR_NULL && frame->slotBase != ZR_NULL &&
-        callerCallInfo != ZR_NULL && callerCallInfo->functionTop.valuePointer > frame->slotBase &&
-        functionSlot < (TZrSize)(callerCallInfo->functionTop.valuePointer - frame->slotBase)) {
-        sourceCallBase = frame->slotBase + functionSlot;
-    }
+    sourceCallBase = aot_runtime_call_slot(state, frame, functionSlot);
     destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL || runtimeState == ZR_NULL ||
         callerCallInfo == ZR_NULL || callerFunction == ZR_NULL || sourceCallBase == ZR_NULL ||
@@ -2323,11 +2348,20 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     /* inline struct 不是稠密 SZrTypeValue；跳过窗口复制，由 PreCall 的原帧 argument source 根据布局传参。 */
         if (slotLayout != ZR_NULL &&
             slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
-            if (offset != 0u) hasInlineArguments = ZR_TRUE;
             /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
             if (ZR_VALUE_IS_TYPE_NULL(sourceValue->type) || aot_runtime_value_is_struct_object(state, sourceValue)) {
+                /* A rest array holds structs as objects. */
+                if (metadataFunction->hasVariableArguments && offset > metadataFunction->parameterCount) {
+                    if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(
+                                state, callerFunction, callerFrameBase, logicalSlot, stagedValue)) {
+                        return ZR_FALSE;
+                    }
+                } else if (offset != 0u) {
+                    hasInlineArguments = ZR_TRUE;
+                }
                 continue;
             }
+            if (offset != 0u) hasInlineArguments = ZR_TRUE;
         }
         aot_runtime_copy_direct_call_staging_value(state, stagedValue, sourceValue);
         callBase = ZrCore_Function_StackAnchorRestore(state, &callWindowAnchor);
@@ -2438,7 +2472,7 @@ static TZrBool aot_runtime_try_prepare_direct_call(SZrState *state,
 
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
-    callBase = aot_runtime_frame_slot(frame, functionSlot);
+    callBase = aot_runtime_call_slot(state, frame, functionSlot);
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL || runtimeState == ZR_NULL || callBase == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -3971,6 +4005,9 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
             ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(slotBase + slot));
         }
         ZrCore_Function_InitializeFrameLayoutStorage(state, functionBase, metadataFunction, 0u);
+    }
+    if (metadataFunction->hasVariableArguments) {
+        aot_runtime_load_rest_parameter(state, metadataFunction, slotBase);
     }
     callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
 
@@ -6609,6 +6646,27 @@ static TZrBool aot_runtime_call_temp_base_without_yield(SZrState *state,
 
 /* Call the operator whose arguments are already in the window at functionSlot. The window lies above the frame, and
  * the frame's top returns to where it was: otherwise each operator in a loop would leave its window behind. */
+/* Give back the window of a staged call. When the callee's error was already unwound to a handler in this frame,
+ * leave it for the generated failure edge, as an arithmetic fault does. */
+static void aot_runtime_finish_staged_call(SZrState *state,
+                                           ZrAotGeneratedFrame *frame,
+                                           SZrCallInfo *callInfo,
+                                           TZrMemoryOffset frameTop,
+                                           TZrBool succeeded) {
+    TZrUInt32 resumeIndex;
+
+    if (callInfo == ZR_NULL || state->callInfoList != callInfo) {
+        return;
+    }
+    callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTop);
+    state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+    if (!succeeded && state->threadStatus == ZR_THREAD_STATUS_FINE && state->hasCurrentException &&
+        aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
+        aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
+        frame->arithmeticResume = resumeIndex + 1u;
+    }
+}
+
 static TZrBool aot_runtime_call_staged_meta(SZrState *state,
                                             ZrAotGeneratedFrame *frame,
                                             TZrUInt32 destinationSlot,
@@ -6661,19 +6719,7 @@ static TZrBool aot_runtime_call_staged_meta(SZrState *state,
         succeeded = aot_runtime_call_temp_base_without_yield(state, frame, destinationSlot, callBase, argumentCount);
     }
 
-    if (callInfo != ZR_NULL && state->callInfoList == callInfo) {
-        TZrUInt32 resumeIndex;
-
-        callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTop);
-        state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
-        /* An error in the operator was already unwound to a handler in this frame. Leave it for the generated
-         * failure edge, as an arithmetic fault does. */
-        if (!succeeded && state->threadStatus == ZR_THREAD_STATUS_FINE && state->hasCurrentException &&
-            aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
-            aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
-            frame->arithmeticResume = resumeIndex + 1u;
-        }
-    }
+    aot_runtime_finish_staged_call(state, frame, callInfo, frameTop, succeeded);
     return succeeded;
 }
 
@@ -6805,6 +6851,111 @@ static TZrBool aot_runtime_try_struct_operator(SZrState *state,
             state, frame, destinationSlot, ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
     *outSucceeded = ZR_TRUE;
     return ZR_TRUE;
+}
+
+/* Expand the trailing array into a call window above the frame. The array can be longer than the scratch part of
+ * the frame, and structs live right above that. */
+TZrBool ZrLibrary_AotRuntime_CallSpread(SZrState *state,
+                                        ZrAotGeneratedFrame *frame,
+                                        TZrUInt32 destinationSlot,
+                                        TZrUInt32 functionSlot,
+                                        TZrUInt32 prefixArgumentCount,
+                                        const TZrChar *errorLabel) {
+    SZrLibraryAotRuntimeState *runtimeState =
+            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+    const TZrChar *label = errorLabel != ZR_NULL ? errorLabel : "spread function call";
+    SZrCallInfo *callInfo = state != ZR_NULL ? state->callInfoList : ZR_NULL;
+    TZrStackValuePointer callBase = ZR_NULL;
+    TZrSize spreadArgumentCount = 0u;
+    TZrSize argumentCount = 0u;
+    TZrUInt32 windowSlot = 0u;
+    TZrMemoryOffset frameTop;
+    ZrAotGeneratedDirectCall directCall;
+    TZrBool succeeded;
+
+    if (callInfo == ZR_NULL || frame == ZR_NULL || frame->function == ZR_NULL || frame->slotBase == ZR_NULL ||
+        destinationSlot >= frame->generatedFrameSlotCount || functionSlot >= frame->generatedFrameSlotCount ||
+        prefixArgumentCount >= frame->generatedFrameSlotCount - functionSlot - 1u) {
+        aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
+        return ZR_FALSE;
+    }
+    if (!ZrCore_Function_CallSpread_TryGetArgumentCount(
+                ZrCore_Stack_GetValue(frame->slotBase + functionSlot + prefixArgumentCount + 1u),
+                &spreadArgumentCount)) {
+        aot_runtime_fail(state, runtimeState, "generated AOT %s requires an array operand", label);
+        return ZR_FALSE;
+    }
+    if (spreadArgumentCount > (TZrSize)UINT32_MAX - prefixArgumentCount - 2u) {
+        aot_runtime_fail(state, runtimeState, "generated AOT %s argument count overflow", label);
+        return ZR_FALSE;
+    }
+    frame->callInfo = callInfo;
+    if (!aot_runtime_reserve_temp_call_base(state,
+                                            frame,
+                                            prefixArgumentCount + 2u + (TZrUInt32)spreadArgumentCount,
+                                            &callBase,
+                                            &windowSlot)) {
+        aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
+        return ZR_FALSE;
+    }
+
+    /* The collector reads up to the stack top, so the window counts while it is filled. */
+    state->stackTop.valuePointer = callBase + prefixArgumentCount + 2u;
+    for (TZrUInt32 offset = 0u; offset <= prefixArgumentCount + 1u; offset++) {
+        SZrTypeValue *staged = ZrCore_Stack_GetValue(frame->slotBase + windowSlot + offset);
+
+        if (offset != 0u && aot_runtime_operand_is_inline_struct(state, frame, functionSlot + offset)) {
+            if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(
+                        state, frame->function, frame->slotBase, functionSlot + offset, staged)) {
+                aot_runtime_fail(state, runtimeState, "generated AOT %s has an invalid struct argument", label);
+                return ZR_FALSE;
+            }
+        } else {
+            aot_runtime_copy_direct_call_staging_value(
+                    state, staged, ZrCore_Stack_GetValue(frame->slotBase + functionSlot + offset));
+        }
+        /* Copying an owned value may move the stack. */
+        frame->slotBase = callInfo->functionBase.valuePointer + 1;
+    }
+    if (!ZrCore_Function_CallSpread_ExpandPrepared(
+                state, frame->slotBase + windowSlot, prefixArgumentCount, &argumentCount)) {
+        aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
+        return ZR_FALSE;
+    }
+    frame->slotBase = callInfo->functionBase.valuePointer + 1;
+    state->stackTop.valuePointer = frame->slotBase + windowSlot + 1u + argumentCount;
+    frameTop = ZrCore_Stack_SavePointerAsOffset(state, callInfo->functionTop.valuePointer);
+    if (callInfo->functionTop.valuePointer < state->stackTop.valuePointer) {
+        callInfo->functionTop.valuePointer = state->stackTop.valuePointer;
+    }
+
+    succeeded = aot_runtime_try_prepare_direct_call(
+            state, frame, destinationSlot, windowSlot, (TZrUInt32)argumentCount, &directCall);
+    if (succeeded && directCall.prepared) {
+        succeeded = ZrLibrary_AotRuntime_CallPreparedOrGeneric(
+                state, frame, &directCall, destinationSlot, windowSlot, (TZrUInt32)argumentCount, 1u);
+        if (succeeded) {
+            aot_runtime_store_struct_result_inline(
+                    state, frame, destinationSlot, ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
+        }
+    } else if (succeeded) {
+        succeeded = aot_runtime_call_above_frame(
+                state, frame, destinationSlot, windowSlot, (TZrUInt32)argumentCount, ZR_NULL);
+        if (!succeeded) {
+            aot_runtime_fail(state, runtimeState, "generated AOT %s failed", label);
+        }
+    }
+
+    if (state->callInfoList == callInfo && state->threadStatus == ZR_THREAD_STATUS_FINE) {
+        /* Releasing an owner can run script code and move the stack. */
+        for (TZrUInt32 offset = 0u; offset <= argumentCount; offset++) {
+            aot_runtime_discard_direct_call_window(
+                    state, callInfo->functionBase.valuePointer + 1 + windowSlot + offset, 1u);
+        }
+        frame->slotBase = callInfo->functionBase.valuePointer + 1;
+    }
+    aot_runtime_finish_staged_call(state, frame, callInfo, frameTop, succeeded);
+    return succeeded;
 }
 
 TZrBool ZrLibrary_AotRuntime_AddInt(SZrState *state,
