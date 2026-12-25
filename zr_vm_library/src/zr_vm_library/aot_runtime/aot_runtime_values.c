@@ -86,7 +86,8 @@ TZrBool ZrLibrary_AotRuntime_CopyStack(SZrState *state,
     }
 
     /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
-    if (aot_runtime_value_slot_is_inline(destinationLayout) && sourceValue->type == ZR_VALUE_TYPE_OBJECT) {
+    if (aot_runtime_value_slot_is_inline(destinationLayout) &&
+        aot_runtime_value_is_struct_object(state, sourceValue)) {
         if (!ZrCore_Function_CopyObjectValueToFrameSlotInline(
                     state, frame->function, frame->slotBase, destinationSlot, sourceValue)) {
             aot_runtime_fail(state,
@@ -165,7 +166,8 @@ TZrBool ZrLibrary_AotRuntime_GetStack(SZrState *state,
     }
 
     /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
-    if (aot_runtime_value_slot_is_inline(destinationLayout) && sourceValue->type == ZR_VALUE_TYPE_OBJECT) {
+    if (aot_runtime_value_slot_is_inline(destinationLayout) &&
+        aot_runtime_value_is_struct_object(state, sourceValue)) {
         if (!ZrCore_Function_CopyObjectValueToFrameSlotInline(
                     state, frame->function, frame->slotBase, destinationSlot, sourceValue)) {
             aot_runtime_fail(state, runtimeState, "GET_STACK: failed inline object copy");

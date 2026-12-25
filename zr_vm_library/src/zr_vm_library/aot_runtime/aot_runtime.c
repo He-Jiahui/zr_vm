@@ -2315,7 +2315,10 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
         if (slotLayout != ZR_NULL &&
             slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
             if (offset != 0u) hasInlineArguments = ZR_TRUE;
-            continue;
+            /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
+            if (ZR_VALUE_IS_TYPE_NULL(sourceValue->type) || aot_runtime_value_is_struct_object(state, sourceValue)) {
+                continue;
+            }
         }
         aot_runtime_copy_direct_call_staging_value(state, stagedValue, sourceValue);
         callBase = ZrCore_Function_StackAnchorRestore(state, &callWindowAnchor);

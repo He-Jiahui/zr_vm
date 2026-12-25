@@ -3,10 +3,21 @@
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/value.h"
+
+TZrBool aot_runtime_value_is_struct_object(SZrState *state, const SZrTypeValue *value) {
+    const SZrObject *object;
+
+    if (value == ZR_NULL || value->type != ZR_VALUE_TYPE_OBJECT || value->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST_OBJECT(state, value->value.object);
+    return (TZrBool)(object->internalType == ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+}
 
 TZrBool aot_runtime_call_updates_object_receiver(const SZrFunction *callee,
                                                  const SZrFunction *caller,
@@ -66,8 +77,14 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
 
         if (offset != 0u && layout != ZR_NULL &&
             layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+            const SZrTypeValue *dense =
+                    ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer + 1 + functionSlot + offset);
+
             hasInlineArguments = ZR_TRUE;
-            continue;
+            /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
+            if (ZR_VALUE_IS_TYPE_NULL(dense->type) || aot_runtime_value_is_struct_object(state, dense)) {
+                continue;
+            }
         }
         /* Copying an owned value may move the stack. */
         callerBase = callInfo->functionBase.valuePointer + 1;

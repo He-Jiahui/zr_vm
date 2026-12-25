@@ -73,6 +73,9 @@ void aot_runtime_discard_direct_call_window(struct SZrState *state,
                                             TZrStackValuePointer callBase,
                                             TZrUInt32 valueCount);
 
+/* Whether the value is a struct held as an object, which a struct slot stores inline. */
+TZrBool aot_runtime_value_is_struct_object(struct SZrState *state, const SZrTypeValue *value);
+
 /* Whether a call must bring its receiver back: the callee changes a struct in its own frame, and the caller
  * holds that struct as an object in a value slot. */
 TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *callee,
