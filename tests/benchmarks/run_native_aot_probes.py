@@ -22,13 +22,11 @@ def run(command, timeout=300):
     return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=timeout)
 
 
-def link_command(linker, obj, library, lib_dir):
+def link_command(linker, obj, library, runtime):
     if sys.platform == "win32":
-        return [linker, "/NOLOGO", "/DLL", "/NOENTRY", f"/OUT:{library}", obj,
-                lib_dir / "zr_vm_library.lib", lib_dir / "zr_vm_core.lib"]
-    shared = "-dynamiclib" if sys.platform == "darwin" else "-shared"
-    return [linker, shared, "-o", library, obj, f"-L{lib_dir}", "-lzr_vm_library", "-lzr_vm_core",
-            f"-Wl,-rpath,{lib_dir}"]
+        return [linker, "/NOLOGO", "/DLL", "/NOENTRY", f"/OUT:{library}", obj, *runtime]
+    # The runner has already loaded the runtime libraries, so no search path is needed.
+    return [linker, "-dynamiclib" if sys.platform == "darwin" else "-shared", "-o", library, obj, *runtime]
 
 
 def prepare(args, name):
@@ -46,7 +44,7 @@ def prepare(args, name):
     library.parent.mkdir(parents=True, exist_ok=True)
     steps = {"compile": [args.cli.resolve(), "--compile", manifest, "--emit-aot-object"],
              "link": link_command(args.linker, project / "bin" / "aot_native" / "src" / "main.o",
-                                  library, args.lib_dir.resolve())}
+                                  library, [path.resolve() for path in args.runtime_library])}
     for step, command in steps.items():
         done = run(command)
         if done.returncode:
@@ -69,8 +67,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", required=True, type=Path)
     parser.add_argument("--runner", required=True, type=Path, help="zr_vm_aot_project_runner")
-    parser.add_argument("--lib-dir", required=True, type=Path, help="Directory with the runtime libraries to link")
-    parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc")
+    parser.add_argument("--runtime-library", required=True, type=Path, action="append",
+                        help="zr_vm_library and zr_vm_core; on Windows their import libraries")
+    parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc", help="Linker, or a C compiler as its driver")
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--cases", default=CASES)
     parser.add_argument("--repeat", type=int, default=5)

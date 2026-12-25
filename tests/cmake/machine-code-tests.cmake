@@ -73,6 +73,25 @@ if (NOT TARGET zr_vm_machine_code_test)
             ${CMAKE_SOURCE_DIR}/zr_vm_lib_container/include)
     target_compile_definitions(zr_vm_aot_project_runner PRIVATE _CRT_SECURE_NO_WARNINGS)
     zr_vm_link_parser_core_plus_library(zr_vm_aot_project_runner)
+    # The native module and its host must share one copy of the runtime.
+    if (TARGET zr_vm_cli_executable AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND
+            BUILD_SHARED_LIB AND NOT CMAKE_CROSSCOMPILING)
+        if (MSVC)
+            set(_zr_native_linker "${CMAKE_LINKER}")
+        else ()
+            set(_zr_native_linker "${CMAKE_C_COMPILER}")
+        endif ()
+        add_test(NAME aot_native_probes
+            COMMAND ${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/benchmarks/run_native_aot_probes.py
+                --cli $<TARGET_FILE:zr_vm_cli_executable>
+                --runner $<TARGET_FILE:zr_vm_aot_project_runner>
+                --runtime-library $<TARGET_LINKER_FILE:zr_vm_library_shared>
+                --runtime-library $<TARGET_LINKER_FILE:zr_vm_core_shared>
+                --linker "${_zr_native_linker}"
+                --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_native_probes
+                --repeat 1 --smoke)
+        set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 300 LABELS "aot;benchmark")
+    endif ()
 
     # Every LLVM case of the shared-library suite again, through the native writer.
     if (UNIX)
