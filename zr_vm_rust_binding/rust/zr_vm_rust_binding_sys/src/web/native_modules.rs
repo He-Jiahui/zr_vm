@@ -1,7 +1,7 @@
 use super::{
     bridge,
     callbacks::{vm_function, Thunk, Visit, VISIT_ARGUMENT, VISIT_STRING},
-    frame::Frame,
+    frame::{Frame, Outcome},
 };
 use crate::*;
 use std::ffi::{c_char, c_void};
@@ -141,6 +141,12 @@ mod visitors {
             visitor: u32,
             visit: *const c_void,
         ) -> ZrRustBindingStatus;
+        pub fn ZrRustBinding_NativeArgumentView_WithField(
+            argument: *const ZrRustBindingNativeArgumentView,
+            fieldName: u32,
+            visitor: u32,
+            visit: *const c_void,
+        ) -> ZrRustBindingStatus;
     }
 }
 
@@ -162,6 +168,29 @@ pub unsafe fn ZrRustBinding_NativeCallContext_WithArgument(
         vm_function(VISIT_ARGUMENT),
         (&visit as *const Visit<_>).cast(),
     )
+}
+
+/// # Safety
+/// The same rules as the C function of this name.
+pub unsafe fn ZrRustBinding_NativeArgumentView_WithField(
+    argument: *const ZrRustBindingNativeArgumentView,
+    fieldName: *const c_char,
+    visitor: FZrRustBindingNativeArgumentVisitor,
+    userData: TZrPtr,
+) -> ZrRustBindingStatus {
+    let visit = Visit {
+        visitor,
+        user_data: userData,
+    };
+    let mut frame = Frame::new();
+    let status = visitors::ZrRustBinding_NativeArgumentView_WithField(
+        argument,
+        frame.text(fieldName),
+        vm_function(VISIT_ARGUMENT),
+        (&visit as *const Visit<_>).cast(),
+    );
+    frame.finish(Outcome::succeeded(&status));
+    status
 }
 
 /// The visitor sees a copy of the string.

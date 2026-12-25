@@ -1446,6 +1446,11 @@ static TZrBool note_call_result_stack_slot_type(SZrCompilerState *cs,
     if (returnType == ZR_NULL) {
         return ZR_TRUE;
     }
+    if (!compiler_find_inline_type_layout_for_inferred(cs, returnType, ZR_NULL, ZR_NULL, ZR_NULL)) {
+        /* The slot may have staged a struct receiver. It holds the result now. */
+        compiler_forget_stack_slot_struct_type_hint(cs, resultSlot);
+        return ZR_TRUE;
+    }
 
     return compiler_register_stack_slot_type_hint(cs, resultSlot, returnType);
 }
@@ -2652,12 +2657,14 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     EZrOwnershipQualifier rootOwnershipQualifier =
             ioRootOwnershipQualifier != ZR_NULL ? *ioRootOwnershipQualifier : ZR_OWNERSHIP_QUALIFIER_NONE;
     TZrBool superLookupActive = rootUsesSuperLookup ? ZR_TRUE : ZR_FALSE;
+    TZrBool chainInTailCallContext;
     SZrReceiverGuardLoweringContext receiverGuards;
 
     if (cs == ZR_NULL || ioCurrentSlot == ZR_NULL || members == ZR_NULL || cs->hasError) {
         return;
     }
 
+    chainInTailCallContext = cs->isInTailCallContext;
     compiler_receiver_guard_lowering_init(
             cs, &receiverGuards, primaryNode, propertyNode, members);
     currentSlot = *ioCurrentSlot;
@@ -2683,6 +2690,18 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
         TZrPlaceId memberReceiverPlace = currentSemanticPlace;
         if (member == ZR_NULL) {
             continue;
+        }
+
+        {
+            /* Only the call that ends the chain returns from the function. A member
+             * and the call right after it are one segment. */
+            TZrSize segmentEnd = i + 1u;
+            if (member->type == ZR_AST_MEMBER_EXPRESSION && segmentEnd < members->count &&
+                members->nodes[segmentEnd] != ZR_NULL &&
+                members->nodes[segmentEnd]->type == ZR_AST_FUNCTION_CALL) {
+                segmentEnd++;
+            }
+            cs->isInTailCallContext = chainInTailCallContext && segmentEnd == members->count;
         }
 
         {
@@ -4659,5 +4678,6 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     }
 
 cleanup:
+    cs->isInTailCallContext = chainInTailCallContext;
     compiler_receiver_guard_lowering_free(cs, &receiverGuards);
 }

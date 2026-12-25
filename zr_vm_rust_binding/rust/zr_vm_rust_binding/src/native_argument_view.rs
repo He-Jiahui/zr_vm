@@ -6,7 +6,7 @@ use std::str;
 
 use zr_vm_rust_binding_sys as sys;
 
-use crate::{check_status, Error, NativeCallContext, ValueKind};
+use crate::{check_status, string_to_cstring, Error, NativeCallContext, ValueKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeArgumentKind {
@@ -113,11 +113,24 @@ impl NativeArgumentView<'_> {
         Ok(value)
     }
 
+    /// Reads one field of an object argument. The view of the field ends with `visitor`.
+    pub fn with_field<T, F>(&self, name: &str, visitor: F) -> Result<T, Error>
+    where
+        F: for<'field> FnOnce(NativeArgumentView<'field>) -> Result<T, Error>,
+    {
+        let name = string_to_cstring(name)?;
+        visit_argument(visitor, |trampoline, state| unsafe {
+            sys::ZrRustBinding_NativeArgumentView_WithField(
+                self.raw,
+                name.as_ptr(),
+                trampoline,
+                state,
+            )
+        })
+    }
+
     /// 在 C 的同步字符串 visitor 内暂借 UTF-8 视图，闭包返回后不保留该指针。
-    pub fn with_str<T, F>(
-        &self,
-        visitor: F,
-    ) -> Result<T, Error>
+    pub fn with_str<T, F>(&self, visitor: F) -> Result<T, Error>
     where
         F: for<'value> FnOnce(&'value str) -> Result<T, Error>,
     {
@@ -148,6 +161,37 @@ impl NativeArgumentView<'_> {
 struct NativeArgumentVisitorState<F, T> {
     visitor: Option<F>,
     result: Option<Result<T, Error>>,
+}
+
+/// Runs `visitor` inside the C call that `visit` makes.
+fn visit_argument<T, F>(
+    visitor: F,
+    visit: impl FnOnce(
+        sys::FZrRustBindingNativeArgumentVisitor,
+        *mut c_void,
+    ) -> sys::ZrRustBindingStatus,
+) -> Result<T, Error>
+where
+    F: for<'argument> FnOnce(NativeArgumentView<'argument>) -> Result<T, Error>,
+{
+    let mut state = NativeArgumentVisitorState {
+        visitor: Some(visitor),
+        result: None,
+    };
+    let status = visit(
+        Some(native_argument_visitor_trampoline::<F, T>),
+        (&mut state as *mut NativeArgumentVisitorState<F, T>).cast::<c_void>(),
+    );
+    match state.result {
+        Some(result) => result,
+        None => {
+            check_status(status)?;
+            Err(Error::new(
+                sys::ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
+                "native argument visitor completed without a result",
+            ))
+        }
+    }
 }
 
 // SAFETY: user_data 指向调用栈上的状态，C 侧同步调用一次；panic 在此被转换为错误状态。
@@ -243,35 +287,12 @@ where
 
 impl NativeCallContext<'_> {
     /// 以 visitor 限定参数视图的生命周期；闭包不能把 view 交给回调外持有。
-    pub fn with_argument<T, F>(
-        &self,
-        index: usize,
-        visitor: F,
-    ) -> Result<T, Error>
+    pub fn with_argument<T, F>(&self, index: usize, visitor: F) -> Result<T, Error>
     where
         F: for<'argument> FnOnce(NativeArgumentView<'argument>) -> Result<T, Error>,
     {
-        let mut state = NativeArgumentVisitorState {
-            visitor: Some(visitor),
-            result: None,
-        };
-        let status = unsafe {
-            sys::ZrRustBinding_NativeCallContext_WithArgument(
-                self.raw,
-                index,
-                Some(native_argument_visitor_trampoline::<F, T>),
-                (&mut state as *mut NativeArgumentVisitorState<F, T>).cast::<c_void>(),
-            )
-        };
-        match state.result {
-            Some(result) => result,
-            None => {
-                check_status(status)?;
-                Err(Error::new(
-                    sys::ZrRustBindingStatus::ZR_RUST_BINDING_STATUS_INTERNAL_ERROR,
-                    "native argument visitor completed without a result",
-                ))
-            }
-        }
+        visit_argument(visitor, |trampoline, state| unsafe {
+            sys::ZrRustBinding_NativeCallContext_WithArgument(self.raw, index, trampoline, state)
+        })
     }
 }

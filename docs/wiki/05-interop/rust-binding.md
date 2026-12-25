@@ -78,7 +78,7 @@ builder 按顺序调用 `ZrRustBinding_NativeModuleBuilder_New`、`SetDocumentat
 `ZrRustBinding_NativeCallContext_GetModuleName/GetTypeName/GetCallableName/GetArgumentCount/`
 `CheckArity/WithArgument/GetSelf` 获取上下文；argument view 支持
 `ZrRustBinding_NativeArgumentView_GetKind/ReadBool/ReadInt/ReadFloat/ByteArrayLength/`
-`ByteArrayGet/WithString`。回调返回新建
+`ByteArrayGet/WithString/WithField`。回调返回新建
 `ZrRustBindingValue`，错误返回 `ZrRustBindingStatus`，不会直接 longjmp。
 
 ## 状态码和线程安全

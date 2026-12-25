@@ -1380,6 +1380,7 @@ TZrBool compiler_stack_slot_has_direct_inline_frame_storage(SZrCompilerState *cs
 TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
                                                TZrUInt32 stackSlot,
                                                const SZrInferredType *type);
+void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,
