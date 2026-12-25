@@ -6661,9 +6661,18 @@ static TZrBool aot_runtime_call_staged_meta(SZrState *state,
         succeeded = aot_runtime_call_temp_base_without_yield(state, frame, destinationSlot, callBase, argumentCount);
     }
 
-    if (succeeded && callInfo != ZR_NULL && state->callInfoList == callInfo) {
+    if (callInfo != ZR_NULL && state->callInfoList == callInfo) {
+        TZrUInt32 resumeIndex;
+
         callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTop);
         state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+        /* An error in the operator was already unwound to a handler in this frame. Leave it for the generated
+         * failure edge, as an arithmetic fault does. */
+        if (!succeeded && state->threadStatus == ZR_THREAD_STATUS_FINE && state->hasCurrentException &&
+            aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
+            aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
+            frame->arithmeticResume = resumeIndex + 1u;
+        }
     }
     return succeeded;
 }
