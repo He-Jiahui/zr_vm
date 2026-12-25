@@ -2158,6 +2158,55 @@ static void test_aot_c_backend_lowers_generic_add_with_fast_path_and_helper_fall
     ZR_TEST_DIVIDER();
 }
 
+/* Signed adds may be inlined only when an overflow goes to the full step, whose helper checks the sum.
+ * The check must directly follow the add, so that nothing can store a wrapped sum. */
+static void assert_llvm_signed_adds_are_overflow_checked(const char *llvmText) {
+    static const char addNeedle[] = " = add i64 ";
+    const char *cursor = llvmText;
+    unsigned addCount = 0u;
+
+    while ((cursor = strstr(cursor, addNeedle)) != NULL) {
+        const char *line = cursor;
+        const char *check;
+        const char *branchEnd;
+        char left[32];
+        char right[32];
+        char expected[512];
+        unsigned sum = 0u;
+        unsigned first = 0u;
+        int length;
+
+        while (line > llvmText && line[-1] != '\n') {
+            line--;
+        }
+        TEST_ASSERT_EQUAL_INT(3, sscanf(line, " %%t%u = add i64 %31[^,], %31s", &sum, left, right));
+        check = strchr(cursor, '\n');
+        TEST_ASSERT_NOT_NULL(check);
+        check++;
+        TEST_ASSERT_EQUAL_INT(1, sscanf(check, " %%t%u = xor i64", &first));
+        length = snprintf(expected,
+                          sizeof(expected),
+                          "  %%t%u = xor i64 %%t%u, %s\n"
+                          "  %%t%u = xor i64 %%t%u, %s\n"
+                          "  %%t%u = and i64 %%t%u, %%t%u\n"
+                          "  %%t%u = icmp sge i64 %%t%u, 0\n"
+                          "  br i1 %%t%u, label %%zr_aot_fast_%u, label %%zr_aot_fn_",
+                          first, sum, left,
+                          first + 1u, sum, right,
+                          first + 2u, first, first + 1u,
+                          first + 3u, first + 2u,
+                          first + 3u, first + 4u);
+        TEST_ASSERT_TRUE(length > 0 && (size_t)length < sizeof(expected));
+        TEST_ASSERT_EQUAL_INT(0, strncmp(check, expected, (size_t)length));
+        branchEnd = strchr(check + length, '\n');
+        TEST_ASSERT_NOT_NULL(branchEnd);
+        TEST_ASSERT_EQUAL_INT(0, strncmp(branchEnd - strlen("_step"), "_step", strlen("_step")));
+        addCount++;
+        cursor = check;
+    }
+    TEST_ASSERT_TRUE(addCount > 0u);
+}
+
 // 与 C 后端同场景验证 LLVM 的静态槽位及整数运算直接 lowering。
 static void test_aot_llvm_backend_directly_lowers_static_slot_and_int_ops(void) {
     SZrExecBcAotTestTimer timer;
@@ -2211,7 +2260,7 @@ static void test_aot_llvm_backend_directly_lowers_static_slot_and_int_ops(void) 
         assert_generated_aot_llvm_text_uses_aligned_stack_value_layout(llvmText);
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "store i64 40"));
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "load %SZrTypeValue, ptr"));
-        TEST_ASSERT_NULL(strstr(llvmText, " = add i64"));
+        assert_llvm_signed_adds_are_overflow_checked(llvmText);
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_CopyConstant("));
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_CopyStack("));
         TEST_ASSERT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_AddInt("));
@@ -2279,7 +2328,7 @@ static void test_aot_llvm_backend_lowers_generic_add_with_fast_path_and_helper_f
         llvmText = read_text_file_owned(llvmPath);
         TEST_ASSERT_NOT_NULL(llvmText);
 
-        TEST_ASSERT_NULL(strstr(llvmText, " = add i64"));
+        assert_llvm_signed_adds_are_overflow_checked(llvmText);
         TEST_ASSERT_NOT_NULL(strstr(llvmText, "call i1 @ZrLibrary_AotRuntime_AddSigned("));
         TEST_ASSERT_FALSE(aot_llvm_text_contains_unsupported_opcode(
                 llvmText, ZR_INSTRUCTION_ENUM(ADD_SIGNED)));
