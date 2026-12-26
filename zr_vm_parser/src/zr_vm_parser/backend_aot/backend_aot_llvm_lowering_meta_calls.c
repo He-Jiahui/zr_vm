@@ -43,10 +43,6 @@ TZrBool backend_aot_llvm_lower_meta_call_family(const SZrAotLlvmLoweringContext 
                  instruction->opcode == ZR_INSTRUCTION_ENUM(SUPER_META_TAIL_CALL_CACHED) ||
                  instruction->opcode == ZR_INSTRUCTION_ENUM(META_TAIL_CALL);
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     backend_aot_llvm_make_instruction_label(prepareOkLabel,
                                             sizeof(prepareOkLabel),
                                             context->entry->flatIndex,

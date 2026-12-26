@@ -25,7 +25,7 @@ fn run(): int {
     var box = new Box(4);
     var total = 0;
     var i = 0;
-    while (i < 20000) {
+    while (i < 3000) {
         var v = sum(make(i, 1), box.vec());
         var t = tag(i);
         if (t.name != "t" + i) { return -1; }

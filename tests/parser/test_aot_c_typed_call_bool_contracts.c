@@ -287,15 +287,15 @@ void test_aot_c_source_lowers_static_no_arg_bool_calls_to_typed_thunks(void) {
     };
     static const char *const callableProvenanceNeedles[] = {
             "backend_aot_resolve_callable_closure_function_index(",
-            "backend_aot_find_owner_child_function_by_name(",
+            "backend_aot_resolve_captured_slot_function_index(",
             "backend_aot_find_owner_child_function_by_stack_slot(",
             "function->closureValueList == ZR_NULL",
             "closureIndex >= function->closureValueLength",
             "function->ownerFunction",
             "closure->inStack",
             "ZR_FUNCTION_CALLABLE_CHILD_INDEX_NONE",
-            "backend_aot_find_function_table_index(table, childFunction)",
-            "backend_aot_resolve_callable_slot_function_index_before_instruction(table,",
+            "function->exceptionHandlerList",
+            "backend_aot_resolve_callable_slot_function_index_before_instruction(",
             "ZR_INSTRUCTION_ENUM(GET_CLOSURE)",
     };
     char *emitterHeaderText = read_repo_text_file_owned(

@@ -1,5 +1,9 @@
 #include "compiler_internal.h"
+#include "compiler_type_declaration.h"
 #include "compiler_type_prototype_lookup.h"
+#include "type_inference_internal.h"
+
+#include "zr_vm_common/zr_ast_constants.h"
 
 static TZrBool compiler_type_name_is_inline_value_slot(const TZrChar *typeNameStr) {
     if (typeNameStr == ZR_NULL) {
@@ -209,3 +213,66 @@ TZrUInt32 get_type_alignment(SZrCompilerState *cs, SZrType *type) {
     return (TZrUInt32)_Alignof(SZrTypeValue);
 }
 
+static TZrBool struct_field_declaration_is_reference_type(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
+    SZrString *typeName = field->fieldTypeName;
+    const SZrAstNode *nameNode = field->fieldType != ZR_NULL ? field->fieldType->name : ZR_NULL;
+    const SZrAstNode *declaration;
+
+    if (nameNode != ZR_NULL && nameNode->type == ZR_AST_GENERIC_TYPE && nameNode->data.genericType.name != ZR_NULL) {
+        typeName = nameNode->data.genericType.name->name;
+    }
+    declaration = find_type_declaration(cs, typeName);
+    return (TZrBool)(declaration != ZR_NULL && (declaration->type == ZR_AST_CLASS_DECLARATION ||
+                                                declaration->type == ZR_AST_INTERFACE_DECLARATION ||
+                                                declaration->type == ZR_AST_ENUM_DECLARATION));
+}
+
+static TZrBool struct_field_type_is_reference(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
+    const TZrChar *typeName =
+            field->fieldTypeName != ZR_NULL ? ZrCore_String_GetNativeString(field->fieldTypeName) : ZR_NULL;
+    const SZrTypePrototypeInfo *prototype;
+    EZrValueType primitive;
+    TZrSize length;
+
+    if (typeName == ZR_NULL) {
+        return (TZrBool)(field->fieldType != ZR_NULL && field->fieldType->name != ZR_NULL &&
+                         field->fieldType->name->type == ZR_AST_FUNCTION_TYPE);
+    }
+
+    length = strlen(typeName);
+    if (length > 0u && typeName[length - 1u] == ']') {
+        return ZR_TRUE;
+    }
+    if (inferred_type_try_map_primitive_name((TZrNativeString)typeName, length, &primitive)) {
+        return ZR_FALSE;
+    }
+
+    prototype = find_compiler_type_prototype(cs, field->fieldTypeName);
+    if (prototype != ZR_NULL) {
+        return (TZrBool)(prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS ||
+                         prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE ||
+                         prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_ENUM);
+    }
+    return struct_field_declaration_is_reference_type(cs, field);
+}
+
+/* Gives a struct field that holds a reference a full value slot, and tells the runtime so. */
+void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTypeMemberInfo *field) {
+    if (cs == ZR_NULL || field == ZR_NULL || field->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
+        field->gcBridgeKind != ZR_GC_BRIDGE_NONE ||
+        (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u ||
+        !struct_field_type_is_reference(cs, field)) {
+        return;
+    }
+
+    field->modifierFlags |= ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD;
+    field->fieldSize = (TZrUInt32)sizeof(SZrTypeValue);
+}
+
+TZrUInt32 compiler_struct_field_alignment(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
+    if (field->fieldType == ZR_NULL ||
+        (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u) {
+        return (TZrUInt32)_Alignof(SZrTypeValue);
+    }
+    return get_type_alignment(cs, field->fieldType);
+}

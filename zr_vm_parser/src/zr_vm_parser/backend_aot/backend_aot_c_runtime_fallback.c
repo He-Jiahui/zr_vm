@@ -339,12 +339,8 @@ static EZrAotRuntimeFallbackReason backend_aot_c_runtime_fallback_reason_for_ins
     }
 
     calleeFunctionIndex =
-            backend_aot_resolve_callable_slot_function_index_before_instruction(functionTable,
-                                                                                state,
-                                                                                entry->function,
-                                                                                instructionIndex,
-                                                                                instruction->instruction.operand.operand1[0],
-                                                                                0);
+            backend_aot_resolve_callable_slot_function_index_before_instruction(
+                    functionTable, state, entry->function, instructionIndex, instruction->instruction.operand.operand1[0]);
     return calleeFunctionIndex == ZR_AOT_INVALID_FUNCTION_INDEX
                    ? ZR_AOT_RUNTIME_FALLBACK_REASON_DYNAMIC_CALL
                    : ZR_AOT_RUNTIME_FALLBACK_REASON_NONE;

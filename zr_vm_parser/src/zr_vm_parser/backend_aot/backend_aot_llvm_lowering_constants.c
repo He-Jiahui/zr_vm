@@ -93,19 +93,9 @@ static TZrBool backend_aot_llvm_lower_immediate_constant_instruction(const SZrAo
 
 static TZrBool backend_aot_llvm_lower_constant_instruction(const SZrAotLlvmLoweringContext *context,
                                                            const SZrAotLlvmInstructionContext *instruction) {
-    TZrUInt32 callableFlatIndex = ZR_AOT_INVALID_FUNCTION_INDEX;
     const SZrTypeValue *constantValue = ZR_NULL;
     TZrChar argsBuffer[256];
 
-    backend_aot_resolve_callable_constant_function_index(context->functionTable,
-                                                         context->state,
-                                                         context->entry->function,
-                                                         instruction->operandA2,
-                                                         &callableFlatIndex);
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 callableFlatIndex);
     if (instruction->operandA2 >= 0 &&
         (TZrUInt32)instruction->operandA2 < context->entry->function->constantValueLength) {
         constantValue = &context->entry->function->constantValueList[instruction->operandA2];

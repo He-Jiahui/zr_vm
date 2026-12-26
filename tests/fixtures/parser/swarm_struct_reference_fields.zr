@@ -1,0 +1,128 @@
+// A struct can hold classes, interfaces, enums, arrays and functions in its fields.
+let {Array} = import("zr.container");
+let system = import("zr.system");
+
+// Declared before the types it holds.
+struct Early {
+    pub var node: Node;
+    pub var color: Color;
+    pub @constructor(node: Node, color: Color) {
+        this.node = node;
+        this.color = color;
+    }
+}
+
+interface Readable {
+    pub fn read(): int;
+}
+
+class Node : Readable {
+    pub var value: int;
+    pub @constructor(value: int) { this.value = value; }
+    pub fn read(): int { return this.value; }
+}
+
+enum Color {
+    Red;
+    Green;
+}
+
+class Box<T> {
+    pub var item: T;
+    pub @constructor(item: T) { this.item = item; }
+}
+
+// Small fields around the references check that no field overlaps another.
+struct Mixed {
+    pub var flag: bool;
+    pub var node: Node;
+    pub var small: u8;
+    pub var numbers: int[];
+    pub var reader: Readable;
+    pub var last: int;
+    pub @constructor(node: Node, numbers: int[], last: int) {
+        this.flag = true;
+        this.node = node;
+        this.small = 9;
+        this.numbers = numbers;
+        this.reader = node;
+        this.last = last;
+    }
+    pub fn total(): int { return this.node.value + this.numbers[1] + this.last; }
+}
+
+struct Outer {
+    pub var before: int;
+    pub var mixed: Mixed;
+    pub var after: int;
+    pub @constructor(mixed: Mixed) {
+        this.before = 1;
+        this.mixed = mixed;
+        this.after = 2;
+    }
+}
+
+struct Holder {
+    pub var box: Box<int>;
+    pub var items: Array<int>;
+    pub var callback: fn(int) -> int;
+    pub @constructor(box: Box<int>, items: Array<int>, callback: fn(int) -> int) {
+        this.box = box;
+        this.items = items;
+        this.callback = callback;
+    }
+}
+
+fn twice(value: int): int { return value * 2; }
+
+fn makeMixed(seed: int): Mixed {
+    return new Mixed(new Node(seed), [seed, seed + 1], seed + 2);
+}
+
+fn replaceNode(mixed: ref Mixed): void {
+    mixed.node = new Node(50);
+}
+
+fn collectWhileHeld(): int {
+    var sum = 0;
+    var i = 0;
+    while (i < 20) {
+        var first = makeMixed(i);
+        var second = first;
+        system.gc.collect("full");
+        second.node = new Node(i + 3);
+        system.gc.collect("full");
+        sum = sum + first.total() + second.node.value;
+        i = i + 1;
+    }
+    return sum;
+}
+
+var early = new Early(new Node(7), Color.Green);
+if (early.node.value != 7 || early.color != Color.Green) { throw "types declared later"; }
+
+var mixed = makeMixed(4);
+if (!mixed.flag || <int>mixed.small != 9 || mixed.last != 6) { throw "plain fields"; }
+if (mixed.node.value != 4 || mixed.numbers[1] != 5 || mixed.reader.read() != 4) { throw "reference fields"; }
+if (mixed.total() != 15) { throw "method"; }
+
+var copy = mixed;
+copy.node = new Node(30);
+if (mixed.node.value != 4 || copy.node.value != 30) { throw "a copy has its own field"; }
+copy.numbers[0] = 11;
+if (mixed.numbers[0] != 11) { throw "a copy shares the array"; }
+replaceNode(ref mixed);
+if (mixed.node.value != 50 || <int>mixed.small != 9) { throw "write through ref"; }
+
+var outer = new Outer(makeMixed(8));
+if (outer.before != 1 || outer.mixed.node.value != 8 || outer.mixed.last != 10 || outer.after != 2) {
+    throw "nested struct";
+}
+
+var items = new Array<int>();
+items.add(6);
+var holder = new Holder(new Box<int>(5), items, twice);
+if (holder.box.item != 5 || holder.items[0] != 6 || holder.callback(4) != 8) { throw "generic and function fields"; }
+
+if (collectWhileHeld() != 880) { throw "garbage collection"; }
+return 42;

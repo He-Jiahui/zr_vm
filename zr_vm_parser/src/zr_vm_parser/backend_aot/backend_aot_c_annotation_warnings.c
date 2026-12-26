@@ -209,12 +209,8 @@ static TZrBool backend_aot_c_annotation_instruction_requires_warning(
     }
 
     targetFunctionIndex =
-            backend_aot_resolve_callable_slot_function_index_before_instruction(functionTable,
-                                                                                state,
-                                                                                entry->function,
-                                                                                instructionIndex,
-                                                                                instruction->instruction.operand.operand1[0],
-                                                                                0u);
+            backend_aot_resolve_callable_slot_function_index_before_instruction(
+                    functionTable, state, entry->function, instructionIndex, instruction->instruction.operand.operand1[0]);
     targetEntry = backend_aot_c_annotation_find_entry_by_flat_index(functionTable, targetFunctionIndex);
     if (targetEntry == ZR_NULL ||
         !backend_aot_c_annotation_function_requires_unreferenced_code(state, targetEntry->function)) {

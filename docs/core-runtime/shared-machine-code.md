@@ -151,6 +151,11 @@ A `ref` or `out` argument that names a local holds the caller's frame and slot. 
 such a value in the slot's layout storage; generated code keeps it in the dense slot. Generated code
 therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`.
 
+A generated direct call names its callee at compile time and does not look at the called variable again.
+`backend_aot_callable_provenance.c` allows it only when every path to the call, exception handlers
+included, leaves the same function in the variable. A captured variable must hold one function for its
+whole life. Any other call reads the variable at run time. The C and LLVM text writers share this rule.
+
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct
 object that a copy may clone. It copies the values once, keeps the caller's closure instead of
@@ -207,6 +212,14 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+
+## Fields
+
+A field instruction shares the interpreter's member cache at its call site. If the site saw the same object
+last time, `ZrCore_Execution_TryReadRepeatedField` and `ZrCore_Execution_TryWriteRepeatedField` copy the
+value without entering the general lookup. They refuse everything else: another receiver, a bound method, an
+owned value, a constant field or an active profiler. The caller then takes the general path.
+`tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers at a site.
 
 ## Async functions
 

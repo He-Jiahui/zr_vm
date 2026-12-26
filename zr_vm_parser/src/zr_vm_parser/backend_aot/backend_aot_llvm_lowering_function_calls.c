@@ -49,8 +49,6 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
         const SZrFunctionCallSiteCacheEntry *optional =
                 ZrCore_Function_FindOptionalReceiverCallSite(context->entry->function, instruction->instructionIndex);
         if (optional != ZR_NULL) {
-            backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                    context->entry->function, instruction->destinationSlot, ZR_AOT_INVALID_FUNCTION_INDEX);
             backend_aot_llvm_make_instruction_label(finishOkLabel, sizeof(finishOkLabel),
                     context->entry->flatIndex, instruction->instructionIndex, "optional_receiver_ok");
             snprintf(argsBuffer, sizeof(argsBuffer),
@@ -73,10 +71,6 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
     if (instruction->opcode == ZR_INSTRUCTION_ENUM(FUNCTION_CALL_SPREAD)) {
         TZrChar spreadOkLabel[96];
 
-        backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                     context->entry->function,
-                                                     instruction->destinationSlot,
-                                                     ZR_AOT_INVALID_FUNCTION_INDEX);
         backend_aot_llvm_make_instruction_label(spreadOkLabel,
                                                 sizeof(spreadOkLabel),
                                                 context->entry->flatIndex,
@@ -180,10 +174,6 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
             argumentCount = instruction->operandB1;
         }
 
-        backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                     context->entry->function,
-                                                     instruction->destinationSlot,
-                                                     ZR_AOT_INVALID_FUNCTION_INDEX);
         backend_aot_llvm_make_instruction_label(memberOkLabel,
                                                 sizeof(memberOkLabel),
                                                 context->entry->flatIndex,
@@ -260,22 +250,10 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
                  instruction->opcode == ZR_INSTRUCTION_ENUM(SUPER_DYN_TAIL_CALL_NO_ARGS) ||
                  instruction->opcode == ZR_INSTRUCTION_ENUM(SUPER_DYN_TAIL_CALL_CACHED);
 
-    calleeFlatIndex = backend_aot_get_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                                   context->entry->function,
-                                                                   functionSlot);
-    if (calleeFlatIndex == ZR_AOT_INVALID_FUNCTION_INDEX) {
-        calleeFlatIndex = backend_aot_resolve_callable_slot_function_index_before_instruction(context->functionTable,
-                                                                                              context->state,
-                                                                                              context->entry->function,
-                                                                                              instruction->instructionIndex,
-                                                                                              functionSlot,
-                                                                                              0);
-    }
+    calleeFlatIndex =
+            backend_aot_resolve_callable_slot_function_index_before_instruction(
+                    context->functionTable, context->state, context->entry->function, instruction->instructionIndex, functionSlot);
 
-    backend_aot_set_callable_slot_function_index(context->callableSlotFunctionIndices,
-                                                 context->entry->function,
-                                                 instruction->destinationSlot,
-                                                 ZR_AOT_INVALID_FUNCTION_INDEX);
     backend_aot_llvm_make_instruction_label(prepareOkLabel,
                                             sizeof(prepareOkLabel),
                                             context->entry->flatIndex,

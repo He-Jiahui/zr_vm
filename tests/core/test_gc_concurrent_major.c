@@ -25,7 +25,7 @@ typedef _Atomic int ZrTestAtomic;
 #endif
 
 typedef struct ZrConcurrentMutatorContext {
-    /* worker 的 state/对象输入由测试栈持有；主线程通过 release/acquire
+    /* worker 的 state/对象输入由静态存储持有；主线程通过 release/acquire
      * 原子开关发布，停机后必须 join 再 detach。 */
     SZrState state;
     ZrTestAtomic ready;
@@ -41,6 +41,13 @@ typedef struct ZrConcurrentMutatorContext {
 } ZrConcurrentMutatorContext;
 
 static SZrState *g_state;
+static SZrState *g_otherState;
+/* A failed assertion leaves the test by longjmp while the worker still runs.
+ * Keep the worker's context out of the test's stack frame and let tearDown
+ * join it before it destroys the domains. */
+static ZrConcurrentMutatorContext g_mutator;
+static ZrTestThread g_mutatorThread;
+static TZrBool g_mutatorRunning;
 
 static int test_atomic_load(ZrTestAtomic *value) {
 #if defined(ZR_PLATFORM_WIN)
@@ -120,8 +127,10 @@ static ZrTestThread test_thread_start(ZrConcurrentMutatorContext *context) {
     return thread;
 }
 
+/* No Unity assertion here: tearDown joins after a failed test, and Unity then
+ * aborts tearDown at any assertion, even one that holds. */
 static void test_thread_join(ZrTestThread thread) {
-    TEST_ASSERT_EQUAL_UINT32(WAIT_OBJECT_0, WaitForSingleObject(thread, 5000u));
+    (void)WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
 }
 #else
@@ -138,42 +147,55 @@ static ZrTestThread test_thread_start(ZrConcurrentMutatorContext *context) {
 }
 
 static void test_thread_join(ZrTestThread thread) {
-    TEST_ASSERT_EQUAL_INT(0, pthread_join(thread, ZR_NULL));
+    /* See the Windows version: no Unity assertion here. */
+    (void)pthread_join(thread, ZR_NULL);
 }
 #endif
 
-static void concurrent_mutator_start(
-        SZrState *domainState,
-        ZrConcurrentMutatorContext *context,
-        ZrTestThread *outThread) {
+static void concurrent_mutator_start(SZrState *domainState) {
+    ZrConcurrentMutatorContext *context = &g_mutator;
+
     memset(context, 0, sizeof(*context));
     ZrCore_RawObject_Construct(
             &context->state.super, ZR_RAW_OBJECT_TYPE_THREAD);
     context->state.global = domainState->global;
     TEST_ASSERT_TRUE(ZrCore_GcDomain_MutatorAttach(
             domainState, &context->state));
-    *outThread = test_thread_start(context);
+    g_mutatorThread = test_thread_start(context);
+    g_mutatorRunning = ZR_TRUE;
     for (TZrUInt32 attempt = 0u;
          !test_atomic_load(&context->ready) && attempt < 2000u;
          ++attempt) {
         test_sleep_ms(1u);
     }
-    /* BUG: ready/failed 断言在已启动线程的 join 之前，失败时 Unity
-     * longjmp 会丢失 thread 及栈上 context，tearDown 仍销毁其 global。 */
     TEST_ASSERT_TRUE(test_atomic_load(&context->ready));
     TEST_ASSERT_FALSE(test_atomic_load(&context->failed));
 }
 
-static void concurrent_mutator_stop(
-        ZrConcurrentMutatorContext *context,
-        ZrTestThread thread) {
-    test_atomic_store(&context->stop, 1);
-    ZrCore_GcDomain_WakeMutators(&context->state);
-    test_thread_join(thread);
-    /* BUG: 这里的失败断言会跳过 MutatorDetach，domain 注册表继续
-     * 保存测试栈上的 state 地址。 */
-    TEST_ASSERT_FALSE(test_atomic_load(&context->failed));
-    ZrCore_GcDomain_MutatorDetach(&context->state);
+/* Safe to call again: tearDown uses it to stop a worker that a failed test left behind. */
+static void concurrent_mutator_stop(void) {
+    if (g_mutatorRunning) {
+        test_atomic_store(&g_mutator.stop, 1);
+        ZrCore_GcDomain_WakeMutators(&g_mutator.state);
+        test_thread_join(g_mutatorThread);
+        g_mutatorRunning = ZR_FALSE;
+    }
+    ZrCore_GcDomain_MutatorDetach(&g_mutator.state);
+}
+
+/* The OS decides when the worker runs, so wait for it instead of sampling it.
+ * Two more rounds mean that at least one whole round, with its safepoint poll,
+ * ran after this call. */
+static TZrBool concurrent_mutator_wait_for_progress(void) {
+    int before = test_atomic_load(&g_mutator.progress);
+
+    for (TZrUInt32 attempt = 0u; attempt < 5000u; ++attempt) {
+        if (test_atomic_load(&g_mutator.progress) - before >= 2) {
+            return ZR_TRUE;
+        }
+        test_sleep_ms(1u);
+    }
+    return ZR_FALSE;
 }
 
 void setUp(void) {
@@ -182,6 +204,11 @@ void setUp(void) {
 }
 
 void tearDown(void) {
+    concurrent_mutator_stop();
+    if (g_otherState != ZR_NULL) {
+        ZrTests_Runtime_State_Destroy(g_otherState);
+        g_otherState = ZR_NULL;
+    }
     if (g_state != ZR_NULL) {
         ZrTests_Runtime_State_Destroy(g_state);
         g_state = ZR_NULL;
@@ -233,8 +260,6 @@ static void test_concurrent_major_mark_slices_finish_one_collection(void) {
 static void test_concurrent_mark_slice_does_not_pause_same_domain_mutator(void) {
     /* concurrent slice 期间同域 worker 应继续推进；仅 remark 可要求
      * safepoint，故先读取 epoch 再执行一个 slice 作比较。 */
-    ZrConcurrentMutatorContext mutator;
-    ZrTestThread thread;
     SZrGarbageCollectorStatsSnapshot snapshot;
     SZrGcDomainMutatorSnapshot beforeSlice;
     SZrGcDomainMutatorSnapshot afterSlice;
@@ -246,13 +271,13 @@ static void test_concurrent_mark_slice_does_not_pause_same_domain_mutator(void) 
         TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IgnoreObject(
                 g_state, ZR_CAST_RAW_OBJECT_AS_SUPER(object)));
     }
-    concurrent_mutator_start(g_state, &mutator, &thread);
+    concurrent_mutator_start(g_state);
     g_state->global->garbageCollector->gcMode =
             ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
     ZrCore_GarbageCollector_ScheduleCollection(
             g_state->global, ZR_GARBAGE_COLLECT_COLLECTION_KIND_MAJOR);
     ZrCore_GarbageCollector_GcStep(g_state);
-    test_atomic_store(&mutator.sawPause, 0);
+    test_atomic_store(&g_mutator.sawPause, 0);
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &beforeSlice);
 
     ZrCore_GarbageCollector_GcStep(g_state);
@@ -260,16 +285,14 @@ static void test_concurrent_mark_slice_does_not_pause_same_domain_mutator(void) 
             g_state->global, &snapshot);
     ZrCore_GcDomain_GetMutatorSnapshot(g_state, &afterSlice);
 
-    /* BUG: 下列断言先于 concurrent_mutator_stop；一旦回归触发失败，
-     * worker 仍运行并借用栈上 context，tearDown 会释放其 global。 */
     TEST_ASSERT_EQUAL_INT(
             ZR_GARBAGE_COLLECT_COLLECTION_PHASE_MAJOR_MARK_CONCURRENT,
             snapshot.collectionPhase);
     TEST_ASSERT_EQUAL_UINT64(
             beforeSlice.safepointEpoch, afterSlice.safepointEpoch);
-    TEST_ASSERT_FALSE(test_atomic_load(&mutator.sawPause));
-    TEST_ASSERT_TRUE(test_atomic_load(&mutator.progress) > 0);
-    concurrent_mutator_stop(&mutator, thread);
+    TEST_ASSERT_TRUE(concurrent_mutator_wait_for_progress());
+    TEST_ASSERT_FALSE(test_atomic_load(&g_mutator.sawPause));
+    concurrent_mutator_stop();
 }
 
 static TZrBool collector_contains_object(
@@ -535,8 +558,6 @@ static void test_concurrent_barrier_keeps_target_written_from_black_owner(void) 
 }
 
 static void test_concurrent_marker_and_mutator_serialize_object_storage(void) {
-    ZrConcurrentMutatorContext mutator;
-    ZrTestThread thread;
     SZrObject *owner = ZrCore_Object_New(g_state, ZR_NULL);
 
     TEST_ASSERT_NOT_NULL(owner);
@@ -551,30 +572,28 @@ static void test_concurrent_marker_and_mutator_serialize_object_storage(void) {
     }
     TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IgnoreObject(
             g_state, ZR_CAST_RAW_OBJECT_AS_SUPER(owner)));
-    concurrent_mutator_start(g_state, &mutator, &thread);
-    mutator.mutationOwner = owner;
-    ZrCore_Value_InitAsInt(g_state, &mutator.mutationKey, 1024);
-    ZrCore_Value_InitAsInt(g_state, &mutator.mutationValues[0], 7001);
-    ZrCore_Value_InitAsInt(g_state, &mutator.mutationValues[1], 7002);
+    concurrent_mutator_start(g_state);
+    g_mutator.mutationOwner = owner;
+    ZrCore_Value_InitAsInt(g_state, &g_mutator.mutationKey, 1024);
+    ZrCore_Value_InitAsInt(g_state, &g_mutator.mutationValues[0], 7001);
+    ZrCore_Value_InitAsInt(g_state, &g_mutator.mutationValues[1], 7002);
     g_state->global->garbageCollector->gcMode =
             ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
     ZrCore_GarbageCollector_ScheduleCollection(
             g_state->global, ZR_GARBAGE_COLLECT_COLLECTION_KIND_MAJOR);
     ZrCore_GarbageCollector_GcStep(g_state);
-    test_atomic_store(&mutator.mutate, 1);
+    test_atomic_store(&g_mutator.mutate, 1);
     for (TZrUInt32 attempt = 0u;
-         test_atomic_load(&mutator.mutationCount) == 0 && attempt < 2000u;
+         test_atomic_load(&g_mutator.mutationCount) == 0 && attempt < 2000u;
          ++attempt) {
         test_sleep_ms(1u);
     }
-    /* BUG: 回归导致 worker 无进度时，这个断言在 stop/join 之前跳转，
-     * worker 仍会读取测试栈上的 context 和后续被释放的 global。 */
-    TEST_ASSERT_TRUE(test_atomic_load(&mutator.mutationCount) > 0);
+    TEST_ASSERT_TRUE(test_atomic_load(&g_mutator.mutationCount) > 0);
 
     finish_concurrent_major();
-    test_atomic_store(&mutator.mutate, 0);
+    test_atomic_store(&g_mutator.mutate, 0);
 
-    concurrent_mutator_stop(&mutator, thread);
+    concurrent_mutator_stop();
 }
 
 static void test_concurrent_major_telemetry_is_attributed_to_domain(void) {
@@ -655,19 +674,18 @@ static void test_compaction_is_deferred_when_pause_budget_is_zero(void) {
 }
 
 static void test_remark_pause_is_domain_local(void) {
-    SZrState *otherState = ZrTests_Runtime_State_Create(ZR_NULL);
-    ZrConcurrentMutatorContext otherMutator;
-    ZrTestThread otherThread;
-    int progressBeforeRemark;
-    int progressAfterRemark;
+    TZrBool pauseHeld;
+    TZrBool remarkFinished;
+    TZrBool otherDomainProgressed;
 
-    TEST_ASSERT_NOT_NULL(otherState);
+    g_otherState = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(g_otherState);
     for (TZrUInt32 index = 0u; index < 8192u; ++index) {
         SZrObject *object = ZrCore_Object_New(g_state, ZR_NULL);
         TEST_ASSERT_NOT_NULL(object);
         ZrCore_Object_Init(g_state, object);
     }
-    concurrent_mutator_start(otherState, &otherMutator, &otherThread);
+    concurrent_mutator_start(g_otherState);
     g_state->global->garbageCollector->gcMode =
             ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
     ZrCore_GarbageCollector_ScheduleCollection(
@@ -679,13 +697,18 @@ static void test_remark_pause_is_domain_local(void) {
         ZrCore_GarbageCollector_GcStep(g_state);
     }
 
-    progressBeforeRemark = test_atomic_load(&otherMutator.progress);
+    /* The remark step can finish before the other worker is scheduled at all.
+     * Keep this domain paused around it until that worker has made progress. */
+    pauseHeld = ZrCore_GcDomain_StopTheWorldBegin(g_state, 1000u, ZR_NULL);
     ZrCore_GarbageCollector_GcStep(g_state);
-    progressAfterRemark = test_atomic_load(&otherMutator.progress);
+    remarkFinished = !g_state->global->garbageCollector->concurrentMajorActive;
+    otherDomainProgressed = concurrent_mutator_wait_for_progress();
+    ZrCore_GcDomain_StopTheWorldEnd(g_state);
 
-    TEST_ASSERT_TRUE(progressAfterRemark > progressBeforeRemark);
-    concurrent_mutator_stop(&otherMutator, otherThread);
-    ZrTests_Runtime_State_Destroy(otherState);
+    TEST_ASSERT_TRUE(pauseHeld);
+    TEST_ASSERT_TRUE(remarkFinished);
+    TEST_ASSERT_TRUE(otherDomainProgressed);
+    concurrent_mutator_stop();
 }
 
 static void test_full_collection_cancels_active_concurrent_major(void) {
