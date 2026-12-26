@@ -578,6 +578,36 @@ static void test_destructuring_foreach_keeps_legacy_cfg(void) {
     free_loop_exit_cfg_fixture(&compiler, ast);
 }
 
+/* The inner condition drops the graph while an outer statement is open. No later statement may start a new
+ * one, because it would miss the outer branch and reuse its block numbers. */
+static void test_dropped_cfg_stays_off_inside_an_open_statement(void) {
+    static const TZrChar *sources[] = {
+            "fn pick(value: int): int { return value; }\n"
+            "var limit: int = 17;\n"
+            "if (pick(3) < limit) { if (false || (1 <= 0)) {} }\n",
+            "var flag: bool = true;\n"
+            "if (flag) { if (flag || (1 <= 0)) {} if (flag) {} }\n",
+            "var flag: bool = true;\n"
+            "if (flag) {} else { if (flag || (1 <= 0)) {} if (flag) {} }\n",
+            "var flag: bool = true;\n"
+            "while (flag) { if (flag || (1 <= 0)) {} if (flag) {} flag = false; }\n",
+    };
+    static TZrChar sourceName[] = "dropped_cfg_inside_open_statement.zr";
+    for (TZrSize index = 0U; index < ZR_ARRAY_COUNT(sources); index++) {
+        SZrCompilerState compiler;
+        SZrAstNode *ast = compile_loop_exit_cfg_fixture(
+                &compiler, sources[index], strlen(sources[index]),
+                sourceName, sizeof(sourceName) - 1U);
+
+        TEST_ASSERT_NOT_NULL(ast);
+        TEST_ASSERT_FALSE_MESSAGE(compiler.hasError, compiler.errorMessage);
+        TEST_ASSERT_FALSE(compiler.preSemanticIrCfgActive);
+        TEST_ASSERT_TRUE(compiler.preSemanticIrCfgStartupBlocked);
+        TEST_ASSERT_TRUE(ZrParser_Compiler_ValidatePreSemanticIr(&compiler));
+        free_loop_exit_cfg_fixture(&compiler, ast);
+    }
+}
+
 static void test_foreach_nested_unmodeled_condition_keeps_legacy_cfg(void) {
     static const TZrChar source[] =
             "fn identity(value: bool): bool { return value; }\n"

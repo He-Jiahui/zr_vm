@@ -1,0 +1,61 @@
+// Top-level statements whose conditions call functions and mix comparisons with || and &&.
+let ex = import("zr.system.exception");
+fn pick(value: int, limit: int): int {
+    return value > limit ? limit : value;
+}
+
+var limit: int = pick(20, 17);
+var done: bool = false;
+var sum = 0;
+
+if (pick(3, 9) < limit) {
+    if (done || (limit <= 0)) {
+        sum = sum + 1000;
+    }
+    if (limit > 10) {
+        sum = sum + 1;
+    }
+    sum = sum + 10;
+} else {
+    sum = sum + 5000;
+}
+
+for (var i = 0; i < 100; i = i + 1) {
+    if (pick(i, 50) < limit) {
+        if (done || (i % 3 == 0)) {
+            sum = sum + i;
+        }
+    } else {
+        if (!done && (i % 7 == 0)) {
+            sum = sum + 2 * i;
+        } else {
+            sum = sum - 1;
+        }
+    }
+}
+
+while (pick(sum, 1000000) > limit) {
+    if (done || (sum % 2 == 0)) {
+        sum = sum / 2 + 1;
+    } else {
+        sum = sum - 3;
+    }
+    if (sum < 40) {
+        break;
+    }
+}
+
+try {
+    if (pick(sum, 5) < limit) {
+        if (done || (sum > 0)) {
+            sum = sum * 1000 + limit;
+        }
+        if (sum > 5) {
+            throw new ex.RuntimeError("stop");
+        }
+    }
+    sum = -1;
+} catch (e) {
+    sum = sum + 7;
+}
+return sum;
