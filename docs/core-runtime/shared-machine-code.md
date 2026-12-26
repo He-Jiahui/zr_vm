@@ -247,8 +247,7 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
   yet: it runs an operator in a nested loop, which also runs the handler. So `operatorerrors.zr` runs natively only.
 - `return init Vec(1, 2)` returns a temporary, and the compiler records no type for it. The execution IR then
   claims no inline return layout for the function.
-- A struct stored in an object member, an array or a property, or returned from a function, first
-  becomes an object.
+- A struct stored in an object member, an array or a property first becomes an object.
 - A method or constructor called on a struct that the caller holds as an object writes the changed
   struct back to the caller.
 - The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
