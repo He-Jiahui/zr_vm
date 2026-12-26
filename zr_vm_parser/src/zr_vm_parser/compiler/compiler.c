@@ -5,6 +5,7 @@
 
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_call_binding.h"
+#include "compiler/compiler_type_prototype_lookup.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/compiler_top_level_duplicate.h"
