@@ -185,8 +185,12 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
         }
     }
 
-    if (!compiler_member_type_names_match(cs, baseMember->fieldTypeName, currentMember->fieldTypeName) ||
-        !compiler_member_type_names_match(cs, baseMember->returnTypeName, currentMember->returnTypeName)) {
+    /* Fields and properties store the name of their value type, methods the name of their return type. */
+    if (compiler_member_is_field_kind(baseMember) || baseMember->memberType == ZR_AST_PROPERTY_DECLARATION) {
+        if (!compiler_member_type_names_match(cs, baseMember->fieldTypeName, currentMember->fieldTypeName)) {
+            return ZR_FALSE;
+        }
+    } else if (!compiler_member_type_names_match(cs, baseMember->returnTypeName, currentMember->returnTypeName)) {
         return ZR_FALSE;
     }
 
