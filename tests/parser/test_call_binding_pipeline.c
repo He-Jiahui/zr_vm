@@ -7,6 +7,8 @@
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
+#include "zr_vm_library/native_binding.h"
+#include "zr_vm_library/native_registry.h"
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/parser.h"
 #include "compiler/compiler_internal.h"
@@ -316,6 +318,56 @@ static void test_unknown_static_member_is_a_compile_error(void) {
             "Unknown static member 'Box.missing'");
 }
 
+static TZrBool host_scale(ZrLibCallContext *context, SZrTypeValue *result) {
+    ZrLib_Value_SetInt(context->state, result, 42);
+    return ZR_TRUE;
+}
+
+/* A host root that links its categories, as "zircon" does in ZirconEngine. */
+static void register_host_modules(void) {
+    static const ZrLibFunctionDescriptor functions[] = {
+            {.name = "scale", .callback = host_scale, .returnTypeName = "int"}};
+    static const ZrLibModuleDescriptor math = {
+            .abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION, .moduleName = "host.math", .moduleVersion = "1.0.0",
+            .functions = functions, .functionCount = 1u, .minRuntimeAbi = ZR_VM_NATIVE_RUNTIME_ABI_VERSION};
+    static const ZrLibModuleLinkDescriptor links[] = {{.name = "math", .moduleName = "host.math"}};
+    static const ZrLibModuleDescriptor root = {
+            .abiVersion = ZR_VM_NATIVE_PLUGIN_ABI_VERSION, .moduleName = "host", .moduleVersion = "1.0.0",
+            .moduleLinks = links, .moduleLinkCount = 1u, .minRuntimeAbi = ZR_VM_NATIVE_RUNTIME_ABI_VERSION};
+
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_Attach(state->global));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &math));
+    TEST_ASSERT_TRUE(ZrLibrary_NativeRegistry_RegisterModule(state->global, &root));
+}
+
+static void test_missing_native_module_member_is_a_compile_error(void) {
+    register_host_modules();
+    assert_compile_diagnostic("let host = import(\"host\"); host.project.save(3);",
+                              "Unknown module member 'host.project'");
+    assert_compile_diagnostic("let host = import(\"host\"); fn run() { var project = host.project; return project; }",
+                              "Unknown module member 'host.project'");
+    assert_compile_diagnostic("fn run(): int { let {project} = import(\"host\"); return 1; }",
+                              "Unknown module member 'host.project'");
+    assert_compile_diagnostic("let host = import(\"host\"); host.maths.scale();",
+                              "Unknown module member 'host.maths'\nhelp: did you mean 'math'?");
+    assert_compile_diagnostic("let host = import(\"host\"); host.math.missing();",
+                              "Unknown module member 'host.math.missing'");
+    assert_compile_diagnostic("let {project} = import(\"host\");",
+                              "Unknown module member 'host.project'");
+}
+
+static void test_known_native_module_members_still_compile_and_run(void) {
+    SZrFunction *function;
+    TZrInt64 result = 0;
+
+    register_host_modules();
+    function = compile_source("let host = import(\"host\"); let {math} = import(\"host\"); "
+                              "if (math.scale() != 42) { return 0; } return host.math.scale();");
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result);
+}
+
 /* 返回类型不同但参数相同的重载无法唯一绑定，检查诊断文本。 */
 static void test_member_overload_ambiguity_is_a_compile_error(void) {
     assert_compile_diagnostic(
@@ -537,6 +589,8 @@ int main(void) {
     RUN_TEST(test_object_chain_preserves_field_reads_and_binds_final_call);
     RUN_TEST(test_unknown_instance_member_call_is_a_compile_error);
     RUN_TEST(test_unknown_static_member_is_a_compile_error);
+    RUN_TEST(test_missing_native_module_member_is_a_compile_error);
+    RUN_TEST(test_known_native_module_members_still_compile_and_run);
     RUN_TEST(test_member_overload_ambiguity_is_a_compile_error);
     RUN_TEST(test_member_signature_mismatch_is_a_compile_error);
     RUN_TEST(test_invalidated_generation_rejects_static_call);
