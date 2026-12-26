@@ -1,0 +1,79 @@
+// Functions that loop over arrays and call others meanwhile, with structs, captures, errors and collections.
+let {Array} = import("zr.container");
+let system = import("zr.system");
+struct Pair {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+class Rule {
+    pub var weight: int;
+    pub @constructor(weight: int) { this.weight = weight; }
+    pub fn apply(value: int, step: int): int {
+        this.weight = (this.weight + step) % 97;
+        return value * 2 + this.weight;
+    }
+}
+fn route(rule: Rule, value: int, step: int): int { return rule.apply(value, step) % 1009; }
+fn pick(pair: Pair, step: int): int { return pair.x * step + pair.y; }
+fn numbers(count: int): Array<int> {
+    var values = new Array<int>();
+    var i = 0;
+    while (i < count) { values.add(i * 7 % 31); i = i + 1; }
+    return values;
+}
+fn routed(rounds: int): int {
+    var values = numbers(16);
+    var first = new Rule(3);
+    var second = new Rule(8);
+    var round = 0;
+    var sum = 0;
+    while (round < rounds) {
+        var i = 0;
+        while (i < 16) {
+            if (i % 2 == 0) { values[i] = route(first, values[i], i); } else { values[i] = route(second, values[i], round); }
+            sum = (sum + values[i]) % 1000003;
+            i = i + 1;
+        }
+        if (round % 25 == 0) { system.gc.collect(); }
+        round = round + 1;
+    }
+    return sum;
+}
+fn paired(rounds: int): int {
+    var values = numbers(8);
+    var pair = init Pair(2, 3);
+    var i = 0;
+    while (i < rounds) {
+        values[i % 8] = (values[i % 8] + pick(pair, i)) % 1009;
+        pair = init Pair(values[i % 8], i);
+        i = i + 1;
+    }
+    return pair.x * 100 + pair.y + values[3];
+}
+fn captured(rounds: int): int {
+    var values = numbers(8);
+    var total = 0;
+    var add = fn(n: int): int => { total = total + n; return total; };
+    var i = 0;
+    while (i < rounds) {
+        values[i % 8] = add(values[i % 8]) % 1009;
+        i = i + 1;
+    }
+    return total + values[5];
+}
+fn caught(rounds: int): int {
+    var values = numbers(5);
+    var i = 0;
+    var errors = 0;
+    while (i < rounds) {
+        try {
+            values[i % 5] = values[i % 5] + 10 / (i % 3);
+        } catch (e) {
+            errors = errors + 1;
+        }
+        i = i + 1;
+    }
+    return errors * 1000 + values[0] + values[4];
+}
+return routed(100) + paired(50) + captured(40) + caught(30);

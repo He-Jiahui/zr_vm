@@ -5353,6 +5353,8 @@ static void compiler_quickening_remap_metadata_after_instruction_insertion(SZrFu
     compiler_quickening_remap_local_variable_instruction_offsets(function, oldToNew, oldLength, newLength);
 }
 
+/* The new slots get storage after all other storage, as the layout pass places value slots. In a frame that
+ * holds only values this keeps the slots packed, which calls and frame access have short paths for. */
 static TZrBool compiler_quickening_extend_frame_layout_for_appended_value_slots(
         SZrGlobalState *global,
         SZrFunction *function,
@@ -5362,6 +5364,9 @@ static TZrBool compiler_quickening_extend_frame_layout_for_appended_value_slots(
     TZrUInt32 oldSlotCount;
     TZrUInt32 newSlotCount;
     TZrUInt32 byteOffsetDelta;
+    TZrUInt64 storageStart;
+    TZrUInt64 frameEnd;
+    TZrUInt32 frameAlign;
     TZrSize oldLayoutBytes;
     TZrSize newLayoutBytes;
 
@@ -5380,7 +5385,13 @@ static TZrBool compiler_quickening_extend_frame_layout_for_appended_value_slots(
     }
     newSlotCount = oldSlotCount + appendedSlotCount;
     byteOffsetDelta = appendedSlotCount * (TZrUInt32)sizeof(SZrTypeValueOnStack);
-    if (function->frameByteSize > UINT32_MAX - byteOffsetDelta) {
+    /* Value storage starts at a stack slot boundary. */
+    storageStart = (TZrUInt64)function->frameByteSize + byteOffsetDelta + sizeof(SZrTypeValueOnStack) - 1u;
+    storageStart -= storageStart % sizeof(SZrTypeValueOnStack);
+    frameAlign = function->frameByteAlign != 0u ? function->frameByteAlign : (TZrUInt32)_Alignof(SZrTypeValueOnStack);
+    frameEnd = storageStart + byteOffsetDelta + frameAlign - 1u;
+    frameEnd -= frameEnd % frameAlign;
+    if (frameEnd > UINT32_MAX) {
         return ZR_FALSE;
     }
 
@@ -5410,7 +5421,8 @@ static TZrBool compiler_quickening_extend_frame_layout_for_appended_value_slots(
 
         ZrCore_Memory_RawSet(layout, 0, sizeof(*layout));
         layout->stackSlot = slot;
-        layout->byteOffset = slot * (TZrUInt32)sizeof(SZrTypeValueOnStack);
+        layout->byteOffset = (TZrUInt32)storageStart +
+                             (slot - oldSlotCount) * (TZrUInt32)sizeof(SZrTypeValueOnStack);
         layout->byteSize = (TZrUInt32)sizeof(SZrTypeValue);
         layout->byteAlign = (TZrUInt32)_Alignof(SZrTypeValueOnStack);
         layout->typeLayoutId = ZR_FUNCTION_FRAME_TYPE_LAYOUT_ID_NONE;
@@ -5421,7 +5433,7 @@ static TZrBool compiler_quickening_extend_frame_layout_for_appended_value_slots(
             global, oldLayouts, oldLayoutBytes, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
     function->frameSlotLayouts = newLayouts;
     function->frameSlotLayoutLength = newSlotCount;
-    function->frameByteSize += byteOffsetDelta;
+    function->frameByteSize = (TZrUInt32)frameEnd;
     return ZR_TRUE;
 }
 
