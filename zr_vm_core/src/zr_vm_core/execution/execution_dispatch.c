@@ -3758,7 +3758,16 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
         opB = FRAME_VALUE_SLOT(B1(instruction));                                                                       \
         destination = E(instruction) == ZR_INSTRUCTION_USE_RET_FLAG ? &ret : FRAME_VALUE_SLOT(E(instruction));        \
-        if (opA->type != ZR_VALUE_TYPE_OBJECT && opA->type != ZR_VALUE_TYPE_ARRAY) {                                  \
+        if (packedDirectValueBase != ZR_NULL && !recordHelpers) {                                                      \
+            /* A packed frame has no inline struct slot to store from. Only a reference needs the barrier, */          \
+            /* which can allocate. */                                                                                  \
+            if (destination->isGarbageCollectable) {                                                                   \
+                SAVE_STATE(state, callInfo);                                                                           \
+            }                                                                                                          \
+            resolved__ = ZrCore_Object_TryReplaceEntryByIndex(state, opA, opB, destination);                           \
+        }                                                                                                              \
+        if (resolved__) {                                                                                              \
+        } else if (opA->type != ZR_VALUE_TYPE_OBJECT && opA->type != ZR_VALUE_TYPE_ARRAY) {                           \
             ZrCore_Debug_RunError(state, "SET_BY_INDEX: receiver must be an object or array");                       \
         } else if (E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                                                 \
                    execution_frame_slot_is_inline_struct_destination(currentFunction, E(instruction))) {             \

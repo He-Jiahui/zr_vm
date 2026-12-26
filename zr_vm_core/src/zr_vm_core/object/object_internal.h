@@ -571,6 +571,14 @@ ZR_CORE_API TZrBool ZrCore_Object_SetByIndexUnchecked(SZrState *state,
                                                       const SZrTypeValue *key,
                                                       const SZrTypeValue *value);
 
+/* Replace a plain value in an entry that receiver[key] already has: an integer index of a script array
+ * whose elements are in its node map, or a string key of an object without a prototype. A false result
+ * changes nothing, and the caller continues with the complete write, which also reports errors. */
+ZR_CORE_API TZrBool ZrCore_Object_TryReplaceEntryByIndex(SZrState *state,
+                                                         const SZrTypeValue *receiver,
+                                                         const SZrTypeValue *key,
+                                                         const SZrTypeValue *value);
+
 ZR_CORE_API TZrBool ZrCore_Object_SetByIndexUncheckedStackOperands(SZrState *state,
                                                                    SZrTypeValue *receiver,
                                                                    const SZrTypeValue *key,
