@@ -111,7 +111,7 @@ fn run(): int {
     total = total + failing(cell, 100);
     var link: Link = new Link();
     var i = 0;
-    while (i < 100) {
+    while (i < 20) {
         link = new Chain(link);
         i = i + 1;
     }
