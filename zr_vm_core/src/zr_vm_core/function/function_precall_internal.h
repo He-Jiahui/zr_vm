@@ -24,14 +24,14 @@ static ZR_FORCE_INLINE TZrBool function_precall_value_is_plain_reference(const S
                       ((const SZrObject *)value->value.object)->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT));
 }
 
-/* Enters a packed frame with arguments that were staged as plain values. Returns null, with nothing
- * changed, when the call needs the general entry. */
-SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
-                                                   TZrStackValuePointer stackPointer,
-                                                   struct SZrFunction *function,
-                                                   TZrSize argumentsCount,
-                                                   TZrSize resultCount,
-                                                   TZrStackValuePointer returnDestination);
+/* Calls from one packed frame into another. The callable and its arguments are read from the packed
+ * slots of callInfo that start at functionSlot, and are written straight into the new frame. Returns
+ * null, with the caller's frame unchanged, when the call needs the general path. */
+SZrCallInfo *function_try_enter_packed_frame(struct SZrState *state,
+                                             SZrCallInfo *callInfo,
+                                             TZrUInt32 functionSlot,
+                                             TZrSize argumentsCount,
+                                             TZrStackValuePointer returnDestination);
 
 /* Replaces the packed frame of a tail call with the packed frame of its callee. The callable and its
  * arguments are read from the packed slots that start at functionSlot. The caller has checked that
