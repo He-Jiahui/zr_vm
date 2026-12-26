@@ -474,7 +474,7 @@ static void test_repeated_method_call_uses_the_linked_method(void) {
         TEST_ASSERT_EQUAL_PTR(call->plain->closure, ZrCore_Stack_GetValue(call->plain->base + 1)->value.object);
     }
 
-    callInfo = aot_runtime_try_enter_linked_method(state, &call->plain->frame, 3u, 1u, 1u, &index);
+    callInfo = aot_runtime_try_enter_module_call(state, &call->plain->frame, 3u, 1u, 1u, &index);
     TEST_ASSERT_NOT_NULL(callInfo);
     TEST_ASSERT_EQUAL_UINT32(1u, index);
     TEST_ASSERT_EQUAL_PTR(callInfo, state->callInfoList);
@@ -487,7 +487,7 @@ static void test_repeated_method_call_uses_the_linked_method(void) {
     call = linked_call_begin();
     state = call->plain->state;
     link_function_itself(call);
-    callInfo = aot_runtime_try_enter_linked_method(state, &call->plain->frame, 3u, 1u, 1u, &index);
+    callInfo = aot_runtime_try_enter_module_call(state, &call->plain->frame, 3u, 1u, 1u, &index);
     TEST_ASSERT_NOT_NULL(callInfo);
     TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
     TEST_ASSERT_EQUAL_PTR(&call->plain->callee, ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer)->value.object);
@@ -545,7 +545,7 @@ static void test_linked_call_declines_without_side_effects(void) {
         TZrUInt32 index = 0u;
 
         switch (reason) {
-            case 0u: call->instructionMap[0] = 0u; break;
+            case 0u: call->instructionMap[0] = 2u; break; /* Past the last call site. */
             case 1u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL; break;
             case 2u: plain->caller.callBindingGeneration++; break;
             case 3u: ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(plain->base + 1), 1); break;
@@ -558,13 +558,93 @@ static void test_linked_call_declines_without_side_effects(void) {
             default: state->debugHookSignal = ZR_DEBUG_HOOK_MASK_LINE; break;
         }
         plain_call_snapshot(plain);
-        TEST_ASSERT_NULL_MESSAGE(aot_runtime_try_enter_linked_method(state, &plain->frame, 3u, 1u, 1u, &index),
+        TEST_ASSERT_NULL_MESSAGE(aot_runtime_try_enter_module_call(state, &plain->frame, 3u, 1u, 1u, &index),
                                  "the call needs the general path");
         plain_call_assert_unchanged(plain, &state->baseCallInfo);
         state->debugHookSignal = 0u;
         ZrCore_Stack_GetValue(plain->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
         linked_call_end(call);
     }
+}
+
+static void test_unlinked_call_uses_the_functions_own_index(void) {
+    /* A closure and a function value that can be entered, and then seven that cannot. */
+    for (TZrUInt32 variant = 0u; variant < 9u; variant++) {
+        LinkedCall *call = linked_call_begin();
+        PlainCall *plain = call->plain;
+        SZrState *state = plain->state;
+        SZrTypeValue *callable = ZrCore_Stack_GetValue(plain->base + 1);
+        TZrUInt32 index = 0u;
+        SZrCallInfo *callInfo;
+
+        call->instructionMap[0] = 0u;
+        plain->callee.nativeFunctionIndex = 1u;
+        switch (variant) {
+            case 0u: break;
+            case 1u: link_function_itself(call); break;
+            case 2u: plain->callee.nativeFunctionIndex = 0u; break; /* The caller has this index. */
+            case 3u: plain->callee.nativeFunctionIndex = 2u; break;
+            case 4u: plain->closure->nativeFunction = ZR_NULL; break;
+            case 5u: plain->closure->aotShimFunction = ZR_NULL; break;
+            case 6u: call->thunks[1] = ZR_NULL; break;
+            case 7u: ZrCore_Value_ResetAsNull(callable); break;
+            default: put_object(state, plain->base + 1, call->owner); break;
+        }
+        plain_call_snapshot(plain);
+        callInfo = aot_runtime_try_enter_module_call(state, &plain->frame, 3u, 1u, 1u, &index);
+        if (variant < 2u) {
+            TEST_ASSERT_NOT_NULL(callInfo);
+            TEST_ASSERT_EQUAL_UINT32(1u, index);
+            TEST_ASSERT_EQUAL_PTR(&plain->callee, callInfo->metadataFunction);
+            TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1));
+            ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer));
+        } else {
+            TEST_ASSERT_NULL_MESSAGE(callInfo, "the call needs the general path");
+            plain_call_assert_unchanged(plain, &state->baseCallInfo);
+        }
+        ZrCore_Value_ResetAsNull(callable);
+        linked_call_end(call);
+    }
+}
+
+static void test_plain_captures_are_copied_directly(void) {
+    PlainCall *call = plain_call_begin();
+    SZrState *state = call->state;
+    SZrClosureNative *running = ZrCore_ClosureNative_New(state, 1u);
+    SZrTypeValue *callable = ZrCore_Stack_GetValue(call->base - 1);
+    SZrTypeValue capture;
+
+    TEST_ASSERT_NOT_NULL(running);
+    ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(running));
+    ZrCore_Value_InitAsInt(state, &capture, 7);
+    running->closureValuesExtend[0] = &capture;
+
+    /* The running function is not a native closure. */
+    TEST_ASSERT_FALSE(aot_runtime_try_read_capture(state, &call->frame, 0u, 0u));
+    TEST_ASSERT_FALSE(aot_runtime_try_write_capture(state, &call->frame, 2u, 0u));
+    ZrCore_Value_InitAsRawObject(state, callable, ZR_CAST_RAW_OBJECT_AS_SUPER(running));
+
+    TEST_ASSERT_TRUE(aot_runtime_try_read_capture(state, &call->frame, 0u, 0u));
+    TEST_ASSERT_EQUAL_INT64(7, int_at(call->base));
+    TEST_ASSERT_TRUE(aot_runtime_try_write_capture(state, &call->frame, 2u, 0u));
+    TEST_ASSERT_EQUAL_INT64(41, capture.value.nativeObject.nativeInt64);
+
+    /* No such capture or slot, an object to store, and values with an owner. */
+    TEST_ASSERT_FALSE(aot_runtime_try_read_capture(state, &call->frame, 0u, 1u));
+    TEST_ASSERT_FALSE(aot_runtime_try_write_capture(state, &call->frame, 2u, 1u));
+    TEST_ASSERT_FALSE(aot_runtime_try_read_capture(state, &call->frame, DENSE_SLOTS, 0u));
+    TEST_ASSERT_FALSE(aot_runtime_try_write_capture(state, &call->frame, DENSE_SLOTS, 0u));
+    TEST_ASSERT_FALSE(aot_runtime_try_write_capture(state, &call->frame, 1u, 0u));
+    capture.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE;
+    TEST_ASSERT_FALSE(aot_runtime_try_read_capture(state, &call->frame, 0u, 0u));
+    TEST_ASSERT_FALSE(aot_runtime_try_write_capture(state, &call->frame, 2u, 0u));
+    capture.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+    TEST_ASSERT_EQUAL_INT64(41, capture.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_INT64(7, int_at(call->base));
+
+    running->closureValuesExtend[0] = ZR_NULL;
+    ZrCore_Value_ResetAsNull(callable);
+    plain_call_end(call);
 }
 
 int main(void) {
@@ -576,5 +656,7 @@ int main(void) {
     RUN_TEST(test_repeated_method_call_uses_the_linked_method);
     RUN_TEST(test_method_lookup_leaves_changes_to_the_full_lookup);
     RUN_TEST(test_linked_call_declines_without_side_effects);
+    RUN_TEST(test_unlinked_call_uses_the_functions_own_index);
+    RUN_TEST(test_plain_captures_are_copied_directly);
     return UNITY_END();
 }
