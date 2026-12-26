@@ -358,6 +358,37 @@ static void test_shared_value_parameter_releases_its_copy(void) {
     ZrCore_Function_Free(g_state, function);
 }
 
+/* One loop passes owners and plain values through the same call slots. */
+static void test_shared_and_plain_arguments_alternate_in_call_slots(void) {
+    SZrFunction *function = compile_source(
+            "resource class Leaf {\n"
+            "  pub static var dropCount: int = 0;\n"
+            "  pub @destructor() { Leaf.dropCount = Leaf.dropCount + 1; }\n"
+            "}\n"
+            "fn observe(value: Shared<Leaf>): int { return 1; }\n"
+            "fn add(left: int, right: int): int { return left + right; }\n"
+            "fn run(): int {\n"
+            "  var unique: Unique<Leaf> = own Leaf();\n"
+            "  var shared: Shared<Leaf> = share(unique);\n"
+            "  var total = 0;\n"
+            "  for (var i = 0; i < 4; i = i + 1) {\n"
+            "    total = add(total, observe(shared));\n"
+            "    total = add(total, i);\n"
+            "  }\n"
+            "  var before = Leaf.dropCount;\n"
+            "  drop(shared);\n"
+            "  return total * 100 + before * 10 + Leaf.dropCount;\n"
+            "}\n"
+            "return run();\n");
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(
+            g_state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(1001, result);
+    ZrCore_Function_Free(g_state, function);
+}
+
 static void test_resource_nested_shared_and_weak_fields_release_in_order(void) {
     SZrFunction *function = compile_source(
             "resource class Leaf {\n"
@@ -552,6 +583,7 @@ int main(void) {
     RUN_TEST(test_resource_shared_surface_runs_clone_wake_and_last_strong_drop);
     RUN_TEST(test_resource_shared_cleanup_runs_on_throw);
     RUN_TEST(test_shared_value_parameter_releases_its_copy);
+    RUN_TEST(test_shared_and_plain_arguments_alternate_in_call_slots);
     RUN_TEST(test_resource_nested_shared_and_weak_fields_release_in_order);
     RUN_TEST(test_resource_drop_body_cannot_wake_weak_self);
     RUN_TEST(test_resource_shared_field_cycles_publish_process_local_lints);

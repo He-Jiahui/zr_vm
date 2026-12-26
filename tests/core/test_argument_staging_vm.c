@@ -159,7 +159,11 @@ int main(void) {
     REQUIRE(text != ZR_NULL);
     ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(text));
     SZrRawObject *references[] = {ZR_CAST_RAW_OBJECT_AS_SUPER(text), ZR_CAST_RAW_OBJECT_AS_SUPER(receiver)};
-    for (unsigned i = 0; i < 2; ++i) {
+    /* Without helper counting the entry stores plain arguments directly. */
+    for (unsigned round = 0; round < 4; ++round) {
+        unsigned i = round % 2u;
+        state->global->profileRuntime = round < 2u ? &profile : ZR_NULL;
+        ZrCore_Profile_SetCurrentState(state);
         ZrCore_Value_InitAsRawObject(state, second, references[i]);
         ZrCore_Value_ResetAsNull(&callerFrameBase[4].value);
         for (unsigned slot = 0; slot < 6; ++slot) ZrCore_Value_InitAsInt(state, &callBase[1u + slot].value, 7);
@@ -177,6 +181,19 @@ int main(void) {
     ZrCore_Value_InitAsRawObject(state, second, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
     call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
     REQUIRE(call != ZR_NULL && call->hasArgumentSourceFrame);
+    /* As a receiver it takes the direct entry, but still through a value copy. */
+    SZrTypeValue copied;
+    ZrCore_Value_ResetAsNull(&copied);
+    ZrCore_Value_InitAsRawObject(state, sourcePlace.address, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+    ZrCore_Value_Copy(state, &copied, sourcePlace.address);
+    ZrCore_Value_InitAsInt(state, second, 21);
+    call = enter_pair(state, previous, caller, pairCallee, callerFrameBase, callBase);
+    REQUIRE(call != ZR_NULL && !call->hasArgumentSourceFrame);
+    REQUIRE(calleePacked[0].value.type == copied.type);
+    REQUIRE(copied.type != ZR_VALUE_TYPE_NULL || calleePacked[0].value.value.object == ZR_NULL);
+    REQUIRE(calleePacked[1].value.type == ZR_VALUE_TYPE_INT64);
+    REQUIRE(calleePacked[1].value.value.nativeObject.nativeInt64 == 21);
+    ZrCore_Value_InitAsRawObject(state, sourcePlace.address, ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));
     /* An owner left in the dense caller slot is still released on entry. */
     SZrTypeValue plain;
     ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(receiver));

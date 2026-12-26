@@ -5,12 +5,15 @@
 #include "unity.h"
 
 #include "tests/harness/runtime_support.h"
+#include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/exception.h"
+#include "zr_vm_core/execution.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/object.h"
+#include "zr_vm_core/ownership.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
@@ -1067,6 +1070,166 @@ static void test_packed_direct_prepared_precall_clears_frames_longer_than_one_bl
 }
 
 // 栈扩容后新露出的入口局部槽来自非零内存，预调用必须主动归零。
+/* Give every slot a packed copy after the dense slots, as the compiler does for plain functions. */
+static void test_use_packed_value_frame(SZrState *state, SZrFunction *function) {
+    TZrUInt32 slotCount = function->stackSize;
+    SZrFunctionFrameSlotLayout *slots = (SZrFunctionFrameSlotLayout *)ZrCore_Memory_RawMallocWithType(
+            state->global, sizeof(*slots) * slotCount, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+
+    TEST_ASSERT_NOT_NULL(slots);
+    memset(slots, 0, sizeof(*slots) * slotCount);
+    for (TZrUInt32 index = 0u; index < slotCount; index++) {
+        slots[index].stackSlot = index;
+        slots[index].byteOffset = (TZrUInt32)((slotCount + index) * sizeof(SZrTypeValueOnStack));
+        slots[index].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+        slots[index].byteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+        slots[index].slotKind = ZR_FUNCTION_FRAME_SLOT_KIND_VALUE;
+        slots[index].isParameter = (TZrBool)(index < function->parameterCount);
+    }
+    function->frameByteSize = (TZrUInt32)(2u * slotCount * sizeof(SZrTypeValueOnStack));
+    function->frameByteAlign = (TZrUInt32)_Alignof(SZrTypeValueOnStack);
+    function->frameSlotLayouts = slots;
+    function->frameSlotLayoutLength = slotCount;
+    ZrCore_Function_FinalizeDirectFrameValueSlots(function);
+    TEST_ASSERT_TRUE(ZrCore_Function_HasDirectValueFrameSlotSummary(function));
+}
+
+static TZrInstruction test_instruction(EZrInstructionCode opcode,
+                                       TZrUInt16 operandExtra,
+                                       TZrUInt16 operand0,
+                                       TZrUInt16 operand1) {
+    TZrInstruction instruction;
+
+    memset(&instruction, 0, sizeof(instruction));
+    instruction.instruction.operationCode = (TZrUInt16)opcode;
+    instruction.instruction.operandExtra = operandExtra;
+    instruction.instruction.operand.operand1[0] = operand0;
+    instruction.instruction.operand.operand1[1] = operand1;
+    return instruction;
+}
+
+static SZrFunction *test_new_packed_function(SZrState *state,
+                                             const TZrInstruction *instructions,
+                                             TZrUInt32 instructionCount,
+                                             TZrUInt32 stackSize,
+                                             TZrUInt16 parameterCount) {
+    SZrFunction *function = ZrCore_Function_New(state);
+
+    TEST_ASSERT_NOT_NULL(function);
+    function->instructionsList = (TZrInstruction *)ZrCore_Memory_RawMallocWithType(
+            state->global, sizeof(*instructions) * instructionCount, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    TEST_ASSERT_NOT_NULL(function->instructionsList);
+    memcpy(function->instructionsList, instructions, sizeof(*instructions) * instructionCount);
+    function->instructionsLength = instructionCount;
+    function->stackSize = stackSize;
+    function->parameterCount = parameterCount;
+    test_use_packed_value_frame(state, function);
+    return function;
+}
+
+static const SZrTypeValue *g_observed_owner;
+static TZrUInt32 g_owner_count_after_call;
+
+static TZrInt64 test_observe_owner_count(SZrState *state) {
+    ZR_UNUSED_PARAMETER(state);
+    g_owner_count_after_call = g_observed_owner->ownershipControl->strongRefCount;
+    return 0;
+}
+
+/* The callee returns its argument. An owner in the caller's dense slot must be gone when the call
+ * returns, not only when the caller's frame ends, so the caller then calls a native observer. */
+static void test_function_call_packed_frames_pass_arguments_and_release_dense_owners(void) {
+    const TZrInstruction returnArgument = test_instruction(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN), 1u, 0u, 0u);
+    const TZrInstruction calls[] = {
+            test_instruction(ZR_INSTRUCTION_ENUM(FUNCTION_CALL), 0u, 0u, 1u),
+            test_instruction(ZR_INSTRUCTION_ENUM(FUNCTION_CALL), 2u, 2u, 0u),
+    };
+    enum { PACKED_CALLER_SLOTS = 3, PACKED_FRAME_SLOTS = 2 * PACKED_CALLER_SLOTS };
+
+    for (TZrUInt32 round = 0u; round < 3u; round++) {
+        SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+        SZrFunction *callee;
+        SZrFunction *caller;
+        SZrCallInfo *callInfo;
+        SZrTypeValue plain;
+        SZrTypeValue keeper;
+        SZrObject *object;
+        TZrStackValuePointer frame;
+        TZrBool withOwner = (TZrBool)(round == 2u);
+
+        TEST_ASSERT_NOT_NULL(state);
+        callee = test_new_packed_function(state, &returnArgument, 1u, 2u, 1u);
+        caller = test_new_packed_function(state, calls, withOwner ? 2u : 1u, PACKED_CALLER_SLOTS, 0u);
+        object = ZrCore_Object_New(state, ZR_NULL);
+        TEST_ASSERT_NOT_NULL(object);
+        ZrCore_Object_Init(state, object);
+
+        frame = ZrCore_Function_CheckStackAndGc(state, 32u, state->stackTop.valuePointer);
+        TEST_ASSERT_NOT_NULL(frame);
+        ZrCore_Value_InitAsRawObject(state, &frame->value, ZR_CAST_RAW_OBJECT_AS_SUPER(caller));
+        frame->value.type = ZR_VALUE_TYPE_FUNCTION;
+        frame++;
+        state->stackTop.valuePointer = frame + PACKED_FRAME_SLOTS;
+        callInfo = ZrCore_CallInfo_Extend(state);
+        TEST_ASSERT_NOT_NULL(callInfo);
+        ZrCore_CallInfo_EntryNativeInit(state, callInfo, state->stackBase, state->stackTop, state->callInfoList);
+        callInfo->functionBase.valuePointer = frame - 1;
+        callInfo->functionTop.valuePointer = frame + PACKED_FRAME_SLOTS;
+        callInfo->context.context.programCounter = caller->instructionsList;
+        callInfo->callStatus = ZR_CALL_STATUS_CREATE_FRAME;
+        callInfo->expectedReturnCount = 1u;
+        state->callInfoList = callInfo;
+        /* The direct entry only reuses an existing record. */
+        TEST_ASSERT_NOT_NULL(ZrCore_CallInfo_Extend(state));
+        state->threadStatus = ZR_THREAD_STATUS_FINE;
+        for (TZrUInt32 slot = 0u; slot < PACKED_FRAME_SLOTS; slot++) {
+            ZrCore_Value_ResetAsNull(&frame[slot].value);
+        }
+        ZrCore_Value_InitAsRawObject(
+                state, &frame[PACKED_CALLER_SLOTS].value, ZR_CAST_RAW_OBJECT_AS_SUPER(callee));
+        frame[PACKED_CALLER_SLOTS].value.type = ZR_VALUE_TYPE_FUNCTION;
+        ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+        ZrCore_Value_ResetAsNull(&keeper);
+        if (round == 0u) {
+            ZrCore_Value_InitAsInt(state, &frame[PACKED_CALLER_SLOTS + 1].value, 41);
+        } else {
+            frame[PACKED_CALLER_SLOTS + 1].value = plain;
+        }
+        if (withOwner) {
+            TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &keeper, &plain));
+            ZrCore_Value_Copy(state, &frame[1].value, &keeper);
+            TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_SHARED, frame[1].value.ownershipKind);
+            TEST_ASSERT_EQUAL_UINT32(2u, keeper.ownershipControl->strongRefCount);
+            SZrClosureNative *observer = ZrCore_ClosureNative_New(state, 0u);
+            TEST_ASSERT_NOT_NULL(observer);
+            observer->nativeFunction = test_observe_owner_count;
+            ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(observer));
+            ZrCore_Value_InitAsRawObject(
+                    state, &frame[PACKED_CALLER_SLOTS + 2].value, ZR_CAST_RAW_OBJECT_AS_SUPER(observer));
+            frame[PACKED_CALLER_SLOTS + 2].value.type = ZR_VALUE_TYPE_CLOSURE;
+            frame[PACKED_CALLER_SLOTS + 2].value.isNative = ZR_TRUE;
+            g_observed_owner = &keeper;
+            g_owner_count_after_call = 0u;
+        }
+
+        ZrCore_Execute(state, callInfo);
+
+        TEST_ASSERT_EQUAL_INT(ZR_THREAD_STATUS_FINE, state->threadStatus);
+        if (round == 0u) {
+            TEST_ASSERT_EQUAL_INT64(41, frame[PACKED_CALLER_SLOTS].value.value.nativeObject.nativeInt64);
+        } else {
+            TEST_ASSERT_EQUAL_PTR(object, frame[PACKED_CALLER_SLOTS].value.value.object);
+        }
+        if (withOwner) {
+            TEST_ASSERT_EQUAL_UINT32(1u, g_owner_count_after_call);
+            TEST_ASSERT_EQUAL_UINT32(1u, keeper.ownershipControl->strongRefCount);
+            g_observed_owner = ZR_NULL;
+            ZrCore_Ownership_ReleaseValue(state, &keeper);
+        }
+        ZrTests_Runtime_State_Destroy(state);
+    }
+}
+
 static void test_precall_growth_clears_newly_exposed_entry_local_slots_with_dirty_allocator(void) {
     TestDirtyAllocatorContext allocatorContext = {0};
     SZrState *state = test_create_state_with_dirty_allocator(&allocatorContext);
@@ -1529,6 +1692,7 @@ int main(void) {
     RUN_TEST(test_prepared_resolved_vm_precall_reserves_byte_frame_storage_after_fast_probe_fallback);
     RUN_TEST(test_packed_direct_prepared_precall_clears_and_initializes_complete_frame);
     RUN_TEST(test_packed_direct_prepared_precall_clears_frames_longer_than_one_block);
+    RUN_TEST(test_function_call_packed_frames_pass_arguments_and_release_dense_owners);
     RUN_TEST(test_precall_growth_clears_newly_exposed_entry_local_slots_with_dirty_allocator);
     RUN_TEST(test_precall_growth_reuses_cached_zero_capture_closure_across_repeated_growths_with_dirty_allocator);
     RUN_TEST(test_precall_growth_with_existing_vm_closure_clears_newly_exposed_entry_local_slots_with_dirty_allocator);
