@@ -4114,12 +4114,13 @@ static void test_reserved_object_entries_come_from_one_block(void) {
     TEST_ASSERT_EQUAL_UINT64(3u, map->pairPoolCapacity);
 
     for (int index = 0; index < 5; index++) {
-        TZrInt64 debt = (TZrInt64)collector->gcDebtSize;
         const SZrHashKeyValuePair *pair;
+        TZrInt64 debt;
 
         snprintf(name, sizeof(name), "entry%d", index);
         init_interned_key(state, &key, name);
         ZrCore_Value_InitAsInt(state, &value, index * 3);
+        debt = (TZrInt64)collector->gcDebtSize;
         TEST_ASSERT_TRUE(ZrCore_Object_TryAddPlainStringEntry(state, object, &key, &value));
         TEST_ASSERT_EQUAL_INT64(index < 3 ? 0 : (TZrInt64)sizeof(SZrHashKeyValuePair),
                                 (TZrInt64)collector->gcDebtSize - debt);
