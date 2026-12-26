@@ -59,6 +59,117 @@ static ZR_FORCE_INLINE TZrBool site_is_pending(const SZrFunction *function, cons
                      entry->binding.generation == function->callBindingGeneration);
 }
 
+/* The first slot of a member site guards the class that declares the member. A virtual or interface site keeps
+ * the implementation of the classes it has seen in the other slots:
+ *   cachedReceiverPrototype / cachedOwnerPrototype   class of the receiver / class with the implementation
+ *   cachedFunction / cachedOwnerShapeGeneration      implementation / its binding generation
+ *   cachedReceiverShapeGeneration                    layout generations of the classes the choice depends on */
+
+/* The sum of the layout generations from one class up to another, or zero when the second is not a base of the
+ * first. Generations only grow, so a change of any of these classes changes the sum. */
+static ZR_FORCE_INLINE TZrUInt64 layout_generations_between(const SZrObjectPrototype *from,
+                                                            const SZrObjectPrototype *to) {
+    TZrUInt64 sum = 0u;
+    for (; from != ZR_NULL; from = from->superPrototype) {
+        sum += from->layoutGeneration;
+        if (from == to) return sum;
+    }
+    return 0u;
+}
+
+static ZR_FORCE_INLINE const SZrFunctionCallSitePicSlot *find_known_implementation(
+        const SZrFunctionCallSiteCacheEntry *entry, const SZrObject *receiver) {
+    const SZrObjectPrototype *prototype = receiver->prototype;
+    if (receiver->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE || prototype == ZR_NULL) return ZR_NULL;
+    for (TZrUInt32 index = 1u; index < entry->picSlotCount; ++index) {
+        const SZrFunctionCallSitePicSlot *slot = &entry->picSlots[index];
+        const SZrObjectPrototype *last;
+        if (slot->cachedReceiverPrototype != prototype) continue;
+        last = entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL
+                       ? entry->picSlots[0].cachedOwnerPrototype : slot->cachedOwnerPrototype;
+        return slot->cachedFunction != ZR_NULL &&
+               slot->cachedFunction->callBindingGeneration == slot->cachedOwnerShapeGeneration &&
+               layout_generations_between(prototype, last) == slot->cachedReceiverShapeGeneration
+                       ? slot : ZR_NULL;
+    }
+    return ZR_NULL;
+}
+
+static void remember_implementation(SZrState *state, SZrFunction *function, SZrFunctionCallSiteCacheEntry *entry,
+                                    const SZrObject *receiver, SZrObjectPrototype *implementationOwner,
+                                    TZrUInt32 descriptorIndex, SZrFunction *implementation) {
+    SZrObjectPrototype *prototype = receiver->prototype;
+    SZrFunctionCallSitePicSlot *slot;
+    const SZrObjectPrototype *last = entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL
+                                             ? entry->picSlots[0].cachedOwnerPrototype : implementationOwner;
+    TZrUInt64 generations = layout_generations_between(prototype, last);
+    TZrUInt32 index = 1u;
+
+    if (entry->picSlotCount == 0u || generations == 0u ||
+        receiver->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE ||
+        layout_generations_between(implementationOwner, last) == 0u) return;
+    while (index < entry->picSlotCount && entry->picSlots[index].cachedReceiverPrototype != prototype) ++index;
+    if (index >= ZR_FUNCTION_CALLSITE_CACHE_PIC_CAPACITY) {
+        index = 1u + entry->picNextInsertIndex % (ZR_FUNCTION_CALLSITE_CACHE_PIC_CAPACITY - 1u);
+        entry->picNextInsertIndex = index;
+    }
+    slot = &entry->picSlots[index];
+    memset(slot, 0, sizeof(*slot));
+    slot->cachedReceiverPrototype = prototype;
+    slot->cachedOwnerPrototype = implementationOwner;
+    slot->cachedFunction = implementation;
+    slot->cachedDescriptorIndex = descriptorIndex;
+    slot->cachedOwnerShapeGeneration = implementation->callBindingGeneration;
+    slot->cachedReceiverShapeGeneration = generations;
+    if (index >= entry->picSlotCount) entry->picSlotCount = index + 1u;
+    ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function), ZR_CAST_RAW_OBJECT_AS_SUPER(prototype));
+    ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function),
+                             ZR_CAST_RAW_OBJECT_AS_SUPER(implementationOwner));
+}
+
+static ZR_FORCE_INLINE TZrBool try_repeat_dispatch(SZrState *state, SZrFunction *function,
+                                                   SZrFunctionCallSiteCacheEntry *entry,
+                                                   const SZrTypeValue *receiver, SZrTypeValue *callable) {
+    SZrCallBinding *binding = &entry->binding;
+    const SZrFunctionCallSitePicSlot *guard = &entry->picSlots[0];
+    const SZrFunctionCallSitePicSlot *known;
+    SZrFunction *implementation;
+
+    /* The first selection checked the contract, which never changes after that. */
+    if ((binding->contract.bindingKind != ZR_CALL_BINDING_VIRTUAL &&
+         binding->contract.bindingKind != ZR_CALL_BINDING_INTERFACE) ||
+        entry->picSlotCount < 2u || binding->target.targetKind != ZR_CALL_BINDING_TARGET_VM ||
+        binding->generation == 0u || binding->generation != function->callBindingGeneration ||
+        guard->cachedOwnerPrototype == ZR_NULL ||
+        guard->cachedOwnerPrototype->shapeId != guard->cachedOwnerShapeId ||
+        guard->cachedOwnerPrototype->layoutGeneration != binding->target.ownerLayoutGeneration ||
+        receiver == ZR_NULL || (receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY) ||
+        receiver->isNative || receiver->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    known = find_known_implementation(entry, ZR_CAST_OBJECT(state, receiver->value.object));
+    /* The callable of a method with captures is not the function itself. */
+    if (known == ZR_NULL || known->cachedFunction->closureValueLength != 0u) return ZR_FALSE;
+    implementation = known->cachedFunction;
+    if (binding->target.vm.function != implementation) {
+        binding->target.vm.function = implementation;
+        binding->target.targetGeneration = implementation->callBindingGeneration;
+        entry->picSlots[0].cachedFunction = implementation;
+        ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function),
+                                 ZR_CAST_RAW_OBJECT_AS_SUPER(implementation));
+    }
+    ZrCore_Value_InitAsRawObject(state, callable, ZR_CAST_RAW_OBJECT_AS_SUPER(implementation));
+    ++entry->runtimeHitCount;
+    return ZR_TRUE;
+}
+
+TZrBool ZrCore_CallBinding_TryRepeatDispatch(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
+                                             const SZrTypeValue *receiver, SZrTypeValue *callable) {
+    if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
+        function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
+    return try_repeat_dispatch(state, function, &function->callSiteCaches[cacheIndex], receiver, callable);
+}
+
 /* 执行器和 AOT 共享的成员调用准备：先验证静态契约，再根据当前接收者选择目标。 */
 TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic) {
@@ -69,10 +180,12 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
     SZrObjectPrototype *owner;
     SZrObject *object;
     SZrRawObject *targetObject;
+    const SZrFunctionCallSitePicSlot *known = ZR_NULL;
     if (diagnostic != ZR_NULL) memset(diagnostic, 0, sizeof(*diagnostic));
     if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
         function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
+    if (try_repeat_dispatch(state, function, entry, receiver, callable)) return ZR_TRUE;
     if (ZR_UNLIKELY(site_is_pending(function, entry)) &&
         !zr_module_link_loaded_site(state, function, cacheIndex, diagnostic)) return ZR_FALSE;
     if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration, diagnostic) != ZR_CALL_BINDING_OK) {
@@ -108,7 +221,10 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
         if (object == ZR_NULL) return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
         prototype = object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE
                             ? (SZrObjectPrototype *)object : object->prototype;
-        if (entry->binding.contract.bindingKind != ZR_CALL_BINDING_INTERFACE) {
+        known = entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL ||
+                entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE
+                        ? find_known_implementation(entry, object) : ZR_NULL;
+        if (entry->binding.contract.bindingKind != ZR_CALL_BINDING_INTERFACE && known == ZR_NULL) {
             while (prototype != ZR_NULL && prototype != owner) prototype = prototype->superPrototype;
             if (prototype != owner) return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
         }
@@ -116,7 +232,11 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
         if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL ||
             entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE) {
             target = ZR_NULL;
-            if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE) {
+            if (known != ZR_NULL) {
+                target = known->cachedFunction;
+                methodOwner = known->cachedOwnerPrototype;
+                descriptorIndex = known->cachedDescriptorIndex;
+            } else if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE) {
                 SZrObjectPrototype *receiverPrototype = object->prototype;
                 while (receiverPrototype != ZR_NULL && target == ZR_NULL) {
                     for (TZrUInt32 index = 0u; index < receiverPrototype->interfaceDispatchCount; ++index) {
@@ -151,9 +271,12 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                     prototype = prototype->superPrototype;
                 }
             }
-            if (target == ZR_NULL || target->super.type != ZR_RAW_OBJECT_TYPE_FUNCTION || target->super.isNative ||
-                ZrCore_CallBinding_FunctionSignatureHash(target) != entry->binding.contract.signatureHash) {
-                return member_fail(entry, diagnostic, ZR_CALL_BINDING_SIGNATURE_MISMATCH);
+            if (known == ZR_NULL) {
+                if (target == ZR_NULL || target->super.type != ZR_RAW_OBJECT_TYPE_FUNCTION || target->super.isNative ||
+                    ZrCore_CallBinding_FunctionSignatureHash(target) != entry->binding.contract.signatureHash) {
+                    return member_fail(entry, diagnostic, ZR_CALL_BINDING_SIGNATURE_MISMATCH);
+                }
+                remember_implementation(state, function, entry, object, methodOwner, descriptorIndex, target);
             }
             targetObject = ZR_CAST_RAW_OBJECT_AS_SUPER(target);
             entry->binding.target.targetKind = ZR_CALL_BINDING_TARGET_VM;

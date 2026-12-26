@@ -130,6 +130,13 @@ becomes a virtual site when the module is finished and the slots are known. An
 abstract accessor has an empty function, which supplies the signature. In all
 cases `this.member` runs the version of the receiver's class.
 
+A virtual or interface site keeps the implementations for up to three receiver
+classes in `picSlots[1..3]`; slot 0 stays the owner guard. An entry holds the
+receiver class, the selected callable and the sum of the layout generations from
+the receiver class up to the declaring class. `ZrCore_CallBinding_TryRepeatDispatch`
+returns a kept callable while that sum, the method generation and the module
+generation are unchanged, otherwise the full selection runs and replaces the entry.
+
 Projection fails when a local static target no longer exists in the retained
 function table. The generated table contains indices, and the generated thunk
 table contains ordinary linker-resolved symbols. No compiler-process pointer

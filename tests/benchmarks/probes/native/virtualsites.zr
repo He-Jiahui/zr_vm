@@ -1,0 +1,68 @@
+// Call sites that see one class, a few classes and more classes than they can remember.
+interface Named { fn code(k: int): int; }
+class A: Named {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub virtual fn f(k: int): int { return this.n + k; }
+    pub virtual property v: int { get { return this.n; } set { this.n = value; } }
+    pub fn code(k: int): int { return k + 1; }
+    pub fn twice(k: int): int { return this.f(k) * 2 + this.v; }
+}
+class B: A { pub @constructor(n: int) super(n) { } pub override fn f(k: int): int { return this.n * 3 + k; } }
+class C: A { pub @constructor(n: int) super(n) { } pub override property v: int { get { return this.n * 5; } set { this.n = value + 1; } } }
+class D: B { pub @constructor(n: int) super(n) { } pub override fn f(k: int): int { return super.f(k) + 7; } }
+class E: C { pub @constructor(n: int) super(n) { } pub override fn f(k: int): int { return k - this.n; } }
+class F: D { pub @constructor(n: int) super(n) { } }
+class Other: Named { pub fn code(k: int): int { return k * 2; } }
+
+fn one(a: A, count: int): int {
+    var sum = 0;
+    for (var i = 0; i < count; i = i + 1) { sum = sum + a.f(i) + a.v; a.v = i % 3; }
+    return sum;
+}
+class Group {
+    pub var a: A; pub var b: A; pub var c: A; pub var d: A; pub var e: A; pub var f: A;
+    pub @constructor() {
+        this.a = new A(1); this.b = new B(2); this.c = new C(3);
+        this.d = new D(4); this.e = new E(5); this.f = new F(6);
+    }
+    pub fn pick(i: int): A {
+        if (i == 0) { return this.a; }
+        if (i == 1) { return this.b; }
+        if (i == 2) { return this.c; }
+        if (i == 3) { return this.d; }
+        if (i == 4) { return this.e; }
+        return this.f;
+    }
+}
+fn many(items: Group, classes: int, count: int): int {
+    var sum = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var a = items.pick(i % classes);
+        sum = sum + a.f(i) * 3 + a.v;
+        a.v = i % 7;
+        sum = sum + a.twice(i % 5);
+        if (sum > 1000000000) { sum = sum - 1000000000; }
+    }
+    return sum;
+}
+fn fresh(count: int): int {
+    var sum = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var a: A = new B(i % 10);
+        if (i % 3 == 1) { a = new E(i % 10); }
+        if (i % 3 == 2) { a = new F(i % 10); }
+        sum = sum + a.f(i % 11) + a.twice(2);
+    }
+    return sum;
+}
+fn named(x: Named, y: Named, count: int): int {
+    var sum = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var z = x;
+        if (i % 2 == 1) { z = y; }
+        sum = sum + z.code(i % 9);
+    }
+    return sum;
+}
+return one(new A(1), 1000) + one(new D(2), 1000) * 3 + many(new Group(), 2, 2001) * 5 + many(new Group(), 6, 6007) * 7 + fresh(9000) * 11 + named(new B(1), new Other(), 3001) * 13;

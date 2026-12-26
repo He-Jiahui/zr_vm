@@ -200,6 +200,12 @@ ZR_CORE_API struct SZrFunction *ZrCore_CallBinding_PrototypeOwner(struct SZrFunc
 ZR_CORE_API TZrBool ZrCore_CallBinding_PrepareMember(
         struct SZrState *state, struct SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic);
+/** @brief Selects the method of a virtual or interface site for a class of receivers that the site has seen before.
+ * @note Checks what can change after the first selection: the module, the classes involved and the method. Returns
+ * false with nothing changed when ZrCore_CallBinding_PrepareMember has to decide. */
+ZR_CORE_API TZrBool ZrCore_CallBinding_TryRepeatDispatch(
+        struct SZrState *state, struct SZrFunction *function, TZrUInt32 cacheIndex,
+        const SZrTypeValue *receiver, SZrTypeValue *callable);
 /** @brief 解释器已知调用指令的报错包装入口；验证失败会抛出运行错误。 */
 ZR_CORE_API void ZrCore_CallBinding_PrepareKnownCall(
         struct SZrState *state, struct SZrFunction *function, TZrUInt32 instructionIndex,
