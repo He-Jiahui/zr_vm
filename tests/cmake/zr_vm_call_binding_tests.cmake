@@ -5,7 +5,7 @@ zr_vm_add_unity_test_target(zr_vm_call_binding_runtime_test
 target_include_directories(zr_vm_call_binding_runtime_test PRIVATE
         ${CMAKE_SOURCE_DIR}/zr_vm_core/include)
 zr_vm_link_core(zr_vm_call_binding_runtime_test)
-add_test(NAME call_binding_runtime COMMAND $<TARGET_FILE:zr_vm_call_binding_runtime_test>)
+add_test(NAME call_binding_runtime COMMAND zr_vm_call_binding_runtime_test)
 
 # native provider 的注册与代际失效需通过 library 层入口验证。
 zr_vm_add_support_target(zr_vm_call_binding_native_registry_test
@@ -14,7 +14,7 @@ target_include_directories(zr_vm_call_binding_native_registry_test PRIVATE
         ${CMAKE_SOURCE_DIR}/zr_vm_core/include
         ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
 zr_vm_link_parser_core_plus_library(zr_vm_call_binding_native_registry_test)
-add_test(NAME call_binding_native_registry COMMAND $<TARGET_FILE:zr_vm_call_binding_native_registry_test>)
+add_test(NAME call_binding_native_registry COMMAND zr_vm_call_binding_native_registry_test)
 
 # pipeline 检验源码绑定，relocation 检验序列化后目标的重建。
 foreach(suite IN ITEMS pipeline relocation)
@@ -30,7 +30,7 @@ foreach(suite IN ITEMS pipeline relocation)
             ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
             ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
     zr_vm_link_parser_core_plus_library(zr_vm_call_binding_${suite}_test)
-    add_test(NAME call_binding_${suite} COMMAND $<TARGET_FILE:zr_vm_call_binding_${suite}_test>)
+    add_test(NAME call_binding_${suite} COMMAND zr_vm_call_binding_${suite}_test)
 endforeach()
 
 include(${CMAKE_CURRENT_LIST_DIR}/zr_vm_call_binding_artifact_tests.cmake)
@@ -43,7 +43,7 @@ target_include_directories(zr_vm_typed_call_binding_test PRIVATE
         ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
         ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
 zr_vm_link_parser_core_plus_library(zr_vm_typed_call_binding_test)
-add_test(NAME typed_call_binding COMMAND $<TARGET_FILE:zr_vm_typed_call_binding_test>)
+add_test(NAME typed_call_binding COMMAND zr_vm_typed_call_binding_test)
 
 # 模块测试将绑定契约延伸到导入、捕获状态与 provider 重载。
 zr_vm_add_unity_test_target(zr_vm_call_binding_module_test
@@ -53,7 +53,7 @@ target_include_directories(zr_vm_call_binding_module_test PRIVATE
         ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
         ${CMAKE_SOURCE_DIR}/zr_vm_library/include)
 zr_vm_link_parser_core_plus_library(zr_vm_call_binding_module_test)
-add_test(NAME call_binding_module COMMAND $<TARGET_FILE:zr_vm_call_binding_module_test>)
+add_test(NAME call_binding_module COMMAND zr_vm_call_binding_module_test)
 
 # 手工计时程序只构建为辅助目标；这里没有 add_test，也不参与 CTest 成败判定。
 zr_vm_add_support_target(zr_vm_call_binding_measurement

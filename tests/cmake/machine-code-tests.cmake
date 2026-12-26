@@ -31,9 +31,20 @@ if (NOT TARGET zr_vm_machine_code_test)
     add_test(NAME aot_native_module_targets COMMAND zr_vm_aot_native_module_test)
     set_tests_properties(aot_native_module_targets PROPERTIES TIMEOUT 300)
 
+    # A cross build can run its programs only through an emulator, such as qemu-aarch64.
+    set(_zr_native_programs_run ON)
+    set(_zr_native_emulator)
+    if (CMAKE_CROSSCOMPILING)
+        set(_zr_native_emulator ${CMAKE_CROSSCOMPILING_EMULATOR})
+        if (NOT UNIX OR EMSCRIPTEN OR NOT _zr_native_emulator)
+            set(_zr_native_programs_run OFF)
+        endif ()
+        list(TRANSFORM _zr_native_emulator PREPEND "--emulator=")
+    endif ()
+
     # The object goes through the host linker only, so this also covers Windows.
     # Module and host must share one copy of the runtime, hence the shared build.
-    if (BUILD_SHARED_LIB AND NOT CMAKE_CROSSCOMPILING)
+    if (BUILD_SHARED_LIB AND _zr_native_programs_run)
         set(_zr_native_project "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/$<CONFIG>")
         set(_zr_native_object "${CMAKE_CURRENT_BINARY_DIR}/aot_native_project/main.obj")
         add_custom_command(OUTPUT "${_zr_native_object}"
@@ -79,7 +90,7 @@ if (NOT TARGET zr_vm_machine_code_test)
     endif ()
     # The native module and its host must share one copy of the runtime.
     if (TARGET zr_vm_cli_executable AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND
-            BUILD_SHARED_LIB AND NOT CMAKE_CROSSCOMPILING)
+            BUILD_SHARED_LIB AND _zr_native_programs_run)
         if (MSVC)
             set(_zr_native_linker "${CMAKE_LINKER}")
         else ()
@@ -92,6 +103,7 @@ if (NOT TARGET zr_vm_machine_code_test)
                 --runtime-library $<TARGET_LINKER_FILE:zr_vm_library_shared>
                 --runtime-library $<TARGET_LINKER_FILE:zr_vm_core_shared>
                 --linker "${_zr_native_linker}"
+                ${_zr_native_emulator}
                 --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_native_probes
                 --repeat 1 --smoke)
         set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 600 LABELS "aot;benchmark")

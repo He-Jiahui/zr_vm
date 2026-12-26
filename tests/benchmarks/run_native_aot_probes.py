@@ -53,7 +53,7 @@ def prepare(args, name):
     extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
     output = project / "bin" / "aot_native"
     (output / "lib").mkdir(parents=True, exist_ok=True)
-    steps = {"compile": [args.cli.resolve(), "--compile", manifest, "--emit-aot-object"]}
+    steps = {"compile": [*args.emulator, args.cli.resolve(), "--compile", manifest, "--emit-aot-object"]}
     for module in (Path("main"), *modules):
         library = output / "lib" / f"zrvm_aot_{'_'.join(module.parts)}{extension}"
         steps[f"link {module}"] = link_command(args.linker, (output / "src" / module).with_suffix(".o"), library,
@@ -66,7 +66,7 @@ def prepare(args, name):
 
 
 def sample(args, name, manifest, mode):
-    done = run([args.runner.resolve(), mode, manifest])
+    done = run([*args.emulator, args.runner.resolve(), mode, manifest])
     if done.returncode:
         raise RuntimeError(f"{mode} run failed: {(done.stderr + done.stdout).strip()[-600:]}")
     fields = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
@@ -83,6 +83,8 @@ def main():
     parser.add_argument("--runtime-library", required=True, type=Path, action="append",
                         help="zr_vm_library and zr_vm_core; on Windows their import libraries")
     parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc", help="Linker, or a C compiler as its driver")
+    parser.add_argument("--emulator", action="append", default=[],
+                        help="Command that runs programs of a cross build; repeat it for each argument")
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--cases", help="Default: every timed probe, and with --smoke the language checks too")
     parser.add_argument("--repeat", type=int, default=5)

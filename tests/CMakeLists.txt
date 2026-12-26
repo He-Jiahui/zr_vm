@@ -551,7 +551,7 @@ if (TARGET zr_vm_core_shared OR TARGET zr_vm_core_static)
     zr_vm_link_core(zr_vm_frame_slot_layout_lookup_test)
     add_test(
             NAME frame_slot_layout_lookup
-            COMMAND $<TARGET_FILE:zr_vm_frame_slot_layout_lookup_test>
+            COMMAND zr_vm_frame_slot_layout_lookup_test
     )
     target_include_directories(zr_vm_inline_struct_array_layout_test PRIVATE
             ${CMAKE_SOURCE_DIR}
@@ -560,7 +560,7 @@ if (TARGET zr_vm_core_shared OR TARGET zr_vm_core_static)
     zr_vm_link_core(zr_vm_inline_struct_array_layout_test)
     add_test(
             NAME inline_struct_array_layout
-            COMMAND $<TARGET_FILE:zr_vm_inline_struct_array_layout_test>
+            COMMAND zr_vm_inline_struct_array_layout_test
     )
     target_include_directories(zr_vm_super_array_raw_int_canonical_storage_test PRIVATE
             ${CMAKE_SOURCE_DIR}
