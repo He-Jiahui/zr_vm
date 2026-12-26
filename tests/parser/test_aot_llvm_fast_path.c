@@ -314,7 +314,7 @@ static void test_integer_operations(void) {
             CASE(ADD_INT, AddInt, ADDS), CASE(ADD_SIGNED, AddSigned, ADDS),
             CASE(ADD_SIGNED_PLAIN_DEST, AddSigned, ADDS), CASE(SUB_INT, SubInt, SUBTRACTS),
             CASE(SUB_SIGNED, SubSigned, SUBTRACTS), CASE(MUL_SIGNED, MulSigned, MULTIPLIES),
-            CASE(DIV_SIGNED, DivSigned, DIVIDES), CASE(MOD_SIGNED, ModSigned, DIVIDES),
+            CASE(DIV_SIGNED, DivSigned, DIVIDES), CASE(MOD_SIGNED, Mod, DIVIDES),
             CASE(BITWISE_AND, BitwiseAnd, ANY), CASE(BITWISE_OR, BitwiseOr, ANY),
             CASE(BITWISE_XOR, BitwiseXor, ANY), CASE(LOGICAL_EQUAL_SIGNED, LogicalEqualSigned, ANY),
             CASE(LOGICAL_NOT_EQUAL_SIGNED, LogicalNotEqualSigned, ANY),
@@ -369,13 +369,22 @@ static void check_constants(const SBinaryCase *cases, size_t count, EZrValueType
     }
 }
 
+/* The full lowering of this comparison calls no helper. */
+static TZrBool equals_constant(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destination, TZrUInt32 left,
+                               TZrUInt32 constantIndex) {
+    ZrCore_Value_InitAsBool(state, slot(destination),
+                            (TZrBool)(slot(left)->value.nativeObject.nativeInt64 ==
+                                      frame->function->constantValueList[constantIndex].value.nativeObject.nativeInt64));
+    return ZR_TRUE;
+}
+
 static void test_constant_operands(void) {
     static const SBinaryCase INTEGERS[] = {
             CASE(ADD_INT_CONST, AddIntConst, ADDS), CASE(ADD_SIGNED_CONST, AddSignedConst, ADDS),
             CASE(SUB_INT_CONST, SubIntConst, SUBTRACTS), CASE(SUB_SIGNED_CONST, SubSignedConst, SUBTRACTS),
             CASE(MUL_SIGNED_CONST, MulSignedConst, MULTIPLIES), CASE(DIV_SIGNED_CONST, DivSignedConst, ANY),
             CASE(MOD_SIGNED_CONST, ModSignedConst, ANY),
-            CASE(LOGICAL_EQUAL_SIGNED_CONST, LogicalEqualSignedConst, ANY)};
+            {"LOGICAL_EQUAL_SIGNED_CONST", ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST), equals_constant, ANY}};
     static const SBinaryCase FLOATS[] = {CASE(ADD_FLOAT_CONST, AddFloatConst, ANY),
                                          CASE(MUL_FLOAT_CONST, MulFloatConst, ANY)};
     check_constants(INTEGERS, sizeof(INTEGERS) / sizeof(INTEGERS[0]), ZR_VALUE_TYPE_INT64);
