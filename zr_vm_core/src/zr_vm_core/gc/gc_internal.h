@@ -476,6 +476,9 @@ TZrSize garbage_collector_run_generational_full(SZrState *state);
 TZrSize garbage_collector_process_weak_tables(SZrState *state);
 /* deferStringPrune leaves the intern table to slices that run before the sweep. */
 TZrSize garbage_collector_atomic(SZrState *state, TZrBool deferStringPrune);
+/* Whether the write barrier would do nothing for this reference. The caller holds the exclusive mutation. */
+TZrBool garbage_collector_barrier_has_no_effect(SZrGlobalState *global, const SZrRawObject *object,
+                                               const SZrRawObject *valueObject);
 /* Keep an unmarked string that a lookup found before its slice removed it. */
 void garbage_collector_revive_weak_string(SZrGarbageCollector *collector, SZrRawObject *object);
 int garbage_collector_sweep_step(SZrState *state, EZrGarbageCollectRunningStatus nextstate, SZrRawObject **nextlist);
