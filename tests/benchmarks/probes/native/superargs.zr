@@ -1,0 +1,50 @@
+// A constructor passes several arguments of different shapes to its base class.
+class Base {
+    pub var a: int;
+    pub var b: int;
+    pub var c: int;
+    pub var name: string;
+    pub @constructor(a: int, b: int, c: int, name: string) {
+        this.a = a;
+        this.b = b;
+        this.c = c;
+        this.name = name;
+    }
+    pub fn code(): int {
+        return this.a * 10000 + this.b * 100 + this.c;
+    }
+}
+
+class Plain: Base {
+    pub @constructor(x: int, y: int, z: int) super(x, y, z, "plain") {
+    }
+}
+
+class Computed: Base {
+    pub var extra: int;
+    pub @constructor(x: int, y: int) super(y, x * 2 + 1, (y + y) * 2, "computed" + <string> x) {
+        var local = x + y;
+        this.extra = local * 3;
+    }
+}
+
+class Deep: Computed {
+    pub @constructor(x: int) super(x + 1, x) {
+        this.c = this.c + 1;
+    }
+}
+
+var sum = 0;
+for (var i = 0; i < 1000; i = i + 1) {
+    var plain = new Plain(i % 7, i % 11, i % 13);
+    var computed = new Computed(i % 5, i % 3);
+    var deep = new Deep(i % 4);
+    sum = (sum * 31 + plain.code() + computed.code() * 3 + computed.extra + deep.code() * 7 + deep.extra) % 1000003;
+    if (computed.name == "computed3") {
+        sum = sum + 5;
+    }
+    if (plain.name == "plain") {
+        sum = sum + 1;
+    }
+}
+return sum;

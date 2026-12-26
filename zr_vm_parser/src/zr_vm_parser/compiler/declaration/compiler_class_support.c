@@ -1550,6 +1550,8 @@ void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName,
                 TZrInstruction moveArgInst = create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
                                                                   (TZrUInt16)targetSlot, (TZrInt32)valueSlot);
                 emit_instruction(cs, moveArgInst);
+                /* The call needs its arguments in consecutive slots. */
+                ZrParser_Compiler_TrimStackToSlot(cs, targetSlot);
             }
             argCount++;
         }
