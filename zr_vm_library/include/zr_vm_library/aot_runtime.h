@@ -562,6 +562,13 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_CreateObject(struct SZrState *state,
                                                          ZrAotGeneratedFrame *frame,
                                                          TZrUInt32 destinationSlot);
 
+/** @brief Run the CREATE_OBJECT at instructionIndex together with the TO_OBJECT or TO_STRUCT of the same slot after it.
+ * @note The generated code continues after the conversion.
+ */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_CreateInstance(struct SZrState *state,
+                                                           ZrAotGeneratedFrame *frame,
+                                                           TZrUInt32 instructionIndex);
+
 /** @brief 为生成 CREATE_ARRAY 分配并发布数组值。
  * @note 分配返回 null 时目标写 null；数组通过 internalType 标识。
  */

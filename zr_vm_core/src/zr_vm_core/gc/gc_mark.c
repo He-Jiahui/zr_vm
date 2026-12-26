@@ -839,6 +839,10 @@ static TZrSize garbage_collector_scan_object(SZrState *state, SZrRawObject *obje
                                               ZR_CAST_RAW_OBJECT_AS_SUPER(function->cachedStatelessClosure));
                 work++;
             }
+            if (function->cachedNativeClosure != ZR_NULL) {
+                garbage_collector_mark_object(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function->cachedNativeClosure));
+                work++;
+            }
             if (function->sourceCodeList != ZR_NULL) {
                 garbage_collector_mark_object(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function->sourceCodeList));
             }

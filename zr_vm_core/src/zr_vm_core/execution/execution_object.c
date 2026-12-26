@@ -599,6 +599,17 @@ SZrObjectPrototype *find_type_prototype(SZrState *state,
     return ZR_NULL;
 }
 
+static SZrObject *execution_new_instance(SZrState *state, SZrObjectPrototype *prototype) {
+    SZrObject *object = ZrCore_Object_New(state, prototype);
+
+    if (object != ZR_NULL) {
+        ZrCore_Object_Init(state, object);
+        object->internalType = prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ? ZR_OBJECT_INTERNAL_TYPE_STRUCT
+                                                                                  : ZR_OBJECT_INTERNAL_TYPE_OBJECT;
+    }
+    return object;
+}
+
 // 辅助函数：执行 struct 类型转换
 // 将源对象转换为目标 struct 类型
 TZrBool convert_to_struct(SZrState *state,
@@ -626,14 +637,10 @@ TZrBool convert_to_struct(SZrState *state,
         }
         
         // 创建新的 struct 对象（值类型）
-        SZrObject *structObject = ZrCore_Object_New(state, targetPrototype);
+        SZrObject *structObject = execution_new_instance(state, targetPrototype);
         if (structObject == ZR_NULL) {
             return ZR_FALSE;
         }
-        ZrCore_Object_Init(state, structObject);
-        
-        // 设置内部类型为 STRUCT
-        structObject->internalType = ZR_OBJECT_INTERNAL_TYPE_STRUCT;
 
         // Preserve all own fields when crossing a typed struct boundary.
         if (sourceObject->nodeMap.isValid &&
@@ -684,14 +691,10 @@ TZrBool convert_to_class(SZrState *state,
         }
         
         // 创建新的 class 对象（引用类型）
-        SZrObject *classObject = ZrCore_Object_New(state, targetPrototype);
+        SZrObject *classObject = execution_new_instance(state, targetPrototype);
         if (classObject == ZR_NULL) {
             return ZR_FALSE;
         }
-        ZrCore_Object_Init(state, classObject);
-        
-        // 设置内部类型为 OBJECT（class 是引用类型）
-        classObject->internalType = ZR_OBJECT_INTERNAL_TYPE_OBJECT;
 
         if (sourceObject->nodeMap.isValid &&
             sourceObject->nodeMap.buckets != ZR_NULL &&
@@ -984,6 +987,70 @@ TZrBool convert_to_enum(SZrState *state,
     return ZR_TRUE;
 }
 
+/* A new resource object is owned by its slot, and its constructor has not finished yet. */
+static TZrBool execution_begin_resource_instance(SZrState *state,
+                                                 const SZrObjectPrototype *prototype,
+                                                 SZrTypeValue *destination) {
+    SZrRawObject *resourceObject = destination->value.object;
+
+    if (prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_CLASS ||
+        (prototype->modifierFlags & ZR_TYPE_MODIFIER_FLAG_RESOURCE) == 0) {
+        return ZR_TRUE;
+    }
+    if (!ZrCore_Ownership_InitUniqueValue(state, destination, resourceObject)) {
+        return ZR_FALSE;
+    }
+    resourceObject->resourceLifecycleState = ZR_RESOURCE_LIFECYCLE_CONSTRUCTING;
+    return ZR_TRUE;
+}
+
+TZrBool ZrCore_Execution_TryCreateInstance(SZrState *state,
+                                           const SZrFunction *function,
+                                           TZrUInt32 instructionIndex,
+                                           SZrTypeValue *destination) {
+    const TZrInstruction *create;
+    const TZrInstruction *convert;
+    const SZrTypeValue *typeName;
+    SZrObjectPrototype *prototype;
+    SZrObject *object;
+    TZrBool isClass;
+
+    if (function == ZR_NULL || instructionIndex + 1u >= function->instructionsLength) {
+        return ZR_FALSE;
+    }
+    create = &function->instructionsList[instructionIndex];
+    convert = create + 1;
+    isClass = (TZrBool)(convert->instruction.operationCode == ZR_INSTRUCTION_ENUM(TO_OBJECT));
+    if ((!isClass && convert->instruction.operationCode != ZR_INSTRUCTION_ENUM(TO_STRUCT)) ||
+        create->instruction.operandExtra == ZR_INSTRUCTION_USE_RET_FLAG ||
+        convert->instruction.operandExtra != create->instruction.operandExtra ||
+        convert->instruction.operand.operand1[0] != create->instruction.operandExtra ||
+        convert->instruction.operand.operand1[1] >= function->constantValueLength) {
+        return ZR_FALSE;
+    }
+    typeName = &function->constantValueList[convert->instruction.operand.operand1[1]];
+    if (typeName->type != ZR_VALUE_TYPE_STRING || typeName->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    prototype = find_type_prototype(state,
+                                    ZR_CAST_STRING(state, typeName->value.object),
+                                    isClass ? ZR_OBJECT_PROTOTYPE_TYPE_INVALID : ZR_OBJECT_PROTOTYPE_TYPE_STRUCT);
+    if (prototype == ZR_NULL ||
+        prototype->type != (isClass ? ZR_OBJECT_PROTOTYPE_TYPE_CLASS : ZR_OBJECT_PROTOTYPE_TYPE_STRUCT)) {
+        return ZR_FALSE;
+    }
+    object = execution_new_instance(state, prototype);
+    if (object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    ZrCore_Ownership_ReleaseValue(state, destination);
+    ZrCore_Value_InitAsRawObject(state, destination, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+    if (!execution_begin_resource_instance(state, prototype, destination)) {
+        ZrCore_Value_ResetAsNull(destination);
+    }
+    return ZR_TRUE;
+}
+
 TZrBool ZrCore_Execution_ToObject(SZrState *state,
                                   SZrCallInfo *callInfo,
                                   SZrTypeValue *destination,
@@ -1020,15 +1087,7 @@ TZrBool ZrCore_Execution_ToObject(SZrState *state,
             converted = convert_to_enum(state, &stableSource, prototype, destination);
         }
 
-        if (converted && prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS &&
-            (prototype->modifierFlags & ZR_TYPE_MODIFIER_FLAG_RESOURCE) != 0) {
-            SZrRawObject *resourceObject = destination->value.object;
-            converted = ZrCore_Ownership_InitUniqueValue(
-                    state, destination, resourceObject);
-            if (converted) {
-                resourceObject->resourceLifecycleState = ZR_RESOURCE_LIFECYCLE_CONSTRUCTING;
-            }
-        }
+        converted = (TZrBool)(converted && execution_begin_resource_instance(state, prototype, destination));
         if (!converted) {
             ZrCore_Value_ResetAsNull(destination);
         }

@@ -394,6 +394,7 @@ SZrFunction *ZrCore_Function_New(struct SZrState *state) {
     ZrCore_Memory_RawSet(&function->sourceCallableIdentity, 0, sizeof(function->sourceCallableIdentity));
     function->hasSourceCallableIdentity = ZR_FALSE;
     function->cachedStatelessClosure = ZR_NULL;
+    function->cachedNativeClosure = ZR_NULL;
     return function;
 }
 
@@ -1384,6 +1385,7 @@ static void function_reset_to_tombstone(SZrFunction *function) {
     function->lineInSourceStart = 0;
     function->lineInSourceEnd = 0;
     function->cachedStatelessClosure = ZR_NULL;
+    function->cachedNativeClosure = ZR_NULL;
 }
 
 void ZrCore_Function_CopyToInline(SZrFunction *destination, const SZrFunction *source) {
@@ -1471,6 +1473,7 @@ void ZrCore_Function_Free(struct SZrState *state, SZrFunction *function) {
     /* The closure is a peer GC object and may already have been reclaimed
      * during collector shutdown. Only clear this function's borrowed cache. */
     function->cachedStatelessClosure = ZR_NULL;
+    function->cachedNativeClosure = ZR_NULL;
     if (!function->childFunctionGraphIsBorrowed &&
         function->childFunctionList != ZR_NULL &&
         function->childFunctionLength > 0) {
