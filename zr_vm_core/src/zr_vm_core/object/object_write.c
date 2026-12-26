@@ -158,8 +158,11 @@ TZrBool ZrCore_Object_TrySetValueWithStorageOptions(
         const SZrTypeValue *value, TZrBool objectStackRooted,
         TZrBool keyStackRooted, TZrBool valueStackRooted, TZrBool skipWriteBarrier) {
     SZrObjectWrite write = {0};
-    if (key != ZR_NULL && key->type == ZR_VALUE_TYPE_STRING &&
-        ZrCore_Object_TryAddPlainStringEntry(state, object, key, value)) return ZR_TRUE;
+    if (key != ZR_NULL &&
+        (key->type == ZR_VALUE_TYPE_STRING ? ZrCore_Object_TryAddPlainStringEntry(state, object, key, value)
+                                           : ZrCore_Object_TryAddPlainIndexEntry(state, object, key, value))) {
+        return ZR_TRUE;
+    }
     write.object = object;
     write.key = key;
     write.value = value;
