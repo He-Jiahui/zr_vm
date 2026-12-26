@@ -1,5 +1,6 @@
 // Methods and properties that a class uses on its own object: with and without a result, returned directly,
-// with default values, shadowed and overridden in a derived class, on another object, and inside a lambda.
+// with default values, shadowed and overridden in a derived class, on another object, inside a lambda, and in
+// a generic class.
 let ex = import("zr.system.exception");
 class Base {
     pub var total: int = 0;
@@ -58,6 +59,36 @@ class Derived: Base {
         return sum;
     }
 }
+class Holder<T> {
+    pub var value: T;
+    pub @constructor(value: T) { this.value = value; }
+    pub fn one(k: int): int { return k + 1; }
+    pub property two: int { get { return 2; } }
+    pub virtual property three: int { get { return 3; } set { this.value = this.value; } }
+    pub virtual fn weight(k: int): int { return k; }
+    pub fn sum(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) {
+            this.three = i;
+            sum = sum + this.one(i) + this.two + this.three + this.weight(i);
+            i = i + 1;
+        }
+        return sum;
+    }
+    pub fn returned(k: int): int { return this.one(k); }
+}
+class Heavy: Holder<int> {
+    pub @constructor(value: int) super(value) {}
+    pub override fn weight(k: int): int { return k * 2 + this.value; }
+    pub fn more(k: int): int { return this.one(k) + this.sum(3) + this.weight(k); }
+}
+fn generic(): int {
+    var plain = new Holder<int>(4);
+    var text = new Holder<string>("a");
+    var heavy = new Heavy(9);
+    return plain.sum(500) + heavy.sum(500) * 2 + text.sum(500) * 3 + plain.returned(1) + text.returned(2) + heavy.more(5);
+}
 fn run(): int {
     var base = new Base();
     var derived = new Derived();
@@ -65,6 +96,6 @@ fn run(): int {
     result = result + derived.loop(20000);
     result = result + base.both(derived, 5000) + derived.both(base, 5000);
     result = result + base.guarded(100) + base.later(3000) + derived.own(5000);
-    return result;
+    return result + generic();
 }
 return run();

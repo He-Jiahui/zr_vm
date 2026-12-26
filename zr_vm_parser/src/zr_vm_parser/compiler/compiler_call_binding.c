@@ -197,8 +197,16 @@ TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member) 
                                                ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u);
 }
 
+/* An object of a generic class has the class of its instance, such as Box<int>. A site in the shared body can
+ * not name one class as the owner, so members of generic classes are not bound to descriptors. */
+static TZrBool type_has_generic_parameters(const SZrTypePrototypeInfo *type) {
+    return (TZrBool)(type != ZR_NULL && type->genericParameters.length != 0u);
+}
+
 TZrBool compiler_member_is_method_of_open_class(const SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
     return (TZrBool)(compiler != ZR_NULL && compiler->currentTypeName != ZR_NULL && member != ZR_NULL &&
+                     compiler->currentTypePrototypeInfo != ZR_NULL &&
+                     !type_has_generic_parameters(compiler->currentTypePrototypeInfo) &&
                      member->memberType == ZR_AST_CLASS_METHOD && !member->isStatic && !member->isMetaMethod &&
                      member->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
                      !compiler_member_dispatches_on_receiver(member) && member->compiledFunction != ZR_NULL &&
@@ -402,7 +410,8 @@ static TZrBool binding_complete_open_class_member(SZrCompilerState *compiler, SZ
         for (TZrUInt32 row = 0u; prototype != ZR_NULL && row < prototype->memberDescriptorCount; ++row) {
             const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[row];
             if (descriptor->methodFunction != target) continue;
-            if (descriptor->isStatic) return ZR_TRUE;
+            if (descriptor->isStatic ||
+                type_has_generic_parameters(find_compiler_type_prototype(compiler, prototype->name))) return ZR_TRUE;
             /* The unbound entry can belong to other instructions as well. */
             oldSize = sizeof(*entries) * function->memberEntryLength;
             entries = ZrCore_Memory_RawMallocWithType(compiler->state->global, oldSize + sizeof(*entries),
