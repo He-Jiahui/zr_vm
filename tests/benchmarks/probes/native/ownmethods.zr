@@ -41,7 +41,7 @@ class Base {
         return sum;
     }
     pub fn later(rounds: int): int {
-        var once = (k: int) => { return this.tag(k) + this.doubled; };
+        var once = fn(k: int): int { return this.tag(k) + this.doubled; };
         var sum = 0;
         var i = 0;
         while (i < rounds) { sum = sum + once(i); i = i + 1; }
