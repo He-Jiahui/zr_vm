@@ -3716,7 +3716,9 @@ static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_ow
 static void test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrObjectPrototype *prototype;
+    SZrObjectPrototype *arrayPrototype;
     SZrObject *array;
+    SZrObject *hiddenItems;
     SZrObject *entries;
     SZrObject *plainObject;
     SZrTypeValue arrayValue;
@@ -3742,7 +3744,11 @@ static void test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries
     ZrCore_Object_Init(state, array);
     ZrCore_Object_Init(state, entries);
     ZrCore_Object_Init(state, plainObject);
-    array->prototype = prototype;
+    /* Script arrays have this prototype, which follows the array protocol. */
+    arrayPrototype = state->global->basicTypeObjectPrototype[ZR_VALUE_TYPE_ARRAY];
+    TEST_ASSERT_NOT_NULL(arrayPrototype);
+    TEST_ASSERT_EQUAL_PTR(arrayPrototype, array->prototype);
+    TEST_ASSERT_NOT_EQUAL(0u, arrayPrototype->protocolMask & ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE));
     ZrCore_Value_InitAsRawObject(state, &arrayValue, ZR_CAST_RAW_OBJECT_AS_SUPER(array));
     arrayValue.type = ZR_VALUE_TYPE_ARRAY;
     ZrCore_Value_InitAsRawObject(state, &entriesValue, ZR_CAST_RAW_OBJECT_AS_SUPER(entries));
@@ -3777,15 +3783,26 @@ static void test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries
     TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
     array->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NONE;
     array->superArrayRawIntData = ZR_NULL;
-    array->cachedHiddenItemsObject = plainObject;
-    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
-    array->cachedHiddenItemsObject = ZR_NULL;
-    prototype->protocolMask |= ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE);
-    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
-    prototype->protocolMask &= ~ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE);
+    array->prototype = prototype;
     prototype->indexContract.getByIndexFunction = ZrCore_Function_New(state);
     TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
     prototype->indexContract.getByIndexFunction = ZR_NULL;
+    array->prototype = arrayPrototype;
+    TEST_ASSERT_TRUE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    TEST_ASSERT_EQUAL_INT64(101, result.value.nativeObject.nativeInt64);
+    ZrCore_Value_InitAsInt(state, &result, 5);
+    hiddenItems = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    TEST_ASSERT_NOT_NULL(hiddenItems);
+    ZrCore_Object_Init(state, hiddenItems);
+    ZrCore_Value_InitAsInt(state, &value, 900);
+    ZrCore_Object_SetValue(state, hiddenItems, &key, &value);
+    ZrCore_Value_InitAsRawObject(
+            state, &name, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_String_CreateFromNative(state, "__zr_items")));
+    name.type = ZR_VALUE_TYPE_STRING;
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(hiddenItems));
+    value.type = ZR_VALUE_TYPE_ARRAY;
+    ZrCore_Object_SetValue(state, array, &name, &value);
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
     TEST_ASSERT_EQUAL_INT64(5, result.value.nativeObject.nativeInt64);
 
     /* String keys of an object without a prototype: present, absent, and shared objects. */
