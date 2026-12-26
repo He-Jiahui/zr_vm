@@ -1425,6 +1425,53 @@ static void test_math_norms_survive_square_overflow(void) {
     TEST_DIVIDER();
 }
 
+static void test_tail_calls_return_native_results(void) {
+    SZrTestTimer timer;
+    const char *testSummary = "Tail Calls Return Native Results";
+    const char *source =
+            "let math = import(\"zr.math\");\n"
+            "fn low(a: float, b: float): float { return math.min(a, b); }\n"
+            "fn root(a: float, n: int): float {\n"
+            "  if (n == 0) { return math.sqrt(a); }\n"
+            "  return root(a, n - 1);\n"
+            "}\n"
+            "fn guarded(a: float): float { try { return math.sqrt(a); } catch (e) { return 0.0; } }\n"
+            "fn both(a: float): float { return low(root(a, 3), guarded(81.0)); }\n"
+            "fn run(): int {\n"
+            "  var matches = 0;\n"
+            "  for (var i = 0; i < 50; i = i + 1) {\n"
+            "    if (both(16.0) == 4.0) { matches = matches + 1; }\n"
+            "    if (both(400.0) == 9.0) { matches = matches + 1; }\n"
+            "  }\n"
+            "  return matches;\n"
+            "}\n"
+            "return run();\n";
+
+    TEST_START(testSummary);
+    timer.startTime = clock();
+
+    {
+        SZrState *state = create_test_state();
+        SZrString *sourceName;
+        SZrFunction *entryFunction;
+        TZrInt64 result = 0;
+
+        TEST_ASSERT_NOT_NULL(state);
+        sourceName = ZrCore_String_Create(state, "native_tail_call_test.zr", 24);
+        TEST_ASSERT_NOT_NULL(sourceName);
+        entryFunction = ZrParser_Source_Compile(state, source, strlen(source), sourceName);
+        TEST_ASSERT_NOT_NULL(entryFunction);
+        TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, entryFunction, &result));
+        TEST_ASSERT_EQUAL_INT64(100, result);
+        ZrCore_Function_Free(state, entryFunction);
+        destroy_test_state(state);
+    }
+
+    timer.endTime = clock();
+    TEST_PASS_CUSTOM(timer, testSummary);
+    TEST_DIVIDER();
+}
+
 static void test_script_level_variables_as_entry_locals(void) {
     SZrTestTimer timer;
     const char *testSummary = "Script Level Variables as __entry Locals";
@@ -8376,6 +8423,7 @@ int main(void) {
     // 11. prototypeData 中 using 字段元数据恢复
     RUN_TEST(test_module_restores_owned_field_prototype_metadata);
     RUN_TEST(test_math_norms_survive_square_overflow);
+    RUN_TEST(test_tail_calls_return_native_results);
 
     // 12. prototypeData 中高级 OOP runtime descriptor 元数据恢复
     RUN_TEST(test_module_restores_advanced_oop_runtime_descriptor_metadata);

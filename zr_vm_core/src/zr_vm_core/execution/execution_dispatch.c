@@ -4568,6 +4568,24 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
+        if (packedDirectValueBase != ZR_NULL && opA->isNative && execution_call_window_value_is_callable(opA)) {       \
+            /* A native callee never takes over the frame, so stage its arguments once like any call. */               \
+            callInfo->context.context.programCounter = programCounter + 1;                                             \
+            callInfo->callStatus |= ZR_CALL_STATUS_TAIL_CALL;                                                          \
+            nextCallInfo__ = execution_pre_call_frame_layout_generic_single_result(                                    \
+                    state, callInfo, currentFunction, &base, (TZrUInt32)functionSlot__, parametersCount__,             \
+                    E(instruction), &callWindow__, profileRuntime, recordHelpers);                                     \
+            callInfo->callStatus &= ~ZR_CALL_STATUS_TAIL_CALL;                                                         \
+            if (callWindow__ == ZR_NULL) {                                                                             \
+                ZrCore_Debug_RunError(state, "FUNCTION_TAIL_CALL: failed to prepare call frame");                      \
+            }                                                                                                          \
+            if (nextCallInfo__ != ZR_NULL) {                                                                           \
+                callInfo = nextCallInfo__;                                                                             \
+                goto LZrStart;                                                                                         \
+            }                                                                                                          \
+            RESUME_AFTER_NATIVE_CALL(state, callInfo);                                                                 \
+            break;                                                                                                     \
+        }                                                                                                              \
         if (!recordHelpers &&                                                                                          \
             execution_try_reuse_packed_tail_frame(                                                                     \
                     state, callInfo, (TZrUInt32)functionSlot__, parametersCount__)) {                                  \
