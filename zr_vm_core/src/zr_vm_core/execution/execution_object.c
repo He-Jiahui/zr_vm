@@ -599,11 +599,11 @@ SZrObjectPrototype *find_type_prototype(SZrState *state,
     return ZR_NULL;
 }
 
-static SZrObject *execution_new_instance(SZrState *state, SZrObjectPrototype *prototype) {
+static SZrObject *execution_new_instance(SZrState *state, SZrObjectPrototype *prototype, TZrUInt32 entryCount) {
     SZrObject *object = ZrCore_Object_New(state, prototype);
 
     if (object != ZR_NULL) {
-        ZrCore_Object_Init(state, object);
+        ZrCore_Object_InitWithCapacity(state, object, entryCount);
         object->internalType = prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ? ZR_OBJECT_INTERNAL_TYPE_STRUCT
                                                                                   : ZR_OBJECT_INTERNAL_TYPE_OBJECT;
     }
@@ -637,7 +637,7 @@ TZrBool convert_to_struct(SZrState *state,
         }
         
         // 创建新的 struct 对象（值类型）
-        SZrObject *structObject = execution_new_instance(state, targetPrototype);
+        SZrObject *structObject = execution_new_instance(state, targetPrototype, 0u);
         if (structObject == ZR_NULL) {
             return ZR_FALSE;
         }
@@ -691,7 +691,7 @@ TZrBool convert_to_class(SZrState *state,
         }
         
         // 创建新的 class 对象（引用类型）
-        SZrObject *classObject = execution_new_instance(state, targetPrototype);
+        SZrObject *classObject = execution_new_instance(state, targetPrototype, 0u);
         if (classObject == ZR_NULL) {
             return ZR_FALSE;
         }
@@ -1039,7 +1039,7 @@ TZrBool ZrCore_Execution_TryCreateInstance(SZrState *state,
         prototype->type != (isClass ? ZR_OBJECT_PROTOTYPE_TYPE_CLASS : ZR_OBJECT_PROTOTYPE_TYPE_STRUCT)) {
         return ZR_FALSE;
     }
-    object = execution_new_instance(state, prototype);
+    object = execution_new_instance(state, prototype, (TZrUInt32)create->instruction.operand.operand2[0]);
     if (object == ZR_NULL) {
         return ZR_FALSE;
     }

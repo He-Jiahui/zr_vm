@@ -4422,6 +4422,13 @@ TZrBool ZrLibrary_AotRuntime_GetGlobal(SZrState *state,
 TZrBool ZrLibrary_AotRuntime_CreateObject(SZrState *state,
                                           ZrAotGeneratedFrame *frame,
                                           TZrUInt32 destinationSlot) {
+    return ZrLibrary_AotRuntime_CreateObjectWithCapacity(state, frame, destinationSlot, 0u);
+}
+
+TZrBool ZrLibrary_AotRuntime_CreateObjectWithCapacity(SZrState *state,
+                                                      ZrAotGeneratedFrame *frame,
+                                                      TZrUInt32 destinationSlot,
+                                                      TZrUInt32 entryCount) {
     SZrLibraryAotRuntimeState *runtimeState;
     TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     SZrTypeValue *destinationValue;
@@ -4443,7 +4450,7 @@ TZrBool ZrLibrary_AotRuntime_CreateObject(SZrState *state,
     objectValue = ZrCore_Object_New(state, ZR_NULL);
     ZrCore_Ownership_ReleaseValue(state, destinationValue);
     if (objectValue != ZR_NULL) {
-        ZrCore_Object_Init(state, objectValue);
+        ZrCore_Object_InitWithCapacity(state, objectValue, entryCount);
         ZrCore_Value_InitAsRawObject(state, destinationValue, ZR_CAST_RAW_OBJECT_AS_SUPER(objectValue));
     } else {
         ZrCore_Value_ResetAsNull(destinationValue);

@@ -10069,10 +10069,11 @@ LZrFastInstruction_CREATE_OBJECT:
                     EXECUTION_POLL_AFTER_ALLOCATION();
                     DONE_SKIP(2);
                 }
+                /* The operand is the expected number of entries, or zero. */
                 object = ZrCore_Object_New(state, ZR_NULL);
                 execution_prepare_destination_for_direct_store_no_profile(state, destination);
                 if (object != ZR_NULL) {
-                    ZrCore_Object_Init(state, object);
+                    ZrCore_Object_InitWithCapacity(state, object, (TZrUInt32)A2(instruction));
                     ZrCore_Value_InitAsRawObject(state, destination, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
                 } else {
                     ZrCore_Value_ResetAsNull(destination);

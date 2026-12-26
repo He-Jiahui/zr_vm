@@ -279,6 +279,8 @@ ZR_FORCE_INLINE SZrMeta *ZrCore_Object_GetMetaRecursively(struct SZrGlobalState 
 }
 
 ZR_CORE_API void ZrCore_Object_Init(struct SZrState *state, SZrObject *object);
+/** Initialize a new object that will probably get entryCount entries. The count only saves allocations. */
+ZR_CORE_API void ZrCore_Object_InitWithCapacity(struct SZrState *state, SZrObject *object, TZrUInt32 entryCount);
 /** Initialize the elements of a newly created, rooted array before literal stores. */
 ZR_CORE_API void ZrCore_Object_InitializeArrayElements(struct SZrState *state,
                                                        SZrObject *array, TZrUInt32 length);

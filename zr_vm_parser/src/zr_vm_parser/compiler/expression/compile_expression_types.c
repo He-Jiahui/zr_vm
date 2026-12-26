@@ -1103,7 +1103,32 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* The number of fields of an instance, including those of its base classes. */
+static TZrInt32 construct_instance_field_count(SZrCompilerState *cs, SZrString *typeName) {
+    TZrInt32 count = 0;
+
+    for (TZrUInt32 depth = 0u; typeName != ZR_NULL && depth < ZR_PARSER_RECURSIVE_MEMBER_LOOKUP_MAX_DEPTH; depth++) {
+        const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+
+        if (info == ZR_NULL) {
+            break;
+        }
+        for (TZrSize index = 0u; index < info->members.length; index++) {
+            const SZrTypeMemberInfo *member =
+                    (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
+
+            if (member != ZR_NULL && !member->isStatic &&
+                (member->memberType == ZR_AST_CLASS_FIELD || member->memberType == ZR_AST_STRUCT_FIELD)) {
+                count++;
+            }
+        }
+        typeName = info->extendsTypeName;
+    }
+    return count;
+}
+
 static TZrBool emit_construct_seed_instance(SZrCompilerState *cs,
+                                            SZrString *typeName,
                                             TZrUInt32 destSlot,
                                             EZrObjectPrototypeType prototypeType,
                                             TZrUInt32 typeNameConstantIndex,
@@ -1112,7 +1137,10 @@ static TZrBool emit_construct_seed_instance(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    emit_instruction(cs, create_instruction_0(ZR_INSTRUCTION_ENUM(CREATE_OBJECT), (TZrUInt16)destSlot));
+    emit_instruction(cs,
+                     create_instruction_1(ZR_INSTRUCTION_ENUM(CREATE_OBJECT),
+                                          (TZrUInt16)destSlot,
+                                          construct_instance_field_count(cs, typeName)));
 
     if (prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT) {
         emit_instruction(cs,
@@ -1244,7 +1272,7 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
         return destSlot;
     }
 
-    if (!emit_construct_seed_instance(cs, destSlot, prototypeType, typeNameConstantIndex, location)) {
+    if (!emit_construct_seed_instance(cs, typeName, destSlot, prototypeType, typeNameConstantIndex, location)) {
         return ZR_PARSER_SLOT_NONE;
     }
     if (isResourceConstruction && strcmp(op, "new") == 0) {

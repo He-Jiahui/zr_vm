@@ -562,6 +562,12 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_CreateObject(struct SZrState *state,
                                                          ZrAotGeneratedFrame *frame,
                                                          TZrUInt32 destinationSlot);
 
+/** @brief CreateObject for an object that will probably get entryCount entries. The count only saves allocations. */
+ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_CreateObjectWithCapacity(struct SZrState *state,
+                                                                     ZrAotGeneratedFrame *frame,
+                                                                     TZrUInt32 destinationSlot,
+                                                                     TZrUInt32 entryCount);
+
 /** @brief Run the CREATE_OBJECT at instructionIndex together with the TO_OBJECT or TO_STRUCT of the same slot after it.
  * @note The generated code continues after the conversion.
  */

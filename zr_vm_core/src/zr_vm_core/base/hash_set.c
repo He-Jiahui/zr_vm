@@ -4,6 +4,7 @@
 #include "zr_vm_core/hash_set.h"
 
 #include "zr_vm_core/conversion.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/hash.h"
 #include "zr_vm_core/memory.h"
 
@@ -98,6 +99,26 @@ void ZrCore_HashSet_Deconstruct(struct SZrState *state, SZrHashSet *set) {
     set->isValid = ZR_FALSE;
 }
 
+static void zr_hash_pair_pool_append(SZrHashSet *set, SZrHashPairPoolBlock *block, TZrSize capacity) {
+    block->next = ZR_NULL;
+    block->capacity = capacity;
+    block->used = 0;
+
+    if (set->pairPoolHead == ZR_NULL) {
+        set->pairPoolHead = block;
+        set->pairPoolActive = block;
+        set->pairPoolTail = block;
+    } else {
+        ZR_ASSERT(set->pairPoolTail != ZR_NULL);
+        set->pairPoolTail->next = block;
+        set->pairPoolTail = block;
+        if (set->pairPoolActive == ZR_NULL || set->pairPoolActive->used >= set->pairPoolActive->capacity) {
+            set->pairPoolActive = block;
+        }
+    }
+    set->pairPoolCapacity += capacity;
+}
+
 /* 增加新的原生池块，不搬迁旧 pair；调用方须保证 GC 分配期间 set 地址稳定。 */
 TZrBool ZrCore_HashSet_EnsurePairPoolForElementCount(SZrState *state, SZrHashSet *set, TZrSize elementCount) {
     TZrSize additionalCapacity;
@@ -120,25 +141,21 @@ TZrBool ZrCore_HashSet_EnsurePairPoolForElementCount(SZrState *state, SZrHashSet
     if (block == ZR_NULL) {
         return ZR_FALSE;
     }
-
-    block->next = ZR_NULL;
-    block->capacity = additionalCapacity;
-    block->used = 0;
-
-    if (set->pairPoolHead == ZR_NULL) {
-        set->pairPoolHead = block;
-        set->pairPoolActive = block;
-        set->pairPoolTail = block;
-    } else {
-        ZR_ASSERT(set->pairPoolTail != ZR_NULL);
-        set->pairPoolTail->next = block;
-        set->pairPoolTail = block;
-        if (set->pairPoolActive == ZR_NULL || set->pairPoolActive->used >= set->pairPoolActive->capacity) {
-            set->pairPoolActive = block;
-        }
-    }
-    set->pairPoolCapacity += additionalCapacity;
+    zr_hash_pair_pool_append(set, block, additionalCapacity);
     return ZR_TRUE;
+}
+
+void ZrCore_HashSet_TryReservePairs(SZrState *state, SZrHashSet *set, TZrSize count) {
+    const TZrSize blockBytes = zr_hash_pair_pool_block_bytes(count);
+    SZrHashPairPoolBlock *block;
+
+    ZR_ASSERT(set->isValid && set->pairPoolCapacity == 0u && count > 0u);
+    block = ZR_CAST(SZrHashPairPoolBlock *,
+                    ZrCore_Memory_RawMallocWithType(state->global, blockBytes, ZR_MEMORY_NATIVE_TYPE_HASH_PAIR));
+    if (block != ZR_NULL) {
+        zr_hash_pair_pool_append(set, block, count);
+        ZrCore_GarbageCollector_AddDebtSpace(state->global, (TZrMemoryOffset)blockBytes);
+    }
 }
 
 /* realloc 成功后才替换桶指针，再逐链用新容量重排；失败依赖分配器保留旧桶。 */

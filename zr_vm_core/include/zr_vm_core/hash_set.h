@@ -132,6 +132,11 @@ ZR_CORE_API TZrBool ZrCore_HashSet_EnsurePairPoolForElementCount(struct SZrState
                                                                  SZrHashSet *set,
                                                                  TZrSize elementCount);
 
+/** @brief Allocate room for count pairs of a new, empty set in one block. It never starts a collection.
+ * @note Best effort: without memory the set stays as it was, and pairs are allocated one by one.
+ */
+ZR_CORE_API void ZrCore_HashSet_TryReservePairs(struct SZrState *state, SZrHashSet *set, TZrSize count);
+
 /** @brief 从已预留池块取一个未初始化 pair；用尽时返回空指针。 */
 static ZR_FORCE_INLINE SZrHashKeyValuePair *ZrCore_HashSet_TakeReservedPair(SZrHashSet *set) {
     struct SZrHashPairPoolBlock *block;

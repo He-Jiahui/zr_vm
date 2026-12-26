@@ -1586,6 +1586,14 @@ void ZrCore_Object_Init(struct SZrState *state, SZrObject *object) {
                  object != ZR_NULL ? (unsigned long long)object->nodeMap.elementCount : 0ull);
 }
 
+void ZrCore_Object_InitWithCapacity(struct SZrState *state, SZrObject *object, TZrUInt32 entryCount) {
+    ZrCore_Object_Init(state, object);
+    /* One entry costs one allocation either way. */
+    if (entryCount > 1u && entryCount <= ZR_OBJECT_MAX_RESERVED_ENTRIES && object_node_map_is_ready(object)) {
+        ZrCore_HashSet_TryReservePairs(state, &object->nodeMap, entryCount);
+    }
+}
+
 void ZrCore_Object_InitializeArrayElements(SZrState *state, SZrObject *array, TZrUInt32 length) {
     SZrTypeValue key;
     SZrTypeValue value;
@@ -1761,6 +1769,7 @@ static ZR_FORCE_INLINE TZrBool object_try_add_plain_entry(
     SZrHashKeyValuePair **bucket;
     SZrHashKeyValuePair *pair;
     TZrUInt64 hash;
+    TZrBool isReserved;
 
     if (state == ZR_NULL || state->global == ZR_NULL || state->global->garbageCollector == ZR_NULL ||
         value == ZR_NULL || !object_node_map_is_ready(object) ||
@@ -1807,8 +1816,13 @@ static ZR_FORCE_INLINE TZrBool object_try_add_plain_entry(
         !ZrCore_HashSet_Rehash(state, map, map->capacity * ZR_HASH_SET_CAPACITY_GROWTH_FACTOR)) {
         goto declined;
     }
-    pair = ZR_CAST(SZrHashKeyValuePair *,
-                   ZrCore_Memory_RawMallocWithType(global, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR));
+    /* Arrays manage their own reserved pairs. */
+    isReserved = (TZrBool)(isStringKey && object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY &&
+                           map->pairPoolUsed < map->pairPoolCapacity);
+    pair = isReserved ? ZrCore_HashSet_TakeReservedPairAssumeAvailable(map)
+                      : ZR_CAST(SZrHashKeyValuePair *,
+                                ZrCore_Memory_RawMallocWithType(
+                                        global, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR));
     if (pair == ZR_NULL) {
         goto declined;
     }
@@ -1827,7 +1841,9 @@ static ZR_FORCE_INLINE TZrBool object_try_add_plain_entry(
     }
     object_bump_member_version(object);
     ZrCore_GcDomain_MutationUnlock(state->gcDomain);
-    ZrCore_GarbageCollector_AddDebtSpace(global, (TZrMemoryOffset)sizeof(*pair));
+    if (!isReserved) {
+        ZrCore_GarbageCollector_AddDebtSpace(global, (TZrMemoryOffset)sizeof(*pair));
+    }
     state->threadStatus = ZR_THREAD_STATUS_FINE;
     return ZR_TRUE;
 
@@ -3213,6 +3229,12 @@ TZrBool ZrCore_Object_SetMemberCachedDescriptorUncheckedStackOperands(struct SZr
             state, receiver, object, isPrototypeReceiver, ownerPrototype, descriptorIndex, value, ZR_TRUE, ZR_FALSE);
 }
 
+static ZR_FORCE_INLINE TZrBool object_prototype_declares_nothing(const SZrObjectPrototype *prototype) {
+    return (TZrBool)(prototype == ZR_NULL ||
+                     (prototype->superPrototype == ZR_NULL && prototype->memberDescriptorCount == 0u &&
+                      prototype->managedFieldCount == 0u && prototype->super.nodeMap.elementCount == 0u));
+}
+
 static TZrBool object_try_set_member_with_key_fast_unchecked_core(struct SZrState *state,
                                                                   SZrTypeValue *receiver,
                                                                   struct SZrString *memberName,
@@ -3250,6 +3272,13 @@ static TZrBool object_try_set_member_with_key_fast_unchecked_core(struct SZrStat
                          ? (SZrObjectPrototype *)object
                          : object_value_resolve_prototype_unchecked(state, receiver);
     existingPair = object_get_own_pair_unchecked(state, object, memberKey);
+    /* `{ a: 1 }` has only the shared base prototype, which normally declares nothing. */
+    if (existingPair == ZR_NULL && object->prototype == ZR_NULL &&
+        object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT && object_prototype_declares_nothing(prototype) &&
+        ZrCore_Object_TryAddPlainStringEntry(state, object, memberKey, value)) {
+        *outHandled = ZR_TRUE;
+        return ZR_TRUE;
+    }
     descriptor = prototype != ZR_NULL
                          ? ZrCore_ObjectPrototype_FindMemberDescriptor(prototype, memberName, ZR_TRUE)
                          : ZR_NULL;
