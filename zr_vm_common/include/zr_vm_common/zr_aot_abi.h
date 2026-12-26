@@ -15,8 +15,9 @@ struct SZrAotGcRootMap;
 struct SZrTypeLayout;
 
 /** @brief AOT 描述符的精确匹配版本，加载器据此拒绝不兼容的动态库。 */
-/* v23 adds ZrAotGeneratedFrame.functionStates and ZrLibrary_AotRuntime_PauseScalarCalls. */
-#define ZR_VM_AOT_ABI_VERSION 23u
+/* v23 adds ZrAotGeneratedFrame.functionStates and ZrLibrary_AotRuntime_PauseScalarCalls.
+ * v24 adds ZrLibrary_AotRuntime_LoadRestParameter. */
+#define ZR_VM_AOT_ABI_VERSION 24u
 
 /** @brief What a loaded module keeps for each of its functions, indexed by flat function index. */
 typedef struct ZrAotFunctionState {

@@ -8,6 +8,8 @@
 #include "zr_vm_common/zr_hash_conf.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/string.h"
+#include "zr_vm_core/task_runtime.h"
+#include "zr_vm_lib_container/module.h"
 #include "zr_vm_library/aot_runtime.h"
 #include "zr_vm_library/project.h"
 #include "zr_vm_parser/compiler.h"
@@ -60,6 +62,8 @@ static void check_source(unsigned caseIndex, const char *source, TZrBool expecte
     char hashText[32], command[8192];
     TZrBool success;
     TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
+    TEST_ASSERT_TRUE(ZrCore_TaskRuntime_RegisterBuiltins(state->global));
     snprintf(group, sizeof(group), "aot_integer_boundaries/case_%u", caseIndex);
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group, "project", "project", ".zrp", projectPath, sizeof(projectPath)));
     TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact(group, "project/src", "main", ".zr", sourcePath, sizeof(sourcePath)));
@@ -263,6 +267,62 @@ static void test_generated_locals_match_the_frame(void) {
                  ZR_TRUE, 7000);
 }
 
+static void test_generated_object_operations(void) {
+    unsigned n = 200;
+    /* Operators declared by a struct. The field x reaches 18, which is also the number of a value type. */
+    check_source(n++,
+                 "struct Vec { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } "
+                 "pub static @add(a: Vec, b: Vec): Vec { return init Vec(a.x + b.x, a.y + b.y); } "
+                 "pub static @mul(a: Vec, b: int): Vec { return init Vec(a.x * b, a.y * b); } } "
+                 "fn f(): int { var s = init Vec(0, 0); var i = 0; while (i < 6) { s = s + init Vec(3, i); i = i + 1; } return s.x * 100 + s.y; } "
+                 "return f(); ",
+                 ZR_TRUE, 1815);
+    check_source(n++,
+                 "struct Vec { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } "
+                 "pub static @add(a: Vec, b: Vec): Vec { return init Vec(a.x + b.x, a.y + b.y); } "
+                 "pub static @mul(a: Vec, b: int): Vec { return init Vec(a.x * b, a.y * b); } } "
+                 "fn f(): int { var s = init Vec(1, 2); var i = 0; while (i < 3) { s = s * 2; i = i + 1; } return s.x * 100 + s.y; } "
+                 "return f(); ",
+                 ZR_TRUE, 816);
+    /* A rest parameter is an array of the remaining arguments. */
+    check_source(n++,
+                 "fn total(first: int, ...xs: int[]): int { var s = first * 1000; var i = 0; while (i < xs.length) { s = s + xs[i]; i = i + 1; } return s; } "
+                 "fn f(): int { return total(1, 2, 3, 4) + total(5); } "
+                 "return f(); ",
+                 ZR_TRUE, 6009);
+    /* A reference parameter passed on to another call stays a reference. */
+    check_source(n++,
+                 "fn walk(x: ref int, n: int): int { if (n == 0) { return x; } x = x + n; return walk(ref x, n - 1); } "
+                 "fn f(): int { var v = 1; var r = walk(ref v, 4); return r * 100 + v; } "
+                 "return f(); ",
+                 ZR_TRUE, 1111);
+    /* Null stored in a field, by a constructor and by an assignment. */
+    check_source(n++,
+                 "class N { pub var x: int = 3; pub var m: N? = null; } "
+                 "fn f(): int { var n = new N(); n.m = new N(); var y = n.m?.x; n.m = null; var z = n.m?.x; if (z == null) { return y == 3 ? 8 : 7; } return 9; } "
+                 "return f(); ",
+                 ZR_TRUE, 8);
+    /* Equality of values that are not numbers. */
+    check_source(n++,
+                 "enum E { A; B; C; } "
+                 "fn f(e: E, s: string): int { var r = 0; if (e == E.B) { r = r + 1; } if (e != E.C) { r = r + 10; } if (s == \"ab\") { r = r + 100; } return r; } "
+                 "return f(E.B, \"a\" + \"b\") * 1000 + f(E.C, \"b\"); ",
+                 ZR_TRUE, 111000);
+    /* A native member call copies its receiver from another slot. */
+    check_source(n++,
+                 "let c = import(\"zr.container\"); "
+                 "fn f(): int { var a = new c.Array<int>(); var i = 0; while (i < 50) { a.add(i); i = i + 1; } return a.length * 100 + a[49]; } "
+                 "return f(); ",
+                 ZR_TRUE, 5049);
+    /* Generated code starts an async function as a task. */
+    check_source(n++,
+                 "let t = import(\"zr.task\"); "
+                 "async fn plus(value: int): t.Task<int> { var local = value + 3; await t.yieldNow(); return local + 8; } "
+                 "fn f(): int { var total = 0; var i = 0; while (i < 3) { total = total + plus(i).result(); i = i + 1; } return total; } "
+                 "return f(); ",
+                 ZR_TRUE, 36);
+}
+
 static void test_compile_time_integer_boundaries(void) {
     const char *sources[] = {
         "comptime { var x: int = 9223372036854775807; var y: int = x + 1; } return 0;",
@@ -285,6 +345,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_generated_integer_boundaries);
     RUN_TEST(test_generated_locals_match_the_frame);
+    RUN_TEST(test_generated_object_operations);
     RUN_TEST(test_compile_time_integer_boundaries);
     return UNITY_END();
 }
