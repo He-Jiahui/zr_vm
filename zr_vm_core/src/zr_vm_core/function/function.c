@@ -19,7 +19,7 @@
 #include "zr_vm_core/profile.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/state.h"
-#include "zr_vm_core/string.h"
+#include "zr_vm_core/exception.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/type_layout.h"
 
@@ -4639,6 +4639,25 @@ static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_resolved_vm(struct SZrStat
             ZR_FALSE);
 }
 
+/* A script function finds the error pending after the call, so its catch blocks can handle it. */
+static void function_raise_stack_overflow(SZrState *state, SZrCallInfo *caller) {
+    static const TZrChar message[] = "stack overflow";
+    SZrString *text;
+    SZrTypeValue payload;
+
+    if (!ZrCore_CallInfo_IsNative(caller)) {
+        text = ZrCore_String_CreateFromNative(state, (TZrNativeString)message);
+        if (text != ZR_NULL) {
+            ZrCore_Value_InitAsRawObject(state, &payload, ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+            payload.type = ZR_VALUE_TYPE_STRING;
+            if (ZrCore_Exception_NormalizeThrownValue(state, &payload, caller, ZR_THREAD_STATUS_RUNTIME_ERROR)) {
+                return;
+            }
+        }
+    }
+    ZrCore_Debug_RunError(state, "%s", message);
+}
+
 static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_resolved_vm_internal(struct SZrState *state,
                                                                            TZrStackValuePointer stackPointer,
                                                                            SZrFunction *function,
@@ -4767,6 +4786,11 @@ static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_resolved_vm_internal(struc
     if (hasReceiverSourceFrame && receiverSourceFrameBase != ZR_NULL) {
         ZrCore_Function_StackAnchorInit(state, receiverSourceFrameBase, &receiverSourceFrameBaseAnchor);
         hasReceiverSourceFrameAnchor = ZR_TRUE;
+    }
+    if (ZR_UNLIKELY(state->stackTail.valuePointer - stackPointer < (TZrMemoryOffset)(frameStorageSlotCount + 1u)) &&
+        (TZrSize)(stackPointer - state->stackBase.valuePointer) + frameStorageSlotCount + 1u > ZR_VM_MAX_CALL_STACK) {
+        function_raise_stack_overflow(state, previousCallInfo);
+        return ZR_NULL;
     }
     function_restore_call_pointers_after_stack_check(
             state,

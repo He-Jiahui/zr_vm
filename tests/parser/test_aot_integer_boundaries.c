@@ -335,6 +335,29 @@ static void test_generated_object_operations(void) {
                  ZR_TRUE, 36);
 }
 
+static void test_deep_recursion_raises_an_error(void) {
+    unsigned n = 9000;
+
+    /* The second overflow finds the stack that the first one left. */
+    check_source(n++,
+                 "fn h(n: int, t: string): int { return 1 + h(n + 1, t); } "
+                 "fn once(): int { try { return h(0, \"x\"); } catch (e) { return 7; } } "
+                 "return once() * 10 + once(); ",
+                 ZR_TRUE, 77);
+    check_source(n++,
+                 "fn h(n: int): int { return 1 + h(n + 1); } "
+                 "fn once(): int { try { return h(0); } catch (e) { return 8; } } "
+                 "return once() * 10 + once(); ",
+                 ZR_TRUE, 88);
+    /* Each frame has a handler, and the program goes on after the error. */
+    check_source(n++,
+                 "fn h(n: int, t: string): int { try { return h(n + 1, t); } finally { t = \"y\"; } } "
+                 "fn sum(n: int, t: string): int { if (n == 0) { return 0; } return n + sum(n - 1, t); } "
+                 "fn f(): int { var r = 0; try { r = h(0, \"x\"); } catch (e) { r = 1; } return r * 1000000 + sum(1000, \"z\"); } "
+                 "return f(); ",
+                 ZR_TRUE, 1500500);
+}
+
 static void test_compile_time_integer_boundaries(void) {
     const char *sources[] = {
         "comptime { var x: int = 9223372036854775807; var y: int = x + 1; } return 0;",
@@ -358,6 +381,7 @@ int main(void) {
     RUN_TEST(test_generated_integer_boundaries);
     RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_generated_object_operations);
+    RUN_TEST(test_deep_recursion_raises_an_error);
     RUN_TEST(test_compile_time_integer_boundaries);
     return UNITY_END();
 }
