@@ -956,6 +956,13 @@ SZrString *extract_simple_type_name_from_type_node(SZrAstNode *typeNode) ;
 
 TZrBool compiler_type_has_constructor(SZrCompilerState *cs, SZrString *typeName) ;
 TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName);
+/* Load the prototype of a base class. An imported one comes from its module. */
+TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location);
+/* Add the default values an imported constructor has for the arguments after argCount, which includes the receiver. */
+TZrBool emit_missing_constructor_defaults(SZrCompilerState *cs,
+                                          SZrString *typeName,
+                                          TZrUInt32 receiverSlot,
+                                          TZrUInt32 *argCount);
 
 void emit_constant_to_slot(SZrCompilerState *cs, TZrUInt32 slot, const SZrTypeValue *value) ;
 

@@ -1503,8 +1503,9 @@ SZrString *compiler_create_hidden_property_accessor_name(SZrCompilerState *cs, S
 
 static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
                                                        SZrString *superTypeName,
-                                                       SZrAstNodeArray *superArgs) {
-    TZrUInt32 prototypeSlot = emit_load_global_identifier(cs, superTypeName);
+                                                       SZrAstNodeArray *superArgs,
+                                                       SZrFileRange callLocation) {
+    TZrUInt32 prototypeSlot = emit_load_base_prototype(cs, superTypeName, callLocation);
     if (prototypeSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
         return;
     }
@@ -1554,6 +1555,9 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
             argCount++;
         }
     }
+    if (!emit_missing_constructor_defaults(cs, superTypeName, receiverSlot, &argCount)) {
+        return;
+    }
 
     TZrInstruction callSuperInst = create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_CALL), (TZrUInt16)functionSlot,
                                                         (TZrUInt16)functionSlot, (TZrUInt16)argCount);
@@ -1577,7 +1581,7 @@ void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName,
     if (!compiler_match_constructor_arguments(cs, superTypeName, superArgs, location, &arguments)) {
         return;
     }
-    emit_super_constructor_call_with_arguments(cs, superTypeName, arguments);
+    emit_super_constructor_call_with_arguments(cs, superTypeName, arguments, location);
     if (arguments != superArgs) {
         ZrParser_AstNodeArray_Free(cs->state, arguments);
     }
