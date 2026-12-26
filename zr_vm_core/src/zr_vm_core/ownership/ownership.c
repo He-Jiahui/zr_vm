@@ -4,6 +4,7 @@
 
 #include "zr_vm_core/ownership.h"
 
+#include "ownership/ownership_presence.h"
 #include "ownership/ownership_resource_internal.h"
 #include "ownership/ownership_shared_internal.h"
 #include "gc/gc_domain_internal.h"
@@ -24,6 +25,8 @@ static TZrBool ownership_value_has_object(const SZrTypeValue *value) {
            !ZR_VALUE_IS_TYPE_NULL(value->type) &&
            value->value.object != ZR_NULL;
 }
+
+volatile TZrUInt32 gOwnershipOwnedValueMade = 0u;
 
 static void ownership_reset_value_storage(SZrTypeValue *value) {
     if (value == ZR_NULL) {
@@ -51,6 +54,7 @@ static void ownership_set_value_from_object(SZrTypeValue *value,
     value->value.object = object;
     value->isGarbageCollectable = ZR_TRUE;
     value->isNative = object->isNative;
+    ownership_note_owned_value();
     value->ownershipKind = kind;
     value->ownershipControl = control;
     value->ownershipWeakRef = ZR_NULL;
@@ -67,6 +71,7 @@ static void ownership_set_weak_value(SZrTypeValue *value,
     value->value.nativeObject.nativePointer = control;
     value->isGarbageCollectable = ZR_FALSE;
     value->isNative = ZR_TRUE;
+    ownership_note_owned_value();
     value->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_WEAK;
     value->ownershipControl = control;
     value->ownershipWeakRef = ZR_NULL;
