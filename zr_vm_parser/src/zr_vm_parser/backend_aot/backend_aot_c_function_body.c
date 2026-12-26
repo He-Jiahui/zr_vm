@@ -1,5 +1,5 @@
 #include "backend_aot/backend_aot_c_function_body.h"
-#include "backend_aot/backend_aot_c_scalar_binary.h"
+#include "backend_aot/backend_aot_c_operand_slots.h"
 
 #include "backend_aot/backend_aot_c_emitter.h"
 #include "backend_aot/backend_aot_c_frame_descriptor.h"
@@ -648,7 +648,7 @@ void backend_aot_write_c_function_body(FILE *file,
             continue;
         }
 
-        backend_aot_write_c_fused_signed_sources(file, functionIr, instruction, instructionIndex);
+        backend_aot_write_c_operand_slots(file, functionIr, instruction, instructionIndex);
         switch (instruction->instruction.operationCode) {
             /* 常量先尝试稳定 callable；值槽省略只用于已证明的局部短链。 */
             case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
@@ -2154,7 +2154,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 break;
         }
         /* The reaching-definition analysis expects the C locals to follow every write. */
-        backend_aot_write_c_fused_signed_results(file, functionIr, instruction);
+        backend_aot_write_c_result_locals(file, functionIr, instruction);
     }
 
     /* 意外落到字节码末尾仍报错；正常 return/fail 经统一出口逆序弹根并析构。 */
