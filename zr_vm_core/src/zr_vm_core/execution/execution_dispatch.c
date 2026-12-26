@@ -1424,8 +1424,20 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
         nextCallInfo = execution_pre_call_prepared_resolved_vm_with_argument_source_fast(
                 state, callWindow, resolvedFunction, parametersCount, 1u,
                 effectiveReturnDestination, *ioFrameBase, functionSlot + 1u);
-        if (nextCallInfo == ZR_NULL) {
-            ZrCore_Debug_RunError(state, "FUNCTION_CALL: failed to bind VM arguments");
+        if (ZR_UNLIKELY(nextCallInfo == ZR_NULL)) {
+            if (!state->hasCurrentException) {
+                ZrCore_Debug_RunError(state, "FUNCTION_CALL: failed to bind VM arguments");
+            }
+            /* The stack is full. Drop the staged arguments and let the caller deliver the error. */
+            for (TZrSize index = 0u; index <= parametersCount; index++) {
+                callWindow = ZrCore_Function_StackAnchorRestore(state, &callWindowAnchor);
+                ZrCore_Ownership_ReleaseValue(state, ZrCore_Stack_GetValueNoProfile(callWindow + index));
+            }
+            *ioFrameBase = ZrCore_Function_StackAnchorRestore(state, &frameBaseAnchor);
+            if (outCallWindow != ZR_NULL) {
+                *outCallWindow = ZrCore_Function_StackAnchorRestore(state, &callWindowAnchor);
+            }
+            return ZR_NULL;
         }
     } else if (callWindow->value.isNative &&
                (callWindow->value.type == ZR_VALUE_TYPE_CLOSURE ||
@@ -3889,7 +3901,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                  profileRuntime,                                      \
                                                                  recordHelpers);                                      \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
-            ZrCore_Debug_RunError(state, "KNOWN_VM_MEMBER_CALL: invalid cached VM member callable");                 \
+            KNOWN_VM_CALL_FAILED("KNOWN_VM_MEMBER_CALL: invalid cached VM member callable");                         \
         } else {                                                                                                       \
             callInfo = nextCallInfo__;                                                                                 \
             goto LZrStart;                                                                                             \
@@ -3939,7 +3951,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                  profileRuntime,                                      \
                                                                  recordHelpers);                                      \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
-            ZrCore_Debug_RunError(state, "KNOWN_VM_MEMBER_CALL_LOAD1_U8: invalid cached VM member callable");        \
+            KNOWN_VM_CALL_FAILED("KNOWN_VM_MEMBER_CALL_LOAD1_U8: invalid cached VM member callable");                \
         } else {                                                                                                       \
             callInfo = nextCallInfo__;                                                                                 \
             goto LZrStart;                                                                                             \
@@ -3968,7 +3980,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             }                                                                                                          \
         }                                                                                                              \
         if (resolvedFunction__ == ZR_NULL) {                                                                           \
-            ZrCore_Debug_RunError(state, "KNOWN_VM_CALL: invalid known VM callable");                                \
+            KNOWN_VM_CALL_FAILED("KNOWN_VM_CALL: invalid known VM callable");                                        \
         }                                                                                                              \
         callWindow__ = execution_prepare_frame_layout_call_window(                                                     \
                 state, callInfo, currentFunction, &base, (TZrUInt32)functionSlot__, parametersCount__);               \
@@ -3987,7 +3999,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                 base,                                                                                                 \
                 (TZrUInt32)(functionSlot__ + 1u));                                                                    \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
-            ZrCore_Debug_RunError(state, "KNOWN_VM_CALL: invalid known VM callable");                                \
+            KNOWN_VM_CALL_FAILED("KNOWN_VM_CALL: invalid known VM callable");                                        \
         } else {                                                                                                       \
             callInfo = nextCallInfo__;                                                                                 \
             goto LZrStart;                                                                                             \
@@ -4192,7 +4204,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                           profileRuntime,                                              \
                                                           recordHelpers);                                              \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
-            ZrCore_Debug_RunError(state, "SUPER_KNOWN_VM_CALL_NO_ARGS: invalid known VM callable");                  \
+            KNOWN_VM_CALL_FAILED("SUPER_KNOWN_VM_CALL_NO_ARGS: invalid known VM callable");                          \
         } else {                                                                                                       \
             callInfo = nextCallInfo__;                                                                                 \
             goto LZrStart;                                                                                             \
@@ -4663,7 +4675,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                           recordHelpers);                                              \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
             callInfo->callStatus &= ~ZR_CALL_STATUS_TAIL_CALL;                                                        \
-            ZrCore_Debug_RunError(state, "KNOWN_VM_TAIL_CALL: invalid known VM callable");                          \
+            KNOWN_VM_CALL_FAILED("KNOWN_VM_TAIL_CALL: invalid known VM callable");                                  \
         } else {                                                                                                       \
             callInfo->callStatus &= ~ZR_CALL_STATUS_TAIL_CALL;                                                        \
             callInfo = nextCallInfo__;                                                                                 \
@@ -4795,7 +4807,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                           recordHelpers);                                              \
         if (nextCallInfo__ == ZR_NULL) {                                                                               \
             callInfo->callStatus &= ~ZR_CALL_STATUS_TAIL_CALL;                                                        \
-            ZrCore_Debug_RunError(state, "SUPER_KNOWN_VM_TAIL_CALL_NO_ARGS: invalid known VM callable");             \
+            KNOWN_VM_CALL_FAILED("SUPER_KNOWN_VM_TAIL_CALL_NO_ARGS: invalid known VM callable");                     \
         } else {                                                                                                       \
             callInfo->callStatus &= ~ZR_CALL_STATUS_TAIL_CALL;                                                        \
             callInfo = nextCallInfo__;                                                                                 \
@@ -6399,6 +6411,15 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             goto LZrReturning;                                                                                         \
         }                                                                                                              \
     } while (0)
+
+/* No frame was entered. When the stack is full, the error is already pending. */
+#define KNOWN_VM_CALL_FAILED(MESSAGE) do { \
+    if (state->hasCurrentException) { \
+        if (execution_unwind_exception_to_handler(state, &callInfo)) goto LZrReturning; \
+        ZrCore_Exception_Throw(state, state->currentExceptionStatus); \
+    } \
+    ZrCore_Debug_RunError(state, MESSAGE); \
+} while (0)
 
 /* Keep a script exception raised by the overload. Only a failed dispatch with
  * no pending exception becomes TypeError. */
