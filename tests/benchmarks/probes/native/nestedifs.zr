@@ -5,6 +5,13 @@ fn pick(value: int, limit: int): int {
 }
 
 var limit: int = pick(20, 17);
+
+if (pick(3, 9) < limit) {
+    if (false || (limit <= 0)) {
+        limit = 1;
+    }
+}
+
 var done: bool = false;
 var sum = 0;
 
