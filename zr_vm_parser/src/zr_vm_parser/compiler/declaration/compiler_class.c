@@ -194,6 +194,13 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
         return ZR_FALSE;
     }
 
+    /* The canonical type id covers the return type of a getter and the parameter of a setter. */
+    if (baseMember->accessorRole != ZR_PROPERTY_ACCESSOR_ROLE_NONE &&
+        baseMember->propertyValueTypeId != ZR_SEMANTIC_ID_INVALID &&
+        currentMember->propertyValueTypeId != ZR_SEMANTIC_ID_INVALID) {
+        return baseMember->propertyValueTypeId == currentMember->propertyValueTypeId;
+    }
+
     return compiler_parameter_types_match(cs, &baseMember->parameterTypes, &currentMember->parameterTypes);
 }
 
