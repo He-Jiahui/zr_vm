@@ -5,6 +5,7 @@
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/value.h"
+#include "string/string_integer_text.h"
 #include <stdarg.h>
 #include <stdio.h>
 /* 格式化片段进入值栈后才可触发后续拼接和 GC；buffer 记录该栈根的存在。 */
@@ -56,13 +57,11 @@ static TZrSize native_string_number_to_string_buffer(SZrTypeValue *value, TZrCha
     ZR_ASSERT(ZR_VALUE_IS_TYPE_NUMBER(value->type) || ZR_VALUE_IS_TYPE_NATIVE(value->type));
     switch (value->type) {
         ZR_VALUE_CASES_SIGNED_INT {
-            length = ZR_STRING_SIGNED_INTEGER_PRINT_FORMAT(buffer, ZR_NUMBER_TO_STRING_LENGTH_MAX,
-                                                           value->value.nativeObject.nativeInt64);
+            length = string_write_signed_integer(buffer, value->value.nativeObject.nativeInt64);
         }
         break;
         ZR_VALUE_CASES_UNSIGNED_INT {
-            length = ZR_STRING_UNSIGNED_INTEGER_PRINT_FORMAT(buffer, ZR_NUMBER_TO_STRING_LENGTH_MAX,
-                                                             value->value.nativeObject.nativeUInt64);
+            length = string_write_unsigned_integer(buffer, value->value.nativeObject.nativeUInt64);
         }
         break;
         ZR_VALUE_CASES_FLOAT {
@@ -235,46 +234,27 @@ TZrNativeString ZrCore_NativeString_Format(struct SZrState *state, TZrNativeStri
     return result;
 }
 
-typedef struct SZrNumberStringCreation {
-    TZrNativeString text;
-    TZrSize length;
-    SZrString *result;
-} SZrNumberStringCreation;
-
-static void native_string_create_number_run(SZrState *state, TZrPtr arguments) {
-    SZrNumberStringCreation *context = arguments;
-    context->result = ZrCore_String_Create(state, context->text, context->length);
-}
-
-/* Value_ConvertToString 和元方法的数字/指针转换入口；暂存字节由本函数释放。 */
+/* Value_ConvertToString 和元方法的数字/指针转换入口；文本先写入栈上缓冲区，创建失败时无需清理。 */
 SZrString *ZrCore_String_FromNumber(struct SZrState *state, struct SZrTypeValue *value) {
-    SZrGlobalState *global = state->global;
+    TZrChar text[ZR_NUMBER_TO_STRING_LENGTH_MAX];
     TZrSize length = 0;
-    SZrString *string = ZR_NULL;
     ZR_ASSERT(ZR_VALUE_IS_TYPE_NUMBER(value->type) || ZR_VALUE_IS_TYPE_NATIVE(value->type));
-    TZrNativeString nativeString =
-            ZrCore_Memory_RawMallocWithType(global, ZR_NUMBER_TO_STRING_LENGTH_MAX, ZR_MEMORY_NATIVE_TYPE_STRING);
-    if (nativeString == ZR_NULL) {
-        return ZR_NULL;
-    }
     switch (value->type) {
         ZR_VALUE_CASES_SIGNED_INT {
-            length = ZR_STRING_SIGNED_INTEGER_PRINT_FORMAT(nativeString, ZR_NUMBER_TO_STRING_LENGTH_MAX,
-                                                           value->value.nativeObject.nativeInt64);
+            length = string_write_signed_integer(text, value->value.nativeObject.nativeInt64);
         }
         break;
         ZR_VALUE_CASES_UNSIGNED_INT {
-            length = ZR_STRING_UNSIGNED_INTEGER_PRINT_FORMAT(nativeString, ZR_NUMBER_TO_STRING_LENGTH_MAX,
-                                                             value->value.nativeObject.nativeUInt64);
+            length = string_write_unsigned_integer(text, value->value.nativeObject.nativeUInt64);
         }
         break;
         ZR_VALUE_CASES_FLOAT {
-            length = ZR_STRING_FLOAT_PRINT_FORMAT(nativeString, ZR_NUMBER_TO_STRING_LENGTH_MAX,
+            length = ZR_STRING_FLOAT_PRINT_FORMAT(text, ZR_NUMBER_TO_STRING_LENGTH_MAX,
                                                   value->value.nativeObject.nativeDouble);
         }
         break;
         ZR_VALUE_CASES_NATIVE {
-            length = ZR_STRING_POINTER_PRINT_FORMAT(nativeString, ZR_NUMBER_TO_STRING_LENGTH_MAX,
+            length = ZR_STRING_POINTER_PRINT_FORMAT(text, ZR_NUMBER_TO_STRING_LENGTH_MAX,
                                                     value->value.nativeObject.nativePointer);
         }
         break;
@@ -282,12 +262,5 @@ SZrString *ZrCore_String_FromNumber(struct SZrState *state, struct SZrTypeValue 
             ZR_ASSERT(ZR_FALSE);
         } break;
     }
-    SZrNumberStringCreation context = {nativeString, length, ZR_NULL};
-    EZrThreadStatus status = ZrCore_Exception_TryRun(state, native_string_create_number_run, &context);
-    ZrCore_Memory_RawFreeWithType(global, nativeString, ZR_NUMBER_TO_STRING_LENGTH_MAX, ZR_MEMORY_NATIVE_TYPE_STRING);
-    if (status != ZR_THREAD_STATUS_FINE) {
-        ZrCore_Exception_Throw(state, status);
-    }
-    string = context.result;
-    return string;
+    return ZrCore_String_Create(state, text, length);
 }

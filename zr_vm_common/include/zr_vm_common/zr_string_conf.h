@@ -31,10 +31,6 @@
 
 
 /* 统一数值文本化宽度，LEN 必须包含末尾 NUL 且调用方应检查 snprintf 的截断结果。 */
-#define ZR_STRING_SIGNED_INTEGER_PRINT_FORMAT(STR, LEN, NUMBER) snprintf(STR, LEN, "%" PRId64, (TZrInt64) NUMBER)
-
-#define ZR_STRING_UNSIGNED_INTEGER_PRINT_FORMAT(STR, LEN, NUMBER) snprintf(STR, LEN, "%" PRIu64, (TZrUInt64) NUMBER)
-
 #define ZR_STRING_FLOAT_PRINT_FORMAT(STR, LEN, NUMBER) snprintf(STR, LEN, "%.14g", (TZrFloat64) NUMBER)
 
 #define ZR_STRING_POINTER_PRINT_FORMAT(STR, LEN, POINTER) snprintf(STR, LEN, "%p", (void *) POINTER)

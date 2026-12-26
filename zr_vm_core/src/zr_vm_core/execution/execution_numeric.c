@@ -3,6 +3,7 @@
 //
 
 #include "execution/execution_internal.h"
+#include "string/string_integer_text.h"
 #include "zr_vm_core/numeric_compare.h"
 
 static ZR_FORCE_INLINE SZrTypeValue *execution_stack_get_value_no_profile(TZrStackValuePointer stackPointer) {
@@ -76,16 +77,15 @@ static TZrBool execution_try_format_fast_safe_concat_value(const SZrTypeValue *v
                     value->value.nativeObject.nativeBool ? sizeof(ZR_STRING_TRUE_STRING) - 1u : sizeof(ZR_STRING_FALSE_STRING) - 1u;
             return ZR_TRUE;
             ZR_VALUE_CASES_SIGNED_INT {
-                *outNativeLength = ZR_STRING_SIGNED_INTEGER_PRINT_FORMAT(scratchBuffer,
-                                                                         scratchBufferSize,
-                                                                         value->value.nativeObject.nativeInt64);
+                if (scratchBufferSize < STRING_INTEGER_TEXT_SIZE) return ZR_FALSE;
+                *outNativeLength = string_write_signed_integer(scratchBuffer, value->value.nativeObject.nativeInt64);
                 *outNativeString = scratchBuffer;
                 return ZR_TRUE;
             }
             ZR_VALUE_CASES_UNSIGNED_INT {
-                *outNativeLength = ZR_STRING_UNSIGNED_INTEGER_PRINT_FORMAT(scratchBuffer,
-                                                                           scratchBufferSize,
-                                                                           value->value.nativeObject.nativeUInt64);
+                if (scratchBufferSize < STRING_INTEGER_TEXT_SIZE) return ZR_FALSE;
+                *outNativeLength =
+                        string_write_unsigned_integer(scratchBuffer, value->value.nativeObject.nativeUInt64);
                 *outNativeString = scratchBuffer;
                 return ZR_TRUE;
             }
