@@ -12,4 +12,15 @@ TZrBool backend_aot_try_write_c_scalar_binary(FILE *file,
                                               const TZrInstruction *execInstruction,
                                               EZrStaticCType staticCType);
 
+/** @brief Before a fused instruction reads its value slots, stores the operands that so far exist only as C locals. */
+void backend_aot_write_c_fused_signed_sources(FILE *file,
+                                              const SZrAotExecIrFunction *functionIr,
+                                              const TZrInstruction *instruction,
+                                              TZrUInt32 instructionIndex);
+
+/** @brief After a fused instruction wrote its value slots, updates the C locals of those slots. */
+void backend_aot_write_c_fused_signed_results(FILE *file,
+                                              const SZrAotExecIrFunction *functionIr,
+                                              const TZrInstruction *instruction);
+
 #endif

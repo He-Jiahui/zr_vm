@@ -902,6 +902,127 @@ static void backend_aot_write_c_scalar_f64_binary(FILE *file,
     fprintf(file, "    }\n");
 }
 
+#define FUSED_NO_SLOT UINT32_MAX
+
+/* A fused instruction stands for a load and an operation, and later instructions may read what it loaded. */
+typedef struct SZrAotCFusedSigned {
+    TZrUInt32 sources[2];
+    TZrUInt32 stackCopySlot; /* receives sources[0] */
+    TZrUInt32 constantSlot;
+    TZrUInt32 constantIndex;
+} SZrAotCFusedSigned;
+
+static TZrBool backend_aot_c_decode_fused_signed(const TZrInstruction *instruction, SZrAotCFusedSigned *outFused) {
+    const TZrUInt8 *slots = instruction->instruction.operand.operand0;
+
+    outFused->sources[0] = slots[0];
+    outFused->sources[1] = FUSED_NO_SLOT;
+    outFused->stackCopySlot = FUSED_NO_SLOT;
+    outFused->constantSlot = FUSED_NO_SLOT;
+    outFused->constantIndex = instruction->instruction.operand.operand1[1];
+    switch (instruction->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
+            outFused->constantSlot = slots[1];
+            return ZR_TRUE;
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
+            outFused->stackCopySlot = slots[1];
+            return ZR_TRUE;
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
+            outFused->stackCopySlot = slots[1];
+            outFused->constantSlot = slots[2];
+            return ZR_TRUE;
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_MOD_CONST):
+            outFused->sources[1] = slots[1];
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
+void backend_aot_write_c_fused_signed_sources(FILE *file,
+                                              const SZrAotExecIrFunction *functionIr,
+                                              const TZrInstruction *instruction,
+                                              TZrUInt32 instructionIndex) {
+    SZrAotCFusedSigned fused;
+
+    if (!backend_aot_c_decode_fused_signed(instruction, &fused)) {
+        return;
+    }
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        TZrUInt32 slot = fused.sources[index];
+        if (slot != FUSED_NO_SLOT && backend_aot_c_scalar_locals_has_i64_slot(functionIr, slot) &&
+            backend_aot_c_scalar_locals_i64_written_before(functionIr, slot, instructionIndex)) {
+            fprintf(file,
+                    "    /* zr_aot_fused_source_slot */\n"
+                    "    ZR_VALUE_FAST_SET(&frame.slotBase[%u].value, nativeInt64, zr_aot_s%u, ZR_VALUE_TYPE_INT64);\n",
+                    (unsigned)slot, (unsigned)slot);
+        }
+    }
+}
+
+void backend_aot_write_c_fused_signed_results(FILE *file,
+                                              const SZrAotExecIrFunction *functionIr,
+                                              const TZrInstruction *instruction) {
+    SZrAotCFusedSigned fused;
+    TZrUInt32 slots[3];
+
+    if (!backend_aot_c_decode_fused_signed(instruction, &fused)) {
+        return;
+    }
+    slots[0] = fused.stackCopySlot;
+    slots[1] = fused.constantSlot;
+    slots[2] = instruction->instruction.operandExtra;
+    for (TZrUInt32 index = 0u; index < 3u; index++) {
+        if (slots[index] != FUSED_NO_SLOT && backend_aot_c_scalar_locals_has_i64_slot(functionIr, slots[index])) {
+            fprintf(file,
+                    "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame, %u, &zr_aot_s%u));\n",
+                    (unsigned)slots[index], (unsigned)slots[index]);
+        }
+    }
+}
+
+/* The scalar form computes from C locals, so it stores the loaded operands separately. */
+static void backend_aot_write_c_scalar_fused_loads(FILE *file,
+                                                   const SZrAotExecIrFunction *functionIr,
+                                                   const TZrInstruction *instruction,
+                                                   TZrUInt32 instructionIndex) {
+    SZrAotCFusedSigned fused;
+    TZrInt64 literal;
+
+    if (!backend_aot_c_decode_fused_signed(instruction, &fused)) {
+        return;
+    }
+    if (fused.stackCopySlot != FUSED_NO_SLOT) {
+        backend_aot_write_c_fused_signed_sources(file, functionIr, instruction, instructionIndex);
+        fprintf(file, "    /* zr_aot_fused_stack_slot */\n    frame.slotBase[%u].value = frame.slotBase[%u].value;\n",
+                (unsigned)fused.stackCopySlot, (unsigned)fused.sources[0]);
+        if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, fused.stackCopySlot)) {
+            fprintf(file, "    zr_aot_s%u = frame.slotBase[%u].value.value.nativeObject.nativeInt64;\n",
+                    (unsigned)fused.stackCopySlot, (unsigned)fused.stackCopySlot);
+        }
+    }
+    if (fused.constantSlot != FUSED_NO_SLOT &&
+        backend_aot_c_scalar_read_i64_constant(functionIr->function, fused.constantIndex, &literal)) {
+        fprintf(file,
+                "    /* zr_aot_fused_constant_slot */\n"
+                "    ZR_VALUE_FAST_SET(&frame.slotBase[%u].value, nativeInt64, (TZrInt64)%lld, ZR_VALUE_TYPE_INT64);\n",
+                (unsigned)fused.constantSlot, (long long)literal);
+        if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, fused.constantSlot)) {
+            fprintf(file, "    zr_aot_s%u = (TZrInt64)%lld;\n", (unsigned)fused.constantSlot, (long long)literal);
+        }
+    }
+}
+
 TZrBool backend_aot_try_write_c_scalar_binary(FILE *file,
                                               const SZrAotExecIrFunction *functionIr,
                                               const SZrAotExecIrInstruction *semIrInstruction,
@@ -931,6 +1052,7 @@ TZrBool backend_aot_try_write_c_scalar_binary(FILE *file,
                                                            &rightSlot,
                                                            &hasRightLiteral,
                                                            &rightLiteral)) {
+        backend_aot_write_c_scalar_fused_loads(file, functionIr, execInstruction, semIrInstruction->execInstructionIndex);
         backend_aot_write_c_scalar_i64_binary(file,
                                               functionIr,
                                               semIrInstruction,
