@@ -311,6 +311,46 @@ static void test_checkpoint_roundtrips_mixed_standalone_and_reserved_map(void) {
     TEST_ASSERT_GREATER_THAN_UINT64(0u, items->nodeMap.pairPoolUsed);
 }
 
+/* An indexed read of an array goes to its hidden items when it has them. The restored array must know about
+ * them without a lookup by name. */
+static void test_checkpoint_restores_hidden_items_pair_of_arrays(void) {
+    SZrState *state = checkpoint_test_state();
+    SZrObject *registry = ZR_CAST_OBJECT(state, state->global->loadedModulesRegistry.value.object);
+    SZrObject *array = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    SZrObject *items;
+    SZrTypeValue registryKey;
+    SZrTypeValue arrayValue;
+    SZrTypeValue itemsName;
+    SZrTypeValue itemsValue;
+    SZrSessionCheckpoint *checkpoint = ZR_NULL;
+
+    TEST_ASSERT_NOT_NULL(registry);
+    TEST_ASSERT_NOT_NULL(array);
+    ZrCore_Object_Init(state, array);
+    ZrCore_Value_InitAsInt(state, &registryKey, 6231);
+    ZrCore_Value_InitAsRawObject(state, &arrayValue, ZR_CAST_RAW_OBJECT_AS_SUPER(array));
+    ZrCore_Object_SetValue(state, registry, &registryKey, &arrayValue);
+    items = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    TEST_ASSERT_NOT_NULL(items);
+    ZrCore_Object_Init(state, items);
+    ZrCore_Value_InitAsRawObject(state, &itemsValue, ZR_CAST_RAW_OBJECT_AS_SUPER(items));
+    ZrCore_Value_InitAsRawObject(
+            state, &itemsName, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_String_CreateFromNative(state, "__zr_items")));
+    itemsName.type = ZR_VALUE_TYPE_STRING;
+    array = checkpoint_test_lookup_registry_object(state, &registryKey);
+    ZrCore_Object_SetValue(state, array, &itemsName, &itemsValue);
+    TEST_ASSERT_NOT_NULL(array->cachedHiddenItemsPair);
+
+    TEST_ASSERT_TRUE(ZrCore_SessionCheckpoint_Create(state, &checkpoint));
+    g_checkpointTestCheckpoint = checkpoint;
+    TEST_ASSERT_TRUE(ZrCore_SessionCheckpoint_Rollback(state, checkpoint));
+
+    array = checkpoint_test_lookup_registry_object(state, &registryKey);
+    TEST_ASSERT_NOT_NULL(array);
+    TEST_ASSERT_NOT_NULL(array->cachedHiddenItemsPair);
+    TEST_ASSERT_EQUAL_PTR(ZrCore_Object_GetValue(state, array, &itemsName), &array->cachedHiddenItemsPair->value);
+}
+
 static void test_checkpoint_roundtrips_removed_reserved_pool_slot(void) {
     SZrState *state = checkpoint_test_state();
     SZrGlobalState *global = state->global;
@@ -1913,6 +1953,7 @@ int main(void) {
     RUN_TEST(test_checkpoint_roundtrips_ordinary_object_set_value_map);
     RUN_TEST(test_checkpoint_roundtrips_module_pub_and_pro_exports);
     RUN_TEST(test_checkpoint_roundtrips_mixed_standalone_and_reserved_map);
+    RUN_TEST(test_checkpoint_restores_hidden_items_pair_of_arrays);
     RUN_TEST(test_checkpoint_roundtrips_removed_reserved_pool_slot);
     RUN_TEST(test_checkpoint_restores_cycles_aliases_and_loaded_module_registry);
     RUN_TEST(test_checkpoint_restores_module_identity_descriptors_runtime_and_function_constants);
