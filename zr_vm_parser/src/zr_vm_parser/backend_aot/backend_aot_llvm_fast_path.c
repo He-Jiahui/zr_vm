@@ -5,7 +5,10 @@
  * only then writes. Any other case branches to the full step, which publishes
  * the instruction and runs the checked lowering from the start. A fast path
  * therefore never raises, allocates or releases anything, and it calls nothing
- * but the scalar version of a function, which has no effects either. */
+ * but the scalar version of a function, which has no effects either.
+ *
+ * Instructions without such a sequence get their step in place instead: see
+ * backend_aot_llvm_write_direct_step. */
 #include "backend_aot/backend_aot_llvm_fast_path.h"
 
 #include <inttypes.h>
@@ -16,9 +19,17 @@
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/debug.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/object.h"
+#include "zr_vm_core/state.h"
 
+#define FRAME_FUNCTION_FIELD 1u
 #define FRAME_CALL_INFO_FIELD 2u
+#define FRAME_SLOT_BASE_FIELD 3u
+#define FRAME_CURRENT_INSTRUCTION_FIELD 5u
+#define FRAME_LAST_OBSERVED_INSTRUCTION_FIELD 6u
+#define FRAME_OBSERVATION_MASK_FIELD 8u
 #define FRAME_FUNCTION_STATES_FIELD 20u
+#define NO_SLOT UINT32_MAX
 
 enum {
     FIELD_TYPE = 0,
@@ -33,6 +44,7 @@ enum {
 /* The call window is reread on every use, so a moved stack needs no refresh. */
 typedef char ZrAotFastPathFunctionBaseIsFirst[offsetof(SZrCallInfo, functionBase) == 0u ? 1 : -1];
 typedef char ZrAotFastPathSignalIsWord[sizeof(TZrDebugSignal) == 4u ? 1 : -1];
+typedef char ZrAotFastPathInternalTypeIsWord[sizeof(EZrObjectInternalType) == 4u ? 1 : -1];
 
 typedef struct SZrFastPath {
     const SZrAotLlvmLoweringContext *context;
@@ -40,6 +52,13 @@ typedef struct SZrFastPath {
     TZrUInt32 base; /* temp holding the function slot of the frame */
     TZrChar slowLabel[96];
 } SZrFastPath;
+
+/* What a fused instruction does around its operation. NO_SLOT and NO_CONSTANT mark the parts it lacks. */
+typedef struct SZrFusedParts {
+    TZrUInt32 copyTo;     /* receives a copy of the left operand */
+    TZrUInt32 constantTo; /* receives the constant right operand */
+    TZrInt64 modulus;     /* divides the sum; 0 when there is none */
+} SZrFusedParts;
 
 SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
 #define PLAN(KIND, OPERATION, CONSTANT)                                                                                \
@@ -72,6 +91,8 @@ SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
         case ZR_INSTRUCTION_ENUM(MUL_SIGNED_PLAIN_DEST): PLAN(FAST_MUL, "mul", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST):
         case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST_PLAIN_DEST): PLAN(FAST_MUL, "mul", ZR_TRUE);
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED): PLAN(FAST_DIV, "sdiv", ZR_FALSE);
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED): PLAN(FAST_MOD, "srem", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST):
         case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST_PLAIN_DEST): PLAN(FAST_DIV, "sdiv", ZR_TRUE);
         case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST):
@@ -80,6 +101,7 @@ SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
         case ZR_INSTRUCTION_ENUM(BITWISE_OR): PLAN(FAST_BITS, "or", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(BITWISE_XOR): PLAN(FAST_BITS, "xor", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED): PLAN(FAST_COMPARE_INT, "eq", ZR_FALSE);
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST): PLAN(FAST_COMPARE_INT, "eq", ZR_TRUE);
         case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_SIGNED): PLAN(FAST_COMPARE_INT, "ne", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED): PLAN(FAST_COMPARE_INT, "slt", ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED): PLAN(FAST_COMPARE_INT, "sle", ZR_FALSE);
@@ -107,6 +129,54 @@ SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
         default: PLAN(FAST_NONE, ZR_NULL, ZR_FALSE);
     }
 #undef PLAN
+}
+
+/* Turns a fused instruction into its plain operation and the copies made on the way.
+ * The copy is made first, but its source holds the same operand, so the
+ * operation reads that and nothing is written before every check has passed. */
+static TZrBool plan_fused(SZrAotLlvmInstructionContext *instruction, SZrAotLlvmFastPathPlan *plan,
+                          SZrFusedParts *parts) {
+    TZrUInt32 left = instruction->operandU8A;
+    TZrUInt32 second = instruction->operandU8B;
+
+#define FUSED(KIND, OPERATION, FORM)                                                                                   \
+    plan->kind = KIND;                                                                                                 \
+    plan->operation = OPERATION;                                                                                       \
+    goto FORM
+    switch (instruction->opcode) {
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK): FUSED(FAST_ADD, "add", two_slots);
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK): FUSED(FAST_MUL, "mul", two_slots);
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST): FUSED(FAST_ADD, "add", load_constant);
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST): FUSED(FAST_SUB, "sub", load_constant);
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST): FUSED(FAST_MUL, "mul", load_constant);
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST): FUSED(FAST_DIV, "sdiv", load_constant);
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST): FUSED(FAST_MOD, "srem", load_constant);
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
+            parts->constantTo = instruction->operandU8C;
+            FUSED(FAST_ADD, "add", load_stack);
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST): FUSED(FAST_ADD, "add", load_stack);
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST): FUSED(FAST_SUB, "sub", load_stack);
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST): FUSED(FAST_MUL, "mul", load_stack);
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST): FUSED(FAST_DIV, "sdiv", load_stack);
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST): FUSED(FAST_MOD, "srem", load_stack);
+        default: return ZR_FALSE;
+    }
+#undef FUSED
+
+two_slots:
+    instruction->operandB1 = second;
+    instruction->operandA1 = left;
+    return ZR_TRUE;
+load_constant:
+    parts->constantTo = second;
+    plan->rightIsConstant = ZR_TRUE;
+    instruction->operandA1 = left;
+    return ZR_TRUE;
+load_stack:
+    parts->copyTo = second;
+    plan->rightIsConstant = ZR_TRUE;
+    instruction->operandA1 = left;
+    return ZR_TRUE;
 }
 
 static TZrUInt32 next_temp(const SZrFastPath *path) {
@@ -206,53 +276,94 @@ static TZrBool jump_target(const SZrFastPath *path, TZrInt64 offset, TZrChar *la
     return ZR_TRUE;
 }
 
-static void open_path(SZrFastPath *path, TZrUInt32 hooks) {
-    FILE *file = path->context->file;
-    TZrUInt32 pointerSize = backend_aot_llvm_target_layout()->pointerSize;
+static TZrUInt32 frame_field(const SZrFastPath *path, TZrUInt32 field) {
     TZrUInt32 address = next_temp(path);
-    TZrUInt32 signal = next_temp(path);
-    TZrUInt32 word = next_temp(path);
-    TZrUInt32 line = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
+            field);
+    return address;
+}
 
-    fprintf(file, "  ; zr_aot_llvm_fast_path op=%u\n", path->instruction->opcode);
-    fprintf(file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
-            ZR_AOT_LLVM_FRAME_STEP_SIGNAL_FIELD);
-    fprintf(file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", signal, address, pointerSize);
-    fprintf(file, "  %%t%u = load volatile i32, ptr %%t%u, align 4\n", word, signal);
-    fprintf(file, "  %%t%u = and i32 %%t%u, %u\n", line, word, hooks);
+static TZrUInt32 load_pointer(const SZrFastPath *path, TZrUInt32 address) {
+    TZrUInt32 pointer = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", pointer, address,
+            backend_aot_llvm_target_layout()->pointerSize);
+    return pointer;
+}
+
+static TZrUInt32 load_frame_pointer(const SZrFastPath *path, TZrUInt32 field) {
+    return load_pointer(path, frame_field(path, field));
+}
+
+static TZrUInt32 load_word(const SZrFastPath *path, TZrUInt32 address) {
+    TZrUInt32 word = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = load i32, ptr %%t%u, align 4\n", word, address);
+    return word;
+}
+
+static TZrUInt32 at_offset(const SZrFastPath *path, TZrUInt32 pointer, TZrSize offset) {
+    return backend_aot_llvm_emit_byte_offset_pointer(path->context->file, path->context->tempCounter, pointer, offset);
+}
+
+static TZrUInt32 load_step_signal(const SZrFastPath *path) {
+    TZrUInt32 signal = load_frame_pointer(path, ZR_AOT_LLVM_FRAME_STEP_SIGNAL_FIELD);
+    TZrUInt32 word = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = load volatile i32, ptr %%t%u, align 4\n", word, signal);
+    return word;
+}
+
+static void open_path(SZrFastPath *path, TZrUInt32 hooks) {
+    TZrUInt32 word;
+    TZrUInt32 line;
+
+    fprintf(path->context->file, "  ; zr_aot_llvm_fast_path op=%u\n", path->instruction->opcode);
+    word = load_step_signal(path);
+    line = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = and i32 %%t%u, %u\n", line, word, hooks);
     require(path, compare_word(path, "eq", "i32", line, 0u));
 }
 
 static void open_frame(SZrFastPath *path) {
-    FILE *file = path->context->file;
-    TZrUInt32 pointerSize = backend_aot_llvm_target_layout()->pointerSize;
-    TZrUInt32 address = next_temp(path);
-    TZrUInt32 callInfo = next_temp(path);
-
-    path->base = next_temp(path);
-    fprintf(file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
-            FRAME_CALL_INFO_FIELD);
-    fprintf(file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", callInfo, address, pointerSize);
-    fprintf(file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", path->base, callInfo, pointerSize);
+    path->base = load_pointer(path, load_frame_pointer(path, FRAME_CALL_INFO_FIELD));
 }
 
-/* Ownership stays with the full lowering, as do heap objects: copying those may need a clone. */
-static void write_copy(SZrFastPath *path) {
+/* Copying a struct object clones it, and copying any other object does not.
+ * A cross-compiled module does not know where the kind is stored, so it leaves all objects to the full lowering. */
+static void require_copyable(const SZrFastPath *path, TZrUInt32 source, TZrUInt32 type, TZrUInt32 isGc) {
     FILE *file = path->context->file;
-    TZrUInt32 source = slot_pointer(path, (TZrUInt32)path->instruction->operandA2);
+    TZrUInt32 plain = compare_word(path, "eq", "i8", isGc, 0u);
+    TZrUInt32 notObject = compare_word(path, "ne", "i32", type, (TZrUInt32)ZR_VALUE_TYPE_OBJECT);
+    TZrUInt32 copyable = next_temp(path);
+    TZrUInt32 object;
+    TZrUInt32 present;
+
+    fprintf(file, "  %%t%u = or i1 %%t%u, %%t%u\n", copyable, plain, notObject);
+    if (!backend_aot_llvm_target_is_host()) {
+        require(path, copyable);
+        return;
+    }
+    fprintf(file, "  br i1 %%t%u, label %%zr_aot_copy_%u, label %%zr_aot_copy_object_%u\nzr_aot_copy_object_%u:\n",
+            copyable, copyable, copyable, copyable);
+    object = load_field(path, source, FIELD_VALUE, "ptr");
+    present = next_temp(path);
+    fprintf(file, "  %%t%u = icmp ne ptr %%t%u, null\n", present, object);
+    require(path, present);
+    require(path, compare_word(path, "ne", "i32",
+                               load_word(path, at_offset(path, object, offsetof(SZrObject, internalType))),
+                               (TZrUInt32)ZR_OBJECT_INTERNAL_TYPE_STRUCT));
+    fprintf(file, "  br label %%zr_aot_copy_%u\nzr_aot_copy_%u:\n", copyable, copyable);
+}
+
+/* Ownership stays with the full lowering. */
+static void write_copy(SZrFastPath *path, TZrUInt32 source) {
     TZrUInt32 destination = slot_pointer(path, path->instruction->destinationSlot);
-    TZrUInt32 type, bits, isGc, isNative, plain, notObject, copyable;
+    TZrUInt32 type, bits, isGc, isNative;
     TZrChar text[32];
 
     require_unowned(path, source);
     require_unowned(path, destination);
     type = load_field(path, source, FIELD_TYPE, "i32");
     isGc = load_field(path, source, FIELD_IS_GC, "i8");
-    plain = compare_word(path, "eq", "i8", isGc, 0u);
-    notObject = compare_word(path, "ne", "i32", type, (TZrUInt32)ZR_VALUE_TYPE_OBJECT);
-    copyable = next_temp(path);
-    fprintf(file, "  %%t%u = or i1 %%t%u, %%t%u\n", copyable, plain, notObject);
-    require(path, copyable);
+    require_copyable(path, source, type, isGc);
     bits = load_field(path, source, FIELD_VALUE, "i64");
     isNative = load_field(path, source, FIELD_IS_NATIVE, "i8");
     snprintf(text, sizeof(text), "i32 %%t%u", type);
@@ -267,6 +378,13 @@ static void write_copy(SZrFastPath *path) {
     store_field(path, destination, FIELD_OWNERSHIP_CONTROL, "ptr null");
     store_field(path, destination, FIELD_OWNERSHIP_WEAK, "ptr null");
     go_to(path, path->instruction->nextLabel);
+}
+
+/* A constant that the collector may move is read from the function when the instruction runs. */
+static TZrUInt32 constant_pointer(const SZrFastPath *path) {
+    TZrUInt32 list = load_pointer(path, at_offset(path, load_frame_pointer(path, FRAME_FUNCTION_FIELD),
+                                                  offsetof(SZrFunction, constantValueList)));
+    return at_offset(path, list, (TZrSize)path->instruction->operandA2 * sizeof(SZrTypeValue));
 }
 
 static void write_immediate(SZrFastPath *path, TZrUInt64 value, EZrValueType type) {
@@ -327,11 +445,24 @@ static void require_32_bits(SZrFastPath *path, const TZrChar *operand) {
     require(path, same);
 }
 
-static void write_integer(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant) {
+/* Leaves an operand of a fused instruction in a slot of its own. */
+static void store_operand(const SZrFastPath *path, TZrUInt32 slot, const TZrChar *bits) {
+    backend_aot_llvm_emit_fast_set_bits(path->context->file, path->context->tempCounter, slot_pointer(path, slot), bits,
+                                        ZR_VALUE_TYPE_INT64);
+}
+
+static void write_integer(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant,
+                          const SZrFusedParts *parts) {
     FILE *file = path->context->file;
     TZrChar left[32];
     TZrChar right[32];
     TZrUInt32 result;
+
+    if (parts->copyTo != NO_SLOT) {
+        require_unowned(path, slot_pointer(path, path->instruction->operandA1));
+        require_unowned(path, slot_pointer(path, parts->copyTo));
+    }
+    if (parts->constantTo != NO_SLOT) require_unowned(path, slot_pointer(path, parts->constantTo));
 
     read_operand(path, path->instruction->operandA1, ZR_NULL, ZR_VALUE_TYPE_INT64, left, sizeof(left));
     read_operand(path, path->instruction->operandB1, constant, ZR_VALUE_TYPE_INT64, right, sizeof(right));
@@ -339,15 +470,28 @@ static void write_integer(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan,
         require_32_bits(path, left);
         if (constant == ZR_NULL) require_32_bits(path, right);
     }
+    /* Positive divisors neither fault nor overflow. */
+    if ((plan->kind == FAST_DIV || plan->kind == FAST_MOD) && constant == ZR_NULL) {
+        TZrUInt32 positive = next_temp(path);
+        fprintf(file, "  %%t%u = icmp sgt i64 %s, 0\n", positive, right);
+        require(path, positive);
+    }
     result = next_temp(path);
     fprintf(file, "  %%t%u = %s i64 %s, %s\n", result, plan->operation, left, right);
     if (plan->kind == FAST_ADD || plan->kind == FAST_SUB) {
         require_no_overflow(path, (TZrBool)(plan->kind == FAST_SUB), left, right, result);
     }
+    if (parts->modulus != 0) {
+        TZrUInt32 sum = result;
+        result = next_temp(path);
+        fprintf(file, "  %%t%u = srem i64 %%t%u, %" PRId64 "\n", result, sum, (int64_t)parts->modulus);
+    }
+    if (parts->copyTo != NO_SLOT) store_operand(path, parts->copyTo, left);
+    if (parts->constantTo != NO_SLOT) store_operand(path, parts->constantTo, right);
     store_result(path, result, ZR_VALUE_TYPE_INT64);
 }
 
-static void write_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan) {
+static void write_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant) {
     TZrBool isFloat = (TZrBool)(plan->kind == FAST_COMPARE_FLOAT);
     EZrValueType type = isFloat ? ZR_VALUE_TYPE_DOUBLE : ZR_VALUE_TYPE_INT64;
     TZrChar left[32];
@@ -356,7 +500,7 @@ static void write_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan)
     TZrUInt32 bits;
 
     read_operand(path, path->instruction->operandA1, ZR_NULL, type, left, sizeof(left));
-    read_operand(path, path->instruction->operandB1, ZR_NULL, type, right, sizeof(right));
+    read_operand(path, path->instruction->operandB1, constant, type, right, sizeof(right));
     result = next_temp(path);
     bits = next_temp(path);
     fprintf(path->context->file, "  %%t%u = %s %s %s %s, %s\n", result, isFloat ? "fcmp" : "icmp", plan->operation,
@@ -402,16 +546,6 @@ static void write_jump_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *
     fprintf(path->context->file, "  %%t%u = icmp %s i64 %s, %s\n", taken, plan->operation, left, right);
     fprintf(path->context->file, "  br i1 %%t%u, label %%%s, label %%%s\n", taken, targetLabel,
             path->instruction->nextLabel);
-}
-
-static TZrUInt32 load_frame_pointer(const SZrFastPath *path, TZrUInt32 field) {
-    TZrUInt32 address = next_temp(path);
-    TZrUInt32 pointer = next_temp(path);
-    fprintf(path->context->file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
-            field);
-    fprintf(path->context->file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", pointer, address,
-            backend_aot_llvm_target_layout()->pointerSize);
-    return pointer;
 }
 
 /* Skips a function that gave up recently: its next calls would likely do so too. */
@@ -541,38 +675,131 @@ void backend_aot_llvm_write_scalar_run(const SZrAotLlvmLoweringContext *context)
             polls, ZR_AOT_LLVM_SCALAR_POLL_INTERVAL, polls, state, state, pointerSize, frame, frame, pointerSize);
 }
 
-void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
-                                      const SZrAotLlvmInstructionContext *instruction) {
-    SZrAotLlvmFastPathPlan plan;
+void backend_aot_llvm_write_direct_step(const SZrAotLlvmLoweringContext *context,
+                                        const SZrAotLlvmInstructionContext *instruction, TZrUInt32 stepFlags,
+                                        const TZrChar *bodyLabel) {
+    TZrUInt32 pointerSize = backend_aot_llvm_target_layout()->pointerSize;
+    TZrUInt32 callInfo, top, slotBase, stateField, observed, programCounter;
     SZrFastPath path;
-    const SZrTypeValue *constant = ZR_NULL;
-    TZrUInt64 bits = 0u;
-    TZrChar targetLabel[96];
+    FILE *file;
 
-    if (context == ZR_NULL || instruction == ZR_NULL || context->entry == ZR_NULL ||
-        context->entry->function == ZR_NULL) {
-        return;
-    }
-    if (write_scalar_call(context, instruction)) return;
-    plan = backend_aot_llvm_fast_path_plan(instruction->opcode);
+    if (context == ZR_NULL || instruction == ZR_NULL || !backend_aot_llvm_target_is_host()) return;
+    file = context->file;
     memset(&path, 0, sizeof(path));
     path.context = context;
     path.instruction = instruction;
+    backend_aot_llvm_make_instruction_label(path.slowLabel, sizeof(path.slowLabel), context->entry->flatIndex,
+                                            instruction->instructionIndex, "step");
+
+    fprintf(file, "  ; zr_aot_llvm_direct_step\n");
+    require(&path, compare_word(&path, "eq", "i32", load_step_signal(&path), 0u));
+    callInfo = load_frame_pointer(&path, FRAME_CALL_INFO_FIELD);
+    slotBase = at_offset(&path, load_pointer(&path, callInfo), sizeof(SZrTypeValueOnStack));
+    fprintf(file, "  store ptr %%t%u, ptr %%t%u, align %u\n", slotBase, frame_field(&path, FRAME_SLOT_BASE_FIELD),
+            pointerSize);
+    stateField = next_temp(&path);
+    fprintf(file, "  %%t%u = getelementptr i8, ptr %%state, i64 %u\n  store ptr %%t%u, ptr %%t%u, align %u\n", stateField,
+            (unsigned)offsetof(SZrState, callInfoList), callInfo, stateField, pointerSize);
+    top = load_pointer(&path, at_offset(&path, callInfo, offsetof(SZrCallInfo, functionTop)));
+    stateField = next_temp(&path);
+    fprintf(file, "  %%t%u = getelementptr i8, ptr %%state, i64 %u\n  store ptr %%t%u, ptr %%t%u, align %u\n", stateField,
+            (unsigned)offsetof(SZrState, stackTop), top, stateField, pointerSize);
+    fprintf(file, "  store i32 %u, ptr %%t%u, align 4\n", instruction->instructionIndex,
+            frame_field(&path, FRAME_CURRENT_INSTRUCTION_FIELD));
+    if (stepFlags != 0u) {
+        TZrUInt32 mask = load_word(&path, frame_field(&path, FRAME_OBSERVATION_MASK_FIELD));
+        TZrUInt32 wanted = next_temp(&path);
+
+        fprintf(file, "  %%t%u = and i32 %%t%u, %u\n", wanted, mask, stepFlags);
+        observed = compare_word(&path, "ne", "i32", wanted, 0u);
+        fprintf(file, "  br i1 %%t%u, label %%zr_aot_publish_%u, label %%%s\nzr_aot_publish_%u:\n", observed, observed,
+                bodyLabel, observed);
+        programCounter = at_offset(&path,
+                                   load_pointer(&path, at_offset(&path, load_frame_pointer(&path, FRAME_FUNCTION_FIELD),
+                                                                 offsetof(SZrFunction, instructionsList))),
+                                   (TZrSize)instruction->instructionIndex * sizeof(TZrInstruction));
+        fprintf(file, "  store ptr %%t%u, ptr %%t%u, align %u\n", programCounter,
+                at_offset(&path, callInfo, offsetof(SZrCallInfo, context.context.programCounter)), pointerSize);
+        fprintf(file, "  store i32 %u, ptr %%t%u, align 4\n", instruction->instructionIndex,
+                frame_field(&path, FRAME_LAST_OBSERVED_INSTRUCTION_FIELD));
+    }
+    go_to(&path, bodyLabel);
+    fprintf(file, "%s:\n", path.slowLabel);
+}
+
+/* True when the operands of a fused instruction may be stored one after the other, once all checks have passed. */
+static TZrBool fused_slots_are_simple(const SZrFastPath *path, const SZrFusedParts *parts) {
+    TZrUInt32 left = path->instruction->operandA1;
+
+    if (parts->copyTo != NO_SLOT &&
+        (parts->copyTo == left || !slot_is_plain(path, left) || !slot_is_plain(path, parts->copyTo))) {
+        return ZR_FALSE;
+    }
+    return (TZrBool)(parts->constantTo == NO_SLOT ||
+                     (parts->constantTo != parts->copyTo && parts->constantTo != left &&
+                      slot_is_plain(path, parts->constantTo)));
+}
+
+TZrBool backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
+                                         const SZrAotLlvmInstructionContext *sourceInstruction) {
+    SZrAotLlvmFastPathPlan plan;
+    SZrFastPath path;
+    SZrFusedParts parts = {NO_SLOT, NO_SLOT, 0};
+    SZrAotLlvmInstructionContext operation;
+    const SZrAotLlvmInstructionContext *instruction = &operation;
+    const SZrTypeValue *constant = ZR_NULL;
+    TZrBool constantIsImmediate = ZR_TRUE;
+    TZrUInt64 bits = 0u;
+    TZrChar targetLabel[96];
+
+    if (context == ZR_NULL || sourceInstruction == ZR_NULL || context->entry == ZR_NULL ||
+        context->entry->function == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (write_scalar_call(context, sourceInstruction)) return ZR_TRUE;
+    operation = *sourceInstruction;
+    memset(&path, 0, sizeof(path));
+    path.context = context;
+    path.instruction = instruction;
+    plan = backend_aot_llvm_fast_path_plan(instruction->opcode);
+    if (instruction->opcode == ZR_INSTRUCTION_ENUM(ADD_SIGNED_MOD_CONST)) {
+        const SZrTypeValue *modulus = constant_at(&path, instruction->operandB1);
+
+        if (modulus == ZR_NULL || modulus->type != ZR_VALUE_TYPE_INT64 || modulus->value.nativeObject.nativeInt64 <= 0) {
+            return ZR_FALSE;
+        }
+        parts.modulus = modulus->value.nativeObject.nativeInt64;
+        operation.operandA1 = instruction->operandU8A;
+        operation.operandB1 = instruction->operandU8B;
+        plan.kind = FAST_ADD;
+        plan.operation = "add";
+    } else if (plan_fused(&operation, &plan, &parts) && !fused_slots_are_simple(&path, &parts)) {
+        return ZR_FALSE;
+    }
 
     /* Every case that cannot be decided at run time is refused before any text is written. */
     switch (plan.kind) {
         case FAST_NONE:
-            return;
+            return ZR_FALSE;
         case FAST_COPY:
             if (instruction->operandA2 < 0 || (TZrUInt32)instruction->operandA2 == instruction->destinationSlot ||
                 !slot_is_plain(&path, instruction->destinationSlot) ||
                 !slot_is_plain(&path, (TZrUInt32)instruction->operandA2)) {
-                return;
+                return ZR_FALSE;
             }
             break;
         case FAST_CONSTANT:
             constant = constant_at(&path, instruction->operandA2);
-            if (!constant_bits(constant, &bits)) return;
+            if (constant_bits(constant, &bits)) break;
+            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_STRING || !backend_aot_llvm_target_is_host()) {
+                return ZR_FALSE;
+            }
+            constantIsImmediate = ZR_FALSE;
+            break;
+        case FAST_COMPARE_INT:
+            if (!plan.rightIsConstant) break;
+            constant = constant_at(&path, instruction->operandB1);
+            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_INT64) return ZR_FALSE;
             break;
         case FAST_ADD:
         case FAST_SUB:
@@ -581,30 +808,30 @@ void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
         case FAST_MOD:
             if (!plan.rightIsConstant) break;
             constant = constant_at(&path, instruction->operandB1);
-            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_INT64) return;
+            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_INT64) return ZR_FALSE;
             /* Positive divisors neither fault nor overflow. */
             if ((plan.kind == FAST_DIV || plan.kind == FAST_MOD) && constant->value.nativeObject.nativeInt64 <= 0) {
-                return;
+                return ZR_FALSE;
             }
             if (plan.kind == FAST_MUL && (constant->value.nativeObject.nativeInt64 > INT32_MAX ||
                                           constant->value.nativeObject.nativeInt64 < INT32_MIN)) {
-                return;
+                return ZR_FALSE;
             }
             break;
         case FAST_FLOAT:
             if (!plan.rightIsConstant) break;
             constant = constant_at(&path, instruction->operandB1);
-            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_DOUBLE) return;
+            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_DOUBLE) return ZR_FALSE;
             break;
         case FAST_JUMP:
         case FAST_JUMP_IF_FALSE:
-            if (!jump_target(&path, instruction->operandA2, targetLabel, sizeof(targetLabel))) return;
+            if (!jump_target(&path, instruction->operandA2, targetLabel, sizeof(targetLabel))) return ZR_FALSE;
             break;
         case FAST_JUMP_COMPARE:
-            if (!jump_target(&path, (TZrInt16)instruction->operandB1, targetLabel, sizeof(targetLabel))) return;
+            if (!jump_target(&path, (TZrInt16)instruction->operandB1, targetLabel, sizeof(targetLabel))) return ZR_FALSE;
             if (!plan.rightIsConstant) break;
             constant = constant_at(&path, instruction->operandA1);
-            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_INT64) return;
+            if (constant == ZR_NULL || constant->type != ZR_VALUE_TYPE_INT64) return ZR_FALSE;
             break;
         default:
             break;
@@ -618,16 +845,20 @@ void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
     } else {
         open_frame(&path);
         switch (plan.kind) {
-            case FAST_COPY: write_copy(&path); break;
-            case FAST_CONSTANT: write_immediate(&path, bits, constant->type); break;
+            case FAST_COPY: write_copy(&path, slot_pointer(&path, (TZrUInt32)instruction->operandA2)); break;
+            case FAST_CONSTANT:
+                if (constantIsImmediate) write_immediate(&path, bits, constant->type);
+                else write_copy(&path, constant_pointer(&path));
+                break;
             case FAST_RESET_NULL: write_immediate(&path, 0u, ZR_VALUE_TYPE_NULL); break;
             case FAST_COMPARE_INT:
-            case FAST_COMPARE_FLOAT: write_compare(&path, &plan); break;
+            case FAST_COMPARE_FLOAT: write_compare(&path, &plan, constant); break;
             case FAST_FLOAT: write_float(&path, &plan, constant); break;
             case FAST_JUMP_IF_FALSE: write_jump_if_false(&path, targetLabel); break;
             case FAST_JUMP_COMPARE: write_jump_compare(&path, &plan, constant, targetLabel); break;
-            default: write_integer(&path, &plan, constant); break;
+            default: write_integer(&path, &plan, constant, &parts); break;
         }
     }
     fprintf(context->file, "%s:\n", path.slowLabel);
+    return ZR_TRUE;
 }

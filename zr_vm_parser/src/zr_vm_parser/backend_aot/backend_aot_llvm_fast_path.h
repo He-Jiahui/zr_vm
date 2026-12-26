@@ -38,9 +38,18 @@ SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode);
  *
  * On return the stream is inside a block that falls to the full step: the
  * instruction's own block, or the block taken when the fast path does not
- * apply. The caller always writes the full step and lowering next. */
-void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
-                                      const SZrAotLlvmInstructionContext *instruction);
+ * apply. The caller always writes the full step and lowering next.
+ * @return True when a direct form was written, which makes the full step rare. */
+TZrBool backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
+                                         const SZrAotLlvmInstructionContext *instruction);
+
+/** @brief Does the work of BeginInstruction in place and continues at bodyLabel, unless a debugger is attached.
+ *
+ * On return the stream is inside the block for that rare case, where the
+ * caller writes the call. For instructions without a direct form. */
+void backend_aot_llvm_write_direct_step(const SZrAotLlvmLoweringContext *context,
+                                        const SZrAotLlvmInstructionContext *instruction, TZrUInt32 stepFlags,
+                                        const TZrChar *bodyLabel);
 
 /** @brief In the entry block, reserves what calls to scalar functions share, when the function makes any. */
 void backend_aot_llvm_write_scalar_run(const SZrAotLlvmLoweringContext *context);

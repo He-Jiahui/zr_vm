@@ -27,6 +27,7 @@ static const SZrAotLlvmTargetLayout HOST_LAYOUT = {
 /* The lowering helpers only receive a stream, so the layout travels per thread. */
 static ZR_THREAD_LOCAL SZrAotLlvmTargetLayout g_layout;
 static ZR_THREAD_LOCAL TZrBool g_active;
+static ZR_THREAD_LOCAL TZrBool g_foreign;
 
 static TZrUInt32 place(TZrUInt32 *cursor, TZrUInt32 size, TZrUInt32 align) {
     TZrUInt32 offset = (*cursor + align - 1u) & ~(align - 1u);
@@ -85,11 +86,16 @@ TZrBool backend_aot_llvm_target_begin(const TZrChar *targetTriple) {
         else describe(&g_layout, 8u, 8u);
     }
     g_active = ZR_TRUE;
+    g_foreign = (TZrBool)(targetTriple != ZR_NULL);
     return ZR_TRUE;
 }
 
 void backend_aot_llvm_target_end(void) {
     g_active = ZR_FALSE;
+}
+
+TZrBool backend_aot_llvm_target_is_host(void) {
+    return (TZrBool)(!g_active || !g_foreign);
 }
 
 const SZrAotLlvmTargetLayout *backend_aot_llvm_target_layout(void) {

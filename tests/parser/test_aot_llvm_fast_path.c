@@ -16,6 +16,7 @@
 #include "zr_vm_core/integer.h"
 #include "zr_vm_core/machine_code.h"
 #include "zr_vm_core/memory.h"
+#include "zr_vm_core/object.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
@@ -34,7 +35,7 @@ typedef TZrBool (*FHelper)(SZrState *, ZrAotGeneratedFrame *, TZrUInt32, TZrUInt
 typedef TZrBool (*FBranchHelper)(SZrState *, ZrAotGeneratedFrame *, TZrUInt32, TZrUInt32, TZrBool *);
 typedef TZrInt64 (*FNative)(SZrState *);
 
-typedef enum { ANY = 0, ADDS, SUBTRACTS, MULTIPLIES } EOverflow;
+typedef enum { ANY = 0, ADDS, SUBTRACTS, MULTIPLIES, DIVIDES } EOverflow;
 
 typedef struct {
     const char *name;
@@ -56,6 +57,10 @@ static ZrAotGeneratedFrame gFrame;
 static TZrBool gStepped;
 static TZrBool gFailed;
 static TZrUInt32 gReturnedSlot;
+/* The frame as the return instruction finds it. */
+static ZrAotGeneratedFrame gReturnFrame;
+/* The slots that the tested instruction may write, one bit each. */
+static TZrUInt32 gWritable = 1u << DESTINATION;
 static TZrUInt32 gPolls;
 /* Poll calls in the module that compile() wrote last. */
 static TZrUInt32 gWrittenPolls;
@@ -95,8 +100,8 @@ static TZrInt64 fail_function(SZrState *state, ZrAotGeneratedFrame *frame) {
 
 static TZrInt64 return_slot(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 source, TZrBool publish) {
     ZR_UNUSED_PARAMETER(state);
-    ZR_UNUSED_PARAMETER(frame);
     ZR_UNUSED_PARAMETER(publish);
+    gReturnFrame = *frame;
     gReturnedSlot = source;
     return 1;
 }
@@ -107,6 +112,9 @@ static void safe_point(SZrState *state, ZrAotGeneratedFrame *frame) {
     gPolls++;
     if (gPolls == gLastPoll) ZrCore_Value_InitAsBool(gState, slot(DESTINATION), ZR_TRUE);
 }
+
+/* A step signal that sends every instruction to the helper. */
+static const volatile TZrDebugSignal gEveryInstruction = ZR_DEBUG_HOOK_MASK_LINE;
 
 static void unexpected(void) {
     fprintf(stderr, "a direct path called a runtime helper\n");
@@ -205,6 +213,9 @@ static TZrBool same(const SZrTypeValue *a, const SZrTypeValue *b) {
                      a->ownershipControl == b->ownershipControl && a->ownershipWeakRef == b->ownershipWeakRef);
 }
 
+/* The slots after the last run, which puts the old ones back. */
+static SZrTypeValue gAfter[SLOTS];
+
 /* True when the direct path did the work.  A full step must find every slot untouched. */
 static TZrBool run(FNative native, SZrTypeValue *result) {
     SZrTypeValue before[SLOTS];
@@ -220,7 +231,8 @@ static TZrBool run(FNative native, SZrTypeValue *result) {
     TEST_ASSERT_EQUAL(gStepped, gFailed);
     if (result != ZR_NULL) *result = *slot(DESTINATION);
     for (TZrUInt32 index = 0u; index < SLOTS; index++) {
-        if (gStepped || index != DESTINATION) TEST_ASSERT_TRUE(same(&before[index], slot(index)));
+        if (gStepped || (gWritable & (1u << index)) == 0u) TEST_ASSERT_TRUE(same(&before[index], slot(index)));
+        gAfter[index] = *slot(index);
         *slot(index) = before[index];
     }
     return (TZrBool)!gStepped;
@@ -261,6 +273,7 @@ static TZrBool is_direct(const SZrTypeValue *left, const SZrTypeValue *right, EZ
     if (overflow == ADDS) return ZrCore_Integer_TryAdd(a, b, &ignored);
     if (overflow == SUBTRACTS) return ZrCore_Integer_TrySubtract(a, b, &ignored);
     if (overflow == MULTIPLIES) return (TZrBool)(in_32_bits(a) && in_32_bits(b));
+    if (overflow == DIVIDES) return (TZrBool)(b > 0);
     return ZR_TRUE;
 }
 
@@ -301,6 +314,7 @@ static void test_integer_operations(void) {
             CASE(ADD_INT, AddInt, ADDS), CASE(ADD_SIGNED, AddSigned, ADDS),
             CASE(ADD_SIGNED_PLAIN_DEST, AddSigned, ADDS), CASE(SUB_INT, SubInt, SUBTRACTS),
             CASE(SUB_SIGNED, SubSigned, SUBTRACTS), CASE(MUL_SIGNED, MulSigned, MULTIPLIES),
+            CASE(DIV_SIGNED, DivSigned, DIVIDES), CASE(MOD_SIGNED, Mod, DIVIDES),
             CASE(BITWISE_AND, BitwiseAnd, ANY), CASE(BITWISE_OR, BitwiseOr, ANY),
             CASE(BITWISE_XOR, BitwiseXor, ANY), CASE(LOGICAL_EQUAL_SIGNED, LogicalEqualSigned, ANY),
             CASE(LOGICAL_NOT_EQUAL_SIGNED, LogicalNotEqualSigned, ANY),
@@ -355,16 +369,169 @@ static void check_constants(const SBinaryCase *cases, size_t count, EZrValueType
     }
 }
 
+/* The full lowering of this comparison calls no helper. */
+static TZrBool equals_constant(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destination, TZrUInt32 left,
+                               TZrUInt32 constantIndex) {
+    ZrCore_Value_InitAsBool(state, slot(destination),
+                            (TZrBool)(slot(left)->value.nativeObject.nativeInt64 ==
+                                      frame->function->constantValueList[constantIndex].value.nativeObject.nativeInt64));
+    return ZR_TRUE;
+}
+
 static void test_constant_operands(void) {
     static const SBinaryCase INTEGERS[] = {
             CASE(ADD_INT_CONST, AddIntConst, ADDS), CASE(ADD_SIGNED_CONST, AddSignedConst, ADDS),
             CASE(SUB_INT_CONST, SubIntConst, SUBTRACTS), CASE(SUB_SIGNED_CONST, SubSignedConst, SUBTRACTS),
             CASE(MUL_SIGNED_CONST, MulSignedConst, MULTIPLIES), CASE(DIV_SIGNED_CONST, DivSignedConst, ANY),
-            CASE(MOD_SIGNED_CONST, ModSignedConst, ANY)};
+            CASE(MOD_SIGNED_CONST, ModSignedConst, ANY),
+            {"LOGICAL_EQUAL_SIGNED_CONST", ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST), equals_constant, ANY}};
     static const SBinaryCase FLOATS[] = {CASE(ADD_FLOAT_CONST, AddFloatConst, ANY),
                                          CASE(MUL_FLOAT_CONST, MulFloatConst, ANY)};
     check_constants(INTEGERS, sizeof(INTEGERS) / sizeof(INTEGERS[0]), ZR_VALUE_TYPE_INT64);
     check_constants(FLOATS, sizeof(FLOATS) / sizeof(FLOATS[0]), ZR_VALUE_TYPE_DOUBLE);
+}
+
+typedef struct {
+    SBinaryCase operation;
+    TZrBool copies;       /* the left operand goes to RIGHT first */
+    TZrInt32 constantSlot; /* the constant goes there, or nowhere when negative */
+} SFusedCase;
+
+/* A fused instruction leaves the same slots behind as the plain instructions it replaces, or it writes nothing. */
+static void test_fused_constant_operands(void) {
+#define FUSED(OPCODE, NAME, OVERFLOW, COPIES, SLOT) {CASE(OPCODE, NAME, OVERFLOW), COPIES, SLOT}
+    static const SFusedCase CASES[] = {
+            FUSED(ADD_SIGNED_LOAD_CONST, AddSignedConst, ADDS, ZR_FALSE, RIGHT),
+            FUSED(SUB_SIGNED_LOAD_CONST, SubSignedConst, SUBTRACTS, ZR_FALSE, RIGHT),
+            FUSED(MUL_SIGNED_LOAD_CONST, MulSignedConst, MULTIPLIES, ZR_FALSE, RIGHT),
+            FUSED(DIV_SIGNED_LOAD_CONST, DivSignedConst, DIVIDES, ZR_FALSE, RIGHT),
+            FUSED(MOD_SIGNED_LOAD_CONST, ModSignedConst, DIVIDES, ZR_FALSE, RIGHT),
+            FUSED(ADD_SIGNED_LOAD_STACK_CONST, AddSignedConst, ADDS, ZR_TRUE, -1),
+            FUSED(SUB_SIGNED_LOAD_STACK_CONST, SubSignedConst, SUBTRACTS, ZR_TRUE, -1),
+            FUSED(MUL_SIGNED_LOAD_STACK_CONST, MulSignedConst, MULTIPLIES, ZR_TRUE, -1),
+            FUSED(DIV_SIGNED_LOAD_STACK_CONST, DivSignedConst, DIVIDES, ZR_TRUE, -1),
+            FUSED(MOD_SIGNED_LOAD_STACK_CONST, ModSignedConst, DIVIDES, ZR_TRUE, -1),
+            /* This slot shares its byte with the index of the constant. */
+            FUSED(ADD_SIGNED_LOAD_STACK_LOAD_CONST, AddSignedConst, ADDS, ZR_TRUE, 0)};
+#undef FUSED
+    SZrTypeValue values[32];
+    TZrUInt32 valueCount = make_operands(values);
+
+    for (size_t i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        const SBinaryCase *operation = &CASES[i].operation;
+        gWritable = (1u << DESTINATION) | (1u << RIGHT) | (CASES[i].constantSlot >= 0 ? 1u << CASES[i].constantSlot : 0u);
+        for (TZrUInt32 r = 0u; r < valueCount; r++) {
+            TZrInstruction instruction = make(operation->opcode, DESTINATION);
+            FNative native;
+            SZrMachineExecutable *image;
+
+            /* The second test leaves out constants without a direct path. */
+            if (values[r].type != ZR_VALUE_TYPE_INT64 ||
+                !is_direct(&values[1], &values[r], ZR_VALUE_TYPE_INT64,
+                           operation->overflow == ADDS || operation->overflow == SUBTRACTS ? ANY : operation->overflow)) {
+                continue;
+            }
+            instruction.instruction.operand.operand0[0] = LEFT;
+            instruction.instruction.operand.operand0[1] = RIGHT;
+            image = compile(instruction, &values[r], &native);
+            gFunction.constantValueList = &values[r];
+            gFunction.constantValueLength = 1u;
+            for (TZrUInt32 l = 0u; l < valueCount; l++) {
+                TZrBool direct = is_direct(&values[l], &values[r], ZR_VALUE_TYPE_INT64, operation->overflow);
+
+                fill(&values[l], ZR_NULL);
+                TEST_ASSERT_EQUAL_MESSAGE(direct, run(native, ZR_NULL), operation->name);
+                if (!direct) continue;
+                if (CASES[i].copies) TEST_ASSERT_TRUE_MESSAGE(same(&values[l], &gAfter[RIGHT]), operation->name);
+                if (CASES[i].constantSlot >= 0) {
+                    TEST_ASSERT_TRUE_MESSAGE(same(&values[r], &gAfter[CASES[i].constantSlot]), operation->name);
+                }
+                TEST_ASSERT_TRUE(operation->helper(gState, &gFrame, DESTINATION, LEFT, 0u));
+                TEST_ASSERT_TRUE_MESSAGE(same(slot(DESTINATION), &gAfter[DESTINATION]), operation->name);
+            }
+            fill(&values[1], ZR_NULL);
+            slot(RIGHT)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+            TEST_ASSERT_FALSE_MESSAGE(run(native, ZR_NULL), operation->name);
+            gFunction.constantValueList = ZR_NULL;
+            gFunction.constantValueLength = 0u;
+            ZrCore_MachineExecutable_Free(image);
+        }
+    }
+    gWritable = 1u << DESTINATION;
+}
+
+static void test_fused_slot_operands(void) {
+    static const SBinaryCase CASES[] = {CASE(ADD_SIGNED_LOAD_STACK, AddSigned, ADDS),
+                                        CASE(MUL_SIGNED_LOAD_STACK, MulSigned, MULTIPLIES),
+                                        {"ADD_SIGNED_MOD_CONST", ZR_INSTRUCTION_ENUM(ADD_SIGNED_MOD_CONST), ZR_NULL, ADDS}};
+    SZrTypeValue values[32];
+    TZrUInt32 valueCount = make_operands(values);
+    SZrTypeValue seven;
+
+    ZrCore_Value_InitAsInt(gState, &seven, 7);
+    for (size_t i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        TZrInstruction instruction = make(CASES[i].opcode, DESTINATION);
+        FNative native;
+        SZrMachineExecutable *image;
+
+        instruction.instruction.operand.operand0[0] = LEFT;
+        instruction.instruction.operand.operand0[1] = RIGHT;
+        image = compile(instruction, &seven, &native);
+        gFunction.constantValueList = &seven;
+        gFunction.constantValueLength = 1u;
+        for (TZrUInt32 l = 0u; l < valueCount; l++) {
+            for (TZrUInt32 r = 0u; r < valueCount; r++) {
+                fill(&values[l], &values[r]);
+                TEST_ASSERT_EQUAL_MESSAGE(is_direct(&values[l], &values[r], ZR_VALUE_TYPE_INT64, CASES[i].overflow),
+                                          run(native, ZR_NULL), CASES[i].name);
+                if (gStepped) continue;
+                TEST_ASSERT_TRUE(CASES[i].helper != ZR_NULL
+                                         ? CASES[i].helper(gState, &gFrame, DESTINATION, LEFT, RIGHT)
+                                         : HELPER(AddSignedModConst)(gState, &gFrame, DESTINATION, LEFT, RIGHT, 0u));
+                TEST_ASSERT_TRUE_MESSAGE(same(slot(DESTINATION), &gAfter[DESTINATION]), CASES[i].name);
+            }
+        }
+        gFunction.constantValueList = ZR_NULL;
+        gFunction.constantValueLength = 0u;
+        ZrCore_MachineExecutable_Free(image);
+    }
+}
+
+/* Instructions without a direct path publish their position in place, just as the helper does. */
+static void test_direct_step_publishes_the_position(void) {
+    TZrInstruction code[3];
+    TZrInstruction jump = make(ZR_INSTRUCTION_ENUM(JUMP), 0u);
+    SZrCallInfo *callInfo = gFrame.callInfo;
+    FNative native;
+    SZrMachineExecutable *image;
+
+    jump.instruction.operand.operand2[0] = 1;
+    image = compile(jump, NO_CONSTANT, &native);
+    memset(code, 0, sizeof(code));
+    gFunction.instructionsList = code;
+    gFunction.instructionsLength = 3u;
+    for (int observed = 0; observed <= 1; observed++) {
+        fill(ZR_NULL, ZR_NULL);
+        callInfo->context.context.programCounter = ZR_NULL;
+        gFrame.lastObservedInstructionIndex = UINT32_MAX;
+        gFrame.observationMask = observed ? UINT32_MAX : 0u;
+        gFrame.slotBase = ZR_NULL;
+        gState->callInfoList = ZR_NULL;
+        gState->stackTop.valuePointer = callInfo->functionBase.valuePointer;
+        TEST_ASSERT_TRUE(run(native, ZR_NULL));
+        TEST_ASSERT_EQUAL_UINT32(TAKEN, gReturnedSlot);
+        TEST_ASSERT_EQUAL_PTR(callInfo, gState->callInfoList);
+        TEST_ASSERT_EQUAL_PTR(callInfo->functionTop.valuePointer, gState->stackTop.valuePointer);
+        TEST_ASSERT_EQUAL_PTR(callInfo->functionBase.valuePointer + 1, gReturnFrame.slotBase);
+        TEST_ASSERT_EQUAL_UINT32(2u, gReturnFrame.currentInstructionIndex);
+        TEST_ASSERT_EQUAL_UINT32(observed ? 2u : UINT32_MAX, gReturnFrame.lastObservedInstructionIndex);
+        TEST_ASSERT_EQUAL_PTR(observed ? &code[2] : ZR_NULL, callInfo->context.context.programCounter);
+    }
+    gFrame.slotBase = callInfo->functionBase.valuePointer + 1;
+    gFrame.observationMask = 0u;
+    gFunction.instructionsList = ZR_NULL;
+    gFunction.instructionsLength = 0u;
+    ZrCore_MachineExecutable_Free(image);
 }
 
 static void test_branches(void) {
@@ -472,7 +639,9 @@ static void test_loops_poll(void) {
     ZrCore_MachineExecutable_Free(image);
 
     image = compile(make(ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL), DESTINATION), NO_CONSTANT, &native);
+    gFrame.stepSignal = &gEveryInstruction;
     TEST_ASSERT_FALSE(run(native, ZR_NULL));
+    gFrame.stepSignal = &gState->debugHookSignal;
     TEST_ASSERT_EQUAL_UINT32(1u, gPolls);
     ZrCore_MachineExecutable_Free(image);
 
@@ -484,18 +653,22 @@ static void test_loops_poll(void) {
     ZrCore_MachineExecutable_Free(image);
 }
 
-/* Owned values and heap objects need the runtime; everything else is a plain copy. */
+/* Owned values and struct objects need the runtime; everything else is a plain copy. */
 static void test_copies_and_constants(void) {
     static const EZrInstructionCode COPIES[] = {ZR_INSTRUCTION_ENUM(GET_STACK), ZR_INSTRUCTION_ENUM(SET_STACK)};
     SZrTypeValue values[32];
     TZrUInt32 valueCount = make_operands(values);
     SZrString *string = ZrCore_String_Create(gState, "text", 4u);
+    SZrObject *plain = ZrCore_Object_New(gState, ZR_NULL);
+    SZrObject *structure = ZrCore_Object_NewCustomized(gState, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_STRUCT);
     SZrTypeValue result;
     SZrTypeValue heap;
     FNative native;
     SZrMachineExecutable *image;
 
     TEST_ASSERT_NOT_NULL(string);
+    TEST_ASSERT_NOT_NULL(plain);
+    TEST_ASSERT_NOT_NULL(structure);
     ZrCore_Value_InitAsRawObject(gState, &heap, ZR_CAST_RAW_OBJECT_AS_SUPER(string));
     TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_STRING, heap.type);
     for (size_t i = 0u; i < 2u; i++) {
@@ -512,10 +685,19 @@ static void test_copies_and_constants(void) {
         TEST_ASSERT_TRUE(run(native, &result));
         TEST_ASSERT_TRUE(same(&heap, &result));
 
-        odd.type = ZR_VALUE_TYPE_OBJECT;
+        ZrCore_Value_InitAsRawObject(gState, &odd, ZR_CAST_RAW_OBJECT_AS_SUPER(plain));
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, odd.type);
+        fill(&odd, ZR_NULL);
+        TEST_ASSERT_TRUE(run(native, &result));
+        TEST_ASSERT_TRUE(same(&odd, &result));
+        ZrCore_Value_InitAsRawObject(gState, &odd, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, odd.type);
         fill(&odd, ZR_NULL);
         TEST_ASSERT_FALSE(run(native, ZR_NULL));
-        odd.type = ZR_VALUE_TYPE_STRING;
+        odd.value.object = ZR_NULL;
+        fill(&odd, ZR_NULL);
+        TEST_ASSERT_FALSE(run(native, ZR_NULL));
+        odd = heap;
         odd.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
         fill(&odd, ZR_NULL);
         TEST_ASSERT_FALSE(run(native, ZR_NULL));
@@ -534,6 +716,20 @@ static void test_copies_and_constants(void) {
         TEST_ASSERT_FALSE(run(native, ZR_NULL));
         ZrCore_MachineExecutable_Free(image);
     }
+    /* A string constant may move, so the code reads it from the function each time. */
+    image = compile(make(ZR_INSTRUCTION_ENUM(GET_CONSTANT), DESTINATION), &heap, &native);
+    gFunction.constantValueList = &heap;
+    gFunction.constantValueLength = 1u;
+    fill(ZR_NULL, ZR_NULL);
+    TEST_ASSERT_TRUE(run(native, &result));
+    TEST_ASSERT_TRUE(same(&heap, &result));
+    ZrCore_Value_InitAsRawObject(gState, &heap, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_String_Create(gState, "moved", 5u)));
+    TEST_ASSERT_TRUE(run(native, &result));
+    TEST_ASSERT_TRUE(same(&heap, &result));
+    gFunction.constantValueList = ZR_NULL;
+    gFunction.constantValueLength = 0u;
+    ZrCore_MachineExecutable_Free(image);
+
     image = compile(make(ZR_INSTRUCTION_ENUM(RESET_STACK_NULL), DESTINATION), NO_CONSTANT, &native);
     fill(ZR_NULL, ZR_NULL);
     TEST_ASSERT_TRUE(run(native, &result));
@@ -594,6 +790,9 @@ int main(void) {
     RUN_TEST(test_integer_operations);
     RUN_TEST(test_float_operations);
     RUN_TEST(test_constant_operands);
+    RUN_TEST(test_fused_constant_operands);
+    RUN_TEST(test_fused_slot_operands);
+    RUN_TEST(test_direct_step_publishes_the_position);
     RUN_TEST(test_branches);
     RUN_TEST(test_jumps);
     RUN_TEST(test_loops_poll);
