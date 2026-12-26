@@ -451,7 +451,8 @@ void backend_aot_write_c_result_locals(FILE *file,
 
 void backend_aot_write_c_fused_loads(FILE *file,
                                      const SZrAotExecIrFunction *functionIr,
-                                     const TZrInstruction *instruction) {
+                                     const TZrInstruction *instruction,
+                                     TZrUInt32 instructionIndex) {
     const SZrFunction *function = functionIr->function;
     TZrUInt32 constantIndex = instruction->instruction.operand.operand1[1];
     SZrAotCOperandSlots slots;
@@ -459,21 +460,27 @@ void backend_aot_write_c_fused_loads(FILE *file,
     if (!operand_slots_decode_fused(instruction, &slots)) {
         return;
     }
-    if (slots.stackCopySlot != NO_SLOT) {
+    /* A slot that nothing reads again needs no store, which can save the whole frame. */
+    if (slots.stackCopySlot != NO_SLOT &&
+        !backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slots.stackCopySlot, instructionIndex)) {
         fprintf(file,
                 "    /* zr_aot_fused_stack_slot */\n"
                 "    frame.slotBase[%u].value = frame.slotBase[%u].value;\n",
                 (unsigned)slots.stackCopySlot, (unsigned)slots.sources[0]);
         write_local_from_slot(file, functionIr, ZR_AOT_C_NUMBER_SIGNED, slots.stackCopySlot);
     }
-    if (slots.constantSlot != NO_SLOT && constantIndex < function->constantValueLength) {
+    if (slots.constantSlot != NO_SLOT && constantIndex < function->constantValueLength &&
+        !backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slots.constantSlot, instructionIndex)) {
         const SZrTypeValue *constant = &function->constantValueList[constantIndex];
         long long literal = (long long)constant->value.nativeObject.nativeInt64;
 
-        fprintf(file,
-                "    /* zr_aot_fused_constant_slot */\n"
-                "    ZR_VALUE_FAST_SET(&frame.slotBase[%u].value, nativeInt64, (TZrInt64)%lld, ZR_VALUE_TYPE_INT64);\n",
-                (unsigned)slots.constantSlot, literal);
+        if (!backend_aot_c_scalar_locals_i64_result_can_skip_value_slot(
+                    functionIr, slots.constantSlot, instructionIndex)) {
+            fprintf(file,
+                    "    /* zr_aot_fused_constant_slot */\n"
+                    "    ZR_VALUE_FAST_SET(&frame.slotBase[%u].value, nativeInt64, (TZrInt64)%lld, ZR_VALUE_TYPE_INT64);\n",
+                    (unsigned)slots.constantSlot, literal);
+        }
         if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, slots.constantSlot)) {
             fprintf(file, "    zr_aot_s%u = (TZrInt64)%lld;\n", (unsigned)slots.constantSlot, literal);
         }

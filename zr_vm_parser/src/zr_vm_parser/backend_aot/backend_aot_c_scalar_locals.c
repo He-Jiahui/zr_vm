@@ -6935,9 +6935,9 @@ TZrBool backend_aot_c_scalar_locals_reset2_can_skip_value_slots(const SZrAotExec
     return result;
 }
 
-TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIrFunction *functionIr,
-                                                              TZrUInt32 slot,
-                                                              TZrUInt32 execInstructionIndex) {
+TZrBool backend_aot_c_scalar_locals_slot_is_unread_after(const SZrAotExecIrFunction *functionIr,
+                                                         TZrUInt32 slot,
+                                                         TZrUInt32 execInstructionIndex) {
     const SZrFunction *function;
     TZrBool *queuedBlocks;
     TZrBool *visitedBlocks;
@@ -6961,10 +6961,6 @@ TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIr
         execInstructionIndex >= function->instructionsLength ||
         functionIr->basicBlocks == ZR_NULL ||
         functionIr->basicBlockCount == 0u ||
-        !(backend_aot_c_scalar_locals_has_i64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_u64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_f64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_bool_slot(functionIr, slot)) ||
         !backend_aot_c_scalar_locals_find_exec_block_index_and_bounds(
                 functionIr, execInstructionIndex, &blockIndex, &blockStart, &blockEnd) ||
         blockIndex >= functionIr->basicBlockCount ||
@@ -7050,4 +7046,11 @@ TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIr
     free(visitedBlocks);
     free(workQueue);
     return result;
+}
+
+TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIrFunction *functionIr,
+                                                              TZrUInt32 slot,
+                                                              TZrUInt32 execInstructionIndex) {
+    return (TZrBool)(backend_aot_c_scalar_locals_has_any_scalar_slot(functionIr, slot) &&
+                     backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slot, execInstructionIndex));
 }

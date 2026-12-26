@@ -42,6 +42,7 @@ TZrUInt32 backend_aot_c_fused_load_slots(const TZrInstruction *instruction, TZrU
 /** @brief Stores what a fused instruction loads besides its result, for emitters that compute from C locals. */
 void backend_aot_write_c_fused_loads(FILE *file,
                                      const SZrAotExecIrFunction *functionIr,
-                                     const TZrInstruction *instruction);
+                                     const TZrInstruction *instruction,
+                                     TZrUInt32 instructionIndex);
 
 #endif
