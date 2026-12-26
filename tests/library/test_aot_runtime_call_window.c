@@ -641,6 +641,41 @@ static void test_linked_call_declines_without_side_effects(void) {
     }
 }
 
+/* The lookup before the call chose the method of a virtual site, so the site itself names no target. */
+static void test_virtual_call_uses_the_method_that_the_lookup_stored(void) {
+    for (TZrUInt32 variant = 0u; variant < 6u; variant++) {
+        LinkedCall *call = linked_call_begin();
+        PlainCall *plain = call->plain;
+        SZrCallBinding *binding = &call->site.binding;
+        TZrUInt32 index = 0u;
+        SZrCallInfo *callInfo;
+
+        plain->callee.nativeFunctionIndex = 1u;
+        binding->contract.bindingKind = variant == 1u ? ZR_CALL_BINDING_INTERFACE : ZR_CALL_BINDING_VIRTUAL;
+        binding->contract.dispatchSlot = 0u;
+        memset(&binding->target, 0, sizeof(binding->target));
+        binding->target.targetKind = ZR_CALL_BINDING_TARGET_NONE;
+        switch (variant) {
+            case 2u: plain->caller.callBindingGeneration++; break;
+            case 3u: binding->contract.bindingKind = ZR_CALL_BINDING_DIRECT; break;
+            case 4u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL; break;
+            case 5u: plain->callee.nativeFunctionIndex = 0u; break;
+            default: break;
+        }
+        plain_call_snapshot(plain);
+        callInfo = aot_runtime_try_enter_module_call(plain->state, &plain->frame, 3u, 1u, 1u, &index);
+        if (variant < 2u) {
+            TEST_ASSERT_NOT_NULL(callInfo);
+            TEST_ASSERT_EQUAL_UINT32(1u, index);
+            TEST_ASSERT_EQUAL_PTR(&plain->callee, callInfo->metadataFunction);
+        } else {
+            TEST_ASSERT_NULL_MESSAGE(callInfo, "the call needs the general path");
+            plain_call_assert_unchanged(plain, &plain->state->baseCallInfo);
+        }
+        linked_call_end(call);
+    }
+}
+
 static void test_unlinked_call_uses_the_functions_own_index(void) {
     /* A closure and a function value that can be entered, and then seven that cannot. */
     for (TZrUInt32 variant = 0u; variant < 9u; variant++) {
@@ -732,6 +767,7 @@ int main(void) {
     RUN_TEST(test_accessor_enters_with_the_receiver_and_the_assigned_value);
     RUN_TEST(test_accessor_declines_without_side_effects);
     RUN_TEST(test_linked_call_declines_without_side_effects);
+    RUN_TEST(test_virtual_call_uses_the_method_that_the_lookup_stored);
     RUN_TEST(test_unlinked_call_uses_the_functions_own_index);
     RUN_TEST(test_plain_captures_are_copied_directly);
     return UNITY_END();
