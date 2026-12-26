@@ -73,6 +73,9 @@ void aot_runtime_discard_direct_call_window(struct SZrState *state,
                                             TZrStackValuePointer callBase,
                                             TZrUInt32 valueCount);
 
+/* Whether a condition holds: false for null, false, zero and the empty string. */
+TZrBool aot_runtime_value_is_truthy(struct SZrState *state, const SZrTypeValue *value);
+
 /* Whether the value is a struct held as an object, which a struct slot stores inline. */
 TZrBool aot_runtime_value_is_struct_object(struct SZrState *state, const SZrTypeValue *value);
 

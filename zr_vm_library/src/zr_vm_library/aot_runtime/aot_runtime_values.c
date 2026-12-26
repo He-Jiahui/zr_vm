@@ -7,6 +7,7 @@
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/meta.h"
 #include "zr_vm_core/metadata_runtime.h"
+#include "zr_vm_core/numeric_compare.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/value.h"
 
@@ -572,8 +573,22 @@ static TZrBool aot_runtime_generic_numeric_binary(SZrState *state,
     }
 
     if (!ZR_VALUE_IS_TYPE_NUMBER(leftValue->type) || !ZR_VALUE_IS_TYPE_NUMBER(rightValue->type)) {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic numeric arithmetic");
-        return ZR_FALSE;
+        /* Strings, objects and structs may define the operator. */
+        switch (operation) {
+            case ZR_AOT_RUNTIME_GENERIC_NUMERIC_ADD:
+                return ZrLibrary_AotRuntime_Add(state, frame, destinationSlot, leftSlot, rightSlot);
+            case ZR_AOT_RUNTIME_GENERIC_NUMERIC_SUB:
+                return ZrLibrary_AotRuntime_Sub(state, frame, destinationSlot, leftSlot, rightSlot);
+            case ZR_AOT_RUNTIME_GENERIC_NUMERIC_MUL:
+                return ZrLibrary_AotRuntime_Mul(state, frame, destinationSlot, leftSlot, rightSlot);
+            case ZR_AOT_RUNTIME_GENERIC_NUMERIC_DIV:
+                return ZrLibrary_AotRuntime_Div(state, frame, destinationSlot, leftSlot, rightSlot);
+            case ZR_AOT_RUNTIME_GENERIC_NUMERIC_MOD:
+                return ZrLibrary_AotRuntime_Mod(state, frame, destinationSlot, leftSlot, rightSlot);
+            default:
+                aot_runtime_fail(state, runtimeState, "unsupported AOT generic numeric arithmetic");
+                return ZR_FALSE;
+        }
     }
 
     if (ZR_VALUE_IS_TYPE_FLOAT(leftValue->type) || ZR_VALUE_IS_TYPE_FLOAT(rightValue->type)) {
@@ -814,52 +829,18 @@ TZrBool ZrLibrary_AotRuntime_GenericNumericNeg(SZrState *state,
                           -sourceValue->value.nativeObject.nativeDouble,
                           sourceValue->type);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic numeric arithmetic");
-        return ZR_FALSE;
+        return ZrLibrary_AotRuntime_Neg(state, frame, destinationSlot, sourceSlot);
     }
 
     return ZR_TRUE;
 }
 
-/* 编译器的泛型 POW 退路应在运行时沿元方法处理自定义值。 */
-/* BUG: 有 ZR_META_POW 时此处直接报 unsupported，而解释器 execution_dispatch.c
- * 会调用该元方法；自定义 POW 在 AOT 下失败。需补同一脚本的 AOT/解释器对照测试。 */
 TZrBool ZrLibrary_AotRuntime_GenericPower(SZrState *state,
                                           ZrAotGeneratedFrame *frame,
                                           TZrUInt32 destinationSlot,
                                           TZrUInt32 leftSlot,
                                           TZrUInt32 rightSlot) {
-    SZrLibraryAotRuntimeState *runtimeState = aot_runtime_value_runtime_state(state);
-    TZrStackValuePointer destinationPointer = aot_runtime_value_frame_slot(frame, destinationSlot);
-    TZrStackValuePointer leftPointer = aot_runtime_value_frame_slot(frame, leftSlot);
-    TZrStackValuePointer rightPointer = aot_runtime_value_frame_slot(frame, rightSlot);
-    SZrTypeValue *destinationValue;
-    SZrTypeValue *leftValue;
-    SZrTypeValue *rightValue;
-    SZrMeta *metaValue;
-
-    if (state == ZR_NULL || destinationPointer == ZR_NULL || leftPointer == ZR_NULL ||
-        rightPointer == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic power meta dispatch");
-        return ZR_FALSE;
-    }
-
-    destinationValue = ZrCore_Stack_GetValue(destinationPointer);
-    leftValue = ZrCore_Stack_GetValue(leftPointer);
-    rightValue = ZrCore_Stack_GetValue(rightPointer);
-    if (destinationValue == ZR_NULL || leftValue == ZR_NULL || rightValue == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic power meta dispatch");
-        return ZR_FALSE;
-    }
-
-    metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_POW);
-    if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
-    }
-
-    aot_runtime_fail(state, runtimeState, "unsupported AOT generic power meta dispatch");
-    return ZR_FALSE;
+    return ZrLibrary_AotRuntime_Pow(state, frame, destinationSlot, leftSlot, rightSlot);
 }
 
 static TZrBool aot_runtime_generic_logical_source_value(SZrState *state,
@@ -953,8 +934,7 @@ static TZrBool aot_runtime_generic_primitive_truthy(SZrState *state,
     } else if (ZR_VALUE_IS_TYPE_FLOAT(sourceValue->type)) {
         *outTruthy = (TZrBool)(sourceValue->value.nativeObject.nativeDouble != 0.0);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive truthiness");
-        return ZR_FALSE;
+        *outTruthy = aot_runtime_value_is_truthy(state, sourceValue);
     }
 
     return ZR_TRUE;
@@ -974,7 +954,7 @@ static TZrBool aot_runtime_generic_primitive_equal(SZrState *state,
     }
 
     if (leftValue->type != rightValue->type) {
-        *outEqual = ZR_FALSE;
+        *outEqual = ZrCore_Value_LogicalEqual(state, (SZrTypeValue *)leftValue, (SZrTypeValue *)rightValue);
     } else if (ZR_VALUE_IS_TYPE_NULL(leftValue->type)) {
         *outEqual = ZR_TRUE;
     } else if (ZR_VALUE_IS_TYPE_BOOL(leftValue->type)) {
@@ -990,8 +970,7 @@ static TZrBool aot_runtime_generic_primitive_equal(SZrState *state,
         *outEqual = (TZrBool)(leftValue->value.nativeObject.nativeDouble ==
                               rightValue->value.nativeObject.nativeDouble);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive equality");
-        return ZR_FALSE;
+        *outEqual = ZrCore_Value_LogicalEqual(state, (SZrTypeValue *)leftValue, (SZrTypeValue *)rightValue);
     }
 
     return ZR_TRUE;
