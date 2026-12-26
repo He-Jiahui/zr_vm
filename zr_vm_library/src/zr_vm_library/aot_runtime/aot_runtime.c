@@ -199,6 +199,9 @@ static TZrChar *aot_runtime_duplicate_string(SZrGlobalState *global, const TZrCh
 static void aot_runtime_free_string(SZrGlobalState *global, TZrChar *text);
 static void aot_runtime_set_error(SZrLibraryAotRuntimeState *runtimeState, const TZrChar *format, ...);
 void aot_runtime_fail(SZrState *state, SZrLibraryAotRuntimeState *runtimeState, const TZrChar *format, ...);
+static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *format, ...);
+static TZrBool aot_runtime_raise_missing_member(SZrState *state, ZrAotGeneratedFrame *frame,
+                                                const SZrTypeValue *receiver, SZrString *memberName);
 static TZrBool aot_runtime_normalize_module_name(const TZrChar *moduleName, TZrChar *buffer, TZrSize bufferSize);
 static TZrBool aot_runtime_resolve_module_file(const SZrLibrary_Project *project,
                                                const TZrChar *rootDirectory,
@@ -4673,8 +4676,7 @@ TZrBool ZrLibrary_AotRuntime_MetaGet(SZrState *state,
 
     stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
     if (!ZrCore_Object_InvokeMember(state, &stableReceiver, memberSymbol, ZR_NULL, 0, destinationValue)) {
-        aot_runtime_fail(state, runtimeState, "META_GET: receiver must define property getter");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "META_GET: receiver must define property getter");
     }
 
     return ZR_TRUE;
@@ -4724,8 +4726,7 @@ TZrBool ZrLibrary_AotRuntime_MetaSet(SZrState *state,
                                     &stableAssignedValue,
                                     1,
                                     &ignoredResult)) {
-        aot_runtime_fail(state, runtimeState, "META_SET: receiver must define property setter");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "META_SET: receiver must define property setter");
     }
 
     ZrCore_Value_Copy(state, receiverValue, &stableAssignedValue);
@@ -8438,8 +8439,7 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
 
     stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
-        aot_runtime_fail(state, runtimeState, "GET_MEMBER: missing member");
-        return ZR_FALSE;
+        return aot_runtime_raise_missing_member(state, frame, &stableReceiver, memberSymbol);
     }
     aot_runtime_store_struct_result_inline(
             state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
@@ -8521,8 +8521,7 @@ TZrBool ZrLibrary_AotRuntime_SetMember(SZrState *state,
     }
 
     if (!aot_runtime_store_member(state, frame, memberId, sourceSlot, receiverSlot, memberSymbol)) {
-        aot_runtime_fail(state, runtimeState, "SET_MEMBER: receiver must be a writable object member");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_MEMBER: receiver must be a writable object member");
     }
     return ZR_TRUE;
 }
@@ -8555,8 +8554,7 @@ TZrBool ZrLibrary_AotRuntime_SetMemberNewOwnerNoWriteBarrier(SZrState *state,
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
         !ZrCore_Object_SetMemberAssumeNewOwnerNoWriteBarrier(state, receiverValue, memberSymbol, sourceValue)) {
-        aot_runtime_fail(state, runtimeState, "SET_MEMBER: receiver must be a writable object member");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_MEMBER: receiver must be a writable object member");
     }
     return ZR_TRUE;
 }
@@ -8670,8 +8668,7 @@ static ZR_NO_INLINE TZrBool aot_runtime_get_member_slot(SZrState *state,
 
     stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
-        aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: missing member");
-        return ZR_FALSE;
+        return aot_runtime_raise_missing_member(state, frame, &stableReceiver, memberSymbol);
     }
     aot_runtime_store_struct_result_inline(
             state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
@@ -8734,8 +8731,7 @@ static ZR_NO_INLINE TZrBool aot_runtime_set_member_slot(SZrState *state,
 
     if (!aot_runtime_store_member(state, frame, function->callSiteCaches[cacheIndex].memberEntryIndex,
                                   sourceSlot, receiverSlot, memberSymbol)) {
-        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT: receiver must be a writable object member");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_MEMBER_SLOT: receiver must be a writable object member");
     }
     return ZR_TRUE;
 }
@@ -8810,8 +8806,7 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlotNull(SZrState *state,
                                   : ZrCore_Object_SetMember(state, receiver, memberSymbol, &nullValue);
     }
     if (!stored) {
-        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT_NULL: receiver must be a writable object member");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_MEMBER_SLOT_NULL: receiver must be a writable object member");
     }
     return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
 }
@@ -8857,8 +8852,7 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlotNewOwnerNoWriteBarrier(SZrState *state
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (receiverValue == ZR_NULL || sourceValue == ZR_NULL ||
         !ZrCore_Object_SetMemberAssumeNewOwnerNoWriteBarrier(state, receiverValue, memberSymbol, sourceValue)) {
-        aot_runtime_fail(state, runtimeState, "SET_MEMBER_SLOT: receiver must be a writable object member");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_MEMBER_SLOT: receiver must be a writable object member");
     }
     return ZR_TRUE;
 }
@@ -8899,8 +8893,7 @@ TZrBool ZrLibrary_AotRuntime_GetByIndex(SZrState *state,
         return ZR_FALSE;
     }
     if (receiverValue->type != ZR_VALUE_TYPE_OBJECT && receiverValue->type != ZR_VALUE_TYPE_ARRAY) {
-        aot_runtime_fail(state, runtimeState, "GET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "GET_BY_INDEX: receiver must be an object or array");
     }
 
     stableReceiver = *receiverValue;
@@ -8928,8 +8921,7 @@ TZrBool ZrLibrary_AotRuntime_GetByIndex(SZrState *state,
     }
 
     if (!resolved) {
-        aot_runtime_fail(state, runtimeState, "GET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "GET_BY_INDEX: receiver must be an object or array");
     }
 
     ZrCore_Value_Copy(state, destinationValue, &stableResult);
@@ -8974,8 +8966,7 @@ TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,
         return ZR_FALSE;
     }
     if (receiverValue->type != ZR_VALUE_TYPE_OBJECT && receiverValue->type != ZR_VALUE_TYPE_ARRAY) {
-        aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_BY_INDEX: receiver must be an object or array");
     }
 
     callInfo = frame->callInfo != ZR_NULL ? frame->callInfo : state->callInfoList;
@@ -9001,8 +8992,7 @@ TZrBool ZrLibrary_AotRuntime_SetByIndex(SZrState *state,
     }
 
     if (!resolved) {
-        aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_BY_INDEX: receiver must be an object or array");
     }
 
     return ZR_TRUE;
@@ -9045,8 +9035,7 @@ TZrBool ZrLibrary_AotRuntime_SetByIndexNewOwnerNoWriteBarrier(SZrState *state,
         return ZR_FALSE;
     }
     if (receiverValue->type != ZR_VALUE_TYPE_OBJECT && receiverValue->type != ZR_VALUE_TYPE_ARRAY) {
-        aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_BY_INDEX: receiver must be an object or array");
     }
 
     stableReceiver = *receiverValue;
@@ -9067,8 +9056,7 @@ TZrBool ZrLibrary_AotRuntime_SetByIndexNewOwnerNoWriteBarrier(SZrState *state,
     }
 
     if (!resolved) {
-        aot_runtime_fail(state, runtimeState, "SET_BY_INDEX: receiver must be an object or array");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SET_BY_INDEX: receiver must be an object or array");
     }
 
     return ZR_TRUE;
@@ -9098,8 +9086,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayBindItems(SZrState *state,
     receiverValue = ZrCore_Stack_GetValue(receiverPointer);
     if (destinationValue == ZR_NULL || receiverValue == ZR_NULL ||
         !ZrCore_Object_SuperArrayBindItems(state, destinationValue, receiverValue)) {
-        aot_runtime_fail(state, runtimeState, "SUPER_ARRAY_BIND_ITEMS: receiver must be an array-like object");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_BIND_ITEMS: receiver must be an array-like object");
     }
     return ZR_TRUE;
 }
@@ -9132,8 +9119,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayGetIntBoundItems(SZrState *state,
     keyValue = ZrCore_Stack_GetValue(keyPointer);
     if (destinationValue == ZR_NULL || itemsValue == ZR_NULL || keyValue == ZR_NULL ||
         !ZrCore_Object_SuperArrayGetIntBoundItems(state, itemsValue, keyValue, destinationValue)) {
-        aot_runtime_fail(state, runtimeState, "SUPER_ARRAY_GET_INT_ITEMS: invalid bound items access");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_GET_INT_ITEMS: invalid bound items access");
     }
     return ZR_TRUE;
 }
@@ -9166,8 +9152,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArraySetIntBoundItems(SZrState *state,
     keyValue = ZrCore_Stack_GetValue(keyPointer);
     if (sourceValue == ZR_NULL || itemsValue == ZR_NULL || keyValue == ZR_NULL ||
         !ZrCore_Object_SuperArraySetIntBoundItems(state, itemsValue, keyValue, sourceValue)) {
-        aot_runtime_fail(state, runtimeState, "SUPER_ARRAY_SET_INT_ITEMS: invalid bound items access");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_SET_INT_ITEMS: invalid bound items access");
     }
     return ZR_TRUE;
 }
@@ -9206,10 +9191,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayGetInt(SZrState *state,
 
     stableReceiver = *receiverValue;
     if (!ZrCore_Object_SuperArrayGetInt(state, &stableReceiver, keyValue, destinationValue)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_GET_INT: receiver must be an array-like object with int index");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_GET_INT: receiver must be an array-like object with int index");
     }
     return ZR_TRUE;
 }
@@ -9246,10 +9228,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArraySetInt(SZrState *state,
     }
 
     if (!ZrCore_Object_SuperArraySetInt(state, receiverValue, keyValue, sourceValue)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_SET_INT: receiver must be an array-like object with int index");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_SET_INT: receiver must be an array-like object with int index");
     }
     return ZR_TRUE;
 }
@@ -9287,10 +9266,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArraySetIntNewOwnerNoWriteBarrier(SZrState *st
     }
 
     if (!ZrCore_Object_SuperArraySetIntAssumeNewOwnerNoWriteBarrier(state, receiverValue, keyValue, sourceValue)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_SET_INT: receiver must be an array-like object with int index");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_SET_INT: receiver must be an array-like object with int index");
     }
     return ZR_TRUE;
 }
@@ -9339,10 +9315,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayAddInt(SZrState *state,
     }
 
     if (!ZrCore_Object_SuperArrayAddInt(state, receiverValue, sourceValue, destinationValue)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_ADD_INT: receiver must be an array-like object with int payload");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_ADD_INT: receiver must be an array-like object with int payload");
     }
     return ZR_TRUE;
 }
@@ -9390,10 +9363,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayAddInt4(SZrState *state,
 
     if (!ZrCore_Object_SuperArrayAddInt4ValuesAssumeFast(
                 state, receiverValues, sourceValue->value.nativeObject.nativeInt64)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_ADD_INT4: receiver must be an array-like object with int payload");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_ADD_INT4: receiver must be an array-like object with int payload");
     }
 
     return ZR_TRUE;
@@ -9443,10 +9413,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayAddInt4Const(SZrState *state,
 
     if (!ZrCore_Object_SuperArrayAddInt4ValuesAssumeFast(
                 state, receiverValues, sourceValue->value.nativeObject.nativeInt64)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_ADD_INT4_CONST: receiver must be an array-like object with int payload");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_ADD_INT4_CONST: receiver must be an array-like object with int payload");
     }
 
     return ZR_TRUE;
@@ -9504,10 +9471,7 @@ TZrBool ZrLibrary_AotRuntime_SuperArrayFillInt4Const(SZrState *state,
                                                           receiverValues,
                                                           countValue->value.nativeObject.nativeInt64,
                                                           sourceValue->value.nativeObject.nativeInt64)) {
-        aot_runtime_fail(state,
-                         runtimeState,
-                         "SUPER_ARRAY_FILL_INT4_CONST: receiver must be an array-like object with int payload");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "SUPER_ARRAY_FILL_INT4_CONST: receiver must be an array-like object with int payload");
     }
 
     return ZR_TRUE;
@@ -9543,8 +9507,7 @@ TZrBool ZrLibrary_AotRuntime_IterInit(SZrState *state,
 
     stableIterable = *iterableValue;
     if (!ZrCore_Object_IterInit(state, &stableIterable, destinationValue)) {
-        aot_runtime_fail(state, runtimeState, "ITER_INIT: receiver does not satisfy iterable contract");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "ITER_INIT: receiver does not satisfy iterable contract");
     }
     return ZR_TRUE;
 }
@@ -9579,8 +9542,7 @@ TZrBool ZrLibrary_AotRuntime_IterMoveNext(SZrState *state,
 
     stableIterator = *iteratorValue;
     if (!ZrCore_Object_IterMoveNext(state, &stableIterator, destinationValue)) {
-        aot_runtime_fail(state, runtimeState, "ITER_MOVE_NEXT: receiver does not satisfy iterator contract");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "ITER_MOVE_NEXT: receiver does not satisfy iterator contract");
     }
     return ZR_TRUE;
 }
@@ -9615,8 +9577,7 @@ TZrBool ZrLibrary_AotRuntime_IterCurrent(SZrState *state,
 
     stableIterator = *iteratorValue;
     if (!ZrCore_Object_IterCurrent(state, &stableIterator, destinationValue)) {
-        aot_runtime_fail(state, runtimeState, "ITER_CURRENT: receiver does not satisfy iterator contract");
-        return ZR_FALSE;
+        return aot_runtime_raise(state, frame, "ITER_CURRENT: receiver does not satisfy iterator contract");
     }
     return ZR_TRUE;
 }
@@ -10250,6 +10211,46 @@ TZrBool aot_runtime_arithmetic_fault(SZrState *state, ZrAotGeneratedFrame *frame
         frame->arithmeticResume = resumeIndex + 1u;
     }
     return ZR_FALSE;
+}
+
+/* Raise an error the program can catch, with the interpreter's message. A handler in this frame is left for the
+ * generated failure edge, as an arithmetic fault does. An error that a callee raised already found its handler. */
+static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *format, ...) {
+    TZrChar message[ZR_RUNTIME_ERROR_BUFFER_LENGTH];
+    SZrCallInfo *callInfo = frame != ZR_NULL ? frame->callInfo : ZR_NULL;
+    TZrUInt32 resumeIndex;
+    va_list arguments;
+
+    va_start(arguments, format);
+    vsnprintf(message, sizeof(message), format, arguments);
+    va_end(arguments);
+    if (callInfo == ZR_NULL || state->threadStatus != ZR_THREAD_STATUS_FINE) {
+        aot_runtime_fail(state, aot_runtime_get_state_from_global(state->global), "%s", message);
+        return ZR_FALSE;
+    }
+    if (!state->hasCurrentException || state->callInfoList == callInfo) {
+        if (!execution_raise_vm_runtime_error(state, &callInfo, "%s", message)) {
+            return ZR_FALSE;
+        }
+    }
+    if (callInfo == frame->callInfo && aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
+        aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
+        frame->arithmeticResume = resumeIndex + 1u;
+    }
+    return ZR_FALSE;
+}
+
+static TZrBool aot_runtime_raise_missing_member(SZrState *state,
+                                                ZrAotGeneratedFrame *frame,
+                                                const SZrTypeValue *receiver,
+                                                SZrString *memberName) {
+    const TZrChar *name = memberName != ZR_NULL ? ZrCore_String_GetNativeString(memberName) : ZR_NULL;
+
+    if (receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY &&
+        receiver->type != ZR_VALUE_TYPE_STRING) {
+        return aot_runtime_raise(state, frame, "GET_MEMBER: receiver must be an object, array, or string");
+    }
+    return aot_runtime_raise(state, frame, "GET_MEMBER: missing member '%s'", name != ZR_NULL ? name : "<unknown>");
 }
 
 TZrBool ZrLibrary_AotRuntime_TakeArithmeticResume(ZrAotGeneratedFrame *frame, TZrUInt32 *outResumeInstructionIndex) {
