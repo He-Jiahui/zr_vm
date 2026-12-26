@@ -1,0 +1,71 @@
+// Virtual methods and abstract members that a class uses on its own object, seen from classes further down,
+// from generic classes, in returned calls, with default values and from a lambda.
+abstract class Shape {
+    pub var scale: int = 1;
+    pub abstract fn area(k: int): int;
+    pub virtual fn name(k: int, extra: int = 2): int { return k + extra; }
+    pub virtual fn label(k: int): int { return this.name(k) * 10; }
+    pub fn total(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) {
+            sum = (sum + this.area(i) + this.name(i) + this.name(i, 7) + this.label(i)) % 1000003;
+            i = i + 1;
+        }
+        return sum;
+    }
+    pub fn once(k: int): int { return this.name(k, 1); }
+    pub fn later(rounds: int): int {
+        var ask = fn(k: int): int { return this.label(k); };
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) { sum = sum + ask(i); i = i + 1; }
+        return sum;
+    }
+}
+class Square: Shape {
+    pub override fn area(k: int): int { return k * k % 1000 * this.scale; }
+    pub fn twice(k: int): int { return this.area(k) + this.name(k); }
+}
+class Named: Square {
+    pub override fn name(k: int, extra: int = 2): int { return k * 2 + extra; }
+    pub fn again(k: int): int { return this.name(k) + this.twice(k); }
+}
+class Last: Named {
+    pub override fn name(k: int, extra: int = 2): int { return super.name(k, extra) + 1; }
+    pub override fn label(k: int): int { return this.name(k) + 5; }
+    pub override fn area(k: int): int { return super.area(k) + this.once(k); }
+}
+class Holder<T> {
+    pub var value: T;
+    pub @constructor(value: T) { this.value = value; }
+    pub virtual fn weight(k: int): int { return k + 1; }
+    pub fn sum(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) { sum = sum + this.weight(i); i = i + 1; }
+        return sum;
+    }
+}
+class Heavy: Holder<int> {
+    pub @constructor(value: int) super(value) {}
+    pub override fn weight(k: int): int { return k * 2 + this.value; }
+}
+fn run(): int {
+    var square = new Square();
+    var named = new Named();
+    var last = new Last();
+    last.scale = 3;
+    var result = square.total(8000) + named.total(8000) * 2 + last.total(8000) * 3;
+    result = result + square.later(500) + named.later(500) + last.later(500);
+    var i = 0;
+    while (i < 3000) {
+        result = result + square.once(i) + named.once(i) * 2 + last.once(i) * 3;
+        result = result + square.twice(i) + named.again(i) + last.again(i);
+        i = i + 1;
+    }
+    var plain = new Holder<int>(4);
+    var heavy = new Heavy(9);
+    return result + plain.sum(1000) + heavy.sum(1000) * 2;
+}
+return run();

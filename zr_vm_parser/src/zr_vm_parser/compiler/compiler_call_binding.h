@@ -13,7 +13,7 @@ void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
 /** @brief Whether the class of the receiver selects the implementation of the member. */
 TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member);
 
-/** @brief Whether the member is a compiled method with one implementation, of the class being compiled.
+/** @brief Whether the member is a compiled method of the class being compiled.
  *  @note Its descriptor does not exist yet; compiler_finalize_call_bindings adds it to the call site.
  */
 TZrBool compiler_member_is_method_of_open_class(const SZrCompilerState *compiler, const SZrTypeMemberInfo *member);
