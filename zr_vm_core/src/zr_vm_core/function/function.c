@@ -2936,6 +2936,16 @@ static TZrBool function_frame_layout_slot_from_frame_pointer(SZrState *state,
         const TZrByte *placeStart;
         const TZrByte *placeEnd;
 
+        /* Most slots lie elsewhere. Only an alias is stored somewhere other than at its offset. */
+        if (slotLayout->stackSlot == index &&
+            (slotLayout->reserved0 & (ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS |
+                                      ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS)) == 0u) {
+            TZrMemoryOffset distance = stackAddress - (const TZrByte *)frameBase - (TZrMemoryOffset)slotLayout->byteOffset;
+
+            if (distance < 0 || distance >= (TZrMemoryOffset)slotLayout->byteSize) {
+                continue;
+            }
+        }
         directValue = ZrCore_Function_TryGetDirectFrameValueSlotLayout(
                 function, slotLayout, frameBase);
         if (directValue != ZR_NULL) {
