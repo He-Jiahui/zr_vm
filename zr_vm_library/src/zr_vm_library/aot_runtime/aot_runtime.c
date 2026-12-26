@@ -12099,6 +12099,33 @@ TZrBool ZrLibrary_AotRuntime_PublishModuleExports(SZrState *state, ZrAotGenerate
 }
 
 /* 普通返回先关闭作用域和 upvalue，再从当前 callInfo 重新取得返回位置以容忍清理回调扩栈。 */
+/* Copy a struct from this frame straight into the inline slot where the caller wants it. The call window then
+ * holds null, which leaves that slot as it is. Returns false with nothing changed when the caller needs an
+ * object. */
+static TZrBool aot_runtime_try_return_struct_inline(SZrState *state,
+                                                    ZrAotGeneratedFrame *frame,
+                                                    SZrCallInfo *callInfo,
+                                                    TZrUInt32 sourceSlot) {
+    SZrTypeValue *result;
+
+    if (!callInfo->hasReturnDestination || callInfo->expectedReturnCount != 1u || callInfo->previous == ZR_NULL ||
+        aot_runtime_slot_holds_value(frame->function, sourceSlot) ||
+        /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
+        ZrCore_Stack_GetValue(frame->slotBase + sourceSlot)->type == ZR_VALUE_TYPE_OBJECT ||
+        !ZrCore_Function_TryCopyInlineFrameReturnValue(state,
+                                                       callInfo,
+                                                       frame->slotBase + sourceSlot,
+                                                       callInfo->returnDestination,
+                                                       ZrCore_Function_ResolvePrototypeFrameTypeLayout,
+                                                       state)) {
+        return ZR_FALSE;
+    }
+    result = ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer);
+    ZrCore_Value_PrepareDestinationForOverwriteNoProfile(state, result);
+    ZrCore_Value_ResetAsNullNoProfile(result);
+    return ZR_TRUE;
+}
+
 TZrInt64 ZrLibrary_AotRuntime_Return(SZrState *state,
                                      ZrAotGeneratedFrame *frame,
                                      TZrUInt32 sourceSlot,
@@ -12154,6 +12181,10 @@ TZrInt64 ZrLibrary_AotRuntime_Return(SZrState *state,
     ZrCore_Function_TryCopyInlineConstructorReceiverBack(state, callInfo);
     if (metadataFunction->functionName == ZR_NULL ||
         ZrCore_NativeString_Compare(ZrCore_String_GetNativeString(metadataFunction->functionName), "constructor") != 0) {
+        if (aot_runtime_try_return_struct_inline(state, frame, callInfo, sourceSlot)) {
+            state->stackTop.valuePointer = callInfo->functionBase.valuePointer + 1;
+            return 1;
+        }
         /* The caller finds the result in its call window, where a struct must be an object. */
         if (!aot_runtime_open_store_source(state, frame, sourceSlot, &source)) {
             aot_runtime_fail(state, runtimeState, "generated AOT return failed to materialize inline value");
