@@ -280,6 +280,19 @@ static TZrUInt32 compiler_semantic_cfg_retained_before(
     return retained;
 }
 
+/* An open statement, such as an if whose first arm is being compiled, still has to enter some block. */
+static TZrBool compiler_semantic_cfg_has_open_statement(const SZrCompilerState *cs) {
+    const SZrArray *blocks = &cs->preSemanticIr.cfg.blocks;
+    for (TZrSize index = 0U; index < blocks->length; index++) {
+        const SZrParserCfgBlock *block =
+                (const SZrParserCfgBlock *)ZrCore_Array_Get((SZrArray *)blocks, index);
+        if (index != cs->preSemanticIrCfgBlock && block->terminatorKind == ZR_PARSER_CFG_TERMINATOR_NONE) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 TZrBool compiler_semantic_cfg_abandon(SZrCompilerState *cs) {
     SZrSemanticIrFunction *function;
     SZrArray instructions;
@@ -359,6 +372,10 @@ TZrBool compiler_semantic_cfg_abandon(SZrCompilerState *cs) {
     function->instructions = instructions;
     function->valueOperands = operands;
     function->sourceMap = sourceMap;
+    /* A new graph would miss the open statement, which also keeps block numbers of this one. */
+    if (compiler_semantic_cfg_has_open_statement(cs)) {
+        cs->preSemanticIrCfgStartupBlocked = ZR_TRUE;
+    }
     ZrParser_Cfg_Free(cs->state, &function->cfg);
     ZrParser_Cfg_Init(cs->state, &function->cfg);
     cs->preSemanticIrCfgActive = ZR_FALSE;
