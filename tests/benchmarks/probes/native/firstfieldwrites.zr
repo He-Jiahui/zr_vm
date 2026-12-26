@@ -1,0 +1,51 @@
+// The first write of each field of a new object: base constructors shared by several classes, more fields than hash
+// buckets, fields written twice, only sometimes or after the constructor, and fields that hold objects.
+class Leaf { pub var v: int; pub @constructor(v: int) { this.v = v; } }
+class Base {
+    pub var a: int;
+    pub var b: int = 7;
+    pub var leaf: Leaf;
+    pub @constructor(a: int) { this.a = a; this.leaf = new Leaf(a + 1); }
+    pub fn total(): int { return this.a + this.b + this.leaf.v; }
+}
+class First: Base {
+    pub var c: int;
+    pub @constructor(a: int) super(a) { this.c = a; this.c = this.c * 2; }
+}
+class Second: Base {
+    pub var c: int;
+    pub var d: int = 3;
+    pub @constructor(a: int) super(a + 1) { this.b = a; this.c = a; if (a % 2 == 0) { this.d = a; } }
+}
+class Third: First {
+    pub var e: int;
+    pub @constructor(a: int) super(a) { this.e = a; this.a = this.a + 1; }
+}
+class Many {
+    pub var f0: int; pub var f1: int; pub var f2: int; pub var f3: int; pub var f4: int; pub var f5: int;
+    pub var f6: int; pub var f7: int; pub var f8: int; pub var f9: int; pub var f10: int; pub var f11: int;
+    pub @constructor(n: int) {
+        this.f11 = n; this.f10 = n + 1; this.f9 = n + 2; this.f8 = n + 3; this.f7 = n + 4; this.f6 = n + 5;
+        this.f5 = n + 6; this.f4 = n + 7; this.f3 = n + 8; this.f2 = n + 9; this.f1 = n + 10; this.f0 = n + 11;
+    }
+    pub fn mix(): int {
+        return this.f0 + this.f1 * 2 + this.f2 * 3 + this.f3 * 4 + this.f4 * 5 + this.f5 * 6 +
+               this.f6 * 7 + this.f7 * 8 + this.f8 * 9 + this.f9 * 10 + this.f10 * 11 + this.f11 * 12;
+    }
+}
+fn run(n: int): int {
+    var total = 0;
+    var kept: Base = new First(0);
+    for (var i = 0; i < n; i = i + 1) {
+        var x = new First(i);
+        var y = new Second(i);
+        var z = new Third(i);
+        var m = new Many(i);
+        z.b = z.b + 1;
+        x.leaf = new Leaf(i * 2);
+        if (i % 100 == 0) { total = (total + kept.total()) % 1000003; kept = z; }
+        total = (total + x.total() + x.c + y.total() + y.c + y.d + z.total() + z.c + z.e + m.mix()) % 1000003;
+    }
+    return (total * 7 + kept.total()) % 1000003;
+}
+return run(20000);
