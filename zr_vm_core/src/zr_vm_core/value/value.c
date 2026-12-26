@@ -21,6 +21,7 @@
 #include "zr_vm_core/string.h"
 #include "zr_vm_common/zr_runtime_limits_conf.h"
 #include "execution/execution_internal.h"
+#include "value/meta_internal.h"
 
 TZrInt64 ZrCore_Value_Float32NativeEntry(SZrState *state) {
     TZrStackValuePointer functionBase = state->callInfoList->functionBase.valuePointer;
@@ -341,6 +342,11 @@ SZrString *ZrCore_Value_ConvertToString(struct SZrState *state, SZrTypeValue *va
     // 优先查找并调用 TO_STRING 元方法
     SZrMeta *meta = ZrCore_Value_GetMeta(state, &stableValue, ZR_META_TO_STRING);
     if (meta != ZR_NULL && meta->function != ZR_NULL) {
+        SZrString *builtinResult = meta_try_builtin_to_string(state, meta, &stableValue);
+        if (builtinResult != ZR_NULL) {
+            return builtinResult;
+        }
+
         TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
         SZrCallInfo *savedCallInfo = state->callInfoList;
         TZrStackValuePointer metaBase = ZR_NULL;

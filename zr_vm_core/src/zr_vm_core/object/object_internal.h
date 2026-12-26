@@ -246,6 +246,56 @@ static ZR_FORCE_INLINE TZrBool object_try_copy_own_member_by_interned_name(const
     return ZR_TRUE;
 }
 
+/* Read the built-in length of an array. The complete lookup returns an own entry named like the
+ * property first, then the first descriptor with that name, so this declines unless the prototype
+ * starts with the plain length property and the array has no such entry. A false result changes
+ * nothing. The result may be the receiver's own slot. */
+static ZR_FORCE_INLINE TZrBool object_try_read_array_length(SZrState *state,
+                                                            const SZrTypeValue *receiver,
+                                                            const SZrString *name,
+                                                            SZrTypeValue *result) {
+    const SZrObject *object;
+    const SZrObjectPrototype *prototype;
+    const SZrMemberDescriptor *descriptor;
+
+    ZR_ASSERT(state != ZR_NULL && receiver != ZR_NULL && name != ZR_NULL && result != ZR_NULL);
+    if ((receiver->type != ZR_VALUE_TYPE_ARRAY && receiver->type != ZR_VALUE_TYPE_OBJECT) ||
+        receiver->value.object == ZR_NULL || result->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST(const SZrObject *, receiver->value.object);
+    if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || object->prototype == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    prototype = object->prototype;
+    if (prototype->memberDescriptorCount == 0u || prototype->indexContract.getLengthFunction != ZR_NULL) {
+        return ZR_FALSE;
+    }
+    descriptor = &prototype->memberDescriptors[0];
+    if (descriptor->name != name || descriptor->contractRole != ZR_MEMBER_CONTRACT_ROLE_INDEX_LENGTH ||
+        descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_PROPERTY || descriptor->getterFunction != ZR_NULL ||
+        descriptor->isStatic) {
+        return ZR_FALSE;
+    }
+
+    if (object_node_map_is_ready(object)) {
+        const SZrHashKeyValuePair *pair =
+                object->nodeMap.buckets[ZR_HASH_MOD(name->super.hash, object->nodeMap.capacity)];
+
+        while (pair != ZR_NULL) {
+            if (pair->key.type == ZR_VALUE_TYPE_STRING &&
+                pair->key.value.object == ZR_CAST(const SZrRawObject *, name)) {
+                return ZR_FALSE;
+            }
+            pair = pair->next;
+        }
+    }
+
+    ZrCore_Value_InitAsInt(state, result, (TZrInt64)ZrCore_Object_SuperArrayLength(object));
+    return ZR_TRUE;
+}
+
 /* Read receiver[key] for the two shapes most indexed reads have: an array whose elements are in its
  * node map, and a string key of an object without a prototype. A false result changes nothing and
  * says nothing about the entry: the caller continues with the complete lookup, which also reports
