@@ -1,0 +1,66 @@
+// Calls that leave out arguments with default values, or name them.
+class Shape {
+    pub var width: int;
+    pub var height: int;
+    pub var label: string;
+    pub @constructor(width: int, height: int = 7, label: string = "box") {
+        this.width = width;
+        this.height = height;
+        this.label = label;
+    }
+    pub fn area(scale: int = 2, extra: int = 1): int {
+        return this.width * this.height * scale + extra;
+    }
+    pub virtual fn weight(density: float = 1.5): float {
+        return density * this.width;
+    }
+    pub static fn mix(a: int, b: int = 3): int {
+        return a * 10 + b;
+    }
+}
+class Square: Shape {
+    pub var depth: int;
+    pub @constructor(side: int, depth: int = 4) super(side, side) {
+        this.depth = depth;
+    }
+    pub override fn weight(density: float = 1.5): float {
+        return density * this.width * this.depth;
+    }
+}
+class Tile: Square {
+    pub @constructor() super(5) { }
+}
+class Counter {
+    pub var start: int;
+    pub @constructor(start: int = 9) { this.start = start; }
+}
+class Named: Counter {
+    pub var bonus: int = 2;
+}
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int = 6) { this.x = x; this.y = y; }
+    pub fn sum(factor: int = 3): int { return (this.x + this.y) * factor; }
+}
+
+fn weigh(shape: Shape): int {
+    return <int> (shape.weight() * 2.0) + <int> shape.weight(2.0);
+}
+
+fn run(count: int): int {
+    var total = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var shape = new Shape(i % 10);
+        var square = new Square(i % 6);
+        var point = init Point(i % 4);
+        total = total + shape.area() + shape.area(3) + shape.area(extra: 5) + square.area(1) + square.depth;
+        total = total + weigh(shape) + weigh(square) + Shape.mix(i % 5) + point.sum() + point.sum(1);
+        if (shape.label == "box") {
+            total = total + new Named().start;
+        }
+    }
+    return total;
+}
+
+return run(2000) * 1000 + new Tile().area() + new Named().bonus + new Shape(1, 2, "abcd").label.length;

@@ -38,6 +38,60 @@ expect_result(named_argument_keeps_other_default [=[
 fn f(a: int = 7, b: int = 2): int { return a * b; }
 return f(b: 3);
 ]=] 21)
+set(shape_class [=[
+class Shape {
+    pub var x: int; pub var y: int;
+    pub @constructor(x: int, y: int = 7) { this.x = x; this.y = y; }
+    pub fn mix(a: int, b: int = 3): int { return this.x * 1000 + this.y * 100 + a * 10 + b; }
+    pub static fn join(a: int, b: int = 4): int { return a * 10 + b; }
+}
+]=])
+expect_result(class_constructor_default "${shape_class}
+var s = new Shape(1); return s.x * 10 + s.y;" 17)
+expect_result(class_method_default "${shape_class}
+var s = new Shape(1, 2); return s.mix(5);" 1253)
+expect_result(class_method_named_argument "${shape_class}
+var s = new Shape(1, 2); return s.mix(b: 6, a: 5);" 1256)
+expect_result(class_static_method_default "${shape_class}
+return Shape.join(5);" 54)
+expect_result(super_constructor_default "${shape_class}
+class Square: Shape { pub @constructor(side: int) super(side) { } }
+return new Square(3).mix(1);" 3713)
+expect_result(implicit_constructor_uses_base_defaults [=[
+class Base { pub var y: int; pub @constructor(y: int = 7) { this.y = y; } }
+class Derived: Base { pub var z: int = 2; }
+var d = new Derived(); return d.y * 10 + d.z;
+]=] 72)
+expect_result(struct_method_default [=[
+struct Point { pub var x: int; pub @constructor(x: int) { this.x = x; }
+    pub fn mix(a: int, b: int = 7): int { return this.x * 100 + a * 10 + b; } }
+var p = init Point(1); return p.mix(2);
+]=] 127)
+expect_rejection(class_constructor_missing_argument "${shape_class}
+var s = new Shape(); return s.x;" "Missing argument for parameter 'x'")
+expect_rejection(class_constructor_extra_argument "${shape_class}
+var s = new Shape(1, 2, 3); return s.x;" "Too many positional arguments")
+expect_rejection(super_constructor_missing_argument "${shape_class}
+class Square: Shape { pub @constructor(side: int) super() { } }
+return new Square(3).x;" "Missing argument for parameter 'x'")
+expect_rejection(super_constructor_extra_argument "${shape_class}
+class Square: Shape { pub @constructor(side: int) super(side, side, side) { } }
+return new Square(3).x;" "Too many positional arguments")
+expect_rejection(class_method_missing_argument "${shape_class}
+var s = new Shape(1); var r = s.mix(); return r;" "No matching overload for member 'mix'")
+expect_rejection(class_method_extra_argument "${shape_class}
+var s = new Shape(1); var r = s.mix(1, 2, 3); return r;" "No matching overload for member 'mix'")
+expect_rejection(interface_method_missing_argument [=[
+interface Mixer { pub fn mix(a: int, b: int): int; }
+class Paint: Mixer { pub fn mix(a: int, b: int): int { return a * 10 + b; } }
+fn run(m: Mixer): int { return m.mix(1); }
+return run(new Paint());
+]=] "No matching overload for member 'mix'")
+expect_rejection(class_method_default_must_be_constant [=[
+class Paint { pub fn mix(a: int, b: int = a): int { return a * 10 + b; } }
+return new Paint().mix(1);
+]=] "Unknown compile-time identifier: a")
+
 expect_result(single_rest_argument [=[
 fn f(...params: int[]): int { return params[0] + params.length; }
 let result = f(41);

@@ -3,7 +3,16 @@ set(project "${ZR_VM_TEST_WORK_DIR}/parameters.zrp")
 file(WRITE "${project}" [=[
 {"name":"parameter_binding","typing":"gradual","source":"src","binary":"bin","entry":"main"}
 ]=])
+file(WRITE "${ZR_VM_TEST_WORK_DIR}/src/shapes.zr" [=[
+pub class Shape {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int = 7) { this.x = x; this.y = y; }
+    pub fn mix(a: int, b: int = 3): int { return this.x * 1000 + this.y * 100 + a * 10 + b; }
+}
+]=])
 file(WRITE "${ZR_VM_TEST_WORK_DIR}/src/main.zr" [=[
+let shapes = import("shapes");
 fn withDefault(value: int = 7): int { return value; }
 fn count(first: int = 7, ...params: int[]): int {
     return first + params.length;
@@ -49,6 +58,10 @@ let second = keep(22);
 first[0] = 7;
 if (first[0] != 7 || second[0] != 22 || withDefault(value: 11) != 11) {
     throw "rest arrays must be fresh and supplied defaults preserved";
+}
+var shape = new shapes.Shape(1);
+if (shape.mix(5) != 1753 || shape.mix(5, 6) != 1756 || new shapes.Shape(1, 2).y != 2) {
+    throw "imported classes must keep the default values of their parameters";
 }
 return withDefault() + count() + count(26, ...tail);
 ]=])
