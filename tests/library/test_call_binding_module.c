@@ -155,6 +155,38 @@ static void test_provider_reload_rebinds_existing_calls(void) {
     TEST_ASSERT_TRUE(entry->binding.target.vm.function != oldFunction);
 }
 
+/* Running the consumer again would import the provider again and link a fresh target, so this asks the call
+ * site directly. */
+static void test_module_call_rejects_a_stale_target(void) {
+    SZrFunction *function;
+    SZrFunctionCallSiteCacheEntry *entry;
+    SZrCallBindingDiagnostic diagnostic;
+    SZrTypeValue callable;
+    TZrUInt64 hits;
+    TZrInt64 result = 0;
+
+    provider.source = "pub fn answer(): int { return 31; }";
+    function = compile_consumer("var provider = import(\"call_binding_provider\"); return provider.answer();");
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(31, result);
+    entry = module_binding(function);
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT32(0u, entry->binding.contract.ownerTypeToken);
+    TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_TARGET_VM, entry->binding.target.targetKind);
+    TEST_ASSERT_TRUE(entry->binding.target.targetGeneration != 0u);
+
+    ZrCore_Value_ResetAsNull(&callable);
+    hits = entry->runtimeHitCount;
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_TryPrepareKnownCall(
+            state, function, entry->instructionIndex, &callable, &diagnostic));
+    TEST_ASSERT_TRUE(entry->runtimeHitCount == hits + 1u);
+    ++entry->binding.target.vm.function->callBindingGeneration;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryPrepareKnownCall(
+            state, function, entry->instructionIndex, &callable, &diagnostic));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, diagnostic.status);
+}
+
 #include "test_call_binding_module_imported_meta.inc"
 #include "test_call_binding_module_imported_instance.inc"
 int main(void) {
@@ -167,6 +199,7 @@ int main(void) {
     RUN_TEST(test_imported_static_method_keeps_captured_module_state);
     RUN_TEST(test_binary_provider_keeps_function_and_type_contracts);
     RUN_TEST(test_provider_reload_rebinds_existing_calls);
+    RUN_TEST(test_module_call_rejects_a_stale_target);
     RUN_TEST(test_source_module_meta_call_is_token_bound);
     RUN_TEST(test_imported_meta_rejects_missing_or_wrong_call_slot);
     RUN_TEST(test_imported_meta_rejects_ambiguous_meta_function);

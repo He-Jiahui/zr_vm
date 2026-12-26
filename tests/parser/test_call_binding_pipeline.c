@@ -4,6 +4,7 @@
 
 #include "harness/runtime_support.h"
 #include "zr_vm_core/call_binding.h"
+#include "zr_vm_core/closure.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
@@ -398,6 +399,58 @@ static void test_invalidated_generation_rejects_static_call(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0u, state->lastCallBindingError.targetMetadataToken);
 }
 
+/* Runs a call of a native module function once and returns its call site. */
+static SZrFunctionCallSiteCacheEntry *run_native_call_once(SZrFunction **outFunction) {
+    SZrFunction *function;
+    TZrInt64 result = 0;
+
+    register_host_modules();
+    function = compile_source("let {math} = import(\"host\"); return math.scale();");
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(42, result);
+    *outFunction = function;
+    for (TZrUInt32 index = 0u; index < function->callSiteCacheLength; ++index) {
+        SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[index];
+
+        if (entry->kind == ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL && entry->runtimeHitCount != 0u &&
+            entry->binding.contract.bindingKind == ZR_CALL_BINDING_DIRECT &&
+            entry->binding.contract.ownerTypeToken == 0u &&
+            entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_NATIVE) {
+            return entry;
+        }
+    }
+    TEST_FAIL_MESSAGE("the native call has no direct call site");
+    return ZR_NULL;
+}
+
+static void test_native_call_rejects_a_stale_target(void) {
+    SZrFunction *function;
+    SZrFunctionCallSiteCacheEntry *entry = run_native_call_once(&function);
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(entry->binding.target.callableObject);
+    ++((SZrClosureNative *)entry->binding.target.callableObject)->callBindingGeneration;
+    TEST_ASSERT_FALSE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_STALE_GENERATION, state->lastCallBindingError.status);
+}
+
+static void test_native_call_rejects_a_broken_contract(void) {
+    SZrFunction *function;
+    SZrFunctionCallSiteCacheEntry *entry = run_native_call_once(&function);
+    SZrCallBindingDiagnostic diagnostic;
+    SZrTypeValue callable;
+
+    ZrCore_Value_ResetAsNull(&callable);
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_TryPrepareKnownCall(
+            state, function, entry->instructionIndex, &callable, &diagnostic));
+    TEST_ASSERT_EQUAL_PTR(entry->binding.target.callableObject, callable.value.object);
+    entry->binding.contract.signatureHash = 0u;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryPrepareKnownCall(
+            state, function, entry->instructionIndex, &callable, &diagnostic));
+    TEST_ASSERT_EQUAL_INT(ZR_CALL_BINDING_MISSING_CONTRACT, diagnostic.status);
+}
+
 /* getter 与 setter 应各生成一条操作契约且能完成读写。 */
 static void test_property_getter_and_setter_have_binding_contracts(void) {
     SZrFunction *function = compile_source(
@@ -594,6 +647,8 @@ int main(void) {
     RUN_TEST(test_member_overload_ambiguity_is_a_compile_error);
     RUN_TEST(test_member_signature_mismatch_is_a_compile_error);
     RUN_TEST(test_invalidated_generation_rejects_static_call);
+    RUN_TEST(test_native_call_rejects_a_stale_target);
+    RUN_TEST(test_native_call_rejects_a_broken_contract);
     RUN_TEST(test_property_getter_and_setter_have_binding_contracts);
     RUN_TEST(test_virtual_binding_uses_receiver_override);
     RUN_TEST(test_interface_binding_uses_contract_slot);
