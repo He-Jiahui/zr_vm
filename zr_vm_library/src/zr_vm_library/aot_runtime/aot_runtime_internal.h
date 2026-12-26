@@ -59,6 +59,23 @@ struct SZrCallInfo *aot_runtime_try_enter_plain_call(struct SZrState *state,
                                                      FZrAotEntryThunk calleeThunk,
                                                      TZrSize calleeSlotCount);
 
+/* The same for a call that is linked to a method of the caller's own module. Checks the native stack too. */
+struct SZrCallInfo *aot_runtime_try_enter_linked_method(struct SZrState *state,
+                                                        const ZrAotGeneratedFrame *frame,
+                                                        TZrUInt32 destinationSlot,
+                                                        TZrUInt32 functionSlot,
+                                                        TZrUInt32 argumentCount,
+                                                        TZrUInt32 *outFunctionIndex);
+
+/* Look up a method again at a site where ZrCore_CallBinding_PrepareMember has found it before. Checks what can
+ * change since then: the module, the method, the owner's layout and the receiver. Returns false with nothing
+ * changed when the full lookup has to decide. */
+TZrBool aot_runtime_try_repeat_method_lookup(struct SZrState *state,
+                                             const struct SZrFunction *function,
+                                             TZrUInt32 cacheIndex,
+                                             const SZrTypeValue *receiver,
+                                             SZrTypeValue *callable);
+
 /* Store a plain return value for the caller when the frame has nothing to close, publish or unwind.
  * Returns false with nothing changed when the return needs the general path. */
 TZrBool aot_runtime_try_return_plain(struct SZrState *state,

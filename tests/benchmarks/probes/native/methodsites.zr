@@ -1,0 +1,74 @@
+// One method call site that sees many objects, inherited methods, errors, deep recursion and garbage collection.
+let system = import("zr.system");
+struct Pair {
+    pub var left: int;
+    pub var right: int;
+    pub @constructor(left: int, right: int) { this.left = left; this.right = right; }
+}
+class Counter {
+    pub var total: int = 0;
+    pub var label: string;
+    pub @constructor(label: string) { this.label = label; }
+    pub fn add(amount: int): int { this.total = this.total + amount; return this.total; }
+    pub fn share(parts: int): int { return this.total / parts; }
+    pub fn rename(suffix: string): string { this.label = this.label + suffix; return this.label; }
+    pub fn absorb(other: Counter): Counter { this.total = this.total + other.total; return this; }
+    pub fn addPair(pair: Pair): int { this.total = this.total + pair.left * pair.right; return this.total; }
+    pub fn collect(): int { system.gc.collect(); return this.total; }
+}
+class Tagged: Counter {
+    pub var tag: int = 7;
+    pub @constructor(label: string) super(label) { }
+    pub fn both(amount: int): int { return this.add(amount) + this.tag; }
+}
+class Tree {
+    pub var left: Tree? = null;
+    pub var value: int;
+    pub @constructor(value: int) { this.value = value; }
+    pub fn own(): int { return this.value; }
+}
+fn addTo(counter: Counter, amount: int): int { return counter.add(amount); }
+fn shareOf(counter: Counter, parts: int): int { return counter.share(parts); }
+fn depth(tree: Tree, left: int): int {
+    if (left == 0) { return tree.own(); }
+    return depth(new Tree(tree.own() + 1), left - 1) + tree.own() % 2;
+}
+fn receivers(): int {
+    var plain = new Counter("a");
+    var tagged = new Tagged("b");
+    var i = 0;
+    var sum = 0;
+    while (i < 500) {
+        sum = sum + addTo(plain, i) + addTo(tagged, 2) + addTo(new Counter("c"), 3);
+        sum = sum + tagged.both(1);
+        i = i + 1;
+    }
+    return sum;
+}
+fn errors(): int {
+    var counter = new Counter("a");
+    var sum = 0;
+    var i = 0;
+    counter.add(60);
+    while (i < 60) {
+        try { sum = sum + shareOf(counter, i % 3); } catch (e) { sum = sum + 1000; }
+        i = i + 1;
+    }
+    return sum;
+}
+fn objects(): int {
+    var counter = new Counter("a");
+    var text = "";
+    var i = 0;
+    while (i < 200) {
+        var other = new Counter("b" + i);
+        other.add(i);
+        counter = other.absorb(counter);
+        text = counter.rename("x");
+        if (i % 50 == 0) { counter.collect(); }
+        counter.addPair(init Pair(i, 2));
+        i = i + 1;
+    }
+    return counter.total * 100 + text.length;
+}
+return receivers() + errors() * 7 + objects() + depth(new Tree(1), 200);

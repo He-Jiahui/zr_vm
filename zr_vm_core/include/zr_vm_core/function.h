@@ -1376,6 +1376,14 @@ ZR_CORE_API struct SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunctio
                                                                              TZrSize argumentsCount,
                                                                              TZrSize resultCount,
                                                                              TZrStackValuePointer returnDestination);
+/* The same for exact arguments that a copy stores bit for bit: none has an owner or is a struct object.
+ * Returns null with nothing changed when the callee needs the variant above. */
+ZR_CORE_API struct SZrCallInfo *ZrCore_Function_TryPreCallPlainArguments(struct SZrState *state,
+                                                                         TZrStackValuePointer stackPointer,
+                                                                         struct SZrFunction *function,
+                                                                         TZrSize argumentsCount,
+                                                                         TZrSize resultCount,
+                                                                         TZrStackValuePointer returnDestination);
 ZR_CORE_API struct SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource(
         struct SZrState *state,
         TZrStackValuePointer stackPointer,
