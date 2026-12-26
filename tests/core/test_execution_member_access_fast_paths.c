@@ -1569,10 +1569,11 @@ static void test_member_set_cached_adds_missing_field_of_new_instance(void) {
 
     for (int round = 0; round < 3; round++) {
         TZrBool isWritable = (TZrBool)(round < 2);
-        SZrObject *object = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+        SZrObject *object = ZrCore_Object_New(state, fixture.prototype);
         const SZrTypeValue *stored;
 
-        object->prototype = fixture.prototype;
+        TEST_ASSERT_NOT_NULL(object);
+        ZrCore_Object_Init(state, object);
         ZrCore_Value_InitAsRawObject(state, &receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
         fixture.prototype->memberDescriptors[0].isWritable = isWritable;
         if (round == 1) {
