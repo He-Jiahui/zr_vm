@@ -1789,7 +1789,9 @@ static ZR_FORCE_INLINE TZrBool object_try_add_plain_entry(
 
     map = &object->nodeMap;
     hash = isStringKey ? key->value.object->hash : key->value.nativeObject.nativeUInt64;
-    if ((isStringKey &&
+    /* A concurrent marker may be walking this table. */
+    if (global->garbageCollector->concurrentMajorActive ||
+        (isStringKey &&
          !garbage_collector_barrier_has_no_effect(global, ZR_CAST_RAW_OBJECT_AS_SUPER(object), key->value.object)) ||
         (value->isGarbageCollectable &&
          !garbage_collector_barrier_has_no_effect(global, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value->value.object))) {
