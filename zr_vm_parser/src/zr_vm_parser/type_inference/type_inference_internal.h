@@ -171,6 +171,8 @@ TZrBool resolve_generic_function_call_signature(SZrCompilerState *cs,
                                                 const SZrFunctionTypeInfo *funcType,
                                                 SZrFunctionCall *call,
                                                 SZrResolvedCallSignature *signature);
+/* The parameters in the declaration of a method, constructor or signature; ZR_NULL for other nodes. */
+SZrAstNodeArray *type_inference_member_parameter_list(SZrAstNode *declarationNode);
 ZR_PARSER_API EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
         SZrCompilerState *cs,
         const SZrTypeMemberInfo *memberInfo,

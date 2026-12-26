@@ -101,7 +101,7 @@ TZrBool compiler_type_has_constructor(SZrCompilerState *cs, SZrString *typeName)
     return ZR_FALSE;
 }
 
-/* A class without a constructor can only call a base constructor that takes no arguments.
+/* A class without a constructor can only call a base constructor that needs no arguments.
  * Constructor calls to an imported base are not supported yet. */
 TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName) {
     const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
@@ -115,7 +115,20 @@ TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrStr
                 (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
 
         if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR) {
-            return (TZrBool)(member->parameterCount == 0u);
+            const SZrAstNodeArray *parameters = type_inference_member_parameter_list(member->declarationNode);
+
+            if (parameters == ZR_NULL) {
+                return (TZrBool)(member->parameterCount == 0u);
+            }
+            for (TZrSize parameterIndex = 0u; parameterIndex < parameters->count; parameterIndex++) {
+                const SZrAstNode *parameter = parameters->nodes[parameterIndex];
+
+                if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER ||
+                    parameter->data.parameter.defaultValue == ZR_NULL) {
+                    return ZR_FALSE;
+                }
+            }
+            return ZR_TRUE;
         }
     }
     return ZR_FALSE;

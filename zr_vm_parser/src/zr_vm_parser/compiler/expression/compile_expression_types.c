@@ -924,6 +924,30 @@ SZrString *resolve_construct_target_type_name(SZrCompilerState *cs, SZrAstNode *
     return ZR_NULL;
 }
 
+TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
+                                             SZrString *typeName,
+                                             SZrAstNodeArray *arguments,
+                                             SZrFileRange location,
+                                             SZrAstNodeArray **outArguments) {
+    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName);
+    SZrAstNodeArray *parameters =
+            constructor != ZR_NULL ? type_inference_member_parameter_list(constructor->declarationNode) : ZR_NULL;
+    SZrFunctionCall call;
+
+    *outArguments = arguments;
+    if (parameters == ZR_NULL) {
+        return ZR_TRUE;
+    }
+    memset(&call, 0, sizeof(call));
+    call.args = arguments;
+    *outArguments = compiler_match_member_arguments(cs, &call, parameters, location);
+    if (cs->hasError && *outArguments != arguments) {
+        ZrParser_AstNodeArray_Free(cs->state, *outArguments);
+        *outArguments = arguments;
+    }
+    return (TZrBool)!cs->hasError;
+}
+
 static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                             TZrUInt32 instanceSlot,
                                             SZrAstNodeArray *constructorArgs,
@@ -1102,6 +1126,8 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
     TZrBool isResourceConstruction = ZR_FALSE;
     SZrTypeValue typeNameValue;
     TZrUInt32 typeNameConstantIndex;
+    SZrAstNodeArray *matchedArgs;
+    TZrBool constructed;
 
     if (cs == ZR_NULL || op == ZR_NULL || typeName == ZR_NULL) {
         return ZR_PARSER_SLOT_NONE;
@@ -1206,14 +1232,21 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
             prototypeInfo != ZR_NULL &&
             prototypeInfo->isNativeRuntime;
     resultSlot = destSlot;
-    if (!emit_hidden_constructor_call(cs,
-                                      destSlot,
-                                      constructorArgs,
-                                      typeName,
-                                      splitStructValueResult,
-                                      preferConstructorResult,
-                                      &resultSlot,
-                                      location)) {
+    if (!compiler_match_constructor_arguments(cs, typeName, constructorArgs, location, &matchedArgs)) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    constructed = emit_hidden_constructor_call(cs,
+                                               destSlot,
+                                               matchedArgs,
+                                               typeName,
+                                               splitStructValueResult,
+                                               preferConstructorResult,
+                                               &resultSlot,
+                                               location);
+    if (matchedArgs != constructorArgs) {
+        ZrParser_AstNodeArray_Free(cs->state, matchedArgs);
+    }
+    if (!constructed) {
         return ZR_PARSER_SLOT_NONE;
     }
 
@@ -3760,9 +3793,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             }
 
             if (activeCallMemberInfo != ZR_NULL) {
-                memberParamList = member_call_parameter_list(activeCallMemberInfo);
+                memberParamList = type_inference_member_parameter_list(activeCallMemberInfo->declarationNode);
                 if (!hasSpreadArgument && memberParamList != ZR_NULL) {
-                    argsToCompile = match_named_arguments(cs, call, memberParamList);
+                    argsToCompile = compiler_match_member_arguments(cs, call, memberParamList, member->location);
                 }
                 if (hasSpreadArgument &&
                     activeCallMemberInfo->genericParameters.length > 0u) {

@@ -660,7 +660,7 @@ static TZrBool infer_call_argument_type_node_for_generic(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
-static SZrAstNodeArray *member_declaration_param_list(SZrAstNode *declarationNode) {
+SZrAstNodeArray *type_inference_member_parameter_list(SZrAstNode *declarationNode) {
     if (declarationNode == ZR_NULL) {
         return ZR_NULL;
     }
@@ -714,7 +714,7 @@ static EZrGenericCallResolveStatus build_substituted_member_signature_from_decla
         return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
     }
 
-    params = member_declaration_param_list(memberInfo->declarationNode);
+    params = type_inference_member_parameter_list(memberInfo->declarationNode);
     returnTypeNode = member_declaration_return_type(memberInfo->declarationNode);
     if (params == ZR_NULL && returnTypeNode == ZR_NULL) {
         return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
@@ -1543,7 +1543,7 @@ EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
         return status;
     }
 
-    params = member_declaration_param_list(memberInfo->declarationNode);
+    params = type_inference_member_parameter_list(memberInfo->declarationNode);
     ZrCore_Array_Construct(&argumentTypes);
     if (params != ZR_NULL) {
         if (!infer_call_argument_types_against_param_list(cs, params, call, &argumentTypes, &mismatch)) {

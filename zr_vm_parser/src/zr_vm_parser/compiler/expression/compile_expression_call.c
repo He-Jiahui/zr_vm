@@ -254,6 +254,44 @@ void compile_member_expression(SZrCompilerState *cs, SZrAstNode *node) {
     // 因为需要先编译对象表达式
 }
 
+SZrAstNodeArray *compiler_match_member_arguments(SZrCompilerState *cs,
+                                                 SZrFunctionCall *call,
+                                                 SZrAstNodeArray *paramList,
+                                                 SZrFileRange location) {
+    SZrAstNodeArray *arguments = ZrParser_Compiler_MatchNamedArguments(cs, call, paramList);
+
+    if (cs == ZR_NULL || call == ZR_NULL || paramList == ZR_NULL || cs->hasError || arguments == call->args) {
+        return arguments;
+    }
+    for (TZrSize index = 0U; index < arguments->count && index < paramList->count && !cs->hasError; index++) {
+        const SZrAstNode *parameterNode = paramList->nodes[index];
+        const SZrParameter *parameter;
+        SZrTypeValue value;
+
+        ZrCore_Value_ResetAsNull(&value);
+        if (parameterNode == ZR_NULL || parameterNode->type != ZR_AST_PARAMETER) {
+            continue;
+        }
+        parameter = &parameterNode->data.parameter;
+        if (arguments->nodes[index] == ZR_NULL) {
+            TZrChar message[ZR_PARSER_ERROR_BUFFER_LENGTH];
+
+            snprintf(message,
+                     sizeof(message),
+                     "Missing argument for parameter '%s'",
+                     parameter->name != ZR_NULL ? ZrCore_String_GetNativeString(parameter->name->name) : "?");
+            ZrParser_Compiler_Error(cs, message, location);
+        } else if (arguments->nodes[index] == parameter->defaultValue &&
+                   !ZrParser_Compiler_EvaluateCompileTimeExpression(cs, parameter->defaultValue, &value) &&
+                   !cs->hasError) {
+            /* The caller compiles the default value, so it must not depend on the caller's names. */
+            ZrParser_Compiler_Error(
+                    cs, "Default argument must be compile-time constant", parameter->defaultValue->location);
+        }
+    }
+    return arguments;
+}
+
 SZrAstNodeArray *match_named_arguments(SZrCompilerState *cs,
                                        SZrFunctionCall *call,
                                        SZrAstNodeArray *paramList) {
