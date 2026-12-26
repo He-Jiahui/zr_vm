@@ -1727,6 +1727,100 @@ static void test_function_prototype_type_layout_resolver_accepts_pod_struct_meta
     ZrTests_Runtime_State_Destroy(state);
 }
 
+typedef struct TestVisitedFields {
+    TZrUInt32 count;
+    SZrFunctionFrameFieldLayout layouts[2];
+} TestVisitedFields;
+
+static TZrBool test_record_visited_field(SZrState *state,
+                                         const SZrFunction *function,
+                                         TZrUInt32 typeLayoutId,
+                                         SZrString *fieldName,
+                                         const SZrFunctionFrameFieldLayout *fieldLayout,
+                                         TZrPtr userData) {
+    TestVisitedFields *visited = (TestVisitedFields *)userData;
+
+    ZR_UNUSED_PARAMETER(state);
+    ZR_UNUSED_PARAMETER(function);
+    ZR_UNUSED_PARAMETER(typeLayoutId);
+    TEST_ASSERT_LESS_THAN_UINT32(2u, visited->count);
+    TEST_ASSERT_EQUAL_STRING(visited->count == 0u ? "x" : "s", ZrCore_String_GetNativeString(fieldName));
+    visited->layouts[visited->count++] = *fieldLayout;
+    return ZR_TRUE;
+}
+
+/* Fields are resolved once and then read from the cache, which goes away with the type layouts. */
+static void test_function_prototype_field_layouts_are_cached(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction function = {0};
+    SZrCompiledPrototypeInfo prototype;
+    SZrCompiledMemberInfo members[2];
+    SZrTypeValue constants[6];
+    SZrFunctionFrameFieldLayout field;
+    union {
+        TZrUInt64 align;
+        TZrByte bytes[sizeof(TZrUInt32) + sizeof(SZrCompiledPrototypeInfo) + 2u * sizeof(SZrCompiledMemberInfo)];
+    } data;
+
+    TEST_ASSERT_NOT_NULL(state);
+    ZrCore_Value_ResetAsNull(&constants[0]);
+    test_init_string_constant(state, &constants[1], "x");
+    test_init_string_constant(state, &constants[2], "i64");
+    test_init_string_constant(state, &constants[3], "s");
+    test_init_string_constant(state, &constants[4], "string");
+    test_init_string_constant(state, &constants[5], "missing");
+    memset(members, 0, sizeof(members));
+    members[0].memberType = ZR_AST_CONSTANT_STRUCT_FIELD;
+    members[0].nameStringIndex = 1u;
+    members[0].fieldTypeNameStringIndex = 2u;
+    members[0].fieldSize = (TZrUInt32)sizeof(TZrInt64);
+    members[1].memberType = ZR_AST_CONSTANT_STRUCT_FIELD;
+    members[1].nameStringIndex = 3u;
+    members[1].fieldTypeNameStringIndex = 4u;
+    members[1].fieldOffset = (TZrUInt32)ZR_ALIGN_SIZE;
+    members[1].fieldSize = (TZrUInt32)sizeof(SZrTypeValue);
+    test_init_compiled_struct_prototype(
+            &prototype, (TZrUInt32)(ZR_ALIGN_SIZE + sizeof(SZrTypeValue)), (TZrUInt32)ZR_ALIGN_SIZE, 2u);
+    function.constantValueList = constants;
+    function.constantValueLength = ZR_ARRAY_COUNT(constants);
+    function.prototypeData = data.bytes;
+    function.prototypeDataLength = test_write_compiled_prototype_data(
+            data.bytes, (TZrUInt32)sizeof(data.bytes), &prototype, members, 2u);
+    function.prototypeCount = 1u;
+
+    TEST_ASSERT_NULL(function.prototypeFrameFieldCaches);
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        TestVisitedFields visited = {0};
+        struct SZrFunctionFrameFieldCache *cache;
+
+        TEST_ASSERT_TRUE(ZrCore_Function_VisitPrototypeFrameFieldLayouts(
+                state, &function, 0u, test_record_visited_field, &visited));
+        TEST_ASSERT_EQUAL_UINT32(2u, visited.count);
+        TEST_ASSERT_TRUE(visited.layouts[0].isPrimitivePod);
+        TEST_ASSERT_EQUAL_UINT32(0u, visited.layouts[0].byteOffset);
+        TEST_ASSERT_TRUE(visited.layouts[1].isValueSlot);
+        TEST_ASSERT_EQUAL_UINT32(ZR_ALIGN_SIZE, visited.layouts[1].byteOffset);
+        TEST_ASSERT_NOT_NULL(function.prototypeFrameFieldCaches);
+        cache = function.prototypeFrameFieldCaches[0];
+        TEST_ASSERT_NOT_NULL(cache);
+
+        TEST_ASSERT_TRUE(ZrCore_Function_ResolvePrototypeFrameFieldLayout(
+                state, &function, 0u, ZR_CAST_STRING(state, constants[3].value.object), &field));
+        TEST_ASSERT_EQUAL_UINT32(ZR_ALIGN_SIZE, field.byteOffset);
+        TEST_ASSERT_TRUE(field.isValueSlot);
+        TEST_ASSERT_FALSE(ZrCore_Function_ResolvePrototypeFrameFieldLayout(
+                state, &function, 0u, ZR_CAST_STRING(state, constants[5].value.object), &field));
+        TEST_ASSERT_EQUAL_PTR(cache, function.prototypeFrameFieldCaches[0]);
+        if (round == 0u) {
+            ZrCore_Function_FreePrototypeFrameTypeLayoutCache(state, &function);
+            TEST_ASSERT_NULL(function.prototypeFrameFieldCaches);
+        }
+    }
+
+    ZrCore_Function_FreePrototypeFrameTypeLayoutCache(state, &function);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_function_prototype_type_layout_resolver_accepts_primitive_scalar_field_as_pod(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrFunction function = {0};
@@ -3168,6 +3262,7 @@ int main(void) {
     RUN_TEST(test_function_frame_slot_place_uses_function_layout_metadata);
     RUN_TEST(test_function_frame_slot_inline_copy_uses_source_and_destination_layouts);
     RUN_TEST(test_function_prototype_type_layout_resolver_accepts_pod_struct_metadata);
+    RUN_TEST(test_function_prototype_field_layouts_are_cached);
     RUN_TEST(test_function_prototype_type_layout_resolver_accepts_primitive_scalar_field_as_pod);
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_managed_value_field_layout);
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_gc_value_field_for_value_sized_reference_type);

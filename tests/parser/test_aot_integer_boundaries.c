@@ -334,6 +334,45 @@ static void test_generated_object_operations(void) {
                  ZR_TRUE, 36);
 }
 
+/* A struct goes straight into the caller's variable, which may also be the argument or receiver. */
+static void test_generated_struct_results(void) {
+    unsigned n = 300;
+
+    check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
+                 "fn f(): int { var v = init V(3, \"ab\"); v = v.me(); v = v.me(); var w = v.me(); return v.x * 100 + w.s.length * 10 + v.s.length; } "
+                 "return f(); ",
+                 ZR_TRUE, 322);
+    check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
+                 "fn next(v: V): V { return init V(v.x + 1, v.s + \"z\"); } "
+                 "fn same(v: V): V { return v; } "
+                 "fn f(): int { var v = init V(1, \"a\"); var i = 0; while (i < 50) { v = next(v); v = same(v); i = i + 1; } return v.x * 1000 + v.s.length; } "
+                 "return f(); ",
+                 ZR_TRUE, 51051);
+    check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
+                 "struct W { pub var a: V; pub var k: int; pub @constructor(a: V, k: int) { this.a = a; this.k = k; } } "
+                 "fn mk(i: int): W { return init W(init V(i, \"n\" + i), i * 2); } "
+                 "fn inner(w: W): V { return w.a; } "
+                 "fn f(): int { var t = 0; var i = 0; while (i < 300) { var w = mk(i); var v = inner(w); var u = inner(mk(i + 1)); t = t + w.k + v.x + v.s.length + u.x + w.a.s.length; i = i + 1; } return t; } "
+                 "return f(); ",
+                 ZR_TRUE, 181880);
+    check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
+                 "var log = 0; "
+                 "fn g(n: int): V { var v = init V(n, \"q\"); try { return v; } finally { v.x = 99; log = log + 1; } } "
+                 "fn f(): int { var a = g(4); var b = g(5); return a.x * 100 + b.x * 10 + a.s.length; } "
+                 "return f() * 10 + log; ",
+                 ZR_TRUE, 4512);
+    check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
+                 "fn g(n: int): V { var d = 6 / (3 - n); return init V(n, \"e\"); } "
+                 "fn f(): int { var v = init V(9, \"nine\"); try { v = g(1); v = g(3); } catch (e) { v.x = v.x + 100; } return v.x * 10 + v.s.length; } "
+                 "return f(); ",
+                 ZR_TRUE, 1011);
+}
+
 static void test_deep_recursion_raises_an_error(void) {
     unsigned n = 9000;
 
@@ -401,6 +440,7 @@ int main(void) {
     RUN_TEST(test_generated_integer_boundaries);
     RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_generated_object_operations);
+    RUN_TEST(test_generated_struct_results);
     RUN_TEST(test_deep_recursion_raises_an_error);
     RUN_TEST(test_errors_from_dynamic_calls_are_caught);
     RUN_TEST(test_compile_time_integer_boundaries);

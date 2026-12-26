@@ -247,8 +247,7 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
   yet: it runs an operator in a nested loop, which also runs the handler. So `operatorerrors.zr` runs natively only.
 - `return init Vec(1, 2)` returns a temporary, and the compiler records no type for it. The execution IR then
   claims no inline return layout for the function.
-- A struct stored in an object member, an array or a property, or returned from a function, first
-  becomes an object.
+- A struct stored in an object member, an array or a property first becomes an object.
 - A method or constructor called on a struct that the caller holds as an object writes the changed
   struct back to the caller.
 - The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
@@ -256,6 +255,12 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+
+A function that returns a struct copies it straight into the caller's variable, as the interpreter does. The
+struct only becomes an object when the caller needs one, for example in an array or for a library function.
+
+The core resolves the fields of a struct once for each prototype and keeps them next to its type layouts
+(`prototypeFrameFieldCaches`).
 
 ## Fields
 

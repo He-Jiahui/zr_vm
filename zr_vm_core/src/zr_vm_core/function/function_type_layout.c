@@ -27,6 +27,18 @@ typedef struct SZrFunctionPrototypeRecord {
     const SZrCompiledMemberInfo *members;
 } SZrFunctionPrototypeRecord;
 
+typedef struct SZrFunctionCachedFrameField {
+    TZrUInt32 nameStringIndex;
+    SZrFunctionFrameFieldLayout layout;
+} SZrFunctionCachedFrameField;
+
+/* The fields of one struct prototype in member order. Resolving a field compares type names. */
+struct SZrFunctionFrameFieldCache {
+    TZrSize byteSize;
+    TZrUInt32 fieldCount;
+    SZrFunctionCachedFrameField fields[];
+};
+
 typedef enum EZrFunctionTypeLayoutResolvedFieldKind {
     ZR_FUNCTION_TYPE_LAYOUT_RESOLVED_FIELD_SKIP = 0,
     ZR_FUNCTION_TYPE_LAYOUT_RESOLVED_FIELD_VALUE = 1,
@@ -844,6 +856,20 @@ void ZrCore_Function_FreePrototypeFrameTypeLayoutCache(struct SZrState *state, S
         return;
     }
 
+    if (function->prototypeFrameFieldCaches != ZR_NULL && function->prototypeFrameTypeLayoutLength > 0u) {
+        for (TZrUInt32 index = 0u; index < function->prototypeFrameTypeLayoutLength; index++) {
+            struct SZrFunctionFrameFieldCache *cache = function->prototypeFrameFieldCaches[index];
+
+            if (cache != ZR_NULL) {
+                ZrCore_Memory_RawFreeWithType(global, cache, cache->byteSize, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            }
+        }
+        ZrCore_Memory_RawFreeWithType(global,
+                                      function->prototypeFrameFieldCaches,
+                                      sizeof(*function->prototypeFrameFieldCaches) *
+                                              function->prototypeFrameTypeLayoutLength,
+                                      ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    }
     if (function->prototypeFrameTypeLayoutRegistry != ZR_NULL &&
         function->prototypeFrameTypeLayoutLength > 0u) {
         ZrCore_Memory_RawFreeWithType(global,
@@ -875,6 +901,7 @@ void ZrCore_Function_FreePrototypeFrameTypeLayoutCache(struct SZrState *state, S
     function->prototypeFrameTypeLayoutFields = ZR_NULL;
     function->prototypeFrameTypeLayoutStates = ZR_NULL;
     function->prototypeFrameTypeLayoutRegistry = ZR_NULL;
+    function->prototypeFrameFieldCaches = ZR_NULL;
     function->prototypeFrameTypeLayoutLength = 0u;
     function->prototypeFrameTypeLayoutFieldCount = 0u;
     function->prototypeFrameTypeLayoutFieldCapacity = 0u;
@@ -1543,12 +1570,11 @@ static TZrBool function_type_layout_resolve_record_frame_field_layout(
     return ZR_FALSE;
 }
 
-TZrBool ZrCore_Function_ResolvePrototypeFrameFieldLayout(SZrState *state,
-                                                         const SZrFunction *function,
-                                                         TZrUInt32 typeLayoutId,
-                                                         SZrString *fieldName,
-                                                         SZrFunctionFrameFieldLayout *outFieldLayout) {
-    const SZrFunction *entryFunction = function_type_layout_entry_function(state, function);
+static TZrBool function_type_layout_resolve_frame_field(SZrState *state,
+                                                        const SZrFunction *entryFunction,
+                                                        TZrUInt32 typeLayoutId,
+                                                        SZrString *fieldName,
+                                                        SZrFunctionFrameFieldLayout *outFieldLayout) {
     SZrFunctionPrototypeRecord record;
     SZrFunctionFrameFieldLayout resolvedLayout;
     TZrBool resolvedConcrete = ZR_FALSE;
@@ -1611,6 +1637,101 @@ TZrBool ZrCore_Function_ResolvePrototypeFrameFieldLayout(SZrState *state,
     return ZR_TRUE;
 }
 
+static TZrUInt32 function_type_layout_count_frame_fields(const SZrFunctionPrototypeRecord *record) {
+    TZrUInt32 count = 0u;
+
+    for (TZrUInt32 index = 0u; index < record->prototype->membersCount; index++) {
+        const SZrCompiledMemberInfo *member = &record->members[index];
+
+        if (function_type_layout_member_is_field(member) && member->nameStringIndex != 0u) count++;
+    }
+    return count;
+}
+
+/* The resolved fields of a struct prototype, or null when they cannot be resolved or cached. */
+static const struct SZrFunctionFrameFieldCache *function_type_layout_frame_fields(SZrState *state,
+                                                                                  const SZrFunction *entryFunction,
+                                                                                  TZrUInt32 typeLayoutId) {
+    SZrFunction *owner = (SZrFunction *)entryFunction;
+    struct SZrFunctionFrameFieldCache *cache;
+    SZrFunctionPrototypeRecord record;
+    TZrUInt32 fieldCount;
+    TZrUInt32 fieldIndex = 0u;
+    TZrSize byteSize;
+
+    if (state == ZR_NULL || entryFunction == ZR_NULL || typeLayoutId >= entryFunction->prototypeCount) {
+        return ZR_NULL;
+    }
+    if (owner->prototypeFrameFieldCaches != ZR_NULL && typeLayoutId < owner->prototypeFrameTypeLayoutLength &&
+        owner->prototypeFrameTypeLayoutLength == owner->prototypeCount &&
+        owner->prototypeFrameFieldCaches[typeLayoutId] != ZR_NULL) {
+        return owner->prototypeFrameFieldCaches[typeLayoutId];
+    }
+    if (function_held_by_other_domain(state, owner) || !function_type_layout_ensure_cache(state, owner) ||
+        typeLayoutId >= owner->prototypeFrameTypeLayoutLength ||
+        !function_type_layout_find_prototype_record(owner, typeLayoutId, &record, ZR_NULL) ||
+        record.prototype == ZR_NULL || record.prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT) {
+        return ZR_NULL;
+    }
+    if (owner->prototypeFrameFieldCaches == ZR_NULL) {
+        byteSize = sizeof(*owner->prototypeFrameFieldCaches) * owner->prototypeFrameTypeLayoutLength;
+        owner->prototypeFrameFieldCaches = (struct SZrFunctionFrameFieldCache **)ZrCore_Memory_RawMallocWithType(
+                state->global, byteSize, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+        if (owner->prototypeFrameFieldCaches == ZR_NULL) return ZR_NULL;
+        memset(owner->prototypeFrameFieldCaches, 0, byteSize);
+    }
+
+    fieldCount = function_type_layout_count_frame_fields(&record);
+    byteSize = sizeof(*cache) + sizeof(cache->fields[0]) * (TZrSize)fieldCount;
+    cache = (struct SZrFunctionFrameFieldCache *)ZrCore_Memory_RawMallocWithType(
+            state->global, byteSize, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    if (cache == ZR_NULL) return ZR_NULL;
+    cache->byteSize = byteSize;
+    cache->fieldCount = fieldCount;
+    for (TZrUInt32 index = 0u; index < record.prototype->membersCount; index++) {
+        const SZrCompiledMemberInfo *member = &record.members[index];
+        SZrFunctionCachedFrameField *field = &cache->fields[fieldIndex];
+        SZrString *name;
+
+        if (!function_type_layout_member_is_field(member) || member->nameStringIndex == 0u) continue;
+        name = function_type_layout_constant_string(state, owner, member->nameStringIndex);
+        if (name == ZR_NULL ||
+            !function_type_layout_resolve_frame_field(state, owner, typeLayoutId, name, &field->layout)) {
+            ZrCore_Memory_RawFreeWithType(state->global, cache, byteSize, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            return ZR_NULL;
+        }
+        field->nameStringIndex = member->nameStringIndex;
+        fieldIndex++;
+    }
+    owner->prototypeFrameFieldCaches[typeLayoutId] = cache;
+    return cache;
+}
+
+TZrBool ZrCore_Function_ResolvePrototypeFrameFieldLayout(SZrState *state,
+                                                         const SZrFunction *function,
+                                                         TZrUInt32 typeLayoutId,
+                                                         SZrString *fieldName,
+                                                         SZrFunctionFrameFieldLayout *outFieldLayout) {
+    const SZrFunction *entryFunction = function_type_layout_entry_function(state, function);
+    const struct SZrFunctionFrameFieldCache *fields =
+            function_type_layout_frame_fields(state, entryFunction, typeLayoutId);
+
+    if (fields == ZR_NULL || fieldName == ZR_NULL) {
+        return function_type_layout_resolve_frame_field(state, entryFunction, typeLayoutId, fieldName, outFieldLayout);
+    }
+    for (TZrUInt32 index = 0u; index < fields->fieldCount; index++) {
+        SZrString *name =
+                function_type_layout_constant_string(state, entryFunction, fields->fields[index].nameStringIndex);
+
+        if (name != ZR_NULL && (name == fieldName || ZrCore_String_Equal(name, fieldName))) {
+            if (outFieldLayout != ZR_NULL) *outFieldLayout = fields->fields[index].layout;
+            return ZR_TRUE;
+        }
+    }
+    function_type_layout_init_frame_field_layout(outFieldLayout);
+    return ZR_FALSE;
+}
+
 TZrBool ZrCore_Function_VisitPrototypeFrameFieldLayouts(
         SZrState *state,
         const SZrFunction *function,
@@ -1618,8 +1739,21 @@ TZrBool ZrCore_Function_VisitPrototypeFrameFieldLayouts(
         FZrFunctionPrototypeFrameFieldVisitor visitor,
         TZrPtr userData) {
     const SZrFunction *entryFunction = function_type_layout_entry_function(state, function);
+    const struct SZrFunctionFrameFieldCache *fields =
+            visitor != ZR_NULL ? function_type_layout_frame_fields(state, entryFunction, typeLayoutId) : ZR_NULL;
     SZrFunctionPrototypeRecord record;
 
+    if (fields != ZR_NULL) {
+        for (TZrUInt32 index = 0u; index < fields->fieldCount; index++) {
+            const SZrFunctionCachedFrameField *field = &fields->fields[index];
+            SZrString *name = function_type_layout_constant_string(state, entryFunction, field->nameStringIndex);
+
+            if (name == ZR_NULL || !visitor(state, function, typeLayoutId, name, &field->layout, userData)) {
+                return ZR_FALSE;
+            }
+        }
+        return ZR_TRUE;
+    }
     if (state == ZR_NULL ||
         entryFunction == ZR_NULL ||
         visitor == ZR_NULL ||
