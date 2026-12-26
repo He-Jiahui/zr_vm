@@ -121,8 +121,32 @@ static void unexpected(void) {
     abort();
 }
 
+/* The source slots of the copies left to the runtime, as decimal digits in call order. */
+static TZrUInt32 gRuntimeCopies;
+
+static TZrBool copy_stack(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destination, TZrUInt32 source) {
+    TEST_ASSERT_EQUAL_PTR(gState, state);
+    TEST_ASSERT_EQUAL_PTR(&gFunction, frame->function);
+    TEST_ASSERT_EQUAL_UINT32(DESTINATION + source, destination);
+    gRuntimeCopies = gRuntimeCopies * 10u + source;
+    return ZR_TRUE;
+}
+
+/* Ends a method call right after its operands were copied. */
+static TZrBool find_member(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destination, TZrUInt32 receiver,
+                           TZrUInt32 cache) {
+    ZR_UNUSED_PARAMETER(state);
+    ZR_UNUSED_PARAMETER(frame);
+    ZR_UNUSED_PARAMETER(cache);
+    TEST_ASSERT_EQUAL_UINT32(DESTINATION, destination);
+    TEST_ASSERT_EQUAL_UINT32(DESTINATION + 1u, receiver);
+    return ZR_FALSE;
+}
+
 static TZrPtr resolve(const TZrChar *name, TZrPtr userData) {
     ZR_UNUSED_PARAMETER(userData);
+    if (strcmp(name, "ZrLibrary_AotRuntime_CopyStack") == 0) return (TZrPtr)copy_stack;
+    if (strcmp(name, "ZrLibrary_AotRuntime_GetMemberSlot") == 0) return (TZrPtr)find_member;
     if (strcmp(name, "ZrLibrary_AotRuntime_BeginGeneratedFunction") == 0) return (TZrPtr)begin_function;
     if (strcmp(name, "ZrLibrary_AotRuntime_BeginInstruction") == 0) return (TZrPtr)begin_instruction;
     if (strcmp(name, "ZrLibrary_AotRuntime_FailGeneratedFunction") == 0) return (TZrPtr)fail_function;
@@ -738,6 +762,89 @@ static void test_copies_and_constants(void) {
     ZrCore_MachineExecutable_Free(image);
 }
 
+static void test_two_slots_are_reset_together(void) {
+    TZrInstruction instruction = make(ZR_INSTRUCTION_ENUM(RESET_STACK_NULL2), DESTINATION);
+    SZrTypeValue nothing;
+    FNative native;
+    SZrMachineExecutable *image;
+
+    ZrCore_Value_ResetAsNull(&nothing);
+    instruction.instruction.operand.operand1[0] = LEFT;
+    image = compile(instruction, NO_CONSTANT, &native);
+    gWritable |= 1u << LEFT;
+    fill(ZR_NULL, ZR_NULL);
+    TEST_ASSERT_TRUE(run(native, ZR_NULL));
+    TEST_ASSERT_TRUE(same(&nothing, &gAfter[DESTINATION]));
+    TEST_ASSERT_TRUE(same(&nothing, &gAfter[LEFT]));
+    /* An owner in either slot leaves both to the full step. */
+    slot(LEFT)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+    TEST_ASSERT_FALSE(run(native, ZR_NULL));
+    fill(ZR_NULL, ZR_NULL);
+    slot(DESTINATION)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE;
+    TEST_ASSERT_FALSE(run(native, ZR_NULL));
+    fill(ZR_NULL, ZR_NULL);
+    gWritable &= ~(1u << LEFT);
+    ZrCore_MachineExecutable_Free(image);
+}
+
+/* The receiver and the argument of a method call are copied in place, one by one, unless a copy needs the runtime. */
+static void test_method_call_copies_its_operands(void) {
+    SZrObject *plain = ZrCore_Object_New(gState, ZR_NULL);
+    SZrObject *structure = ZrCore_Object_NewCustomized(gState, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+    SZrTypeValue object, number, clone, owned;
+
+    TEST_ASSERT_NOT_NULL(plain);
+    TEST_ASSERT_NOT_NULL(structure);
+    ZrCore_Value_InitAsRawObject(gState, &object, ZR_CAST_RAW_OBJECT_AS_SUPER(plain));
+    ZrCore_Value_InitAsRawObject(gState, &clone, ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+    ZrCore_Value_InitAsInt(gState, &number, 7);
+    owned = object;
+    owned.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+    for (TZrUInt32 withArgument = 0u; withArgument < 2u; withArgument++) {
+        TZrInstruction call = make(withArgument ? ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8)
+                                                : ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8),
+                                   DESTINATION);
+        FNative native;
+        SZrMachineExecutable *image;
+        const struct {
+            const SZrTypeValue *receiver;
+            const SZrTypeValue *argument;
+            TZrUInt32 runtimeCopies[2]; /* without and with the argument */
+        } cases[] = {{&object, &number, {0u, 0u}}, {&clone, &number, {LEFT, LEFT}},
+                     {&object, &owned, {0u, RIGHT}}, {&owned, &clone, {LEFT, LEFT * 10u + RIGHT}}};
+
+        call.instruction.operand.operand0[1] = LEFT;
+        call.instruction.operand.operand0[2] = withArgument ? RIGHT : 0u;
+        image = compile(call, NO_CONSTANT, &native);
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            TZrUInt32 copies = cases[i].runtimeCopies[withArgument];
+
+            fill(cases[i].receiver, cases[i].argument);
+            gRuntimeCopies = 0u;
+            gStepped = ZR_FALSE;
+            gFailed = ZR_FALSE;
+            TEST_ASSERT_EQUAL_INT64(0, native(gState));
+            TEST_ASSERT_TRUE(gFailed);
+            TEST_ASSERT_FALSE(gStepped);
+            TEST_ASSERT_EQUAL_UINT32(copies, gRuntimeCopies);
+            TEST_ASSERT_TRUE(same(cases[i].receiver, slot(LEFT)));
+            TEST_ASSERT_TRUE(same(cases[i].argument, slot(RIGHT)));
+            TEST_ASSERT_EQUAL((TZrBool)(copies != LEFT && copies < 10u),
+                              same(cases[i].receiver, slot(DESTINATION + LEFT)));
+            TEST_ASSERT_EQUAL((TZrBool)(withArgument && copies != RIGHT && copies < 10u),
+                              same(cases[i].argument, slot(DESTINATION + RIGHT)));
+        }
+        /* An owner that the destination still holds is released by the runtime. */
+        fill(&object, &number);
+        slot(DESTINATION + LEFT)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+        gRuntimeCopies = 0u;
+        TEST_ASSERT_EQUAL_INT64(0, native(gState));
+        TEST_ASSERT_EQUAL_UINT32(LEFT, gRuntimeCopies);
+        fill(ZR_NULL, ZR_NULL);
+        ZrCore_MachineExecutable_Free(image);
+    }
+}
+
 /* A debugger that wants lines must see every instruction, starting with the next one. */
 static void test_line_signal_forces_the_full_step(void) {
     static const EZrInstructionCode OPCODES[] = {
@@ -798,6 +905,8 @@ int main(void) {
     RUN_TEST(test_loops_poll);
     RUN_TEST(test_allocations_poll);
     RUN_TEST(test_copies_and_constants);
+    RUN_TEST(test_two_slots_are_reset_together);
+    RUN_TEST(test_method_call_copies_its_operands);
     RUN_TEST(test_line_signal_forces_the_full_step);
     ZrTests_Runtime_State_Destroy(gState);
     return UNITY_END();
