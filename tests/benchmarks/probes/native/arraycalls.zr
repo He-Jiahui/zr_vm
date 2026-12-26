@@ -1,7 +1,7 @@
 // Functions that loop over arrays and call others meanwhile, with structs, captures, errors and collections.
 let container = import("zr.container");
 let system = import("zr.system");
-struct Pair {
+struct Span {
     pub var x: int;
     pub var y: int;
     pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
@@ -15,7 +15,7 @@ class Rule {
     }
 }
 fn route(rule: Rule, value: int, step: int): int { return rule.apply(value, step) % 1009; }
-fn pick(pair: Pair, step: int): int { return pair.x * step + pair.y; }
+fn pick(pair: Span, step: int): int { return pair.x * step + pair.y; }
 fn numbers(count: int): container.Array<int> {
     var values = new container.Array<int>();
     var i = 0;
@@ -42,11 +42,11 @@ fn routed(rounds: int): int {
 }
 fn paired(rounds: int): int {
     var values = numbers(8);
-    var pair = init Pair(2, 3);
+    var pair = init Span(2, 3);
     var i = 0;
     while (i < rounds) {
         values[i % 8] = (values[i % 8] + pick(pair, i)) % 1009;
-        pair = init Pair(values[i % 8], i);
+        pair = init Span(values[i % 8], i);
         i = i + 1;
     }
     return pair.x * 100 + pair.y + values[3];
