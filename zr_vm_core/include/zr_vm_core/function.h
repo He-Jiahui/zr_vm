@@ -817,6 +817,9 @@ struct ZR_STRUCT_ALIGN SZrFunction {
     SZrImportScope importScope;
     /* Runtime-only, one entry for each of prototypeFrameTypeLayouts. Null until its fields are first resolved. */
     struct SZrFunctionFrameFieldCache **prototypeFrameFieldCaches;
+    /* Runtime-only hint: where this function is in the table of the native module that holds it. It is never
+     * reset, so a reader has to compare that table entry with the function. */
+    TZrUInt32 nativeFunctionIndex;
 };
 
 typedef struct SZrFunction SZrFunction;
