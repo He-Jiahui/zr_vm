@@ -1,0 +1,45 @@
+// Methods and properties that a class uses on "this" run the version of the derived class. "Shape" is
+// in another module, "Counter" in this one.
+var base = import("base");
+class Square: base.Shape {
+    pub @constructor(n: int) super(n) { }
+    pub override fn area(): int { return this.n * this.n; }
+    pub override property size: int { get { return this.n * 5; } set { this.n = value; } }
+    pub override fn scale(k: int): int { return super.scale(k) * 10; }
+    pub override property val: int { pub get { return this.n * 100; } pub set { this.n = value * 2; } }
+    pub fn both(): int { return this.area() + this.scale(1) + super.val; }
+}
+class Big: Square {
+    pub @constructor(n: int) super(n) { }
+    pub override fn area(): int { return super.area() + 1000; }
+}
+class Line: base.Shape {
+    pub @constructor(n: int) super(n) { }
+    pub override fn area(): int { return this.n; }
+    pub override property size: int { get { return 7; } set { this.n = this.n + value; } }
+}
+abstract class Counter {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub abstract fn step(): int;
+    pub abstract property left: int { get; }
+    pub virtual fn weight(): int { return 1; }
+    pub fn run(): int {
+        var sum = 0;
+        while (this.left > 0) { sum = sum + this.step() * this.weight(); }
+        return sum;
+    }
+}
+class Down: Counter {
+    pub @constructor(n: int) super(n) { }
+    pub override fn step(): int { this.n = this.n - 1; return this.n; }
+    pub override property left: int { get { return this.n; } }
+    pub override fn weight(): int { return 3; }
+}
+fn ask(s: base.Shape): int { return s.size + s.val; }
+var q = new Square(3);
+var b = new Big(2);
+var l = new Line(5);
+var first = q.twice() + b.twice() * 10 + l.twice() * 100 + q.both() + b.both() + l.other(q) + q.other(l);
+var second = q.resize() + l.resize() + q.grow() + l.grow() + ask(q) + ask(l);
+return first * 10000 + second + new Down(100).run();

@@ -130,6 +130,17 @@ static TZrBool compiler_parameter_types_match(SZrCompilerState *cs, const SZrArr
     return ZR_TRUE;
 }
 
+/* The row of an imported property keeps its value type id in "parameterCount" and its reference access in
+ * "metaType" (see compiler.c), so these two fields say nothing about the signature of a property. */
+static EZrReferenceAccess compiler_property_reference_access(const SZrTypeMemberInfo *property) {
+    if (property->hasStructuredReturnType) {
+        return property->structuredReturnType.referenceAccess;
+    }
+    return (TZrUInt32)property->metaType <= (TZrUInt32)ZR_REFERENCE_ACCESS_READONLY
+                   ? (EZrReferenceAccess)property->metaType
+                   : ZR_REFERENCE_ACCESS_NONE;
+}
+
 static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrTypeMemberInfo *baseMember,
                                                 const SZrTypeMemberInfo *currentMember) {
     if (baseMember == ZR_NULL || currentMember == ZR_NULL ||
@@ -139,9 +150,12 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
 
     if (!ZrCore_String_Equal(baseMember->name, currentMember->name) ||
         baseMember->isStatic != currentMember->isStatic ||
-        baseMember->parameterCount != currentMember->parameterCount ||
-        baseMember->metaType != currentMember->metaType ||
         baseMember->accessorRole != currentMember->accessorRole) {
+        return ZR_FALSE;
+    }
+    if (baseMember->memberType != ZR_AST_PROPERTY_DECLARATION &&
+        (baseMember->parameterCount != currentMember->parameterCount ||
+         baseMember->metaType != currentMember->metaType)) {
         return ZR_FALSE;
     }
 
@@ -159,8 +173,8 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
             currentMember->memberType != ZR_AST_PROPERTY_DECLARATION ||
             baseMember->propertyValueTypeId !=
                     currentMember->propertyValueTypeId ||
-            baseMember->structuredReturnType.referenceAccess !=
-                    currentMember->structuredReturnType.referenceAccess ||
+            compiler_property_reference_access(baseMember) !=
+                    compiler_property_reference_access(currentMember) ||
             (baseMember->getterAccessorSymbolId != ZR_SEMANTIC_ID_INVALID) !=
                     (currentMember->getterAccessorSymbolId != ZR_SEMANTIC_ID_INVALID) ||
             (baseMember->setterAccessorSymbolId != ZR_SEMANTIC_ID_INVALID) !=

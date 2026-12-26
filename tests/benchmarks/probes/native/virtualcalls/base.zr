@@ -1,0 +1,12 @@
+pub abstract class Shape {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub abstract fn area(): int;
+    pub abstract property size: int { get; set; }
+    pub virtual fn scale(k: int): int { return this.n * k; }
+    pub virtual property val: int { pub get { return 1; } pub set { this.n = value; } }
+    pub fn twice(): int { return this.area() * 2 + this.scale(3); }
+    pub fn grow(): int { this.val = this.n + 1; return this.val; }
+    pub fn resize(): int { this.size = this.size + 1; return this.size; }
+    pub fn other(o: Shape): int { return o.area() + o.val + o.size; }
+}
