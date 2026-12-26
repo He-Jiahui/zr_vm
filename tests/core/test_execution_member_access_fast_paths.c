@@ -3711,6 +3711,150 @@ static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_ow
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* GET_BY_INDEX reads entries this way first in packed frames. It must agree with the complete lookup
+ * and decline whenever that lookup does more than copy bits. */
+static void test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrObjectPrototype *prototype;
+    SZrObject *array;
+    SZrObject *entries;
+    SZrObject *plainObject;
+    SZrTypeValue arrayValue;
+    SZrTypeValue entriesValue;
+    SZrTypeValue key;
+    SZrTypeValue name;
+    SZrTypeValue value;
+    SZrTypeValue result;
+    SZrTypeValue expected;
+    SZrHashKeyValuePair *pair;
+    TZrInt64 rawStorage[1] = {0};
+
+    TEST_ASSERT_NOT_NULL(state);
+    prototype = ZrCore_ObjectPrototype_New(
+            state, ZrCore_String_CreateFromNative(state, "IndexedItems"), ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    array = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    entries = ZrCore_Object_New(state, ZR_NULL);
+    plainObject = ZrCore_Object_New(state, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(prototype);
+    TEST_ASSERT_NOT_NULL(array);
+    TEST_ASSERT_NOT_NULL(entries);
+    TEST_ASSERT_NOT_NULL(plainObject);
+    ZrCore_Object_Init(state, array);
+    ZrCore_Object_Init(state, entries);
+    ZrCore_Object_Init(state, plainObject);
+    array->prototype = prototype;
+    ZrCore_Value_InitAsRawObject(state, &arrayValue, ZR_CAST_RAW_OBJECT_AS_SUPER(array));
+    arrayValue.type = ZR_VALUE_TYPE_ARRAY;
+    ZrCore_Value_InitAsRawObject(state, &entriesValue, ZR_CAST_RAW_OBJECT_AS_SUPER(entries));
+    ZrCore_Value_ResetAsNull(&result);
+    ZrCore_Value_ResetAsNull(&expected);
+
+    /* Every element of an array that keeps them in its node map. */
+    for (TZrInt64 index = 0; index < 40; index++) {
+        ZrCore_Value_InitAsInt(state, &key, index);
+        ZrCore_Value_InitAsInt(state, &value, 100 + index);
+        ZrCore_Object_SetValue(state, array, &key, &value);
+    }
+    for (TZrInt64 index = 0; index < 40; index++) {
+        ZrCore_Value_InitAsInt(state, &key, index);
+        TEST_ASSERT_TRUE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+        TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &arrayValue, &key, &expected));
+        TEST_ASSERT_EQUAL_INT64(100 + index, result.value.nativeObject.nativeInt64);
+        TEST_ASSERT_EQUAL_INT64(expected.value.nativeObject.nativeInt64, result.value.nativeObject.nativeInt64);
+    }
+
+    /* Out of range raises, so the complete lookup has to see it. */
+    ZrCore_Value_InitAsInt(state, &result, 5);
+    ZrCore_Value_InitAsInt(state, &key, 40);
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    ZrCore_Value_InitAsInt(state, &key, -1);
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+
+    /* Elements that live elsewhere, and index getters. */
+    ZrCore_Value_InitAsInt(state, &key, 1);
+    array->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL;
+    array->superArrayRawIntData = rawStorage;
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    array->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NONE;
+    array->superArrayRawIntData = ZR_NULL;
+    array->cachedHiddenItemsObject = plainObject;
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    array->cachedHiddenItemsObject = ZR_NULL;
+    prototype->protocolMask |= ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE);
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    prototype->protocolMask &= ~ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE);
+    prototype->indexContract.getByIndexFunction = ZrCore_Function_New(state);
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &arrayValue, &key, &result));
+    prototype->indexContract.getByIndexFunction = ZR_NULL;
+    TEST_ASSERT_EQUAL_INT64(5, result.value.nativeObject.nativeInt64);
+
+    /* String keys of an object without a prototype: present, absent, and shared objects. */
+    ZrCore_Value_InitAsRawObject(
+            state, &name, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_String_CreateFromNative(state, "target")));
+    name.type = ZR_VALUE_TYPE_STRING;
+    TEST_ASSERT_TRUE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, result.type);
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(plainObject));
+    ZrCore_Object_SetValue(state, entries, &name, &value);
+    TEST_ASSERT_TRUE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    TEST_ASSERT_EQUAL_PTR(plainObject, result.value.object);
+
+    /* The receiver's own slot can take the result. */
+    result = entriesValue;
+    TEST_ASSERT_TRUE(object_try_copy_own_entry_by_index(state, &result, &name, &result));
+    TEST_ASSERT_EQUAL_PTR(plainObject, result.value.object);
+
+    /* Two string objects can hold the same long text. */
+    {
+        static char longName[] =
+                "an_index_key_that_must_stay_beyond_the_short_string_limit_so_that_it_is_never_interned_and_each_"
+                "creation_returns_a_string_object_of_its_own_"
+                "an_index_key_that_must_stay_beyond_the_short_string_limit_so_that_it_is_never_interned_and_each_"
+                "creation_returns_a_string_object_of_its_own";
+        SZrString *stored = ZrCore_String_CreateFromNative(state, longName);
+        SZrString *asked = ZrCore_String_CreateFromNative(state, longName);
+
+        TEST_ASSERT_NOT_EQUAL(stored, asked);
+        ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(stored));
+        key.type = ZR_VALUE_TYPE_STRING;
+        ZrCore_Value_InitAsInt(state, &value, 77);
+        ZrCore_Object_SetValue(state, entries, &key, &value);
+        ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(asked));
+        key.type = ZR_VALUE_TYPE_STRING;
+        TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &key, &result));
+        TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &entriesValue, &key, &expected));
+        TEST_ASSERT_EQUAL_INT64(77, expected.value.nativeObject.nativeInt64);
+    }
+
+    /* Modules can raise for pending exports, and prototypes add inherited members. */
+    entries->internalType = ZR_OBJECT_INTERNAL_TYPE_MODULE;
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    entries->internalType = ZR_OBJECT_INTERNAL_TYPE_OBJECT;
+    entries->prototype = prototype;
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    entries->prototype = ZR_NULL;
+
+    /* Struct objects are cloned by a copy, and owners follow the ownership rules. */
+    ZrCore_Value_InitAsRawObject(
+            state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(create_struct_member_value_object(state, "IndexedStruct")));
+    pair = ZrCore_HashSet_Find(state, &entries->nodeMap, &name);
+    TEST_ASSERT_NOT_NULL(pair);
+    pair->value = value;
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    ZrCore_Value_ResetAsNull(&pair->value);
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(plainObject));
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &pair->value, &value));
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    ZrCore_Ownership_ReleaseValue(state, &pair->value);
+    ZrCore_Value_InitAsInt(state, &pair->value, 9);
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &result, &value));
+    TEST_ASSERT_FALSE(object_try_copy_own_entry_by_index(state, &entriesValue, &name, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_SHARED, result.ownershipKind);
+    ZrCore_Ownership_ReleaseValue(state, &result);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair(void) {
     static char longFieldName[] =
             "cached_member_lookup_long_field_name_that_must_stay_beyond_short_string_limit_"
@@ -4693,6 +4837,7 @@ int main(void) {
     RUN_TEST(test_object_set_value_non_hidden_same_length_string_does_not_refresh_hidden_items_cache);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_preserves_existing_cache_on_miss);
     RUN_TEST(test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values);
+    RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
     RUN_TEST(test_object_get_member_cached_descriptor_plain_heap_object_reuses_original_object);
