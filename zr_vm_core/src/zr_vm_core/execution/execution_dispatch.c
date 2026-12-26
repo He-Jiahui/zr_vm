@@ -15,6 +15,7 @@
 #include "call/call_binding_inline_frame.h"
 #include "object/object_internal.h"
 #include "object/object_super_array_internal.h"
+#include "value/meta_internal.h"
 #include "gc/gc_temporary_roots.h"
 
 #include "zr_vm_core/closure.h"
@@ -6853,7 +6854,11 @@ LZrFastInstruction_SET_CLOSURE:
                     ZrCore_Value_InitAsInt(state, destination, (TZrInt64)opA->value.nativeObject.nativeUInt64);
                 } else {
                     SZrMeta *meta = ZrCore_Value_GetMeta(state, opA, ZR_META_TO_INT);
-                    if (meta != ZR_NULL && meta->function != ZR_NULL) {
+                    TZrInt64 builtinResult;
+                    if (destination->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+                        meta_try_builtin_number_to_int(state, meta, opA, &builtinResult)) {
+                    ZrCore_Value_InitAsInt(state, destination, builtinResult);
+                    } else if (meta != ZR_NULL && meta->function != ZR_NULL) {
                     // 调用元方法
                     TZrStackValuePointer savedStackTop = state->stackTop.valuePointer;
                     SZrCallInfo *savedCallInfo = state->callInfoList;

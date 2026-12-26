@@ -13,6 +13,7 @@
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/conversion.h"
 #include "zr_vm_core/execution.h"
+#include "zr_vm_core/execution_budget.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/global.h"
@@ -1453,6 +1454,82 @@ static void test_to_int(void) {
     timer.endTime = clock();
     TEST_PASS_CUSTOM(timer, "TO_INT Instruction");
     TEST_DIVIDER();
+}
+
+static TZrInt64 test_replacement_to_int(SZrState *state) {
+    TZrStackValuePointer base = state->callInfoList->functionBase.valuePointer;
+
+    ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(base), 77);
+    state->stackTop.valuePointer = base + 1;
+    return 1;
+}
+
+static TZrInt64 test_replacement_to_string(SZrState *state) {
+    TZrStackValuePointer base = state->callInfoList->functionBase.valuePointer;
+    SZrString *text = ZrCore_String_CreateFromNative(state, "replaced");
+
+    ZrCore_Value_InitAsRawObject(state, ZrCore_Stack_GetValue(base), ZR_CAST_RAW_OBJECT_AS_SUPER(text));
+    state->stackTop.valuePointer = base + 1;
+    return 1;
+}
+
+static void check_conversion(EZrInstructionCode opcode, SZrTypeValue constant, FZrNativeFunction replacement,
+                             TZrBool useBudget, TZrInt64 expectedInt, const char *expectedText) {
+    SZrState *state = create_test_state();
+    SZrExecutionBudget budget = {0};
+    TZrInstruction instructions[2];
+    SZrFunction *function;
+    SZrTypeValue *result;
+
+    TEST_ASSERT_NOT_NULL(state);
+    if (replacement != ZR_NULL) {
+        EZrMetaType metaType = opcode == ZR_INSTRUCTION_ENUM(TO_INT) ? ZR_META_TO_INT : ZR_META_TO_STRING;
+        SZrMeta *meta = state->global->basicTypeObjectPrototype[constant.type]->metaTable.metas[metaType];
+
+        TEST_ASSERT_NOT_NULL(meta);
+        ((SZrClosureNative *)meta->function)->nativeFunction = replacement;
+    }
+    instructions[0] = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), 0, 0);
+    instructions[1] = create_instruction_2(opcode, 1, 0, 0);
+    function = create_test_function(state, instructions, 2, &constant, 1, 3);
+    TEST_ASSERT_NOT_NULL(function);
+
+    state->executionBudget = useBudget ? &budget : ZR_NULL;
+    TEST_ASSERT_TRUE(execute_test_function(state, function));
+    state->executionBudget = ZR_NULL;
+
+    result = ZrCore_Stack_GetValue(state->callInfoList->functionBase.valuePointer + 2);
+    if (expectedText != ZR_NULL) {
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_STRING, result->type);
+        TEST_ASSERT_EQUAL_STRING(
+                expectedText,
+                ZrCore_String_GetNativeString(ZR_CAST_STRING(state, result->value.object)));
+    } else {
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_INT64, result->type);
+        TEST_ASSERT_EQUAL_INT64(expectedInt, result->value.nativeObject.nativeInt64);
+    }
+    if (useBudget) {
+        TEST_ASSERT_EQUAL_UINT64(1u, budget.nativeCalls);
+    }
+    ZrCore_Function_Free(state, function);
+    destroy_test_state(state);
+}
+
+/* Built-in conversions may skip the native call, but not when the method was replaced or a budget
+ * counts native calls. */
+static void test_number_conversions_respect_replaced_methods_and_budget(void) {
+    SZrTypeValue number;
+    SZrTypeValue integer;
+
+    ZrCore_Value_InitAsFloat(ZR_NULL, &number, -3.75);
+    ZrCore_Value_InitAsInt(ZR_NULL, &integer, -42);
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_INT), number, ZR_NULL, ZR_FALSE, -3, ZR_NULL);
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_INT), number, ZR_NULL, ZR_TRUE, -3, ZR_NULL);
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_INT), number, test_replacement_to_int, ZR_FALSE, 77, ZR_NULL);
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_STRING), integer, ZR_NULL, ZR_FALSE, 0, "-42");
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_STRING), integer, ZR_NULL, ZR_TRUE, 0, "-42");
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_STRING), integer, test_replacement_to_string, ZR_FALSE, 0, "replaced");
+    check_conversion(ZR_INSTRUCTION_ENUM(TO_STRING), number, ZR_NULL, ZR_FALSE, 0, "-3.75");
 }
 
 static void test_to_string(void) {
@@ -7954,6 +8031,7 @@ int main(void) {
     // 类型转换指令测试
     RUN_TEST(test_to_bool);
     RUN_TEST(test_to_int);
+    RUN_TEST(test_number_conversions_respect_replaced_methods_and_budget);
     RUN_TEST(test_to_uint);
     RUN_TEST(test_to_float);
     RUN_TEST(test_to_string);
