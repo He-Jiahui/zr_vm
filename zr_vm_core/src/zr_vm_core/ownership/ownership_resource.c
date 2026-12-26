@@ -1,3 +1,4 @@
+#include "ownership/ownership_presence.h"
 #include "ownership/ownership_resource_internal.h"
 
 #include "zr_vm_common/zr_aot_abi.h"
@@ -43,6 +44,7 @@ static void ownership_resource_set_direct_value(SZrTypeValue *value,
     value->value.object = object;
     value->isGarbageCollectable = ZR_TRUE;
     value->isNative = object->isNative;
+    ownership_note_owned_value();
     value->ownershipKind = ownershipKind;
     value->ownershipControl = ZR_NULL;
     value->ownershipWeakRef = ZR_NULL;
@@ -360,6 +362,7 @@ static EZrThreadStatus ownership_resource_run_callback(
 static void ownership_resource_call_destructor(SZrState *state, TZrPtr argument) {
     SZrTypeValue borrowedSelf;
     ZrCore_Value_InitAsRawObject(state, &borrowedSelf, (SZrRawObject *)argument);
+    ownership_note_owned_value();
     borrowedSelf.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_BORROWED;
     (void)ZrCore_Value_CallMetaMethod(
             state, &borrowedSelf, ZR_META_DESTRUCTOR, ZR_NULL, 0U);

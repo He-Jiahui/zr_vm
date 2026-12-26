@@ -449,6 +449,7 @@ static void test_tail_calls_replace_frames_of_other_sizes_and_release_owners(voi
             "  var shared: Shared<Leaf> = share(unique);\n"
             "  return count(n, 0);\n"
             "}\n"
+            "fn passing(value: Shared<Leaf>, n: int) { return count(n, 5); }\n"
             "fn left(pair: Pair, extra) { return pair.left + extra; }\n"
             "fn boxed(n: int) { var pair = init Pair(n, 1); return left(pair, 2); }\n"
             "fn guarded(n) { try { return count(n, 1); } catch (e) { return 0; } }\n"
@@ -464,6 +465,11 @@ static void test_tail_calls_replace_frames_of_other_sizes_and_release_owners(voi
             "  if (boxed(5) == 7) { score = score + 16; }\n"
             "  if (guarded(6) == 7) { score = score + 32; }\n"
             "  if (add(4) == 7) { score = score + 64; }\n"
+            "  var unique: Unique<Leaf> = own Leaf();\n"
+            "  var shared: Shared<Leaf> = share(unique);\n"
+            "  if (passing(shared, 3) == 8 && Leaf.dropCount == 1) { score = score + 128; }\n"
+            "  drop(shared);\n"
+            "  if (Leaf.dropCount == 2) { score = score + 256; }\n"
             "  return score;\n"
             "}\n"
             "return run();\n");
@@ -472,7 +478,7 @@ static void test_tail_calls_replace_frames_of_other_sizes_and_release_owners(voi
     TEST_ASSERT_NOT_NULL(function);
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(
             g_state, function, &result));
-    TEST_ASSERT_EQUAL_INT64(127, result);
+    TEST_ASSERT_EQUAL_INT64(511, result);
     ZrCore_Function_Free(g_state, function);
 }
 
