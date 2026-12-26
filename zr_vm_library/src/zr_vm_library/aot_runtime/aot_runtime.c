@@ -4451,36 +4451,6 @@ TZrBool ZrLibrary_AotRuntime_CreateObject(SZrState *state,
     return ZR_TRUE;
 }
 
-TZrBool ZrLibrary_AotRuntime_CreateInstance(SZrState *state,
-                                            ZrAotGeneratedFrame *frame,
-                                            TZrUInt32 instructionIndex) {
-    const SZrFunction *function = aot_runtime_frame_function(frame);
-    const TZrInstruction *convert;
-    TZrStackValuePointer destinationPointer;
-    TZrUInt32 slot;
-
-    if (state == ZR_NULL || function == ZR_NULL || instructionIndex + 1u >= function->instructionsLength) {
-        aot_runtime_fail(state,
-                         state != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL,
-                         "CREATE_OBJECT: invalid instruction index");
-        return ZR_FALSE;
-    }
-    slot = function->instructionsList[instructionIndex].instruction.operandExtra;
-    destinationPointer = aot_runtime_frame_slot(frame, slot);
-    if (destinationPointer != ZR_NULL &&
-        ZrCore_Execution_TryCreateInstance(
-                state, function, instructionIndex, ZrCore_Stack_GetValue(destinationPointer))) {
-        return aot_runtime_store_conversion_inline(state, frame, slot);
-    }
-    convert = &function->instructionsList[instructionIndex + 1u];
-    if (!ZrLibrary_AotRuntime_CreateObject(state, frame, slot)) {
-        return ZR_FALSE;
-    }
-    return convert->instruction.operationCode == ZR_INSTRUCTION_ENUM(TO_STRUCT)
-                   ? ZrLibrary_AotRuntime_ToStruct(state, frame, slot, slot, convert->instruction.operand.operand1[1])
-                   : ZrLibrary_AotRuntime_ToObject(state, frame, slot, slot, convert->instruction.operand.operand1[1]);
-}
-
 TZrBool ZrLibrary_AotRuntime_CreateArray(SZrState *state,
                                          ZrAotGeneratedFrame *frame,
                                          TZrUInt32 destinationSlot) {
@@ -4743,6 +4713,36 @@ TZrBool ZrLibrary_AotRuntime_ToStruct(SZrState *state,
         return ZR_FALSE;
     }
     return aot_runtime_store_conversion_inline(state, frame, destinationSlot);
+}
+
+TZrBool ZrLibrary_AotRuntime_CreateInstance(SZrState *state,
+                                            ZrAotGeneratedFrame *frame,
+                                            TZrUInt32 instructionIndex) {
+    const SZrFunction *function = aot_runtime_frame_function(frame);
+    const TZrInstruction *convert;
+    TZrStackValuePointer destinationPointer;
+    TZrUInt32 slot;
+
+    if (state == ZR_NULL || function == ZR_NULL || instructionIndex + 1u >= function->instructionsLength) {
+        aot_runtime_fail(state,
+                         state != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL,
+                         "CREATE_OBJECT: invalid instruction index");
+        return ZR_FALSE;
+    }
+    slot = function->instructionsList[instructionIndex].instruction.operandExtra;
+    destinationPointer = aot_runtime_frame_slot(frame, slot);
+    if (destinationPointer != ZR_NULL &&
+        ZrCore_Execution_TryCreateInstance(
+                state, function, instructionIndex, ZrCore_Stack_GetValue(destinationPointer))) {
+        return aot_runtime_store_conversion_inline(state, frame, slot);
+    }
+    convert = &function->instructionsList[instructionIndex + 1u];
+    if (!ZrLibrary_AotRuntime_CreateObject(state, frame, slot)) {
+        return ZR_FALSE;
+    }
+    return convert->instruction.operationCode == ZR_INSTRUCTION_ENUM(TO_STRUCT)
+                   ? ZrLibrary_AotRuntime_ToStruct(state, frame, slot, slot, convert->instruction.operand.operand1[1])
+                   : ZrLibrary_AotRuntime_ToObject(state, frame, slot, slot, convert->instruction.operand.operand1[1]);
 }
 
 TZrBool ZrLibrary_AotRuntime_MetaGet(SZrState *state,
