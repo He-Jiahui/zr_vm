@@ -21,4 +21,23 @@ ZR_LIBRARY_API TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContract(
         const void *descriptor,
         SZrCallBindingContract *outContract);
 
+/** @brief Hashes of the module and type that a pass over descriptors saw last. Start with zeroes. */
+typedef struct SZrNativeContractHashCache {
+    const ZrLibModuleDescriptor *module;
+    TZrUInt64 moduleHash;
+    const ZrLibTypeDescriptor *type;
+    TZrUInt64 typeHash;
+} SZrNativeContractHashCache;
+
+/** @brief The same contract for a pass over many descriptors of a module, which hashes the module only once.
+ * @pre The descriptors do not change between calls that share a cache. cache may be null.
+ */
+ZR_LIBRARY_API TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContractCached(
+        const ZrLibModuleDescriptor *module,
+        const ZrLibTypeDescriptor *type,
+        EZrNativeCallBindingDescriptorKind kind,
+        const void *descriptor,
+        SZrNativeContractHashCache *cache,
+        SZrCallBindingContract *outContract);
+
 #endif

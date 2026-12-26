@@ -58,7 +58,8 @@ ZR_CORE_API TZrUInt64 ZrCore_Hash_CreateStable64(const TZrByte *data, TZrSize le
  * @brief 对前缀与数据的串接字节计算稳定哈希，供版本化签名隔离不同契约域。
  * @pre 非零长度的 prefix/data 分别指向足够长的有效字节区间；零长度片段可为空指针。
  * @return 哈希值；内部状态分配或更新失败时也返回 0，调用方不能据此区分有效的零哈希。
- * @note 每次调用会创建并释放 XXH3 状态；两个片段直接串接，不自动编码边界。
+ * @note 较短的输入在栈上串接后一次计算，较长的输入才创建并释放 XXH3 状态，两者结果相同；
+ *       两个片段直接串接，不自动编码边界。
  *       可变前缀的边界须由调用方约定；结果不是密码学签名。
  */
 ZR_CORE_API TZrUInt64 ZrCore_Hash_CreateStable64WithPrefix(const TZrByte *prefix,

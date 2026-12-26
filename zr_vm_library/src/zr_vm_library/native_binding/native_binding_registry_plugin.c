@@ -722,6 +722,7 @@ TZrBool native_binding_make_callable_value(SZrState *state,
                                                        typeDescriptor,
                                                        bindingKind,
                                                        descriptor,
+                                                       entry.provisional ? &registry->materializationHashes : ZR_NULL,
                                                        &entry);
 
     if (!ZrCore_Array_TryPush(state, &registry->bindingEntries, &entry)) {
@@ -932,7 +933,10 @@ SZrObjectModule *native_registry_materialize_module(SZrState *state,
     if (record->moduleRoot.object) return (SZrObjectModule *)record->moduleRoot.object;
     record->materializing = ZR_TRUE;
     SZrGcRootLease moduleRoot = {0};
+    /* A module that this one links to resets the hashes again, which only costs their recomputation. */
+    memset(&registry->materializationHashes, 0, sizeof(registry->materializationHashes));
     SZrObjectModule *module = native_registry_build_module(state, registry, descriptor, &moduleRoot);
+    memset(&registry->materializationHashes, 0, sizeof(registry->materializationHashes));
     record = native_registry_find_record_by_descriptor(registry, descriptor);
     if (record != ZR_NULL) record->materializing = ZR_FALSE;
     if (module == ZR_NULL || record == ZR_NULL) {

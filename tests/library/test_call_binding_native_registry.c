@@ -410,6 +410,22 @@ int main(void) {
         assert(metaContract.operation == ZR_CALL_BINDING_OPERATION_META);
         assert(methodContract.ownerTypeToken != 0u && methodContract.layoutHash != 0u);
         assert(methodContract.moduleSignatureHash == ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(&kTypeModule));
+        /* One cache gives the same contracts, also when a pass goes on to another module and back. */
+        {
+            SZrNativeContractHashCache cache = {0};
+            SZrCallBindingContract cached;
+            for (TZrUInt32 pass = 0u; pass < 2u; pass++) {
+                assert(ZrLibrary_NativeCallBinding_GetDescriptorContractCached(&kTypeModule, &kTypes[0],
+                        ZR_NATIVE_CALL_BINDING_METHOD, &kMethods[0], &cache, &cached));
+                assert(memcmp(&cached, &methodContract, sizeof(cached)) == 0);
+                assert(ZrLibrary_NativeCallBinding_GetDescriptorContractCached(&kTypeModule, &kTypes[0],
+                        ZR_NATIVE_CALL_BINDING_META_METHOD, &kMetaMethods[0], &cache, &cached));
+                assert(memcmp(&cached, &metaContract, sizeof(cached)) == 0);
+                assert(ZrLibrary_NativeCallBinding_GetDescriptorContractCached(&kModule, ZR_NULL,
+                        ZR_NATIVE_CALL_BINDING_FUNCTION, &kModule.functions[0], &cache, &cached));
+                assert(memcmp(&cached, &contract, sizeof(cached)) == 0);
+            }
+        }
     }
 
     memset(&diagnostic, 0, sizeof(diagnostic));

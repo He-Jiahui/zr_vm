@@ -1,6 +1,7 @@
 #include "unity.h"
 
 #include "tests/harness/runtime_support.h"
+#include "zr_vm_core/hash.h"
 #include "zr_vm_core/hash_set.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/ownership.h"
@@ -290,7 +291,27 @@ static void test_hash_set_dense_growth_uses_full_bucket_capacity_as_append_thres
     ZrTests_Runtime_State_Destroy(state);
 }
 
-/* CTest 的 hash_set_dense_paths 启动本 runner；五个场景经 Unity 分别执行生命周期钩子。 */
+/* Stable hashes are stored in artifacts, so short and long input must both hash as the joined bytes do. */
+static void test_stable_hash_ignores_where_the_prefix_ends(void) {
+    TZrByte bytes[600];
+
+    for (TZrSize index = 0u; index < sizeof(bytes); index++) bytes[index] = (TZrByte)(index * 37u + 11u);
+    for (TZrSize length = 0u; length <= sizeof(bytes); length++) {
+        const TZrSize splits[] = {0u, 1u, 38u, length / 2u, length};
+        const TZrUInt64 expected = ZrCore_Hash_CreateStable64(bytes, length);
+
+        for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(splits); index++) {
+            const TZrSize split = splits[index] < length ? splits[index] : length;
+
+            TEST_ASSERT_EQUAL_HEX64(expected, ZrCore_Hash_CreateStable64WithPrefix(bytes, split, bytes + split,
+                                                                                   length - split));
+        }
+    }
+    TEST_ASSERT_EQUAL_HEX64(ZrCore_Hash_CreateStable64(bytes, 0u),
+                            ZrCore_Hash_CreateStable64WithPrefix(ZR_NULL, 0u, ZR_NULL, 0u));
+}
+
+/* CTest 的 hash_set_dense_paths 启动本 runner；六个场景经 Unity 分别执行生命周期钩子。 */
 int main(void) {
     UNITY_BEGIN();
 
@@ -299,6 +320,7 @@ int main(void) {
     RUN_TEST(test_hash_set_remove_frees_standalone_pairs_once);
     RUN_TEST(test_hash_set_remove_handles_mixed_pool_and_standalone_pairs);
     RUN_TEST(test_hash_set_remove_transfers_owned_key_reference);
+    RUN_TEST(test_stable_hash_ignores_where_the_prefix_ends);
 
     return UNITY_END();
 }

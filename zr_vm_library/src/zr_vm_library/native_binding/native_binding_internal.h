@@ -16,6 +16,7 @@
 #include "zr_vm_library/native_binding.h"
 
 #include "zr_vm_library/file.h"
+#include "zr_vm_library/native_binding_call_binding.h"
 #include "zr_vm_library/native_hints.h"
 #include "zr_vm_library/native_registry.h"
 #include "zr_vm_library/project.h"
@@ -127,6 +128,8 @@ typedef struct ZrLibPluginHandleRecord {
 /* 全局注册状态同时维护描述符、绑定与插件句柄；宿主 hook 属于同一实例。 */
 typedef struct ZrLibrary_NativeRegistryState {
     ZrLibContractModules contractModules;
+    /* For the bindings of the module that is being materialized; reset for each module. */
+    SZrNativeContractHashCache materializationHashes;
     SZrArray moduleRecords;
     SZrArray bindingEntries;
     SZrArray pluginHandles;
@@ -637,6 +640,7 @@ ZR_LIBRARY_API TZrBool native_registry_assign_call_binding_identity(
         const ZrLibTypeDescriptor *typeDescriptor,
         EZrLibResolvedBindingKind bindingKind,
         const void *descriptor,
+        SZrNativeContractHashCache *cache,
         ZrLibBindingEntry *entry);
 const ZrLibRegisteredModuleRecord *native_registry_find_record(ZrLibrary_NativeRegistryState *registry,
                                                                       const TZrChar *moduleName);

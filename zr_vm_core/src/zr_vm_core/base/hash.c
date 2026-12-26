@@ -6,8 +6,12 @@
 #include "zr_vm_core/conversion.h"
 #include "zr_vm_core/global.h"
 
+#include <string.h>
 #include <time.h>
 #include "xxHash/xxhash.h"
+
+/* Longest prefix and data that are hashed from a copy on the stack. */
+#define ZR_STABLE_HASH_JOINED_CAPACITY 256u
 
 /* 种子混合和运行期字符串共用带盐的 XXH3；稳定身份走无盐接口。 */
 ZR_FORCE_INLINE TZrUInt64 ZrHashSeedCreateInternal(TZrNativeString string, TZrSize length, TZrUInt64 seed) {
@@ -43,8 +47,17 @@ TZrUInt64 ZrCore_Hash_CreateStable64WithPrefix(const TZrByte *prefix,
                                                TZrSize prefixLength,
                                                const TZrByte *data,
                                                TZrSize length) {
+    TZrByte joined[ZR_STABLE_HASH_JOINED_CAPACITY];
     XXH3_state_t *state;
     TZrUInt64 result;
+
+    /* XXH3 gives the same value for the joined bytes, and short input needs no state then. */
+    if (prefixLength <= sizeof(joined) && length <= sizeof(joined) - prefixLength &&
+        (prefix != ZR_NULL || prefixLength == 0u) && (data != ZR_NULL || length == 0u)) {
+        if (prefixLength > 0u) memcpy(joined, prefix, prefixLength);
+        if (length > 0u) memcpy(joined + prefixLength, data, length);
+        return XXH3_64bits(joined, prefixLength + length);
+    }
 
     /* BUG: 分配/更新失败都编码为 0；CallBinding_FunctionSignatureHash 和 native_contract_hash_bytes
      * 可把这个中间 0 继续折叠为非零错误身份。需让调用链能区分失败和合法的零哈希。 */
