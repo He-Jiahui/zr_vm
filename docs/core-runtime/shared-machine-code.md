@@ -261,8 +261,15 @@ its class, `ZrCore_Execution_TryReadCachedField` and `ZrCore_Execution_TryWriteC
 without entering the general lookup. For another object of a known class they look the field up by name and
 leave the cache unchanged, because each cache write needs a write barrier. They refuse everything else: an
 unknown or changed class, a bound method, an owned value, a constant field or an active profiler. The caller
-then takes the general path. `tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers
+then takes the general path. The first write of a field to a new object of a known class adds the field directly.
+`tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers
 at a site, and `manyobjects.zr` covers objects of one and two classes and new objects.
+
+## Creating objects
+
+`ZrLibrary_AotRuntime_CreateInstance` finds the class by its name, starting from the file of the running function.
+Generated frames count for this like interpreted ones. Otherwise a class of the same name in another module could be
+found first. `tests/benchmarks/probes/native/samenames` covers this.
 
 ## Async functions
 

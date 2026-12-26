@@ -1,0 +1,40 @@
+// Classes and structs with the same names as types in other modules. Those modules are only reached through another
+// one, so the names do not clash. Each file must create its own types, also after another module has run.
+var middle = import("middle");
+class Item {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub fn id(): int { return this.n; }
+}
+class Box<T> {
+    pub var value: T;
+    pub @constructor(value: T) { this.value = value; }
+    pub fn read(): T { return this.value; }
+}
+struct Pos {
+    pub var x: int;
+    pub @constructor(x: int) { this.x = x; }
+    pub fn far(): int { return this.x + 1; }
+}
+interface Sized { fn size(): int; }
+class Part: Sized {
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k; }
+    pub fn size(): int { return this.k * this.k; }
+}
+fn local(n: int): int { return new Item(n).id(); }
+fn measure(part: Sized): int { return part.size(); }
+fn apply(f: fn(int) -> int, k: int): int { return f(k); }
+var total = 0;
+for (var i = 0; i < 500; i = i + 1) {
+    var item = new Item(i);
+    total = (total * 7 + item.id()) % 1000003;
+    total = (total * 7 + middle.open(i)) % 1000003;
+    total = (total * 7 + local(i)) % 1000003;
+    total = (total * 7 + middle.hidden(i)) % 1000003;
+    var box = new Box<int>(i);
+    var pos = init Pos(i);
+    total = (total * 7 + box.read() + pos.far()) % 1000003;
+    total = (total * 7 + apply(fn(k: int): int { return measure(new Part(k)); }, i % 50)) % 1000003;
+}
+return total;

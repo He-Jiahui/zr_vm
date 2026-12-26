@@ -1,0 +1,5 @@
+// Reaches the modules whose types share their names with those in main.zr.
+var openTypes = import("open");
+var hiddenTypes = import("hidden");
+pub fn open(n: int): int { return openTypes.run(n); }
+pub fn hidden(n: int): int { return hiddenTypes.run(n); }
