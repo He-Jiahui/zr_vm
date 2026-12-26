@@ -5227,11 +5227,53 @@ static TZrBool aot_runtime_meta_set_cached_internal(SZrState *state,
                                                      failureLabel);
 }
 
+/* Run the accessor of an instance property without the general call preparation. Returns false with nothing
+ * changed when the site needs that; otherwise succeeded tells how the call ended. */
+static ZR_FORCE_INLINE TZrBool aot_runtime_try_run_accessor(SZrState *state,
+                                                            ZrAotGeneratedFrame *frame,
+                                                            TZrUInt32 destinationSlot,
+                                                            TZrUInt32 receiverSlot,
+                                                            const TZrUInt32 *assignedSlot,
+                                                            TZrUInt32 cacheIndex,
+                                                            TZrBool *succeeded) {
+    ZrAotGeneratedDirectCall directCall;
+    SZrCallInfo *caller;
+    SZrCallInfo *callee;
+    TZrUInt32 calleeIndex;
+
+    if (ZR_UNLIKELY(state == ZR_NULL || frame == ZR_NULL)) return ZR_FALSE;
+    caller = state->callInfoList;
+    callee = aot_runtime_try_enter_accessor(
+            state, frame, destinationSlot, receiverSlot, assignedSlot, cacheIndex, &calleeIndex);
+    if (callee == ZR_NULL) return ZR_FALSE;
+
+    directCall.nativeFunction = frame->codeRegistration->functionPointers[calleeIndex];
+    directCall.callerCallInfo = caller;
+    directCall.calleeCallInfo = callee;
+    aot_runtime_record_direct_call_context(frame, calleeIndex, &directCall);
+    directCall.prepared = ZR_TRUE;
+    *succeeded = ZrLibrary_AotRuntime_CallPreparedOrGeneric(
+            state, frame, &directCall, destinationSlot, 0u, 0u, assignedSlot != ZR_NULL ? 0u : 1u);
+    if (*succeeded && assignedSlot != ZR_NULL) {
+        /* Property assignment expressions evaluate to their assigned value. */
+        ZrCore_Value_Copy(state,
+                          ZrCore_Stack_GetValue(frame->slotBase + receiverSlot),
+                          ZrCore_Stack_GetValue(frame->slotBase + *assignedSlot));
+    }
+    return ZR_TRUE;
+}
+
 TZrBool ZrLibrary_AotRuntime_MetaGetCached(SZrState *state,
                                            ZrAotGeneratedFrame *frame,
                                            TZrUInt32 destinationSlot,
                                            TZrUInt32 receiverSlot,
                                            TZrUInt32 cacheIndex) {
+    TZrBool succeeded;
+
+    if (aot_runtime_try_run_accessor(
+                state, frame, destinationSlot, receiverSlot, ZR_NULL, cacheIndex, &succeeded)) {
+        return succeeded;
+    }
     return aot_runtime_meta_get_cached_internal(state,
                                                 frame,
                                                 destinationSlot,
@@ -5247,6 +5289,12 @@ TZrBool ZrLibrary_AotRuntime_MetaSetCached(SZrState *state,
                                            TZrUInt32 receiverAndResultSlot,
                                            TZrUInt32 assignedValueSlot,
                                            TZrUInt32 cacheIndex) {
+    TZrBool succeeded;
+
+    if (aot_runtime_try_run_accessor(state, frame, receiverAndResultSlot, receiverAndResultSlot,
+                                     &assignedValueSlot, cacheIndex, &succeeded)) {
+        return succeeded;
+    }
     return aot_runtime_meta_set_cached_internal(state,
                                                 frame,
                                                 receiverAndResultSlot,
@@ -8798,7 +8846,8 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
         SZrTypeValue *destination = ZrCore_Stack_GetValueNoProfile(frame->slotBase + destinationSlot);
 
         if (ZrCore_Execution_TryReadCachedField(state, frame->function, cacheIndex, receiver, destination) ||
-            aot_runtime_try_repeat_method_lookup(state, frame->function, cacheIndex, receiver, destination)) {
+            aot_runtime_try_repeat_method_lookup(state, frame->function, cacheIndex,
+                                                 ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, receiver, destination)) {
             return ZR_TRUE;
         }
     }
