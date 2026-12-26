@@ -70,7 +70,8 @@ SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
         case ZR_INSTRUCTION_ENUM(GET_STACK):
         case ZR_INSTRUCTION_ENUM(SET_STACK): PLAN(FAST_COPY, ZR_NULL, ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(GET_CONSTANT): PLAN(FAST_CONSTANT, ZR_NULL, ZR_TRUE);
-        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL): PLAN(FAST_RESET_NULL, ZR_NULL, ZR_FALSE);
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL):
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL2): PLAN(FAST_RESET_NULL, ZR_NULL, ZR_FALSE);
         case ZR_INSTRUCTION_ENUM(ADD_INT):
         case ZR_INSTRUCTION_ENUM(ADD_INT_PLAIN_DEST):
         case ZR_INSTRUCTION_ENUM(ADD_SIGNED):
@@ -389,9 +390,15 @@ static TZrUInt32 constant_pointer(const SZrFastPath *path) {
 
 static void write_immediate(SZrFastPath *path, TZrUInt64 value, EZrValueType type) {
     TZrUInt32 destination = slot_pointer(path, path->instruction->destinationSlot);
+    TZrUInt32 second = NO_SLOT;
     TZrChar bits[32];
 
     require_unowned(path, destination);
+    if (path->instruction->opcode == ZR_INSTRUCTION_ENUM(RESET_STACK_NULL2)) {
+        second = slot_pointer(path, path->instruction->operandA1);
+        require_unowned(path, second);
+        backend_aot_llvm_emit_fast_set_bits(path->context->file, path->context->tempCounter, second, "0", type);
+    }
     snprintf(bits, sizeof(bits), "%" PRId64, (int64_t)value);
     backend_aot_llvm_emit_fast_set_bits(path->context->file, path->context->tempCounter, destination, bits, type);
     go_to(path, path->instruction->nextLabel);
@@ -738,6 +745,33 @@ static TZrBool fused_slots_are_simple(const SZrFastPath *path, const SZrFusedPar
     return (TZrBool)(parts->constantTo == NO_SLOT ||
                      (parts->constantTo != parts->copyTo && parts->constantTo != left &&
                       slot_is_plain(path, parts->constantTo)));
+}
+
+void backend_aot_llvm_write_slot_copy(const SZrAotLlvmLoweringContext *context,
+                                      const SZrAotLlvmInstructionContext *instruction, TZrUInt32 destinationSlot,
+                                      TZrUInt32 sourceSlot) {
+    SZrAotLlvmInstructionContext copy = *instruction;
+    SZrFastPath path;
+    TZrUInt32 label = backend_aot_llvm_next_temp(context->tempCounter);
+    TZrChar doneLabel[96];
+    TZrChar arguments[96];
+
+    memset(&path, 0, sizeof(path));
+    path.context = context;
+    path.instruction = &copy;
+    snprintf(doneLabel, sizeof(doneLabel), "zr_aot_slot_copied_%u", label);
+    snprintf(path.slowLabel, sizeof(path.slowLabel), "zr_aot_slot_copy_call_%u", label);
+    copy.destinationSlot = destinationSlot;
+    copy.nextLabel = doneLabel;
+    if (destinationSlot != sourceSlot && slot_is_plain(&path, destinationSlot) && slot_is_plain(&path, sourceSlot)) {
+        open_frame(&path);
+        write_copy(&path, slot_pointer(&path, sourceSlot));
+        fprintf(context->file, "%s:\n", path.slowLabel);
+    }
+    snprintf(arguments, sizeof(arguments), "ptr %%state, ptr %%frame, i32 %u, i32 %u", destinationSlot, sourceSlot);
+    backend_aot_llvm_write_guarded_call_text(context->file, context->tempCounter, "ZrLibrary_AotRuntime_CopyStack",
+                                             arguments, doneLabel, context->failLabel);
+    fprintf(context->file, "%s:\n", doneLabel);
 }
 
 TZrBool backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,

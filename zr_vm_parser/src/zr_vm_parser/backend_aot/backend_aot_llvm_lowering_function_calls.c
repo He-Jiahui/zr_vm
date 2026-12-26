@@ -1,5 +1,6 @@
 /* 普通与直接调用共用准备、回退和续执行控制，尾调用直接形成返回终结块。 */
 #include "backend_aot/backend_aot_llvm_emitter.h"
+#include "backend_aot/backend_aot_llvm_fast_path.h"
 
 static TZrUInt32 backend_aot_llvm_function_call_argument_count(const SZrFunction *function,
                                                                const SZrAotLlvmInstructionContext *instruction) {
@@ -106,70 +107,20 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
                     cacheIndex,
                     ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET);
         } else if (instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8)) {
-            TZrChar receiverCopyOkLabel[96];
-            TZrChar argumentCopyOkLabel[96];
-
             cacheIndex = instruction->operandU8A;
             argumentCount = backend_aot_get_callsite_cache_argument_count(
                     context->entry->function,
                     cacheIndex,
                     ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET);
-            backend_aot_llvm_make_instruction_label(receiverCopyOkLabel,
-                                                    sizeof(receiverCopyOkLabel),
-                                                    context->entry->flatIndex,
-                                                    instruction->instructionIndex,
-                                                    "receiver_copy_ok");
-            backend_aot_llvm_make_instruction_label(argumentCopyOkLabel,
-                                                    sizeof(argumentCopyOkLabel),
-                                                    context->entry->flatIndex,
-                                                    instruction->instructionIndex,
-                                                    "argument_copy_ok");
-            snprintf(argsBuffer,
-                     sizeof(argsBuffer),
-                     "ptr %%state, ptr %%frame, i32 %u, i32 %u",
-                     (unsigned)(instruction->destinationSlot + 1u),
-                     (unsigned)instruction->operandU8B);
-            backend_aot_llvm_write_guarded_call_text(context->file,
-                                                     context->tempCounter,
-                                                     "ZrLibrary_AotRuntime_CopyStack",
-                                                     argsBuffer,
-                                                     receiverCopyOkLabel,
-                                                     context->failLabel);
-            fprintf(context->file, "%s:\n", receiverCopyOkLabel);
-            snprintf(argsBuffer,
-                     sizeof(argsBuffer),
-                     "ptr %%state, ptr %%frame, i32 %u, i32 %u",
-                     (unsigned)(instruction->destinationSlot + 2u),
-                     (unsigned)instruction->operandU8C);
-            backend_aot_llvm_write_guarded_call_text(context->file,
-                                                     context->tempCounter,
-                                                     "ZrLibrary_AotRuntime_CopyStack",
-                                                     argsBuffer,
-                                                     argumentCopyOkLabel,
-                                                     context->failLabel);
-            fprintf(context->file, "%s:\n", argumentCopyOkLabel);
+            backend_aot_llvm_write_slot_copy(
+                    context, instruction, instruction->destinationSlot + 1u, instruction->operandU8B);
+            backend_aot_llvm_write_slot_copy(
+                    context, instruction, instruction->destinationSlot + 2u, instruction->operandU8C);
         } else if (instruction->opcode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8)) {
-            TZrChar receiverCopyOkLabel[96];
-
             cacheIndex = instruction->operandU8A;
             argumentCount = instruction->operandU8C;
-            backend_aot_llvm_make_instruction_label(receiverCopyOkLabel,
-                                                    sizeof(receiverCopyOkLabel),
-                                                    context->entry->flatIndex,
-                                                    instruction->instructionIndex,
-                                                    "receiver_copy_ok");
-            snprintf(argsBuffer,
-                     sizeof(argsBuffer),
-                     "ptr %%state, ptr %%frame, i32 %u, i32 %u",
-                     (unsigned)(instruction->destinationSlot + 1u),
-                     (unsigned)instruction->operandU8B);
-            backend_aot_llvm_write_guarded_call_text(context->file,
-                                                     context->tempCounter,
-                                                     "ZrLibrary_AotRuntime_CopyStack",
-                                                     argsBuffer,
-                                                     receiverCopyOkLabel,
-                                                     context->failLabel);
-            fprintf(context->file, "%s:\n", receiverCopyOkLabel);
+            backend_aot_llvm_write_slot_copy(
+                    context, instruction, instruction->destinationSlot + 1u, instruction->operandU8B);
         } else {
             argumentCount = instruction->operandB1;
         }
