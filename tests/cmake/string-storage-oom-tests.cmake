@@ -11,7 +11,7 @@ if(MSVC)
 else()
     target_compile_options(zr_vm_string_storage_oom_test PRIVATE -Wall -Wextra -Werror)
 endif()
-foreach(case IN ITEMS long_payload number_buffer short_rehash cache_rehash)
+foreach(case IN ITEMS long_payload number_text short_rehash cache_rehash)
     add_test(NAME core_string_storage_oom_${case}
             COMMAND zr_vm_string_storage_oom_test ${case})
     set_tests_properties(core_string_storage_oom_${case} PROPERTIES TIMEOUT 30)

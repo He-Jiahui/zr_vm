@@ -6127,19 +6127,22 @@ TZrBool ZrLibrary_AotRuntime_Add(SZrState *state,
                                  TZrUInt32 destinationSlot,
                                  TZrUInt32 leftSlot,
                                  TZrUInt32 rightSlot) {
-    SZrLibraryAotRuntimeState *runtimeState;
     TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     TZrStackValuePointer leftPointer = aot_runtime_frame_slot(frame, leftSlot);
     TZrStackValuePointer rightPointer = aot_runtime_frame_slot(frame, rightSlot);
     SZrCallInfo *callInfo;
     TZrBool succeeded = ZR_FALSE;
+    /* Two strings in a frame without inline structs cannot be the operands of a struct's operator. */
+    TZrBool joinsStrings = (TZrBool)(leftPointer != ZR_NULL && rightPointer != ZR_NULL &&
+                                     ZR_VALUE_IS_TYPE_STRING(ZrCore_Stack_GetValue(leftPointer)->type) &&
+                                     ZR_VALUE_IS_TYPE_STRING(ZrCore_Stack_GetValue(rightPointer)->type) &&
+                                     ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function));
 
-    if (aot_runtime_try_struct_operator(
+    if (!joinsStrings &&
+        aot_runtime_try_struct_operator(
                 state, frame, destinationSlot, leftSlot, rightSlot, 2, ZR_META_ADD, &succeeded)) {
         return succeeded;
     }
-    runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     callInfo = frame != ZR_NULL && frame->callInfo != ZR_NULL ? frame->callInfo : (state != ZR_NULL ? state->callInfoList : ZR_NULL);
     /* An object plus anything but a string has no built-in meaning, so the core would only call the operator, and
      * interpret it. Call the generated one. */
@@ -6164,7 +6167,7 @@ TZrBool ZrLibrary_AotRuntime_Add(SZrState *state,
                               ZrCore_Stack_GetValue(destinationPointer),
                               ZrCore_Stack_GetValue(leftPointer),
                               ZrCore_Stack_GetValue(rightPointer))) {
-        aot_runtime_fail(state, runtimeState, "ADD: generated AOT helper failed");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "ADD: generated AOT helper failed");
         return ZR_FALSE;
     }
 
@@ -8136,7 +8139,6 @@ TZrBool ZrLibrary_AotRuntime_ToString(SZrState *state,
                                       ZrAotGeneratedFrame *frame,
                                       TZrUInt32 destinationSlot,
                                       TZrUInt32 sourceSlot) {
-    SZrLibraryAotRuntimeState *runtimeState;
     SZrCallInfo *callInfo;
     TZrStackValuePointer destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     TZrStackValuePointer sourcePointer = aot_runtime_frame_slot(frame, sourceSlot);
@@ -8144,17 +8146,15 @@ TZrBool ZrLibrary_AotRuntime_ToString(SZrState *state,
     SZrTypeValue *sourceValue;
     SZrString *resultString;
 
-    runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || destinationPointer == ZR_NULL || sourcePointer == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "TO_STRING: invalid stack slot");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "TO_STRING: invalid stack slot");
         return ZR_FALSE;
     }
 
     destinationValue = ZrCore_Stack_GetValue(destinationPointer);
     sourceValue = ZrCore_Stack_GetValue(sourcePointer);
     if (destinationValue == ZR_NULL || sourceValue == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "TO_STRING: missing value");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "TO_STRING: missing value");
         return ZR_FALSE;
     }
 
@@ -8162,13 +8162,13 @@ TZrBool ZrLibrary_AotRuntime_ToString(SZrState *state,
     callInfo = frame->callInfo != ZR_NULL ? frame->callInfo : state->callInfoList;
     if (callInfo != ZR_NULL && callInfo->functionBase.valuePointer != ZR_NULL &&
         !aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo)) {
-        aot_runtime_fail(state, runtimeState, "TO_STRING: failed to refresh frame after conversion");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "TO_STRING: failed to refresh frame after conversion");
         return ZR_FALSE;
     }
     destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     destinationValue = destinationPointer != ZR_NULL ? ZrCore_Stack_GetValue(destinationPointer) : ZR_NULL;
     if (destinationValue == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "TO_STRING: destination slot lost after conversion");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "TO_STRING: destination slot lost after conversion");
         return ZR_FALSE;
     }
     if (resultString != ZR_NULL) {

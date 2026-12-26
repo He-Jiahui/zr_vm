@@ -142,6 +142,62 @@ static TZrSize stack_depth(SZrState *state) {
     return (TZrSize)(state->stackTop.valuePointer - state->stackBase.valuePointer);
 }
 
+static int number_text_matches(SZrState *state, SZrTypeValue *value, const char *format) {
+    char expected[64];
+    char wrapped[72];
+    TZrStackValuePointer top;
+    TZrNativeString formatted;
+    SZrString *text;
+    TZrMemoryOffset savedTop = ZrCore_Stack_SavePointerAsOffset(state, state->stackTop.valuePointer);
+    int matches;
+
+    if (strcmp(format, "%u") == 0) {
+        snprintf(expected, sizeof(expected), "%llu", (unsigned long long)value->value.nativeObject.nativeUInt64);
+        formatted = ZrCore_NativeString_Format(state, "<%u>", value->value.nativeObject.nativeUInt64);
+    } else {
+        snprintf(expected, sizeof(expected), "%lld", (long long)value->value.nativeObject.nativeInt64);
+        formatted = ZrCore_NativeString_Format(state, "<%d>", value->value.nativeObject.nativeInt64);
+    }
+    snprintf(wrapped, sizeof(wrapped), "<%s>", expected);
+    matches = formatted != NULL && strcmp(formatted, wrapped) == 0;
+    top = ZrCore_Stack_LoadOffsetToPointer(state, savedTop);
+    state->stackTop.valuePointer = top;
+    text = ZrCore_String_FromNumber(state, value);
+    return matches && text != NULL && ZrCore_String_GetByteLength(text) == strlen(expected) &&
+           strcmp(ZrCore_String_GetNativeString(text), expected) == 0;
+}
+
+/* Every length of integer, at the values where the number of digits changes, against the C library. */
+static void check_integer_text(SZrState *state) {
+    TZrUInt64 power = 1u;
+    int matches = 1;
+
+    for (int digits = 1; digits <= 20; ++digits) {
+        for (int step = -1; step <= 1; ++step) {
+            TZrUInt64 magnitude = power + (TZrUInt64)(TZrInt64)step;
+            SZrTypeValue value;
+            ZrCore_Value_InitAsUInt(state, &value, magnitude);
+            matches &= number_text_matches(state, &value, "%u");
+            ZrCore_Value_InitAsInt(state, &value, (TZrInt64)magnitude);
+            matches &= number_text_matches(state, &value, "%d");
+            ZrCore_Value_InitAsInt(state, &value, (TZrInt64)((TZrUInt64)0u - magnitude));
+            matches &= number_text_matches(state, &value, "%d");
+        }
+        power *= 10u;
+    }
+    {
+        const TZrInt64 edges[] = {INT64_MIN, INT64_MIN + 1, -1, 0, INT64_MAX};
+        SZrTypeValue value;
+        for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i) {
+            ZrCore_Value_InitAsInt(state, &value, edges[i]);
+            matches &= number_text_matches(state, &value, "%d");
+            ZrCore_Value_InitAsUInt(state, &value, (TZrUInt64)edges[i]);
+            matches &= number_text_matches(state, &value, "%u");
+        }
+    }
+    check(matches, "integers of every length have the same text as in the C library");
+}
+
 static void run_case(SZrGlobalState *global, const char *name) {
     SZrState *state = global->mainThreadState;
     char longText[ZR_STRING_FORMAT_BUFFER_SIZE + 17U];
@@ -254,6 +310,7 @@ static void run_case(SZrGlobalState *global, const char *name) {
               "create/number retry contains the complete requested text");
     }
     check(native_number_buffers() == oldNumberBuffers, "retry retains no raw number-formatting buffer");
+    if (call.mode == NORMAL_FORMAT) check_integer_text(state);
 cleanup:
     armed = 0;
     ZrCore_Gc_RootLeaseRelease(global, &keepLease);
