@@ -212,6 +212,10 @@ the language's explicit base-constructor rule: a derived constructor calls `supe
 base-field initialization; inherited accessor dispatch does not synthesize constructor inheritance.
 A class that declares no constructor has nowhere to write `super()`, so the compiler calls the base
 constructor for it when that constructor takes no parameters.
+Both rules also hold for a base class from another module. The compiler loads that class through its
+module, and records its canonical name (`module.Name`) as the parent, because neither the name of the
+import variable nor a destructured name exists when the runtime links the class. A constructor of the
+native runtime is only called when the class writes `super(...)`.
 
 ## M3 Boundary
 
