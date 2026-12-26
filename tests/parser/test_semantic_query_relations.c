@@ -1514,7 +1514,7 @@ static void test_compiled_direct_import_publishes_external_origin_relation(void)
 
 static void test_import_origin_at_projects_literal_relations_and_rejects_conflicts(void) {
     const TZrChar *source =
-            "var {Vec3: Vector3, Matrix: MatrixType} = import(\"zr.math\");\n"
+            "var {Vec3: Vector3, Matrix: Matrix4x4} = import(\"zr.math\");\n"
             "return 0;\n";
     SZrString *sourceName = ZrCore_String_CreateFromNative(
             g_state, "semantic_query_import_origin_at.zr");

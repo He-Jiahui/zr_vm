@@ -246,6 +246,87 @@ static ZR_FORCE_INLINE TZrBool object_try_copy_own_member_by_interned_name(const
     return ZR_TRUE;
 }
 
+/* Read receiver[key] for the two shapes most indexed reads have: an array whose elements are in its
+ * node map, and a string key of an object without a prototype. A false result changes nothing and
+ * says nothing about the entry: the caller continues with the complete lookup, which also reports
+ * errors. The result may be the slot of the receiver or the key. */
+static ZR_FORCE_INLINE TZrBool object_try_copy_own_entry_by_index(const SZrState *state,
+                                                                  const SZrTypeValue *receiver,
+                                                                  const SZrTypeValue *key,
+                                                                  SZrTypeValue *result) {
+    const SZrObject *object;
+    const SZrObjectPrototype *prototype;
+    const SZrHashKeyValuePair *pair;
+
+    ZR_ASSERT(state != ZR_NULL && receiver != ZR_NULL && key != ZR_NULL && result != ZR_NULL);
+    if ((receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY) ||
+        receiver->value.object == ZR_NULL || result->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST(const SZrObject *, receiver->value.object);
+    if (!object_node_map_is_ready(object)) {
+        return ZR_FALSE;
+    }
+
+    prototype = object->prototype;
+    if (ZR_VALUE_IS_TYPE_INT(key->type)) {
+        TZrUInt64 index = key->value.nativeObject.nativeUInt64;
+
+        /* Raw integer storage and hidden items keep the elements elsewhere. */
+        if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || prototype == ZR_NULL ||
+            object->superArrayStorageMode == ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL ||
+            object->cachedHiddenItemsObject != ZR_NULL ||
+            (prototype->protocolMask & ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE)) != 0u ||
+            prototype->indexContract.getByIndexFunction != ZR_NULL ||
+            index >= (TZrUInt64)object->nodeMap.elementCount) {
+            return ZR_FALSE;
+        }
+        pair = object->nodeMap.buckets[ZR_HASH_MOD(index, object->nodeMap.capacity)];
+        while (pair != ZR_NULL && (pair->key.value.nativeObject.nativeUInt64 != index ||
+                                   pair->key.type != key->type)) {
+            pair = pair->next;
+        }
+        if (pair == ZR_NULL) {
+            return ZR_FALSE;
+        }
+    } else if (key->type == ZR_VALUE_TYPE_STRING && key->value.object != ZR_NULL &&
+               object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT && prototype == ZR_NULL &&
+               state->global != ZR_NULL) {
+        const SZrRawObject *name = key->value.object;
+
+        prototype = state->global->basicTypeObjectPrototype[receiver->type];
+        if (prototype != ZR_NULL && prototype->indexContract.getByIndexFunction != ZR_NULL) {
+            return ZR_FALSE;
+        }
+        pair = object->nodeMap.buckets[ZR_HASH_MOD(name->hash, object->nodeMap.capacity)];
+        while (pair != ZR_NULL && (pair->key.value.object != name || pair->key.type != ZR_VALUE_TYPE_STRING)) {
+            /* Another string object with this hash can have the same text. */
+            if (pair->key.type == ZR_VALUE_TYPE_STRING &&
+                (pair->key.value.object == ZR_NULL || pair->key.value.object->hash == name->hash)) {
+                return ZR_FALSE;
+            }
+            pair = pair->next;
+        }
+        if (pair == ZR_NULL) {
+            ZrCore_Value_ResetAsNullNoProfile(result);
+            return ZR_TRUE;
+        }
+    } else {
+        return ZR_FALSE;
+    }
+
+    /* Copying a struct object can clone it. */
+    if (pair->value.ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+        (pair->value.type == ZR_VALUE_TYPE_OBJECT && pair->value.isGarbageCollectable &&
+         (pair->value.value.object == ZR_NULL ||
+          ZR_CAST(const SZrObject *, pair->value.value.object)->internalType == ZR_OBJECT_INTERNAL_TYPE_STRUCT))) {
+        return ZR_FALSE;
+    }
+
+    *result = pair->value;
+    return ZR_TRUE;
+}
+
 static ZR_FORCE_INLINE SZrHashKeyValuePair *object_get_own_string_pair_by_name_cached_unchecked(
         SZrState *state,
         SZrObject *object,

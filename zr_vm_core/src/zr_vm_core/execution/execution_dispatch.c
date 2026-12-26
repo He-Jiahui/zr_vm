@@ -3614,14 +3614,17 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         TZrBool resolved__ = ZR_FALSE;                                                                                 \
         TZrBool readonlyFastTried__ = ZR_FALSE;                                                                        \
         TZrBool directResultStored__ = ZR_FALSE;                                                                       \
-        TZrBool inlineStructDestination__ =                                                                            \
-                (TZrBool)(E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                                            \
-                          execution_frame_slot_is_inline_struct_destination(currentFunction, E(instruction)));         \
         opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
         opB = FRAME_VALUE_SLOT(B1(instruction));                                                                       \
-        if (opA->type != ZR_VALUE_TYPE_OBJECT && opA->type != ZR_VALUE_TYPE_ARRAY) {                                  \
-            ZrCore_Debug_RunError(state, "GET_BY_INDEX: receiver must be an object or array");                       \
+        if (packedDirectValueBase != ZR_NULL && !recordHelpers &&                                                      \
+            object_try_copy_own_entry_by_index(state, opA, opB, destination)) {                                        \
+            /* A packed frame has no inline struct slot to store to. */                                                \
+        } else if (opA->type != ZR_VALUE_TYPE_OBJECT && opA->type != ZR_VALUE_TYPE_ARRAY) {                            \
+            ZrCore_Debug_RunError(state, "GET_BY_INDEX: receiver must be an object or array");                         \
         } else {                                                                                                       \
+            TZrBool inlineStructDestination__ =                                                                        \
+                    (TZrBool)(E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                                         \
+                              execution_frame_slot_is_inline_struct_destination(currentFunction, E(instruction)));     \
             destination = E(instruction) == ZR_INSTRUCTION_USE_RET_FLAG ? &ret : FRAME_VALUE_SLOT(E(instruction));    \
             if (!inlineStructDestination__ && E(instruction) != ZR_INSTRUCTION_USE_RET_FLAG &&                       \
                 destination != opA && destination != opB) {                                                           \

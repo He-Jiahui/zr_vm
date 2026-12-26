@@ -31,6 +31,7 @@ void test_w2_numeric_literal_folding_preserves_runtime_overflow(void);
 void test_w2_scalar_arguments_load_directly_into_call_window(void);
 void test_w2_result_moves_respect_owners_and_live_temps(void);
 void test_w2_result_moves_preserve_struct_copies_and_conditions(void);
+void test_w2_index_reads_keep_lookup_results_and_errors(void);
 
 void test_w2_dispatch_loops_materialized_constant_signed_arithmetic_fuses(void);
 void test_w2_signed_equality_branch_fuses_slot_operands(void);
@@ -1996,4 +1997,66 @@ void test_w2_result_moves_preserve_struct_copies_and_conditions(void) {
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
     TEST_ASSERT_EQUAL_INT64(12721810, result);
     ZrTests_Runtime_State_Destroy(state);
+}
+
+/* read() takes untyped operands, so every case below runs the same GET_BY_INDEX instruction. */
+#define W2_INDEX_READ_SOURCE                                                                                           \
+    "struct Point {\n"                                                                                                 \
+    "    pub var x: int;\n"                                                                                            \
+    "    pub @constructor(x: int) { this.x = x; }\n"                                                                   \
+    "}\n"                                                                                                              \
+    "fn read(items, key) { return items[key]; }\n"                                                                     \
+    "fn last(node) {\n"                                                                                                \
+    "    while (node[\"next\"] != null) { node = node[\"next\"]; }\n"                                                  \
+    "    return node[\"id\"];\n"                                                                                       \
+    "}\n"                                                                                                              \
+    "var words = [\"a\", \"bc\", \"def\"];\n"                                                                          \
+    "var numbers = [5, 6, 7];\n"
+
+void test_w2_index_reads_keep_lookup_results_and_errors(void) {
+    static const char *const failingReads[] = {
+            W2_INDEX_READ_SOURCE "return read(words, 3);",
+            W2_INDEX_READ_SOURCE "return read(words, -1);",
+            W2_INDEX_READ_SOURCE "return read(numbers, 3);",
+            W2_INDEX_READ_SOURCE "return read(5, 0);",
+    };
+    const char *source = W2_INDEX_READ_SOURCE
+            "var part = \"a key that is too long to be interned, \";\n"
+            "var entry = {left: 3, right: null};\n"
+            "entry[part + \"built twice\"] = 8;\n"
+            "var points = [init Point(1), init Point(2)];\n"
+            "var total = 0;\n"
+            "if (read(words, 1) == \"bc\") { total = total + 1; }\n"
+            "if (read(numbers, 2) == 7) { total = total + 2; }\n"
+            "if (read(entry, \"left\") == 3) { total = total + 4; }\n"
+            "if (read(entry, \"right\") == null) { total = total + 8; }\n"
+            "if (read(entry, \"missing\") == null) { total = total + 16; }\n"
+            "if (read(entry, part + \"built twice\") == 8) { total = total + 32; }\n"
+            "if (read(entry, part + \"never stored\") == null) { total = total + 64; }\n"
+            "if (read(points, 1).x == 2) { total = total + 128; }\n"
+            "if (last({id: 1, next: {id: 2, next: {id: 3, next: null}}}) == 3) { total = total + 256; }\n"
+            "return total;";
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(state);
+    function = w2_compile_scalar_fixture(state, source);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_GREATER_THAN_UINT32(0u, count_opcode_recursive(function, ZR_INSTRUCTION_ENUM(GET_BY_INDEX)));
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(511, result);
+    ZrTests_Runtime_State_Destroy(state);
+
+    for (TZrUInt32 index = 0u; index < ZR_ARRAY_COUNT(failingReads); index++) {
+        SZrTypeValue ignored;
+
+        state = ZrTests_Runtime_State_Create(ZR_NULL);
+        TEST_ASSERT_NOT_NULL(state);
+        function = w2_compile_scalar_fixture(state, failingReads[index]);
+        TEST_ASSERT_NOT_NULL(function);
+        ZrCore_Value_ResetAsNull(&ignored);
+        TEST_ASSERT_FALSE_MESSAGE(ZrTests_Runtime_Function_Execute(state, function, &ignored), failingReads[index]);
+        ZrTests_Runtime_State_Destroy(state);
+    }
 }
