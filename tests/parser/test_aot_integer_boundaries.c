@@ -242,6 +242,20 @@ static void test_generated_locals_match_the_frame(void) {
                  "} "
                  "return t(9, 5); ",
                  ZR_TRUE, 32);
+    /* A callee writes the slot through a reference. */
+    check_source(n++,
+                 "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
+                 "fn run(): int { var total = 0; var i = 0; while (i < 5) { add(ref total, i); i = i + 1; } total = total + 7; return total; } "
+                 "return run(); ",
+                 ZR_TRUE, 17);
+    check_source(n++,
+                 "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
+                 "var total: int = 1; var other: int = total; add(ref total, 4); other = other + total; total = total * 2; return total * 100 + other; ",
+                 ZR_TRUE, 1006);
+    /* A loop outside any function runs without a frame. */
+    check_source(n++,
+                 "var i = 0; var sum = 0; while (i < 2000) { sum = sum + (i & 7); i = i + 1; } return sum; ",
+                 ZR_TRUE, 7000);
 }
 
 static void test_compile_time_integer_boundaries(void) {
