@@ -57,13 +57,20 @@ static EZrStaticCType backend_aot_c_scalar_stack_copy_static_type_from_type_ref(
     }
 }
 
+TZrBool backend_aot_c_scalar_stack_copy_binding_holds_reference(const SZrFunctionTypedLocalBinding *binding) {
+    return (TZrBool)((binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK &
+                      ~(TZrUInt32)ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_VALUE) != 0u);
+}
+
 EZrStaticCType backend_aot_c_scalar_stack_copy_parameter_static_type(const SZrFunction *function, TZrUInt32 slot) {
     for (TZrUInt32 index = 0u; index < function->typedLocalBindingLength; index++) {
         const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
 
         if (binding->stackSlot == slot &&
             (binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) != 0u) {
-            return backend_aot_c_scalar_stack_copy_static_type_from_type_ref(&binding->type);
+            return backend_aot_c_scalar_stack_copy_binding_holds_reference(binding)
+                           ? ZR_STATIC_C_TYPE_DYNAMIC
+                           : backend_aot_c_scalar_stack_copy_static_type_from_type_ref(&binding->type);
         }
     }
     return ZR_STATIC_C_TYPE_DYNAMIC;
@@ -81,7 +88,7 @@ static EZrStaticCType backend_aot_c_scalar_stack_copy_static_type_for_slot(const
         const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[bindingIndex];
         EZrStaticCType staticCType;
 
-        if (binding->stackSlot != slot) {
+        if (binding->stackSlot != slot || backend_aot_c_scalar_stack_copy_binding_holds_reference(binding)) {
             continue;
         }
 
@@ -471,6 +478,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_instruction_is_call_result_write(
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
         case ZR_INSTRUCTION_ENUM(DYN_CALL):
         case ZR_INSTRUCTION_ENUM(SUPER_FUNCTION_CALL_NO_ARGS):
         case ZR_INSTRUCTION_ENUM(SUPER_KNOWN_VM_CALL_NO_ARGS):

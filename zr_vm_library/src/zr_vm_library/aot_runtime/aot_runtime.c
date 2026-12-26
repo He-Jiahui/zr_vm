@@ -355,7 +355,6 @@ static void aot_runtime_execute_entry_body(SZrState *state, TZrPtr arguments);
 static void aot_runtime_resolve_observation_policy(const SZrState *state,
                                                    TZrUInt32 *outObservationMask,
                                                    TZrBool *outPublishAllInstructions);
-static TZrBool aot_runtime_value_is_truthy(SZrState *state, const SZrTypeValue *value);
 static TZrBool aot_runtime_extract_numeric_double(const SZrTypeValue *value, TZrFloat64 *outValue);
 static TZrBool aot_runtime_extract_integer_like_value(const SZrTypeValue *value, TZrInt64 *outValue);
 static TZrBool aot_runtime_extract_unsigned_integer_like_value(const SZrTypeValue *value, TZrUInt64 *outValue);
@@ -1938,7 +1937,7 @@ static TZrStackValuePointer aot_runtime_call_slot(const SZrState *state,
 }
 
 /* The core binds the array of a rest parameter in frame storage. Generated code reads the dense slot. */
-static void aot_runtime_load_rest_parameter(SZrState *state,
+void ZrLibrary_AotRuntime_LoadRestParameter(SZrState *state,
                                             const SZrFunction *function,
                                             TZrStackValuePointer slotBase) {
     const TZrUInt32 slot = function->parameterCount;
@@ -3782,7 +3781,7 @@ static void aot_runtime_resolve_observation_policy(const SZrState *state,
 }
 
 /* 为通用分支和转换提供不调用元方法的真值判断；null、零与空串为 false；对象等其余类型为 true。 */
-static TZrBool aot_runtime_value_is_truthy(SZrState *state, const SZrTypeValue *value) {
+TZrBool aot_runtime_value_is_truthy(SZrState *state, const SZrTypeValue *value) {
     if (state == ZR_NULL || value == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -4014,7 +4013,7 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
         ZrCore_Function_InitializeFrameLayoutStorage(state, functionBase, metadataFunction, 0u);
     }
     if (metadataFunction->hasVariableArguments) {
-        aot_runtime_load_rest_parameter(state, metadataFunction, slotBase);
+        ZrLibrary_AotRuntime_LoadRestParameter(state, metadataFunction, slotBase);
     }
     callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
 

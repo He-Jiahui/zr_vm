@@ -214,6 +214,7 @@ static TZrBool backend_aot_instruction_is_call_with_stack_arguments(const TZrIns
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
         case ZR_INSTRUCTION_ENUM(FUNCTION_TAIL_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_TAIL_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_TAIL_CALL):
@@ -267,6 +268,9 @@ static TZrUInt32 backend_aot_call_argument_count(const SZrAotExecIrModule *modul
         ZR_INSTRUCTION_ENUM(FUNCTION_CALL_SPREAD)) {
         return (TZrUInt32)instruction->instruction.operand.operand1[1] + 1u;
     }
+    if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8)) {
+        return instruction->instruction.operand.operand0[2];
+    }
     return instruction->instruction.operand.operand1[1];
 }
 
@@ -291,7 +295,13 @@ static TZrBool backend_aot_stack_copy_find_upcoming_call(
 
         if (backend_aot_instruction_is_call_with_stack_arguments(nextInstruction)) {
             if (outCallBaseSlot != ZR_NULL) {
-                *outCallBaseSlot = nextInstruction->instruction.operand.operand1[0];
+                /* A native member call builds its frame at the destination. Its first operand is a cache index. */
+                *outCallBaseSlot =
+                        nextInstruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL) ||
+                                        nextInstruction->instruction.operationCode ==
+                                                ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8)
+                                ? nextInstruction->instruction.operandExtra
+                                : nextInstruction->instruction.operand.operand1[0];
             }
             if (outArgumentCount != ZR_NULL) {
                 *outArgumentCount = backend_aot_call_argument_count(
@@ -576,7 +586,8 @@ void backend_aot_write_c_function_body(FILE *output,
                                     entry->flatIndex,
                                     publishExports,
                                     includeFrameDescriptor,
-                                    needsGcRootFrame);
+                                    needsGcRootFrame,
+                                    entry->function->hasVariableArguments);
     if (needsFrameCleanup) {
         fprintf(file, "    zr_aot_frame_started = ZR_TRUE;\n");
     }
@@ -1205,6 +1216,19 @@ void backend_aot_write_c_function_body(FILE *output,
             case ZR_INSTRUCTION_ENUM(TYPEOF):
                 backend_aot_write_c_direct_typeof(file, destinationSlot, operandA1);
                 break;
+            case ZR_INSTRUCTION_ENUM(ASYNC_START):
+                fprintf(file,
+                        "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_AsyncStart(state, &frame, %u, %u));\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)operandA1);
+                break;
+            /* The task scheduler interprets the body of an async function, so generated code never gets here. */
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+                fprintf(file,
+                        "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_AwaitTask(state, &frame, %u, %u));\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)operandA1);
+                break;
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
                 backend_aot_write_c_direct_to_bool(file, functionIr, destinationSlot, operandA1, instructionIndex);
                 break;
@@ -1632,6 +1656,13 @@ void backend_aot_write_c_function_body(FILE *output,
                 }
                 break;
             }
+            case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT_NULL):
+                backend_aot_write_c_direct_set_member_slot_null(
+                        file,
+                        operandA1,
+                        operandB1,
+                        backend_aot_find_exec_ir_deopt_id(module, functionIr, instructionIndex));
+                break;
             case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
             {
                 TZrUInt32 deoptId = backend_aot_find_exec_ir_deopt_id(module, functionIr, instructionIndex);
@@ -2025,6 +2056,21 @@ void backend_aot_write_c_function_body(FILE *output,
                                                              operandA1,
                                                              operandB1);
                 backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_known_native_member_call");
+                break;
+            case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
+                backend_aot_write_c_direct_stack_copy(file,
+                                                      functionIr,
+                                                      destinationSlot + 1u,
+                                                      instruction->instruction.operand.operand0[1],
+                                                      instructionIndex,
+                                                      ZR_FALSE,
+                                                      ZR_FALSE);
+                backend_aot_write_c_known_native_member_call(file,
+                                                             functionIr,
+                                                             destinationSlot,
+                                                             instruction->instruction.operand.operand0[0],
+                                                             instruction->instruction.operand.operand0[2]);
+                backend_aot_write_c_gc_safepoint(file, "    ", "zr_aot_gc_safepoint_known_native_member_call_recv_u8");
                 break;
             case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL):
             {

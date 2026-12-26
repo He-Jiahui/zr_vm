@@ -347,6 +347,7 @@ static TZrBool backend_aot_c_scalar_locals_instruction_is_call_with_stack_argume
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
         case ZR_INSTRUCTION_ENUM(FUNCTION_TAIL_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_TAIL_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_TAIL_CALL):
@@ -396,6 +397,12 @@ static TZrBool backend_aot_c_scalar_locals_instruction_reads_call_argument_slot(
     if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL)) {
         functionSlot = instruction->instruction.operandExtra;
         argumentCount = instruction->instruction.operand.operand1[1];
+    } else if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8)) {
+        if (slot == instruction->instruction.operand.operand0[1]) {
+            return ZR_TRUE;
+        }
+        functionSlot = instruction->instruction.operandExtra;
+        argumentCount = instruction->instruction.operand.operand0[2];
     } else if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SUPER_META_CALL_NO_ARGS) ||
                instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(SUPER_META_TAIL_CALL_NO_ARGS)) {
         return ZR_FALSE;
@@ -430,6 +437,7 @@ static TZrBool backend_aot_c_scalar_locals_instruction_is_call_result_write(EZrI
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
         case ZR_INSTRUCTION_ENUM(DYN_CALL):
         case ZR_INSTRUCTION_ENUM(FUNCTION_TAIL_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_TAIL_CALL):
@@ -914,6 +922,7 @@ static const SZrFunction *scalar_call_result_callee(const SZrFunction *f, TZrUIn
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL):
         case ZR_INSTRUCTION_ENUM(KNOWN_VM_MEMBER_CALL_LOAD1_U8):
         case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL):
+        case ZR_INSTRUCTION_ENUM(KNOWN_NATIVE_MEMBER_CALL_RECV_U8):
             return ZR_NULL;
         default:
             return backend_aot_c_scalar_locals_resolve_callable_slot_function_before_instruction(
@@ -2513,6 +2522,15 @@ static void backend_aot_c_scalar_locals_clear_referenced_slots(EZrAotScalarLocal
                                                                const SZrFunction *function) {
     if (slotKinds == ZR_NULL || function == ZR_NULL || function->instructionsList == ZR_NULL) {
         return;
+    }
+    /* The slot of a `ref` parameter holds the reference, not a value of the declared type. */
+    for (TZrUInt32 index = 0u; index < function->typedLocalBindingLength; index++) {
+        const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
+
+        if (backend_aot_c_scalar_stack_copy_binding_holds_reference(binding)) {
+            backend_aot_c_scalar_locals_set_slot(
+                    slotKinds, slotCount, binding->stackSlot, ZR_AOT_SCALAR_LOCAL_KIND_NONE);
+        }
     }
     for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
         const TZrInstruction *instruction = &function->instructionsList[index];
@@ -5773,8 +5791,11 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
         return ZR_AOT_SCALAR_LOCAL_KIND_U64;
     }
 
+    /* Only an instruction for unsigned operands proves the kind of a value that is not known to be unsigned. */
     if (!backend_aot_c_scalar_locals_instruction_is_generic_numeric_u64_binary_opcode(opcode) &&
         backend_aot_c_scalar_locals_instruction_is_u64_local_consumer(opcode) &&
+        ((candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) != 0 ||
+         !backend_aot_c_scalar_locals_instruction_is_i64_local_consumer(opcode)) &&
         backend_aot_c_scalar_locals_u64_consumer_mentions_slot(instruction, slot)) {
         return ZR_AOT_SCALAR_LOCAL_KIND_U64;
     }

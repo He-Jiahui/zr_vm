@@ -253,9 +253,7 @@ static void test_aot_c_source_lowers_generic_power_meta_boundary_to_boundary_hel
     };
     static const char *const runtimeSourceNeedles[] = {
             "ZrLibrary_AotRuntime_GenericPower(SZrState *state,",
-            "ZrCore_Value_GetMeta(state, leftValue, ZR_META_POW)",
-            "ZrCore_Value_ResetAsNull(destinationValue)",
-            "unsupported AOT generic power meta dispatch",
+            "return ZrLibrary_AotRuntime_Pow(state, frame, destinationSlot, leftSlot, rightSlot);",
     };
     static const char *const forbiddenModuleNeedles[] = {
             "ZrLibrary_AotRuntime_Pow",

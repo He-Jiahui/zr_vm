@@ -34,7 +34,8 @@ void backend_aot_write_c_frame_setup(FILE *file,
                                      TZrUInt32 functionIndex,
                                      TZrBool includeExportContext,
                                      TZrBool includeFrameDescriptor,
-                                     TZrBool includeGcRootFrame) {
+                                     TZrBool includeGcRootFrame,
+                                     TZrBool hasRestParameter) {
     TZrUInt32 frameByteSize = backend_aot_c_frame_setup_register_frame_bytes(frameLayout);
     TZrBool includeStackFrameSetup =
             (TZrBool)(includeFrameDescriptor || frameByteSize > 0u || includeGcRootFrame);
@@ -123,6 +124,11 @@ void backend_aot_write_c_frame_setup(FILE *file,
             "    if (state->stackTop.valuePointer < zr_aot_frame_top) {\n"
             "        state->stackTop.valuePointer = zr_aot_frame_top;\n"
             "    }\n");
+
+    if (hasRestParameter) {
+        fprintf(file,
+                "    ZrLibrary_AotRuntime_LoadRestParameter(state, zr_aot_context.metadataFunction, zr_aot_slot_base);\n");
+    }
 
     if (includeGcRootFrame) {
         fprintf(file,

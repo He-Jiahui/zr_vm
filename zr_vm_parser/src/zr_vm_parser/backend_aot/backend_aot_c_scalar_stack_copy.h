@@ -14,6 +14,8 @@ typedef enum EZrAotRuntimeScalarKindMask {
     ZR_AOT_RUNTIME_SCALAR_KIND_F64 = 1u << 3
 } EZrAotRuntimeScalarKindMask;
 
+/** @brief Tells whether a parameter slot holds a reference (`ref`, `out` or `in`) instead of a value. */
+TZrBool backend_aot_c_scalar_stack_copy_binding_holds_reference(const SZrFunctionTypedLocalBinding *binding);
 /** @brief Finds the scalar type that the function declares for a parameter slot. */
 EZrStaticCType backend_aot_c_scalar_stack_copy_parameter_static_type(const SZrFunction *function, TZrUInt32 slot);
 /** @brief 尝试生成标量栈复制；forceValueSlotWrite 禁止仅写 C 局部变量。 */

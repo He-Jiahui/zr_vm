@@ -12,8 +12,7 @@ products = dict(zip(keys, libraries))
 rows = json.loads((stage / 'bin/aot_c/placements.json').read_text())['modules']
 hashes = {row['key']: row['zroHash'] for row in rows}
 assert set(hashes) == set(keys)
-assert all(row['placement'] == ('bytecode-fallback' if row['key'] == 'shared' else 'native-c') for row in rows)
-assert not (stage / 'bin/aot_c/src/shared.c').exists()
+assert all(row['placement'] == 'native-c' for row in rows)
 
 
 def case(label, routes, fault=None):
@@ -63,6 +62,7 @@ def case(label, routes, fault=None):
             assert evidence == {key: (route, 3 if route == 1 else 2) for key, route in zip(keys, routes)}
 
 
+case('cold native modules', (1, 1, 1, 1))
 case('cold native caller -> interpreted callee + diamond', (1, 1, 2, 3))
 case('cold bytecode caller -> native callee + diamond', (2, 1, 1, 3))
 for defect in ('wrong identity', 'invalid library', 'missing native', 'stale native'):

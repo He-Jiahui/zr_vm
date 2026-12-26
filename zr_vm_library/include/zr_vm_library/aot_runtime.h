@@ -267,6 +267,13 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_ResolveGeneratedModuleContext(struct
                                                                           TZrUInt32 functionIndex,
                                                                           ZrAotGeneratedModuleContext *context);
 
+/** @brief Copy the array of a rest parameter from frame storage to the slot that generated code reads.
+ * @note Called once, by the prologue of a function that has a rest parameter.
+ */
+ZR_LIBRARY_API void ZrLibrary_AotRuntime_LoadRestParameter(struct SZrState *state,
+                                                           const struct SZrFunction *function,
+                                                           TZrStackValuePointer slotBase);
+
 /** @brief 给生成序言提供可抛错、控制流、调用和返回的默认观察掩码。
  * @note 没有专属观察覆盖时使用；掩码描述发布边界，不注册 GC 根或异常处理器。
  */
