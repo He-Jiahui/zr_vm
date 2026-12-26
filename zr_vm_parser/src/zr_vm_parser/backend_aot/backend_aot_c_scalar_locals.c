@@ -5791,8 +5791,11 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
         return ZR_AOT_SCALAR_LOCAL_KIND_U64;
     }
 
+    /* Only an instruction for unsigned operands proves the kind of a value that is not known to be unsigned. */
     if (!backend_aot_c_scalar_locals_instruction_is_generic_numeric_u64_binary_opcode(opcode) &&
         backend_aot_c_scalar_locals_instruction_is_u64_local_consumer(opcode) &&
+        ((candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) != 0 ||
+         !backend_aot_c_scalar_locals_instruction_is_i64_local_consumer(opcode)) &&
         backend_aot_c_scalar_locals_u64_consumer_mentions_slot(instruction, slot)) {
         return ZR_AOT_SCALAR_LOCAL_KIND_U64;
     }

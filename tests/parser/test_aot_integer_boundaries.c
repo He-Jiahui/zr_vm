@@ -246,6 +246,12 @@ static void test_generated_locals_match_the_frame(void) {
                  "} "
                  "return t(9, 5); ",
                  ZR_TRUE, 32);
+    /* A bitwise instruction does not make the result of a call unsigned. */
+    check_source(n++,
+                 "fn f0(p0: int): int { return 2; } "
+                 "fn f1(p0: int): int { var v2: int = f0(p0 % 7); v2 = (3 ^ (2 ^ v2)) + 1; return v2; } "
+                 "return f1(-1); ",
+                 ZR_TRUE, 4);
     /* A callee writes the slot through a reference. */
     check_source(n++,
                  "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
