@@ -16,6 +16,9 @@ TZrBool ZrCore_Object_TrySetValueWithStorageOptions(
  * continues with the complete write, which also reports errors. */
 ZR_CORE_API TZrBool ZrCore_Object_TryAddPlainStringEntry(
         SZrState *state, SZrObject *object, const SZrTypeValue *key, const SZrTypeValue *value);
+/* The same for a 64-bit integer index that an array does not have yet. */
+ZR_CORE_API TZrBool ZrCore_Object_TryAddPlainIndexEntry(
+        SZrState *state, SZrObject *object, const SZrTypeValue *key, const SZrTypeValue *value);
 
 /* Representation and lookup-cache details remain owned by object.c. These
  * bridges are only called by the protected storage-write transaction. A new

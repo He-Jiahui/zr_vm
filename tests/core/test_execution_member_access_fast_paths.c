@@ -3915,8 +3915,10 @@ static void test_object_try_add_plain_string_entry_matches_complete_write(void) 
     init_interned_key(state, &values[2], "stored");
     ZrCore_Value_ResetAsNull(&values[3]);
 
-    for (int internalType = 0; internalType < 2; internalType++) {
-        EZrObjectInternalType kind = internalType == 0 ? ZR_OBJECT_INTERNAL_TYPE_OBJECT : ZR_OBJECT_INTERNAL_TYPE_ARRAY;
+    for (int internalType = 0; internalType < 3; internalType++) {
+        const EZrObjectInternalType kinds[] = {
+                ZR_OBJECT_INTERNAL_TYPE_OBJECT, ZR_OBJECT_INTERNAL_TYPE_ARRAY, ZR_OBJECT_INTERNAL_TYPE_STRUCT};
+        EZrObjectInternalType kind = kinds[internalType];
 
         direct = create_rooted_object(state, kind);
         complete = create_rooted_object(state, kind);
@@ -4008,6 +4010,81 @@ static void test_object_try_add_plain_string_entry_matches_complete_write(void) 
     TEST_ASSERT_TRUE(ZrCore_Object_TrySetValue(state, direct, &key, &values[3]));
     TEST_ASSERT_EQUAL_UINT64(1u, direct->nodeMap.elementCount);
     TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parentRaw));
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+/* New array elements are added this way first, for example when a call packs its rest arguments. */
+static void test_object_try_add_plain_index_entry_matches_complete_write(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrProfileRuntime counting;
+    SZrProfileRuntime *previousProfile;
+    SZrGarbageCollector *collector;
+    SZrObject *direct;
+    SZrObject *complete;
+    SZrObject *plain;
+    SZrObject *structure;
+    SZrTypeValue values[4];
+    SZrTypeValue key;
+
+    TEST_ASSERT_NOT_NULL(state);
+    collector = state->global->garbageCollector;
+    previousProfile = state->global->profileRuntime;
+    memset(&counting, 0, sizeof(counting));
+    counting.recordHelpers = ZR_TRUE;
+    direct = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    complete = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    plain = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    structure = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+    ZrCore_Value_InitAsInt(state, &values[0], -7);
+    ZrCore_Value_InitAsFloat(state, &values[1], 2.5);
+    init_interned_key(state, &values[2], "stored");
+    ZrCore_Value_ResetAsNull(&values[3]);
+
+    /* The table grows more than once, and negative indexes are ordinary keys. */
+    for (int index = -2; index < 40; index++) {
+        const SZrTypeValue *value = &values[(index + 2) % 4];
+        SZrHashKeyValuePair *first;
+        SZrHashKeyValuePair *second;
+
+        ZrCore_Value_InitAsInt(state, &key, index);
+        TEST_ASSERT_TRUE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, value));
+        /* Counting helper calls selects the complete write. */
+        state->global->profileRuntime = &counting;
+        TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, complete, &key, value));
+        TEST_ASSERT_TRUE(ZrCore_Object_TrySetValue(state, complete, &key, value));
+        state->global->profileRuntime = previousProfile;
+
+        first = ZrCore_HashSet_Find(state, &direct->nodeMap, &key);
+        second = ZrCore_HashSet_Find(state, &complete->nodeMap, &key);
+        TEST_ASSERT_NOT_NULL(first);
+        TEST_ASSERT_NOT_NULL(second);
+        TEST_ASSERT_EQUAL_INT(second->value.type, first->value.type);
+        TEST_ASSERT_EQUAL_UINT64(second->value.value.nativeObject.nativeUInt64,
+                                 first->value.value.nativeObject.nativeUInt64);
+        TEST_ASSERT_EQUAL_UINT64(complete->nodeMap.elementCount, direct->nodeMap.elementCount);
+        TEST_ASSERT_EQUAL_UINT64(complete->nodeMap.capacity, direct->nodeMap.capacity);
+        TEST_ASSERT_EQUAL_UINT32(complete->memberVersion, direct->memberVersion);
+        TEST_ASSERT_EQUAL_INT(complete->superArrayStorageMode, direct->superArrayStorageMode);
+        TEST_ASSERT_EQUAL_UINT64(complete->superArrayStorageGeneration, direct->superArrayStorageGeneration);
+        TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, value));
+    }
+
+    /* Other owners, other key types, structs and a concurrent marker take the complete write. */
+    ZrCore_Value_InitAsInt(state, &key, 100);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, plain, &key, &values[0]));
+    ZrCore_Value_InitAsRawObject(state, &values[3], ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+    values[3].type = ZR_VALUE_TYPE_OBJECT;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, &values[3]));
+    collector->concurrentMajorActive = ZR_TRUE;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, &values[0]));
+    collector->concurrentMajorActive = ZR_FALSE;
+    direct->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, &values[0]));
+    direct->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NODE_CANONICAL;
+    ZrCore_Value_InitAsUInt(state, &key, 100u);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainIndexEntry(state, direct, &key, &values[0]));
+    TEST_ASSERT_EQUAL_UINT64(42u, direct->nodeMap.elementCount);
 
     ZrTests_Runtime_State_Destroy(state);
 }
@@ -5226,6 +5303,7 @@ int main(void) {
     RUN_TEST(test_object_try_read_array_length_matches_complete_lookup);
     RUN_TEST(test_object_try_replace_entry_by_index_matches_complete_write);
     RUN_TEST(test_object_try_add_plain_string_entry_matches_complete_write);
+    RUN_TEST(test_object_try_add_plain_index_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
