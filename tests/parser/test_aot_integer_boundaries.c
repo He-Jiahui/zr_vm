@@ -363,16 +363,14 @@ static void test_errors_from_dynamic_calls_are_caught(void) {
 
     /* An interface call and a call through a variable reach the callee without a known target. */
     check_source(n++,
-                 "let exc = import(\"zr.system.exception\"); "
                  "interface I { fn s(n: int): int; } "
-                 "class A : I { pub fn s(n: int): int { if (n > 2) { throw new exc.RuntimeError(\"deep\"); } return 1 + go(this, n + 1); } } "
+                 "class A : I { pub fn s(n: int): int { if (n > 2) { var most = 9223372036854775807; return most + n; } return 1 + go(this, n + 1); } } "
                  "fn go(i: I, n: int): int { return 1 + i.s(n); } "
                  "fn f(): int { var r = 0; try { r = go(new A(), 0); } catch (e) { r = r + 7; } return r * 10 + go(new A(), 2) ; } "
                  "fn g(): int { try { return f(); } catch (e) { return 5; } } "
                  "return g(); ",
                  ZR_TRUE, 5);
     check_source(n++,
-                 "let exc = import(\"zr.system.exception\"); "
                  "interface I { fn s(n: int): int; } "
                  "class A : I { pub fn s(n: int): int { return 1 + go(this, n + 1); } } "
                  "fn go(i: I, n: int): int { return 1 + i.s(n); } "
