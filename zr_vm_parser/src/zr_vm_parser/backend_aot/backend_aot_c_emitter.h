@@ -650,6 +650,10 @@ void backend_aot_write_c_direct_set_member_slot(FILE *file,
                                                 TZrUInt32 receiverSlot,
                                                 TZrUInt32 cacheIndex,
                                                 TZrUInt32 deoptId);
+void backend_aot_write_c_direct_set_member_slot_null(FILE *file,
+                                                     TZrUInt32 receiverSlot,
+                                                     TZrUInt32 cacheIndex,
+                                                     TZrUInt32 deoptId);
 void backend_aot_write_c_direct_set_member_slot_new_owner_no_write_barrier(FILE *file,
                                                                            TZrUInt32 sourceSlot,
                                                                            TZrUInt32 receiverSlot,

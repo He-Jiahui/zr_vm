@@ -253,6 +253,25 @@ void backend_aot_write_c_direct_set_member_slot(FILE *file,
             (unsigned)cacheIndex);
 }
 
+void backend_aot_write_c_direct_set_member_slot_null(FILE *file,
+                                                     TZrUInt32 receiverSlot,
+                                                     TZrUInt32 cacheIndex,
+                                                     TZrUInt32 deoptId) {
+    if (file == ZR_NULL) {
+        return;
+    }
+
+    fprintf(file,
+            "    do {\n"
+            "        /* zr_aot_value_dynamic_set_member_slot_null_boundary */\n");
+    backend_aot_write_c_dynamic_value_access_deopt_bridge(file, deoptId, "dynamic set member slot null");
+    fprintf(file,
+            "                        ZrLibrary_AotRuntime_SetMemberSlotNull(state, &frame, %u, %u));\n"
+            "    } while (0);\n",
+            (unsigned)receiverSlot,
+            (unsigned)cacheIndex);
+}
+
 void backend_aot_write_c_direct_set_member_slot_new_owner_no_write_barrier(FILE *file,
                                                                            TZrUInt32 sourceSlot,
                                                                            TZrUInt32 receiverSlot,
