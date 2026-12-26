@@ -4,6 +4,8 @@
 
 #include "tests/harness/runtime_support.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/object.h"
+#include "zr_vm_core/ownership.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/value.h"
 
@@ -258,6 +260,114 @@ static void test_postcall_fast_preserves_inactive_native_value_mirrors(void) {
     assert_native_metadata_return(ZR_TRUE, ZR_TRUE);
 }
 
+/* A native function leaves its result anywhere above its base. A caller that holds only value slots reads it from
+ * the dense slot and from the frame slot, so both must be replaced and owners in either must be settled. */
+static void assert_native_result_reaches_packed_caller(TZrBool ownedDestination, TZrBool ownedResult) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrCallInfo callInfo;
+    SZrFunction callerFunction = {0};
+    SZrFunctionFrameSlotLayout layouts[2] = {{0}};
+    TZrStackValuePointer windowBase;
+    SZrObject *previousObject;
+    SZrObject *resultObject;
+    SZrTypeValue previousOwner;
+    SZrTypeValue resultOwner;
+    SZrTypeValue plain;
+    SZrTypeValue *dense;
+    SZrTypeValue *frame;
+    SZrTypeValue *source;
+
+    TEST_ASSERT_NOT_NULL(state);
+    windowBase = reserve_postcall_window(state, 16u);
+    for (TZrSize slot = 0u; slot < 16u; ++slot) {
+        ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(windowBase + slot));
+    }
+    for (TZrUInt32 slot = 0u; slot < 2u; ++slot) {
+        layouts[slot].stackSlot = slot;
+        layouts[slot].byteOffset = (TZrUInt32)((2u + slot) * sizeof(SZrTypeValueOnStack));
+        layouts[slot].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+        layouts[slot].byteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+        layouts[slot].slotKind = ZR_FUNCTION_FRAME_SLOT_KIND_VALUE;
+    }
+    callerFunction.stackSize = 2u;
+    callerFunction.frameSlotLayouts = layouts;
+    callerFunction.frameSlotLayoutLength = 2u;
+    callerFunction.frameByteSize = (TZrUInt32)(4u * sizeof(SZrTypeValueOnStack));
+    callerFunction.frameByteAlign = (TZrUInt32)_Alignof(SZrTypeValue);
+    ZrCore_Function_FinalizeDirectFrameValueSlots(&callerFunction);
+    TEST_ASSERT_TRUE(ZrCore_Function_HasDirectValueFrameSlotSummary(&callerFunction));
+
+    previousObject = ZrCore_Object_New(state, ZR_NULL);
+    resultObject = ZrCore_Object_New(state, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(previousObject);
+    TEST_ASSERT_NOT_NULL(resultObject);
+    ZrCore_Object_Init(state, previousObject);
+    ZrCore_Object_Init(state, resultObject);
+    ZrCore_Value_ResetAsNull(&previousOwner);
+    ZrCore_Value_ResetAsNull(&resultOwner);
+    ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(previousObject));
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &previousOwner, &plain));
+    ZrCore_Value_InitAsRawObject(state, &plain, ZR_CAST_RAW_OBJECT_AS_SUPER(resultObject));
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &resultOwner, &plain));
+
+    state->baseCallInfo.functionBase.valuePointer = windowBase;
+    state->baseCallInfo.functionTop.valuePointer = windowBase + 5;
+    state->baseCallInfo.callStatus = ZR_CALL_STATUS_NONE;
+    state->baseCallInfo.metadataFunction = &callerFunction;
+    state->baseCallInfo.previous = ZR_NULL;
+    state->baseCallInfo.next = ZR_NULL;
+    init_plain_call_info(&callInfo, &state->baseCallInfo, windowBase + 6, windowBase + 12, 1u, windowBase + 2, ZR_TRUE);
+    callInfo.callStatus = ZR_CALL_STATUS_NATIVE_CALL;
+
+    dense = ZrCore_Stack_GetValue(windowBase + 2);
+    frame = ZrCore_Stack_GetValue(windowBase + 4);
+    source = ZrCore_Stack_GetValue(windowBase + 9);
+    if (ownedDestination) {
+        ZrCore_Value_Copy(state, frame, &previousOwner);
+        TEST_ASSERT_EQUAL_UINT32(2u, previousOwner.ownershipControl->strongRefCount);
+    }
+    if (ownedResult) {
+        ZrCore_Value_Copy(state, source, &resultOwner);
+        TEST_ASSERT_EQUAL_UINT32(2u, resultOwner.ownershipControl->strongRefCount);
+    } else {
+        ZrCore_Value_InitAsInt(state, source, 42);
+    }
+    state->callInfoList = &callInfo;
+    state->stackTop.valuePointer = windowBase + 10;
+    state->debugHookSignal = 0u;
+
+    ZrCore_Function_PostCall(state, &callInfo, 1u);
+
+    TEST_ASSERT_EQUAL_PTR(&state->baseCallInfo, state->callInfoList);
+    TEST_ASSERT_EQUAL_PTR(windowBase + 3, state->stackTop.valuePointer);
+    TEST_ASSERT_EQUAL_UINT32(1u, previousOwner.ownershipControl->strongRefCount);
+    if (ownedResult) {
+        TEST_ASSERT_EQUAL_PTR(resultObject, frame->value.object);
+        TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_SHARED, frame->ownershipKind);
+    } else {
+        TEST_ASSERT_EQUAL_INT64(42, frame->value.nativeObject.nativeInt64);
+        TEST_ASSERT_EQUAL_INT64(42, dense->value.nativeObject.nativeInt64);
+        TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_NONE, frame->ownershipKind);
+        TEST_ASSERT_EQUAL_INT(ZR_OWNERSHIP_VALUE_KIND_NONE, dense->ownershipKind);
+    }
+
+    ZrCore_Ownership_ReleaseValue(state, dense);
+    ZrCore_Ownership_ReleaseValue(state, frame);
+    ZrCore_Ownership_ReleaseValue(state, source);
+    TEST_ASSERT_EQUAL_UINT32(1u, resultOwner.ownershipControl->strongRefCount);
+    ZrCore_Ownership_ReleaseValue(state, &previousOwner);
+    ZrCore_Ownership_ReleaseValue(state, &resultOwner);
+    state->baseCallInfo.metadataFunction = ZR_NULL;
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_postcall_native_result_reaches_both_slots_of_packed_caller(void) {
+    assert_native_result_reaches_packed_caller(ZR_FALSE, ZR_FALSE);
+    assert_native_result_reaches_packed_caller(ZR_TRUE, ZR_FALSE);
+    assert_native_result_reaches_packed_caller(ZR_FALSE, ZR_TRUE);
+    assert_native_result_reaches_packed_caller(ZR_TRUE, ZR_TRUE);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -266,6 +376,7 @@ int main(void) {
     RUN_TEST(test_postcall_prepared_single_result_fast_falls_back_to_function_base_without_return_destination);
     RUN_TEST(test_postcall_preserves_inactive_native_value_mirrors);
     RUN_TEST(test_postcall_fast_preserves_inactive_native_value_mirrors);
+    RUN_TEST(test_postcall_native_result_reaches_both_slots_of_packed_caller);
 
     return UNITY_END();
 }
