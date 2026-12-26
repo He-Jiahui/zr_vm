@@ -7081,6 +7081,41 @@ static void test_source_module_struct_value_construction_preserves_field_access(
     TEST_DIVIDER();
 }
 
+/* CREATE_OBJECT and the conversion after it run as one step only when both use the same slot. */
+static void assert_instance_creation_needs_adjacent_conversion(SZrState *state,
+                                                               SZrFunction *function,
+                                                               const SZrObjectPrototype *prototype) {
+    TZrUInt32 index = 0u;
+    TZrInstruction *convert;
+    SZrTypeValue created;
+
+    while (index < function->instructionsLength &&
+           function->instructionsList[index].instruction.operationCode != ZR_INSTRUCTION_ENUM(CREATE_OBJECT)) {
+        index++;
+    }
+    TEST_ASSERT_TRUE(index + 1u < function->instructionsLength);
+    convert = &function->instructionsList[index + 1u];
+    TEST_ASSERT_EQUAL_INT(ZR_INSTRUCTION_ENUM(TO_OBJECT), convert->instruction.operationCode);
+
+    ZrCore_Value_ResetAsNull(&created);
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryCreateInstance(state, function, index, &created));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, created.type);
+    TEST_ASSERT_EQUAL_PTR(prototype, ZR_CAST_OBJECT(state, created.value.object)->prototype);
+    TEST_ASSERT_EQUAL_UINT64(0u, ZR_CAST_OBJECT(state, created.value.object)->nodeMap.elementCount);
+
+    ZrCore_Value_ResetAsNull(&created);
+    convert->instruction.operand.operand1[0]++;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryCreateInstance(state, function, index, &created));
+    convert->instruction.operand.operand1[0]--;
+    convert->instruction.operandExtra++;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryCreateInstance(state, function, index, &created));
+    convert->instruction.operandExtra--;
+    convert->instruction.operationCode = ZR_INSTRUCTION_ENUM(GET_STACK);
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryCreateInstance(state, function, index, &created));
+    convert->instruction.operationCode = ZR_INSTRUCTION_ENUM(TO_OBJECT);
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_NULL, created.type);
+}
+
 static void test_source_module_class_boxed_construction_preserves_field_access(void) {
     static const SZrModuleFixtureSource kFixtures[] = {
             MODULE_FIXTURE_SOURCE_TEXT(
@@ -7165,6 +7200,8 @@ static void test_source_module_class_boxed_construction_preserves_field_access(v
         TEST_ASSERT_TRUE(function_contains_get_member_name(entryFunction, "__constructor"));
         TEST_ASSERT_TRUE(function_contains_opcode(entryFunction, ZR_INSTRUCTION_ENUM(FUNCTION_CALL)) ||
                          function_contains_opcode(entryFunction, ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL)));
+
+        assert_instance_creation_needs_adjacent_conversion(state, entryFunction, boxPrototype);
 
         runtimeSucceeded = ZrTests_Runtime_Function_Execute(state, entryFunction, &result);
         TEST_ASSERT_TRUE(runtimeSucceeded);
