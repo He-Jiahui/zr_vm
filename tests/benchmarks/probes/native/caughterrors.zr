@@ -35,6 +35,18 @@ fn handlersInOrder(item: Item, zero: int): int {
     try { try { total = 1 / zero; } finally { total = total + 10; total = item.size; } } catch (e) { total = total + 100; }
     return total;
 }
+fn finallyAround(zero: int): int {
+    var total = 0;
+    var i = 0;
+    while (i < 100) {
+        i = i + 1;
+        try {
+            try { if (i % 4 == 0) { continue; } total = total + divide(i, zero); } finally { total = total + 1; }
+        } catch (e) { total = total + 10; }
+    }
+    try { try { total = total + divide(1, zero); } finally { total = total + divide(2, zero); } } catch (e) { total = total + 5; }
+    return total;
+}
 var zero = 0;
 var result = 0;
 var i = 0;
@@ -45,4 +57,4 @@ while (i < 300) {
 }
 var missing: Item = null;
 try { result = missing.size; } catch (e) { result = result + 1000; }
-return result + members(null) * 10000 + indexes(null) * 10000000 + properties(new Item()) + handlersInOrder(null, zero);
+return result + members(null) * 10000 + indexes(null) * 10000000 + properties(new Item()) + handlersInOrder(null, zero) + finallyAround(zero);
