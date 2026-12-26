@@ -1074,6 +1074,21 @@ static void test_override_relation_accepts_metadata_only_target_without_source_e
             &cs, &sourceMember, &targetMember));
     TEST_ASSERT_TRUE(compiler_publish_member_implementation_relation(
             &cs, &sourceMember, &targetMember));
+    /* super.name() gives the imported member a symbol that has no source range either. */
+    targetMember.symbolId = ZrParser_Semantic_RegisterSymbol(
+            cs.semanticContext,
+            ZrCore_String_CreateFromNative(g_state, "ping"),
+            ZR_SEMANTIC_SYMBOL_KIND_FUNCTION,
+            31U,
+            ZR_SEMANTIC_ID_INVALID,
+            ZR_NULL,
+            (SZrFileRange){0});
+    TEST_ASSERT_NOT_EQUAL(ZR_SEMANTIC_ID_INVALID, targetMember.symbolId);
+    TEST_ASSERT_TRUE(compiler_publish_member_override_relation(
+            &cs, &sourceMember, &targetMember));
+    TEST_ASSERT_TRUE(compiler_publish_member_implementation_relation(
+            &cs, &sourceMember, &targetMember));
+    targetMember.symbolId = ZR_SEMANTIC_ID_INVALID;
     TEST_ASSERT_EQUAL_UINT(0U, cs.semanticContext->relationFacts.length);
 
     /* Missing metadata and broken source declarations still fail closed. */

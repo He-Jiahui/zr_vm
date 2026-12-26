@@ -1,0 +1,11 @@
+// The program imports only "top", which imports "mid", which imports this module.
+pub class Base {
+    var a: int;
+    pub @constructor(a: int) { this.a = a; }
+    pub fn read(): int { return this.a; }
+    pub virtual fn kind(): int { return 1; }
+    pub fn add(x: int, y: int = 4): int { return this.a + x + y; }
+    pub property val: int { pub get { return this.a; } pub set { this.a = value; } }
+    pub static fn make(x: int): int { return x + 6; }
+    pub @call(x: int): int { return this.a * x; }
+}

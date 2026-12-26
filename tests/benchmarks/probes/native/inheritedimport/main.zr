@@ -1,0 +1,16 @@
+// Methods, accessors, static methods and @call that an imported class inherits from a module that
+// this one does not import, and virtual methods of an imported class that are overridden here.
+var top = import("top");
+class Own: top.Top {
+    pub @constructor(a: int) super(a) { }
+    pub override fn kind(): int { return super.kind() * 10; }
+}
+fn work(t: top.Top): int {
+    var sum = 0;
+    for (var i = 0; i < 100; i = i + 1) {
+        t.val = t.val + 1;
+        sum = sum + t.read() + t.kind() + t.add(1) + t.add(1, 2) + t(2);
+    }
+    return sum;
+}
+return work(new top.Top(5)) + work(new Own(7)) + new Own(3).all() + top.Top.make(1);

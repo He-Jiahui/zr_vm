@@ -1,0 +1,6 @@
+var mid = import("mid");
+pub class Top: mid.Mid {
+    pub @constructor(a: int) super(a) { }
+    pub override fn kind(): int { return super.kind() + 1; }
+    pub fn all(): int { return this.read() + this.add(1) + super.read(); }
+}

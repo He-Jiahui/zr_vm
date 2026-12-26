@@ -1,0 +1,5 @@
+var base = import("base");
+pub class Mid: base.Base {
+    pub @constructor(a: int) super(a) { }
+    pub override fn kind(): int { return super.kind() + 1; }
+}
