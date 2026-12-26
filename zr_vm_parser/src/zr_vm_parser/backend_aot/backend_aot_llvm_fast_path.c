@@ -4,19 +4,21 @@
  * sure that no observer wants every instruction, then checks its operands, and
  * only then writes. Any other case branches to the full step, which publishes
  * the instruction and runs the checked lowering from the start. A fast path
- * therefore never raises, allocates, releases or calls anything. */
+ * therefore never raises, allocates or releases anything, and it calls nothing
+ * but the scalar version of a function, which has no effects either. */
 #include "backend_aot/backend_aot_llvm_fast_path.h"
 
 #include <inttypes.h>
 #include <stddef.h>
 #include <string.h>
 
+#include "backend_aot/backend_aot_llvm_scalar_function.h"
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/debug.h"
 #include "zr_vm_core/function.h"
 
 #define FRAME_CALL_INFO_FIELD 2u
-#define FRAME_STEP_SIGNAL_FIELD 19u
+#define FRAME_FUNCTION_STATES_FIELD 20u
 
 enum {
     FIELD_TYPE = 0,
@@ -32,31 +34,6 @@ enum {
 typedef char ZrAotFastPathFunctionBaseIsFirst[offsetof(SZrCallInfo, functionBase) == 0u ? 1 : -1];
 typedef char ZrAotFastPathSignalIsWord[sizeof(TZrDebugSignal) == 4u ? 1 : -1];
 
-typedef enum EZrFastPathKind {
-    FAST_NONE = 0,
-    FAST_COPY,
-    FAST_CONSTANT,
-    FAST_RESET_NULL,
-    FAST_ADD,
-    FAST_SUB,
-    FAST_MUL,
-    FAST_DIV,
-    FAST_MOD,
-    FAST_BITS,
-    FAST_COMPARE_INT,
-    FAST_COMPARE_FLOAT,
-    FAST_FLOAT,
-    FAST_JUMP,
-    FAST_JUMP_IF_FALSE,
-    FAST_JUMP_COMPARE
-} EZrFastPathKind;
-
-typedef struct SZrFastPathPlan {
-    EZrFastPathKind kind;
-    const TZrChar *operation; /* LLVM opcode or predicate, when the kind needs one */
-    TZrBool rightIsConstant;
-} SZrFastPathPlan;
-
 typedef struct SZrFastPath {
     const SZrAotLlvmLoweringContext *context;
     const SZrAotLlvmInstructionContext *instruction;
@@ -64,10 +41,10 @@ typedef struct SZrFastPath {
     TZrChar slowLabel[96];
 } SZrFastPath;
 
-static SZrFastPathPlan plan_for(TZrUInt32 opcode) {
+SZrAotLlvmFastPathPlan backend_aot_llvm_fast_path_plan(TZrUInt32 opcode) {
 #define PLAN(KIND, OPERATION, CONSTANT)                                                                                \
     do {                                                                                                               \
-        SZrFastPathPlan plan = {KIND, OPERATION, CONSTANT};                                                            \
+        SZrAotLlvmFastPathPlan plan = {KIND, OPERATION, CONSTANT};                                                     \
         return plan;                                                                                                   \
     } while (0)
     switch (opcode) {
@@ -229,7 +206,7 @@ static TZrBool jump_target(const SZrFastPath *path, TZrInt64 offset, TZrChar *la
     return ZR_TRUE;
 }
 
-static void open_path(SZrFastPath *path) {
+static void open_path(SZrFastPath *path, TZrUInt32 hooks) {
     FILE *file = path->context->file;
     TZrUInt32 pointerSize = backend_aot_llvm_target_layout()->pointerSize;
     TZrUInt32 address = next_temp(path);
@@ -239,10 +216,10 @@ static void open_path(SZrFastPath *path) {
 
     fprintf(file, "  ; zr_aot_llvm_fast_path op=%u\n", path->instruction->opcode);
     fprintf(file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
-            FRAME_STEP_SIGNAL_FIELD);
+            ZR_AOT_LLVM_FRAME_STEP_SIGNAL_FIELD);
     fprintf(file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", signal, address, pointerSize);
     fprintf(file, "  %%t%u = load volatile i32, ptr %%t%u, align 4\n", word, signal);
-    fprintf(file, "  %%t%u = and i32 %%t%u, %u\n", line, word, (TZrUInt32)ZR_DEBUG_HOOK_MASK_LINE);
+    fprintf(file, "  %%t%u = and i32 %%t%u, %u\n", line, word, hooks);
     require(path, compare_word(path, "eq", "i32", line, 0u));
 }
 
@@ -350,7 +327,7 @@ static void require_32_bits(SZrFastPath *path, const TZrChar *operand) {
     require(path, same);
 }
 
-static void write_integer(SZrFastPath *path, const SZrFastPathPlan *plan, const SZrTypeValue *constant) {
+static void write_integer(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant) {
     FILE *file = path->context->file;
     TZrChar left[32];
     TZrChar right[32];
@@ -370,7 +347,7 @@ static void write_integer(SZrFastPath *path, const SZrFastPathPlan *plan, const 
     store_result(path, result, ZR_VALUE_TYPE_INT64);
 }
 
-static void write_compare(SZrFastPath *path, const SZrFastPathPlan *plan) {
+static void write_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan) {
     TZrBool isFloat = (TZrBool)(plan->kind == FAST_COMPARE_FLOAT);
     EZrValueType type = isFloat ? ZR_VALUE_TYPE_DOUBLE : ZR_VALUE_TYPE_INT64;
     TZrChar left[32];
@@ -388,7 +365,7 @@ static void write_compare(SZrFastPath *path, const SZrFastPathPlan *plan) {
     store_result(path, bits, ZR_VALUE_TYPE_BOOL);
 }
 
-static void write_float(SZrFastPath *path, const SZrFastPathPlan *plan, const SZrTypeValue *constant) {
+static void write_float(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant) {
     TZrChar left[32];
     TZrChar right[32];
     TZrUInt32 result;
@@ -413,7 +390,7 @@ static void write_jump_if_false(SZrFastPath *path, const TZrChar *targetLabel) {
             path->instruction->nextLabel);
 }
 
-static void write_jump_compare(SZrFastPath *path, const SZrFastPathPlan *plan, const SZrTypeValue *constant,
+static void write_jump_compare(SZrFastPath *path, const SZrAotLlvmFastPathPlan *plan, const SZrTypeValue *constant,
                                const TZrChar *targetLabel) {
     TZrChar left[32];
     TZrChar right[32];
@@ -427,9 +404,146 @@ static void write_jump_compare(SZrFastPath *path, const SZrFastPathPlan *plan, c
             path->instruction->nextLabel);
 }
 
+static TZrUInt32 load_frame_pointer(const SZrFastPath *path, TZrUInt32 field) {
+    TZrUInt32 address = next_temp(path);
+    TZrUInt32 pointer = next_temp(path);
+    fprintf(path->context->file, "  %%t%u = getelementptr %%ZrAotGeneratedFrame, ptr %%frame, i32 0, i32 %u\n", address,
+            field);
+    fprintf(path->context->file, "  %%t%u = load ptr, ptr %%t%u, align %u\n", pointer, address,
+            backend_aot_llvm_target_layout()->pointerSize);
+    return pointer;
+}
+
+/* Skips a function that gave up recently: its next calls would likely do so too. */
+static void require_not_paused(SZrFastPath *path, TZrUInt32 flatIndex) {
+    FILE *file = path->context->file;
+    TZrUInt32 pause = backend_aot_llvm_emit_byte_offset_pointer(file, path->context->tempCounter,
+                                                                load_frame_pointer(path, FRAME_FUNCTION_STATES_FIELD),
+                                                                (TZrSize)flatIndex * sizeof(ZrAotFunctionState) +
+                                                                        offsetof(ZrAotFunctionState, scalarCallsToSkip));
+    TZrUInt32 skip = next_temp(path);
+    TZrUInt32 less = next_temp(path);
+    TZrUInt32 ready;
+
+    fprintf(file, "  %%t%u = load i32, ptr %%t%u, align 4\n", skip, pause);
+    ready = compare_word(path, "eq", "i32", skip, 0u);
+    fprintf(file, "  br i1 %%t%u, label %%zr_aot_scalar_ready_%u, label %%zr_aot_scalar_paused_%u\n", ready, ready, ready);
+    fprintf(file,
+            "zr_aot_scalar_paused_%u:\n  %%t%u = sub i32 %%t%u, 1\n  store i32 %%t%u, ptr %%t%u, align 4\n"
+            "  br label %%%s\nzr_aot_scalar_ready_%u:\n",
+            ready, less, skip, less, pause, path->slowLabel, ready);
+}
+
+/* Calls the scalar version of a function. The arguments' types are checked here; the callee relies on them. */
+static TZrBool write_scalar_call(const SZrAotLlvmLoweringContext *context,
+                                 const SZrAotLlvmInstructionContext *instruction) {
+    FILE *file = context->file;
+    const SZrAotLlvmScalarFunction *callee;
+    SZrAotLlvmScalarCallSite site;
+    TZrUInt32 arguments[ZR_AOT_LLVM_SCALAR_MAX_PARAMETERS];
+    TZrUInt32 flatIndex = 0u;
+    TZrUInt32 destination;
+    TZrUInt32 result;
+    TZrUInt32 failed;
+    TZrUInt32 fine;
+    TZrChar text[96];
+    SZrFastPath path;
+
+    callee = backend_aot_llvm_scalar_call_target(context->scalarFunctions, context->state, context->functionTable,
+                                                 context->entry->function, instruction->instructionIndex, &flatIndex);
+    if (callee == ZR_NULL ||
+        ZrCore_Function_FindOptionalReceiverCallSite(context->entry->function, instruction->instructionIndex) != ZR_NULL) {
+        return ZR_FALSE;
+    }
+    path.context = context;
+    path.instruction = instruction;
+    (void)backend_aot_llvm_scalar_call_site(&context->entry->function->instructionsList[instruction->instructionIndex],
+                                            &site);
+    if (!slot_is_plain(&path, site.destination)) return ZR_FALSE;
+    for (TZrUInt32 index = 0u; index < site.argumentCount; index++) {
+        if (!slot_is_plain(&path, site.callee + 1u + index)) return ZR_FALSE;
+    }
+
+    backend_aot_llvm_make_instruction_label(path.slowLabel, sizeof(path.slowLabel), context->entry->flatIndex,
+                                            instruction->instructionIndex, "step");
+    open_path(&path, ZR_AOT_LLVM_SCALAR_HOOKS);
+    require_not_paused(&path, flatIndex);
+    open_frame(&path);
+    require_unowned(&path, slot_pointer(&path, site.destination));
+    for (TZrUInt32 index = 0u; index < site.argumentCount; index++) {
+        TZrUInt32 value = slot_pointer(&path, site.callee + 1u + index);
+        TZrUInt8 type = callee->parameters[index];
+
+        require_type(&path, value, backend_aot_llvm_scalar_value_type(type));
+        if (type == ZR_AOT_LLVM_SCALAR_BOOL) {
+            TZrUInt32 set = compare_word(&path, "ne", "i8", load_field(&path, value, FIELD_VALUE, "i8"), 0u);
+            arguments[index] = next_temp(&path);
+            fprintf(file, "  %%t%u = zext i1 %%t%u to i64\n", arguments[index], set);
+        } else {
+            arguments[index] = load_field(&path, value, FIELD_VALUE, "i64");
+        }
+    }
+    result = next_temp(&path);
+    failed = next_temp(&path);
+    fprintf(file, "  store i32 0, ptr %%scalar_run, align 4\n  %%t%u = call i64 @zr_aot_scalar_fn_%u(ptr %%scalar_run, i64 %u",
+            result, flatIndex, ZR_AOT_LLVM_SCALAR_STACK_BYTES);
+    for (TZrUInt32 index = 0u; index < site.argumentCount; index++) fprintf(file, ", i64 %%t%u", arguments[index]);
+    fprintf(file, ")\n  %%t%u = load i32, ptr %%scalar_run, align 4\n", failed);
+    fine = compare_word(&path, "eq", "i32", failed, 0u);
+    fprintf(file,
+            "  br i1 %%t%u, label %%zr_aot_scalar_done_%u, label %%zr_aot_scalar_gave_up_%u\n"
+            "zr_aot_scalar_gave_up_%u:\n  call void @ZrLibrary_AotRuntime_PauseScalarCalls(ptr %%frame, i32 %u)\n"
+            "  br label %%%s\nzr_aot_scalar_done_%u:\n",
+            fine, fine, fine, fine, flatIndex, path.slowLabel, fine);
+    /* A poll in the callee may have moved the stack. */
+    open_frame(&path);
+    destination = slot_pointer(&path, site.destination);
+    snprintf(text, sizeof(text), "%%t%u", result);
+    backend_aot_llvm_emit_fast_set_bits(file, context->tempCounter, destination, text,
+                                        backend_aot_llvm_scalar_value_type(callee->result));
+    if (site.isTail) {
+        backend_aot_llvm_make_instruction_label(text, sizeof(text), context->entry->flatIndex,
+                                                instruction->instructionIndex, "tail_return");
+        go_to(&path, text);
+    } else {
+        go_to(&path, instruction->nextLabel);
+    }
+    fprintf(file, "%s:\n", path.slowLabel);
+    return ZR_TRUE;
+}
+
+void backend_aot_llvm_write_scalar_run(const SZrAotLlvmLoweringContext *context) {
+    const SZrFunction *function = context->entry->function;
+    TZrUInt32 pointerSize = backend_aot_llvm_target_layout()->pointerSize;
+    TZrUInt32 polls;
+    TZrUInt32 state;
+    TZrUInt32 frame;
+    TZrUInt32 flatIndex;
+    TZrUInt32 index = 0u;
+
+    while (index < context->instructionCount &&
+           backend_aot_llvm_scalar_call_target(context->scalarFunctions, context->state, context->functionTable,
+                                               function, index, &flatIndex) == ZR_NULL) {
+        index++;
+    }
+    if (index == context->instructionCount) return;
+    polls = backend_aot_llvm_next_temp(context->tempCounter);
+    state = backend_aot_llvm_next_temp(context->tempCounter);
+    frame = backend_aot_llvm_next_temp(context->tempCounter);
+    fprintf(context->file,
+            "  %%scalar_run = alloca %%ZrAotScalarRun, align 8\n"
+            "  %%t%u = getelementptr %%ZrAotScalarRun, ptr %%scalar_run, i32 0, i32 1\n"
+            "  store i32 %u, ptr %%t%u, align 4\n"
+            "  %%t%u = getelementptr %%ZrAotScalarRun, ptr %%scalar_run, i32 0, i32 2\n"
+            "  store ptr %%state, ptr %%t%u, align %u\n"
+            "  %%t%u = getelementptr %%ZrAotScalarRun, ptr %%scalar_run, i32 0, i32 3\n"
+            "  store ptr %%frame, ptr %%t%u, align %u\n",
+            polls, ZR_AOT_LLVM_SCALAR_POLL_INTERVAL, polls, state, state, pointerSize, frame, frame, pointerSize);
+}
+
 void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
                                       const SZrAotLlvmInstructionContext *instruction) {
-    SZrFastPathPlan plan;
+    SZrAotLlvmFastPathPlan plan;
     SZrFastPath path;
     const SZrTypeValue *constant = ZR_NULL;
     TZrUInt64 bits = 0u;
@@ -439,7 +553,8 @@ void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
         context->entry->function == ZR_NULL) {
         return;
     }
-    plan = plan_for(instruction->opcode);
+    if (write_scalar_call(context, instruction)) return;
+    plan = backend_aot_llvm_fast_path_plan(instruction->opcode);
     memset(&path, 0, sizeof(path));
     path.context = context;
     path.instruction = instruction;
@@ -497,7 +612,7 @@ void backend_aot_llvm_write_fast_path(const SZrAotLlvmLoweringContext *context,
 
     backend_aot_llvm_make_instruction_label(path.slowLabel, sizeof(path.slowLabel), context->entry->flatIndex,
                                             instruction->instructionIndex, "step");
-    open_path(&path);
+    open_path(&path, (TZrUInt32)ZR_DEBUG_HOOK_MASK_LINE);
     if (plan.kind == FAST_JUMP) {
         go_to(&path, targetLabel);
     } else {

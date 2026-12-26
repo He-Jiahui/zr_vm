@@ -7,6 +7,7 @@
 #include "backend_aot/backend_aot_llvm_function_body.h"
 #include "backend_aot/backend_aot_llvm_module_artifacts.h"
 #include "backend_aot/backend_aot_llvm_call_bindings.h"
+#include "backend_aot/backend_aot_llvm_scalar_function.h"
 #include "zr_vm_core/log.h"
 
 /* 每个退出路径都由调用方结束目标布局；file 只写入，由调用方发布或丢弃。 */
@@ -17,6 +18,7 @@ static TZrBool backend_aot_llvm_write_module_body(FILE *file,
                                                   EZrAotBackendKind backendKind) {
     SZrAotExecIrModule module = {0};
     SZrAotFunctionTable functionTable = {0};
+    SZrAotLlvmScalarFunctions scalarFunctions;
     const TZrChar *moduleName;
     const TZrChar *sourceHash;
     const TZrChar *zroHash;
@@ -36,6 +38,12 @@ static TZrBool backend_aot_llvm_write_module_body(FILE *file,
         return ZR_FALSE;
     }
     if (!backend_aot_c_validate_call_bindings(state, &functionTable, &callBindingRowCount)) {
+        backend_aot_release_function_table(state, &functionTable);
+        backend_aot_exec_ir_release_module(state, &module);
+        return ZR_FALSE;
+    }
+    if (!backend_aot_llvm_scalar_functions_init(&scalarFunctions, state, &functionTable)) {
+        backend_aot_llvm_scalar_functions_free(&scalarFunctions);
         backend_aot_release_function_table(state, &functionTable);
         backend_aot_exec_ir_release_module(state, &module);
         return ZR_FALSE;
@@ -75,17 +83,20 @@ static TZrBool backend_aot_llvm_write_module_body(FILE *file,
         fprintf(file, "target triple = \"%s\"\n", options->targetTriple);
     }
     backend_aot_llvm_write_module_prelude(file, &module, moduleName, inputHash, options);
+    written = backend_aot_llvm_write_scalar_functions(file, &scalarFunctions);
 
     for (TZrUInt32 functionIndex = 0; functionIndex < functionTable.count; functionIndex++) {
         backend_aot_write_llvm_function_body(file,
                                              state,
                                              &functionTable,
+                                             &scalarFunctions,
                                              &functionTable.entries[functionIndex],
                                              stripGeneratedSymbols, &report);
     }
 
     backend_aot_llvm_write_function_thunk_table(file, &functionTable, stripGeneratedSymbols);
-    written = backend_aot_llvm_write_call_bindings(file, state, &functionTable, callBindingRowCount);
+    written = (TZrBool)(written &&
+                        backend_aot_llvm_write_call_bindings(file, state, &functionTable, callBindingRowCount));
     if (written) {
         backend_aot_llvm_write_module_exports(file,
                                               backendKind,
@@ -100,6 +111,7 @@ static TZrBool backend_aot_llvm_write_module_body(FILE *file,
         written = (TZrBool)(fflush(file) == 0 && ferror(file) == 0 &&
                             !backend_aot_reject_unsupported(&report, options));
     }
+    backend_aot_llvm_scalar_functions_free(&scalarFunctions);
     backend_aot_release_function_table(state, &functionTable);
     backend_aot_exec_ir_release_module(state, &module);
     return written;

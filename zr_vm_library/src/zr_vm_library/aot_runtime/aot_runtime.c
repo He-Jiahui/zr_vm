@@ -95,7 +95,7 @@ typedef struct SZrLibraryAotLoadedModule {
     /* 函数表 native 分配容量，释放时按此大小归还。 */
     TZrUInt32 functionCapacity;
     /* 记录拥有的各 flat 函数物理槽数量表。 */
-    TZrUInt32 *generatedFrameSlotCounts;
+    ZrAotFunctionState *functionStates;
     /* 借用已装载模块对象，项目记录持有其 GC pin。 */
     SZrObjectModule *module;
     /* 模块对象的 pin 凭据，配对 Unpin 而非直接删除 GC 标记。 */
@@ -250,10 +250,10 @@ static TZrBool aot_runtime_build_function_table(SZrState *state,
 static void aot_runtime_rebind_function_table_constants(SZrState *state,
                                                         SZrFunction *const *functionTable,
                                                         TZrUInt32 functionCount);
-static TZrBool aot_runtime_build_generated_slot_count_table(SZrGlobalState *global,
-                                                            SZrFunction *const *functionTable,
-                                                            TZrUInt32 functionCount,
-                                                            TZrUInt32 **outSlotCounts);
+static TZrBool aot_runtime_build_function_states(SZrGlobalState *global,
+                                                 SZrFunction *const *functionTable,
+                                                 TZrUInt32 functionCount,
+                                                 ZrAotFunctionState **outStates);
 static SZrGcNativeCallPin *aot_runtime_pin_function_table(SZrState *state,
                                                          SZrFunction *const *functionTable,
                                                          TZrUInt32 functionCount);
@@ -1534,36 +1534,38 @@ static TZrBool aot_runtime_build_function_table(SZrState *state,
 }
 
 /* 在装载时缓存生成帧稠密范围，避免入口重复推导布局；每项来自物理frame storage计数；null函数时收回整表。 */
-static TZrBool aot_runtime_build_generated_slot_count_table(SZrGlobalState *global,
-                                                            SZrFunction *const *functionTable,
-                                                            TZrUInt32 functionCount,
-                                                            TZrUInt32 **outSlotCounts) {
-    TZrUInt32 *slotCounts;
+static TZrBool aot_runtime_build_function_states(SZrGlobalState *global,
+                                                 SZrFunction *const *functionTable,
+                                                 TZrUInt32 functionCount,
+                                                 ZrAotFunctionState **outStates) {
+    ZrAotFunctionState *states;
 
-    if (outSlotCounts != ZR_NULL) {
-        *outSlotCounts = ZR_NULL;
+    if (outStates != ZR_NULL) {
+        *outStates = ZR_NULL;
     }
-    if (global == ZR_NULL || outSlotCounts == ZR_NULL || (functionCount > 0 && functionTable == ZR_NULL)) {
+    if (global == ZR_NULL || outStates == ZR_NULL || (functionCount > 0 && functionTable == ZR_NULL)) {
         return ZR_FALSE;
     }
     if (functionCount == 0) {
         return ZR_TRUE;
     }
 
-    slotCounts = (TZrUInt32 *)aot_runtime_reallocate(global, ZR_NULL, 0, sizeof(*slotCounts) * functionCount);
-    if (slotCounts == ZR_NULL) {
+    states = (ZrAotFunctionState *)aot_runtime_reallocate(global, ZR_NULL, 0, sizeof(*states) * functionCount);
+    if (states == ZR_NULL) {
         return ZR_FALSE;
     }
 
     for (TZrUInt32 index = 0; index < functionCount; index++) {
         if (functionTable[index] == ZR_NULL) {
-            aot_runtime_reallocate(global, slotCounts, sizeof(*slotCounts) * functionCount, 0);
+            aot_runtime_reallocate(global, states, sizeof(*states) * functionCount, 0);
             return ZR_FALSE;
         }
-        slotCounts[index] = (TZrUInt32)ZrCore_Function_GetFrameStorageSlotCount(functionTable[index]);
+        states[index].scalarCallsToSkip = 0u;
+        states[index].scalarPauseLength = 0u;
+        states[index].frameSlotCount = (TZrUInt32)ZrCore_Function_GetFrameStorageSlotCount(functionTable[index]);
     }
 
-    *outSlotCounts = slotCounts;
+    *outStates = states;
     return ZR_TRUE;
 }
 
@@ -1858,12 +1860,12 @@ static TZrBool aot_runtime_record_try_get_generated_slot_count(const SZrLibraryA
     if (outSlotCount != ZR_NULL) {
         *outSlotCount = 0u;
     }
-    if (record == ZR_NULL || outSlotCount == ZR_NULL || record->generatedFrameSlotCounts == ZR_NULL ||
+    if (record == ZR_NULL || outSlotCount == ZR_NULL || record->functionStates == ZR_NULL ||
         functionIndex >= record->functionCount) {
         return ZR_FALSE;
     }
 
-    *outSlotCount = record->generatedFrameSlotCounts[functionIndex];
+    *outSlotCount = record->functionStates[functionIndex].frameSlotCount;
     return ZR_TRUE;
 }
 
@@ -3161,7 +3163,7 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
     SZrFunction **functionTable = ZR_NULL;
     TZrUInt32 functionCount = 0;
     TZrUInt32 functionCapacity = 0;
-    TZrUInt32 *generatedFrameSlotCounts = ZR_NULL;
+    ZrAotFunctionState *functionStates = ZR_NULL;
     SZrGcNativeCallPin *functionPins = ZR_NULL;
     SZrLibraryAotLoadedModule record;
     SZrString *moduleNameString;
@@ -3328,7 +3330,7 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_fail(state, runtimeState, "failed to build AOT function table for module '%s'", normalizedModule);
         return ZR_FALSE;
     }
-    if (!aot_runtime_build_generated_slot_count_table(global, functionTable, functionCount, &generatedFrameSlotCounts)) {
+    if (!aot_runtime_build_function_states(global, functionTable, functionCount, &functionStates)) {
         ZrCore_Function_ReleaseHostRoot(state, moduleFunction);
         aot_runtime_close_library(handle);
         if (functionTable != ZR_NULL) {
@@ -3347,8 +3349,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         TZrUInt32 descriptorThunkCount = descriptor != ZR_NULL ? descriptor->codeRegistration->functionCount : 0;
         ZrCore_Function_ReleaseHostRoot(state, moduleFunction);
         aot_runtime_close_library(handle);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3367,8 +3369,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
     ZrCore_Function_ReleaseHostRoot(state, moduleFunction);
     if (functionPins == ZR_NULL) {
         aot_runtime_close_library(handle);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3391,7 +3393,7 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
     record.functionPins = functionPins;
     record.functionCount = functionCount;
     record.functionCapacity = functionCapacity;
-    record.generatedFrameSlotCounts = generatedFrameSlotCounts;
+    record.functionStates = functionStates;
     record.module = ZrCore_Module_Create(state);
     if (record.moduleName == ZR_NULL || record.libraryPath == ZR_NULL || record.module == ZR_NULL ||
         (zroExists && record.zroPath == ZR_NULL) ||
@@ -3404,8 +3406,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_free_string(global, record.sourcePath);
         aot_runtime_free_string(global, record.zroPath);
         aot_runtime_free_string(global, record.libraryPath);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3428,8 +3430,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_free_string(global, record.sourcePath);
         aot_runtime_free_string(global, record.zroPath);
         aot_runtime_free_string(global, record.libraryPath);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3452,8 +3454,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_free_string(global, record.sourcePath);
         aot_runtime_free_string(global, record.zroPath);
         aot_runtime_free_string(global, record.libraryPath);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3485,8 +3487,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_free_string(global, record.sourcePath);
         aot_runtime_free_string(global, record.zroPath);
         aot_runtime_free_string(global, record.libraryPath);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3504,8 +3506,8 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
         aot_runtime_free_string(global, record.sourcePath);
         aot_runtime_free_string(global, record.zroPath);
         aot_runtime_free_string(global, record.libraryPath);
-        if (generatedFrameSlotCounts != ZR_NULL) {
-            aot_runtime_reallocate(global, generatedFrameSlotCounts, sizeof(*generatedFrameSlotCounts) * functionCount, 0);
+        if (functionStates != ZR_NULL) {
+            aot_runtime_reallocate(global, functionStates, sizeof(*functionStates) * functionCount, 0);
         }
         if (functionTable != ZR_NULL) {
             aot_runtime_reallocate(global, functionTable, sizeof(*functionTable) * functionCapacity, 0);
@@ -3581,10 +3583,10 @@ void ZrLibrary_AotRuntime_FreeProjectState(SZrState *state, SZrLibrary_Project *
         aot_runtime_free_string(global, record->sourcePath);
         aot_runtime_free_string(global, record->zroPath);
         aot_runtime_free_string(global, record->libraryPath);
-        if (record->generatedFrameSlotCounts != ZR_NULL && record->functionCount > 0) {
+        if (record->functionStates != ZR_NULL && record->functionCount > 0) {
             aot_runtime_reallocate(global,
-                                   record->generatedFrameSlotCounts,
-                                   sizeof(*record->generatedFrameSlotCounts) * record->functionCount,
+                                   record->functionStates,
+                                   sizeof(*record->functionStates) * record->functionCount,
                                    0);
         }
         if (record->functionTable != ZR_NULL && record->functionCapacity > 0) {
@@ -4041,8 +4043,25 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
     frame->lastObservedLine = ZR_RUNTIME_DEBUG_HOOK_LINE_NONE;
     aot_runtime_resolve_observation_policy(state, &frame->observationMask, &frame->publishAllInstructions);
     frame->stepSignal = frame->publishAllInstructions ? &kAotStepEveryInstruction : &state->debugHookSignal;
+    frame->functionStates = record->functionStates;
     frame->generatedFrameSlotCount = generatedFrameSlotCount;
     return ZR_TRUE;
+}
+
+void ZrLibrary_AotRuntime_PauseScalarCalls(ZrAotGeneratedFrame *frame, TZrUInt32 functionIndex) {
+    enum { FIRST_PAUSE = 64, LONGEST_PAUSE = 65536 };
+    ZrAotFunctionState *functionState;
+
+    if (frame == ZR_NULL || frame->functionStates == ZR_NULL || functionIndex >= frame->functionCount) {
+        return;
+    }
+    functionState = &frame->functionStates[functionIndex];
+    if (functionState->scalarPauseLength == 0u) {
+        functionState->scalarPauseLength = FIRST_PAUSE;
+    } else if (functionState->scalarPauseLength < LONGEST_PAUSE) {
+        functionState->scalarPauseLength *= 2u;
+    }
+    functionState->scalarCallsToSkip = functionState->scalarPauseLength;
 }
 
 /* 每个可观察指令经此处同步 PC、行钩子和栈帧位置，让异常/调试链定位回生成代码。 */

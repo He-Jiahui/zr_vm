@@ -71,6 +71,8 @@ typedef struct ZrAotGeneratedFrame {
     TZrUInt32 arithmeticResume;
     /* While its line bit is set, every instruction must take the full step. */
     const volatile TZrDebugSignal *stepSignal;
+    /* Borrowed from the project record; one entry per flat function index. */
+    ZrAotFunctionState *functionStates;
 } ZrAotGeneratedFrame;
 
 /** @brief 生成序言校验当前 closure 身份后借用的模块上下文。
@@ -306,6 +308,10 @@ ZR_LIBRARY_API TZrBool ZrLibrary_AotRuntime_BeginInstruction(struct SZrState *st
  * @note The frame's slots must hold every live value. The stack may move, so reload the slot base afterwards.
  */
 ZR_LIBRARY_API void ZrLibrary_AotRuntime_SafePoint(struct SZrState *state, ZrAotGeneratedFrame *frame);
+
+/** @brief Makes the next calls of a function use its ordinary version, after its scalar version gave up.
+ * @note Each time doubles the number of calls, so a function that always gives up costs little. */
+ZR_LIBRARY_API void ZrLibrary_AotRuntime_PauseScalarCalls(ZrAotGeneratedFrame *frame, TZrUInt32 functionIndex);
 
 /** @brief 将函数常量物化到生成槽供值指令使用。
  * @note 函数常量可转成 callable；constantIndex 必须属于当前函数。
