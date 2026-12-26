@@ -3963,9 +3963,78 @@ TZrBool ZrLibrary_AotRuntime_ResolveGeneratedModuleContext(SZrState *state,
     return ZR_TRUE;
 }
 
+/* Sets every field, so the frame need not be cleared first. */
+static ZR_FORCE_INLINE void aot_runtime_fill_generated_frame(SZrState *state,
+                                                             SZrLibraryAotRuntimeState *runtimeState,
+                                                             SZrLibraryAotLoadedModule *record,
+                                                             SZrFunction *function,
+                                                             SZrCallInfo *callInfo,
+                                                             TZrUInt32 functionIndex,
+                                                             TZrUInt32 generatedFrameSlotCount,
+                                                             ZrAotGeneratedFrame *frame) {
+    aot_runtime_mark_record_executed(runtimeState, record);
+    frame->recordHandle = record;
+    frame->function = function;
+    frame->callInfo = callInfo;
+    frame->slotBase = callInfo->functionBase.valuePointer + 1;
+    frame->module = record->module;
+    frame->moduleExecuted = &record->moduleExecuted;
+    frame->functionTable = record->functionTable;
+    frame->functionCount = record->functionCount;
+    frame->codeRegistration = record->codeRegistration;
+    frame->functionThunks = record->codeRegistration != ZR_NULL ? record->codeRegistration->functionPointers : ZR_NULL;
+    frame->functionThunkCount = record->codeRegistration != ZR_NULL ? record->codeRegistration->functionCount : 0;
+    frame->functionIndex = functionIndex;
+    frame->currentInstructionIndex = 0;
+    frame->lastObservedInstructionIndex = UINT32_MAX;
+    frame->lastObservedLine = ZR_RUNTIME_DEBUG_HOOK_LINE_NONE;
+    aot_runtime_resolve_observation_policy(state, &frame->observationMask, &frame->publishAllInstructions);
+    frame->stepSignal = frame->publishAllInstructions ? &kAotStepEveryInstruction : &state->debugHookSignal;
+    frame->functionStates = record->functionStates;
+    frame->generatedFrameSlotCount = generatedFrameSlotCount;
+    frame->arithmeticResume = 0u;
+}
+
+/* The frame of a call that compiled code entered itself: a VM frame whose slots are all in place already.
+ * Returns false with nothing changed when the entry needs the general path. */
+static ZR_FORCE_INLINE TZrBool aot_runtime_try_begin_entered_function(SZrState *state,
+                                                                      TZrUInt32 functionIndex,
+                                                                      ZrAotGeneratedFrame *frame) {
+    SZrLibraryAotRuntimeState *runtimeState;
+    SZrCallInfo *callInfo = state->callInfoList;
+    SZrFunction *function = callInfo != ZR_NULL ? callInfo->metadataFunction : ZR_NULL;
+    SZrLibraryAotLoadedModule *record;
+    TZrStackValuePointer frameTop;
+
+    if (function == ZR_NULL || function->hasVariableArguments || callInfo->functionBase.valuePointer == ZR_NULL ||
+        ZrCore_CallInfo_IsNative(callInfo)) {
+        return ZR_FALSE;
+    }
+    runtimeState = aot_runtime_get_state_from_global(state->global);
+    if (runtimeState == ZR_NULL) return ZR_FALSE;
+    record = runtimeState->records;
+    for (TZrSize remaining = runtimeState->recordCount;; remaining--, record++) {
+        if (remaining == 0u) return ZR_FALSE;
+        if (functionIndex < record->functionCount && record->functionTable != ZR_NULL &&
+            record->functionTable[functionIndex] == function) {
+            break;
+        }
+    }
+    if (record->functionStates == ZR_NULL) return ZR_FALSE;
+    frameTop = callInfo->functionBase.valuePointer + 1 + record->functionStates[functionIndex].frameSlotCount;
+    if (callInfo->functionTop.valuePointer < frameTop ||
+        callInfo->functionTop.valuePointer > state->stackTail.valuePointer || state->stackTop.valuePointer > frameTop) {
+        return ZR_FALSE;
+    }
+    callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
+    state->stackTop.valuePointer = frameTop;
+    aot_runtime_fill_generated_frame(state, runtimeState, record, function, callInfo, functionIndex,
+                                     record->functionStates[functionIndex].frameSlotCount, frame);
+    return ZR_TRUE;
+}
+
 /* 生成函数序言在可能触发 GC 的栈扩容前锚定调用帧；之后建立稠密槽与物理帧的双视图。 */
 /* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
                                                     TZrUInt32 functionIndex,
                                                     ZrAotGeneratedFrame *frame) {
@@ -3984,6 +4053,10 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
     SZrFunctionStackAnchor returnAnchor;
     TZrBool hasReturnAnchor;
 
+    if (ZR_LIKELY(state != ZR_NULL && state->global != ZR_NULL && frame != ZR_NULL) &&
+        aot_runtime_try_begin_entered_function(state, functionIndex, frame)) {
+        return ZR_TRUE;
+    }
     if (frame != ZR_NULL) {
         memset(frame, 0, sizeof(*frame));
     }
@@ -4067,26 +4140,8 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
         state->stackTop.valuePointer = frameTop;
     }
 
-    aot_runtime_mark_record_executed(runtimeState, record);
-    frame->recordHandle = record;
-    frame->function = metadataFunction;
-    frame->callInfo = callInfo;
-    frame->slotBase = slotBase;
-    frame->module = record->module;
-    frame->moduleExecuted = &record->moduleExecuted;
-    frame->functionTable = record->functionTable;
-    frame->functionCount = record->functionCount;
-    frame->codeRegistration = record->codeRegistration;
-    frame->functionThunks = record->codeRegistration != ZR_NULL ? record->codeRegistration->functionPointers : ZR_NULL;
-    frame->functionThunkCount = record->codeRegistration != ZR_NULL ? record->codeRegistration->functionCount : 0;
-    frame->functionIndex = resolvedIndex;
-    frame->currentInstructionIndex = 0;
-    frame->lastObservedInstructionIndex = UINT32_MAX;
-    frame->lastObservedLine = ZR_RUNTIME_DEBUG_HOOK_LINE_NONE;
-    aot_runtime_resolve_observation_policy(state, &frame->observationMask, &frame->publishAllInstructions);
-    frame->stepSignal = frame->publishAllInstructions ? &kAotStepEveryInstruction : &state->debugHookSignal;
-    frame->functionStates = record->functionStates;
-    frame->generatedFrameSlotCount = generatedFrameSlotCount;
+    aot_runtime_fill_generated_frame(state, runtimeState, record, metadataFunction, callInfo, resolvedIndex,
+                                     generatedFrameSlotCount, frame);
     return ZR_TRUE;
 }
 
@@ -10168,6 +10223,12 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
     TZrBool hasGeneratedResultSlot = ZR_FALSE;
     TZrMemoryOffset stagedReturnOffset = 0;
     TZrBool hasCountedStagedReturn = ZR_FALSE;
+
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL) && resultCount == 1u &&
+        aot_runtime_try_finish_plain(state, frame, directCall)) {
+        directCall->prepared = ZR_FALSE;
+        return ZR_TRUE;
+    }
 
     callInfo = directCall != ZR_NULL ? directCall->calleeCallInfo : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL || !directCall->prepared || callInfo == ZR_NULL ||

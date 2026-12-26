@@ -6084,6 +6084,11 @@ static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *sta
     return ZR_TRUE;
 }
 
+TZrBool ZrCore_Function_TryPostCallPlainResult(struct SZrState *state, struct SZrCallInfo *callInfo) {
+    return (TZrBool)(state->debugHookSignal == 0u && callInfo->hasReturnDestination &&
+                     function_try_post_call_plain_result(state, callInfo, callInfo->returnDestination, 1u));
+}
+
 void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callInfo, TZrSize resultCount) {
     TZrSize expectedReturnCount = callInfo->expectedReturnCount;
     SZrFunction *inlineDropFunction;

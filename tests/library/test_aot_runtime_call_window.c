@@ -219,8 +219,8 @@ static TZrInt64 int_at(TZrStackValuePointer slot) {
 }
 
 static void test_plain_call_passes_arguments_and_result(void) {
-    /* The result of the direct return path must match that of the general one. */
-    for (TZrUInt32 general = 0u; general < 2u; general++) {
+    /* All ways to hand over the result must match: through PostCall, through its general path, directly. */
+    for (TZrUInt32 variant = 0u; variant < 3u; variant++) {
         PlainCall *call = plain_call_begin();
         SZrState *state = call->state;
         SZrCallInfo *callInfo;
@@ -249,8 +249,20 @@ static void test_plain_call_passes_arguments_and_result(void) {
         }
         TEST_ASSERT_EQUAL_INT64(42, int_at(calleeBase));
         TEST_ASSERT_EQUAL_PTR(calleeBase + 1, state->stackTop.valuePointer);
-        if (general) call->callee.directValueFrameSlotCountPlusOne = 0u;
-        ZrCore_Function_PostCall(state, callInfo, 1u);
+        if (variant == 1u) call->callee.directValueFrameSlotCountPlusOne = 0u;
+        if (variant == 2u) {
+            ZrAotGeneratedDirectCall directCall = {0};
+            directCall.callerCallInfo = &state->baseCallInfo;
+            directCall.calleeCallInfo = callInfo;
+            directCall.prepared = ZR_TRUE;
+            call->frame.slotBase = ZR_NULL;
+            TEST_ASSERT_TRUE(aot_runtime_try_finish_plain(state, &call->frame, &directCall));
+            TEST_ASSERT_EQUAL_PTR(call->base, call->frame.slotBase);
+            TEST_ASSERT_EQUAL_PTR(state->baseCallInfo.functionTop.valuePointer, state->stackTop.valuePointer);
+            state->stackTop.valuePointer = call->base + 4;
+        } else {
+            ZrCore_Function_PostCall(state, callInfo, 1u);
+        }
         TEST_ASSERT_EQUAL_PTR(&state->baseCallInfo, state->callInfoList);
         TEST_ASSERT_EQUAL_INT64(42, int_at(call->base + 3));
         TEST_ASSERT_EQUAL_INT64(42, int_at(call->base + DENSE_SLOTS + 3));
@@ -287,6 +299,59 @@ static void test_plain_call_declines_without_side_effects(void) {
         plain_call_assert_unchanged(call, &state->baseCallInfo);
         state->debugHookSignal = 0u;
         ZrCore_Stack_GetValue(call->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        plain_call_end(call);
+    }
+}
+
+static void test_plain_finish_declines_without_side_effects(void) {
+    for (TZrUInt32 reason = 0u; reason < 8u; reason++) {
+        PlainCall *call = plain_call_begin();
+        SZrState *state = call->state;
+        SZrCallInfo *callInfo = plain_call_enter(call, 1u, DENSE_SLOTS);
+        ZrAotGeneratedDirectCall directCall = {0};
+        TZrStackValuePointer calleeBase;
+        SZrTypeValue *result;
+
+        TEST_ASSERT_NOT_NULL(callInfo);
+        calleeBase = callInfo->functionBase.valuePointer;
+        result = ZrCore_Stack_GetValue(calleeBase);
+        ZrCore_Value_InitAsInt(state, result, 42);
+        state->stackTop.valuePointer = calleeBase + 1;
+        directCall.callerCallInfo = &state->baseCallInfo;
+        directCall.calleeCallInfo = callInfo;
+        directCall.prepared = ZR_TRUE;
+        switch (reason) {
+            case 0u: result->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE; break;
+            case 1u: TEST_ASSERT_NOT_NULL(ZrCore_Closure_FindOrCreateValue(state, calleeBase + 1)); break;
+            case 2u: state->debugHookSignal = ZR_DEBUG_HOOK_MASK_RETURN; break;
+            case 3u: directCall.prepared = ZR_FALSE; break;
+            case 4u: directCall.callerCallInfo = callInfo; break;
+            case 5u: call->caller.directValueFrameSlotCountPlusOne = 0u; break;
+            case 6u: callInfo->hasReturnDestination = ZR_FALSE; break;
+            default: callInfo->expectedReturnCount = 0u; break;
+        }
+        plain_call_snapshot(call);
+        TEST_ASSERT_FALSE(aot_runtime_try_finish_plain(state, &call->frame, &directCall));
+        plain_call_assert_unchanged(call, callInfo);
+        TEST_ASSERT_EQUAL_PTR(call->base, call->frame.slotBase);
+        state->debugHookSignal = 0u;
+        result->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        if (reason == 1u) ZrCore_Closure_CloseStackValue(state, calleeBase + 1);
+        plain_call_end(call);
+    }
+}
+
+/* Only the exact name marks a constructor. */
+static void test_plain_return_accepts_names_like_constructor(void) {
+    static const char *const names[] = {"construct", "constructed", "constructors", "Constructor"};
+
+    for (TZrUInt32 row = 0u; row < sizeof(names) / sizeof(names[0]); row++) {
+        PlainCall *call = plain_call_begin();
+
+        call->caller.functionName = ZrCore_String_CreateFromNative(call->state, names[row]);
+        TEST_ASSERT_NOT_NULL(call->caller.functionName);
+        TEST_ASSERT_TRUE_MESSAGE(aot_runtime_try_return_plain(call->state, &call->frame, 2u), names[row]);
+        TEST_ASSERT_EQUAL_INT64(41, int_at(call->base - 1));
         plain_call_end(call);
     }
 }
@@ -762,6 +827,8 @@ int main(void) {
     RUN_TEST(test_call_keeps_the_callers_frame_storage);
     RUN_TEST(test_plain_call_passes_arguments_and_result);
     RUN_TEST(test_plain_call_declines_without_side_effects);
+    RUN_TEST(test_plain_finish_declines_without_side_effects);
+    RUN_TEST(test_plain_return_accepts_names_like_constructor);
     RUN_TEST(test_plain_return_declines_without_side_effects);
     RUN_TEST(test_repeated_method_call_uses_the_linked_method);
     RUN_TEST(test_method_lookup_leaves_changes_to_the_full_lookup);

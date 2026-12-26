@@ -10,6 +10,8 @@
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
 
+#include <string.h>
+
 /* A value that a copy stores bit for bit: no owner, and not a struct object that a copy may clone. */
 static ZR_FORCE_INLINE TZrBool value_is_plain(const SZrTypeValue *value) {
     return (TZrBool)(value->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE && value->ownershipControl == ZR_NULL &&
@@ -412,6 +414,14 @@ SZrCallInfo *aot_runtime_try_enter_accessor(SZrState *state,
                             frame->functionStates[index].frameSlotCount);
 }
 
+static ZR_FORCE_INLINE TZrBool function_is_constructor(const SZrFunction *function) {
+    static const TZrChar name[] = "constructor";
+    const SZrString *functionName = function->functionName;
+
+    return (TZrBool)(functionName != ZR_NULL && functionName->shortStringLength == sizeof(name) - 1u &&
+                     memcmp(ZrCore_String_GetNativeString(functionName), name, sizeof(name) - 1u) == 0);
+}
+
 TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame *frame, TZrUInt32 sourceSlot) {
     SZrCallInfo *callInfo;
     const SZrFunction *function;
@@ -433,10 +443,7 @@ TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame 
         return ZR_FALSE;
     }
     /* A constructor returns its receiver instead of the value. */
-    if (function->functionName != ZR_NULL &&
-        ZrCore_NativeString_Compare(ZrCore_String_GetNativeString(function->functionName), "constructor") == 0) {
-        return ZR_FALSE;
-    }
+    if (function_is_constructor(function)) return ZR_FALSE;
     value = ZrCore_Stack_GetValueNoProfile(frame->slotBase + sourceSlot);
     result = ZrCore_Stack_GetValueNoProfile(base);
     if (!value_is_plain(value) || !value_is_plain(result) ||
@@ -446,5 +453,21 @@ TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame 
 
     *result = *value;
     state->stackTop.valuePointer = base + 1;
+    return ZR_TRUE;
+}
+
+TZrBool aot_runtime_try_finish_plain(SZrState *state, ZrAotGeneratedFrame *frame, const ZrAotGeneratedDirectCall *call) {
+    SZrCallInfo *callee = call->calleeCallInfo;
+    SZrCallInfo *caller = call->callerCallInfo;
+
+    if (!call->prepared || callee == ZR_NULL || caller == ZR_NULL || callee != state->callInfoList ||
+        callee->previous != caller || frame->callInfo != caller || state->threadStatus != ZR_THREAD_STATUS_FINE ||
+        callee->functionBase.valuePointer == ZR_NULL ||
+        aot_runtime_frame_has_open_values(state, callee->functionBase.valuePointer + 1) ||
+        !ZrCore_Function_TryPostCallPlainResult(state, callee)) {
+        return ZR_FALSE;
+    }
+    frame->slotBase = caller->functionBase.valuePointer + 1;
+    state->stackTop.valuePointer = caller->functionTop.valuePointer;
     return ZR_TRUE;
 }

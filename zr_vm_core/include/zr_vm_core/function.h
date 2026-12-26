@@ -1465,6 +1465,9 @@ ZR_CORE_API TZrBool ZrCore_Function_TryReuseTailVmCall(struct SZrState *state,
                                                    TZrStackValuePointer stackPointer);
 
 ZR_CORE_API void ZrCore_Function_PostCall(struct SZrState *state, struct SZrCallInfo *callInfo, TZrSize resultCount);
+/* The same for one result that a copy stores bit for bit, between frames that hold values only. Returns false
+ * with nothing changed when the call needs the function above. */
+ZR_CORE_API TZrBool ZrCore_Function_TryPostCallPlainResult(struct SZrState *state, struct SZrCallInfo *callInfo);
 
 /*
  * Hot interpreter returns commonly resolve to a single result with no debug
