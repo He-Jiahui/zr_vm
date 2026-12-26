@@ -482,6 +482,28 @@ static void test_tail_calls_replace_frames_of_other_sizes_and_release_owners(voi
     ZrCore_Function_Free(g_state, function);
 }
 
+/* The narrow calls leave call records for a depth at which the wide frames no longer fit the stack. */
+static void test_calls_into_wider_frames_at_a_known_depth_grow_the_stack(void) {
+    SZrFunction *function = compile_source(
+            "fn narrow(n) { if (n == 0) { return 0; } return 1 + narrow(n - 1); }\n"
+            "fn wide(n, step) {\n"
+            "  if (n == 0) { return 0; }\n"
+            "  var a = n + 1; var b = a + 1; var c = b + 1; var d = c + 1; var e = d + 1; var f = e + 1;\n"
+            "  var g = f + 1; var h = g + 1; var i = h + 1; var j = i + 1; var k = j + 1; var l = k + 1;\n"
+            "  var m = l + 1; var o = m + 1; var p = o + 1; var q = p + 1; var r = q + 1; var s = r + 1;\n"
+            "  var below = wide(n - 1, step);\n"
+            "  return below + step + (a + b + c + d + e + f + g + h + i) - (j + k + l + m + o + p + q + r + s) + 81;\n"
+            "}\n"
+            "fn run(): int { return narrow(400) * 1000 + wide(400, 2); }\n"
+            "return run();\n");
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(g_state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(400800, result);
+    ZrCore_Function_Free(g_state, function);
+}
+
 static void test_resource_nested_shared_and_weak_fields_release_in_order(void) {
     SZrFunction *function = compile_source(
             "resource class Leaf {\n"
@@ -679,6 +701,7 @@ int main(void) {
     RUN_TEST(test_shared_and_plain_arguments_alternate_in_call_slots);
     RUN_TEST(test_shared_and_plain_results_alternate_in_return_slots);
     RUN_TEST(test_tail_calls_replace_frames_of_other_sizes_and_release_owners);
+    RUN_TEST(test_calls_into_wider_frames_at_a_known_depth_grow_the_stack);
     RUN_TEST(test_resource_nested_shared_and_weak_fields_release_in_order);
     RUN_TEST(test_resource_drop_body_cannot_wake_weak_self);
     RUN_TEST(test_resource_shared_field_cycles_publish_process_local_lints);

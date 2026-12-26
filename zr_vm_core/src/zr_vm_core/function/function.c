@@ -5335,6 +5335,8 @@ SZrCallInfo *function_try_enter_packed_frame(struct SZrState *state,
     }
     state->stackTop.valuePointer = frameBase + argumentsCount;
     state->callInfoList = nextCallInfo;
+
+    ZR_ASSERT(nextCallInfo->functionTop.valuePointer <= state->stackTail.valuePointer);
     return nextCallInfo;
 }
 
