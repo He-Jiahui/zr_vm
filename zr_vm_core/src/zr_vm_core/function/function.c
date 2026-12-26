@@ -291,6 +291,7 @@ SZrFunction *ZrCore_Function_New(struct SZrState *state) {
     function->prototypeFrameTypeLayoutFields = ZR_NULL;
     function->prototypeFrameTypeLayoutStates = ZR_NULL;
     function->prototypeFrameTypeLayoutRegistry = ZR_NULL;
+    function->prototypeFrameFieldCaches = ZR_NULL;
     function->prototypeFrameTypeLayoutLength = 0;
     function->prototypeFrameTypeLayoutFieldCount = 0;
     function->prototypeFrameTypeLayoutFieldCapacity = 0;
@@ -1359,6 +1360,7 @@ static void function_reset_to_tombstone(SZrFunction *function) {
     function->prototypeFrameTypeLayoutFields = ZR_NULL;
     function->prototypeFrameTypeLayoutStates = ZR_NULL;
     function->prototypeFrameTypeLayoutRegistry = ZR_NULL;
+    function->prototypeFrameFieldCaches = ZR_NULL;
     function->prototypeFrameTypeLayoutLength = 0;
     function->prototypeFrameTypeLayoutFieldCount = 0;
     function->prototypeFrameTypeLayoutFieldCapacity = 0;

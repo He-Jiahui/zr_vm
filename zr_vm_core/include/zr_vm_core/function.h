@@ -815,6 +815,8 @@ struct ZR_STRUCT_ALIGN SZrFunction {
      * Hosts must clear this flag before modifying a published function. */
     TZrBool instructionsVerified;
     SZrImportScope importScope;
+    /* Runtime-only, one entry for each of prototypeFrameTypeLayouts. Null until its fields are first resolved. */
+    struct SZrFunctionFrameFieldCache **prototypeFrameFieldCaches;
 };
 
 typedef struct SZrFunction SZrFunction;
