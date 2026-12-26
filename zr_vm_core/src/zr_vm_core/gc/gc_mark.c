@@ -1400,11 +1400,35 @@ static void garbage_collector_remember_object(SZrGlobalState *global, SZrRawObje
             (TZrUInt32)global->garbageCollector->rememberedObjectCount;
 }
 
+/* How a value escapes when an old or pinned object refers to it. */
+static ZR_FORCE_INLINE TZrUInt32 gc_old_reference_escape_flags(const SZrRawObject *object) {
+    if (object->garbageCollectMark.storageKind == ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_PINNED ||
+        object->garbageCollectMark.regionKind == ZR_GARBAGE_COLLECT_REGION_KIND_PINNED) {
+        return ZR_GARBAGE_COLLECT_ESCAPE_KIND_PINNED_REFERENCE;
+    }
+    return object->garbageCollectMark.regionKind == ZR_GARBAGE_COLLECT_REGION_KIND_PERMANENT
+                   ? ZR_GARBAGE_COLLECT_ESCAPE_KIND_GLOBAL_ROOT
+                   : ZR_GARBAGE_COLLECT_ESCAPE_KIND_OLD_REFERENCE;
+}
+
+/* An earlier write recorded everything that a write of this young value into this old object needs. */
+static ZR_FORCE_INLINE TZrBool gc_old_to_young_write_is_recorded(const SZrGarbageCollector *collector,
+                                                                const SZrRawObject *object,
+                                                                const SZrRawObject *valueObject) {
+    const TZrUInt32 escapeFlags = gc_old_reference_escape_flags(object);
+
+    return (TZrBool)((valueObject->garbageCollectMark.escapeFlags & escapeFlags) == escapeFlags &&
+        valueObject->garbageCollectMark.promotionReason != ZR_GARBAGE_COLLECT_PROMOTION_REASON_NONE &&
+        valueObject->garbageCollectMark.promotionReason != ZR_GARBAGE_COLLECT_PROMOTION_REASON_SURVIVAL &&
+        garbage_collector_remembered_registry_contains(collector, object));
+}
+
 static ZR_FORCE_INLINE TZrBool gc_barrier_has_no_effect(SZrGlobalState *global, const SZrRawObject *object,
                                                        const SZrRawObject *valueObject) {
     return (TZrBool)(!global->garbageCollector->concurrentMajorActive &&
         valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
-        !(garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) &&
+        (!garbage_collector_object_is_old_or_pinned(object) || !garbage_collector_object_is_young(valueObject) ||
+         gc_old_to_young_write_is_recorded(global->garbageCollector, object, valueObject)) &&
         ((!ZrCore_GarbageCollector_IsInvariant(global) && !ZrCore_GarbageCollector_IsSweeping(global)) ||
          !garbage_collector_object_is_barrier_source_live(object) || !ZrCore_RawObject_IsMarkInited(valueObject)));
 }
@@ -1461,17 +1485,12 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
      */
     if (garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) {
         garbage_collector_remember_object(global, object);
-        if (object->garbageCollectMark.storageKind == ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_PINNED ||
-            object->garbageCollectMark.regionKind == ZR_GARBAGE_COLLECT_REGION_KIND_PINNED) {
-            propagatedEscapeFlags |= ZR_GARBAGE_COLLECT_ESCAPE_KIND_PINNED_REFERENCE;
-            promotionReason = ZR_GARBAGE_COLLECT_PROMOTION_REASON_PINNED;
-        } else if (object->garbageCollectMark.regionKind == ZR_GARBAGE_COLLECT_REGION_KIND_PERMANENT) {
-            propagatedEscapeFlags |= ZR_GARBAGE_COLLECT_ESCAPE_KIND_GLOBAL_ROOT;
-            promotionReason = ZR_GARBAGE_COLLECT_PROMOTION_REASON_GLOBAL_ROOT;
-        } else {
-            propagatedEscapeFlags |= ZR_GARBAGE_COLLECT_ESCAPE_KIND_OLD_REFERENCE;
-            promotionReason = ZR_GARBAGE_COLLECT_PROMOTION_REASON_OLD_REFERENCE;
-        }
+        propagatedEscapeFlags = gc_old_reference_escape_flags(object);
+        promotionReason = propagatedEscapeFlags == ZR_GARBAGE_COLLECT_ESCAPE_KIND_PINNED_REFERENCE
+                                  ? ZR_GARBAGE_COLLECT_PROMOTION_REASON_PINNED
+                          : propagatedEscapeFlags == ZR_GARBAGE_COLLECT_ESCAPE_KIND_GLOBAL_ROOT
+                                  ? ZR_GARBAGE_COLLECT_PROMOTION_REASON_GLOBAL_ROOT
+                                  : ZR_GARBAGE_COLLECT_PROMOTION_REASON_OLD_REFERENCE;
 
         ZrCore_GarbageCollector_MarkRawObjectEscaped(state,
                                                      valueObject,

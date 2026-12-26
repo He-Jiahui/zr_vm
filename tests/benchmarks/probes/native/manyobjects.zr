@@ -1,0 +1,60 @@
+// One place in the code reads and writes fields of many objects of one or more classes.
+let container = import("zr.container");
+
+class Body {
+    pub var x: int;
+    pub var y: int;
+    pub var speed: int;
+    pub var name: string;
+    pub @constructor(x: int, speed: int) {
+        this.x = x;
+        this.y = 0;
+        this.speed = speed;
+        this.name = "body";
+    }
+}
+
+class Fast: Body {
+    pub var boost: int;
+    pub @constructor(x: int, speed: int) super(x, speed) {
+        this.boost = 2;
+    }
+}
+
+fn step(body: Body): int {
+    body.x = body.x + body.speed;
+    body.y = body.y + (body.x & 7);
+    return body.y;
+}
+
+fn total(bodies: container.Array<Body>, rounds: int): int {
+    var sum = 0;
+    for (var round = 0; round < rounds; round = round + 1) {
+        for (var i = 0; i < 16; i = i + 1) {
+            sum = (sum + step(bodies[i])) % 1000003;
+        }
+    }
+    return sum;
+}
+
+fn created(count: int): int {
+    var sum = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var body = new Body(i, 3);
+        body.y = body.x + body.speed;
+        sum = (sum + body.y) % 1000003;
+    }
+    return sum;
+}
+
+var same = new container.Array<Body>();
+var mixed = new container.Array<Body>();
+for (var i = 0; i < 16; i = i + 1) {
+    same.add(new Body(i, i % 5));
+    if (i % 3 == 0) {
+        mixed.add(new Fast(i, 1 + i % 4));
+    } else {
+        mixed.add(new Body(i, 2));
+    }
+}
+return total(same, 20000) + 3 * total(mixed, 10000) + created(20000);
