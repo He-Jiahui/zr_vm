@@ -591,13 +591,9 @@ static TZrBool backend_aot_try_write_c_value_field_value_slot_store_exec(
             " fieldOffset=%u fieldSize=%u */\n"
             "    {\n"
             "        TZrByte *zr_aot_field = (TZrByte *)frame.slotBase + %u + %u;\n"
-            "        const SZrTypeValue *zr_aot_dense_source = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
-            "        const SZrTypeValue *zr_aot_source = (const SZrTypeValue *)((const TZrByte *)frame.slotBase + %u);\n"
-            "        if (zr_aot_dense_source == ZR_NULL || zr_aot_source == ZR_NULL) {\n"
+            "        const SZrTypeValue *zr_aot_source = ZrCore_Stack_GetValue(frame.slotBase + %u);\n"
+            "        if (zr_aot_source == ZR_NULL) {\n"
             "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
-            "        if (!ZR_VALUE_IS_TYPE_NULL(zr_aot_dense_source->type)) {\n"
-            "            zr_aot_source = zr_aot_dense_source;\n"
             "        }\n"
             "        ZrCore_Value_Copy(state, (SZrTypeValue *)zr_aot_field, zr_aot_source);\n"
             "    }\n",
@@ -607,8 +603,7 @@ static TZrBool backend_aot_try_write_c_value_field_value_slot_store_exec(
             (unsigned)fieldLayout->byteSize,
             (unsigned)destinationLayout->byteOffset,
             (unsigned)fieldLayout->byteOffset,
-            (unsigned)instruction->operand0,
-            (unsigned)sourceLayout->byteOffset);
+            (unsigned)instruction->operand0);
     return ZR_TRUE;
 }
 

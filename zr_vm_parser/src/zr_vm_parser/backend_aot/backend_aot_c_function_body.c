@@ -576,7 +576,8 @@ void backend_aot_write_c_function_body(FILE *output,
                                     entry->flatIndex,
                                     publishExports,
                                     includeFrameDescriptor,
-                                    needsGcRootFrame);
+                                    needsGcRootFrame,
+                                    entry->function->hasVariableArguments);
     if (needsFrameCleanup) {
         fprintf(file, "    zr_aot_frame_started = ZR_TRUE;\n");
     }

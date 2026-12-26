@@ -310,8 +310,7 @@ TZrBool ZrLibrary_AotRuntime_ConvertGenericToBool(SZrState *state,
                           sourceValue->value.nativeObject.nativeDouble != 0.0,
                           ZR_VALUE_TYPE_BOOL);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive conversion");
-        return ZR_FALSE;
+        return ZrLibrary_AotRuntime_ToBool(state, frame, destinationSlot, sourceSlot);
     }
 
     return ZR_TRUE;
@@ -356,8 +355,7 @@ TZrBool ZrLibrary_AotRuntime_ConvertGenericToInt(SZrState *state,
                           sourceValue->value.nativeObject.nativeBool ? 1 : 0,
                           ZR_VALUE_TYPE_INT64);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive conversion");
-        return ZR_FALSE;
+        return ZrLibrary_AotRuntime_ToInt(state, frame, destinationSlot, sourceSlot);
     }
 
     return ZR_TRUE;
@@ -402,8 +400,7 @@ TZrBool ZrLibrary_AotRuntime_ConvertGenericToUInt(SZrState *state,
                           sourceValue->value.nativeObject.nativeBool ? (TZrUInt64)1u : (TZrUInt64)0u,
                           ZR_VALUE_TYPE_UINT64);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive conversion");
-        return ZR_FALSE;
+        return ZrLibrary_AotRuntime_ToUInt(state, frame, destinationSlot, sourceSlot);
     }
 
     return ZR_TRUE;
@@ -445,8 +442,7 @@ TZrBool ZrLibrary_AotRuntime_ConvertGenericToFloat(SZrState *state,
                           sourceValue->value.nativeObject.nativeBool ? (TZrFloat64)1.0 : (TZrFloat64)0.0,
                           ZR_VALUE_TYPE_DOUBLE);
     } else {
-        aot_runtime_fail(state, runtimeState, "unsupported AOT generic primitive conversion");
-        return ZR_FALSE;
+        return ZrLibrary_AotRuntime_ToFloat(state, frame, destinationSlot, sourceSlot);
     }
 
     return ZR_TRUE;

@@ -376,10 +376,15 @@ static void backend_aot_write_c_scalar_to_i64(FILE *file,
                         "        } else if (ZR_VALUE_IS_TYPE_BOOL(zr_aot_source->type)) {\n"
                         "            zr_aot_s_result = zr_aot_source->value.nativeObject.nativeBool ? 1 : 0;\n"
                         "        } else {\n"
-                        "            ZrCore_Debug_RunError(state, \"unsupported AOT int conversion\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
+                        "            /* zr_aot_scalar_exec_convert_other */\n"
+                        "            ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_ToInt(state, &frame, %u, %u));\n"
+                        "            zr_aot_destination = &frame.slotBase[%u].value;\n"
+                        "            zr_aot_s_result = zr_aot_destination->value.nativeObject.nativeInt64;\n"
                         "        }\n",
-                        (unsigned)sourceSlot);
+                        (unsigned)sourceSlot,
+                        (unsigned)destinationSlot,
+                        (unsigned)sourceSlot,
+                        (unsigned)destinationSlot);
             }
             break;
     }
@@ -630,9 +635,14 @@ static void backend_aot_write_c_scalar_to_u64(FILE *file,
                         "        } else if (ZR_VALUE_IS_TYPE_BOOL(zr_aot_source->type)) {\n"
                         "            zr_aot_u_result = zr_aot_source->value.nativeObject.nativeBool ? (TZrUInt64)1u : (TZrUInt64)0u;\n"
                         "        } else {\n"
-                        "            ZrCore_Debug_RunError(state, \"unsupported AOT uint conversion\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n");
+                        "            /* zr_aot_scalar_exec_convert_other */\n"
+                        "            ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_ToUInt(state, &frame, %u, %u));\n"
+                        "            zr_aot_destination = &frame.slotBase[%u].value;\n"
+                        "            zr_aot_u_result = zr_aot_destination->value.nativeObject.nativeUInt64;\n"
+                        "        }\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)sourceSlot,
+                        (unsigned)destinationSlot);
             }
             break;
     }
@@ -849,9 +859,14 @@ static void backend_aot_write_c_scalar_to_f64(FILE *file,
                         "        } else if (ZR_VALUE_IS_TYPE_BOOL(zr_aot_source->type)) {\n"
                         "            zr_aot_f_result = zr_aot_source->value.nativeObject.nativeBool ? 1.0 : 0.0;\n"
                         "        } else {\n"
-                        "            ZrCore_Debug_RunError(state, \"unsupported AOT float conversion\");\n"
-                        "            ZR_AOT_C_FAIL();\n"
-                        "        }\n");
+                        "            /* zr_aot_scalar_exec_convert_other */\n"
+                        "            ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_ToFloat(state, &frame, %u, %u));\n"
+                        "            zr_aot_destination = &frame.slotBase[%u].value;\n"
+                        "            zr_aot_f_result = zr_aot_destination->value.nativeObject.nativeDouble;\n"
+                        "        }\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)sourceSlot,
+                        (unsigned)destinationSlot);
             }
             break;
     }

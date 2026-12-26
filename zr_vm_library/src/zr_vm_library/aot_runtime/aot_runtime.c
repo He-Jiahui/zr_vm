@@ -1937,7 +1937,7 @@ static TZrStackValuePointer aot_runtime_call_slot(const SZrState *state,
 }
 
 /* The core binds the array of a rest parameter in frame storage. Generated code reads the dense slot. */
-static void aot_runtime_load_rest_parameter(SZrState *state,
+void ZrLibrary_AotRuntime_LoadRestParameter(SZrState *state,
                                             const SZrFunction *function,
                                             TZrStackValuePointer slotBase) {
     const TZrUInt32 slot = function->parameterCount;
@@ -4013,7 +4013,7 @@ TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
         ZrCore_Function_InitializeFrameLayoutStorage(state, functionBase, metadataFunction, 0u);
     }
     if (metadataFunction->hasVariableArguments) {
-        aot_runtime_load_rest_parameter(state, metadataFunction, slotBase);
+        ZrLibrary_AotRuntime_LoadRestParameter(state, metadataFunction, slotBase);
     }
     callInfo->callStatus |= ZR_CALL_STATUS_GENERATED_FRAME_LAYOUT;
 

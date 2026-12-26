@@ -3203,11 +3203,14 @@ TZrBool ZrCore_Function_TryCopyInlineFrameReturnValue(struct SZrState *state,
         return ZR_FALSE;
     }
 
-    (void)ZrCore_Function_CopyObjectValueToFrameSlotInline(state,
-                                                           calleeFunction,
-                                                           calleeFrameBase,
-                                                           sourceStackSlot,
-                                                           ZrCore_Stack_GetValue(returnSource));
+    /* Generated code returns the address of the struct itself. Its bytes are fields, not a value. */
+    if (returnSource == calleeFrameBase + sourceStackSlot) {
+        (void)ZrCore_Function_CopyObjectValueToFrameSlotInline(state,
+                                                               calleeFunction,
+                                                               calleeFrameBase,
+                                                               sourceStackSlot,
+                                                               ZrCore_Stack_GetValue(returnSource));
+    }
 
     return ZrCore_Function_CopyFrameSlotInline(state,
                                                sourceTypeLayout,

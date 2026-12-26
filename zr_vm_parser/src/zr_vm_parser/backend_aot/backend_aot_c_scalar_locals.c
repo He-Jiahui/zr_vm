@@ -2514,6 +2514,15 @@ static void backend_aot_c_scalar_locals_clear_referenced_slots(EZrAotScalarLocal
     if (slotKinds == ZR_NULL || function == ZR_NULL || function->instructionsList == ZR_NULL) {
         return;
     }
+    /* The slot of a `ref` parameter holds the reference, not a value of the declared type. */
+    for (TZrUInt32 index = 0u; index < function->typedLocalBindingLength; index++) {
+        const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
+
+        if (backend_aot_c_scalar_stack_copy_binding_holds_reference(binding)) {
+            backend_aot_c_scalar_locals_set_slot(
+                    slotKinds, slotCount, binding->stackSlot, ZR_AOT_SCALAR_LOCAL_KIND_NONE);
+        }
+    }
     for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
         const TZrInstruction *instruction = &function->instructionsList[index];
 

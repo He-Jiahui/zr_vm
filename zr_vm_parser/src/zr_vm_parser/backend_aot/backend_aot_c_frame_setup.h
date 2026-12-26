@@ -14,6 +14,7 @@ void backend_aot_write_c_frame_setup(FILE *file,
                                      TZrUInt32 functionIndex,
                                      TZrBool includeExportContext,
                                      TZrBool includeFrameDescriptor,
-                                     TZrBool includeGcRootFrame);
+                                     TZrBool includeGcRootFrame,
+                                     TZrBool hasRestParameter);
 
 #endif
