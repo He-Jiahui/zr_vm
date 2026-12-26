@@ -292,6 +292,7 @@ SZrFunction *ZrCore_Function_New(struct SZrState *state) {
     function->prototypeFrameTypeLayoutFields = ZR_NULL;
     function->prototypeFrameTypeLayoutStates = ZR_NULL;
     function->prototypeFrameTypeLayoutRegistry = ZR_NULL;
+    function->nativeFunctionIndex = 0u;
     function->prototypeFrameFieldCaches = ZR_NULL;
     function->prototypeFrameTypeLayoutLength = 0;
     function->prototypeFrameTypeLayoutFieldCount = 0;

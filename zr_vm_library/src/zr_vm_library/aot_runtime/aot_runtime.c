@@ -1562,6 +1562,7 @@ static TZrBool aot_runtime_build_function_states(SZrGlobalState *global,
         states[index].scalarCallsToSkip = 0u;
         states[index].scalarPauseLength = 0u;
         states[index].frameSlotCount = (TZrUInt32)ZrCore_Function_GetFrameStorageSlotCount(functionTable[index]);
+        functionTable[index]->nativeFunctionIndex = index;
     }
 
     *outStates = states;
@@ -1726,6 +1727,10 @@ static TZrUInt32 aot_runtime_find_function_index_in_record(const SZrLibraryAotLo
     const TZrBool isVmFunction =
             function->super.type == ZR_RAW_OBJECT_TYPE_FUNCTION && !function->super.isNative;
 
+    if (isVmFunction && function->nativeFunctionIndex < record->functionCount &&
+        record->functionTable[function->nativeFunctionIndex] == function) {
+        return function->nativeFunctionIndex;
+    }
     for (TZrUInt32 index = 0; index < record->functionCount; index++) {
         const SZrFunction *candidate = record->functionTable[index];
         if (candidate == function || (isVmFunction && ZrCore_Function_HasSameDefinition(candidate, function))) {
@@ -1740,6 +1745,19 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
                                                                        const SZrFunction *function) {
     if (runtimeState == ZR_NULL || function == ZR_NULL) {
         return ZR_NULL;
+    }
+
+    if (function->super.type == ZR_RAW_OBJECT_TYPE_FUNCTION && !function->super.isNative) {
+        const TZrUInt32 hint = function->nativeFunctionIndex;
+
+        for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
+            SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+
+            if (record->functionTable != ZR_NULL && hint < record->functionCount &&
+                record->functionTable[hint] == function) {
+                return record;
+            }
+        }
     }
 
     /* Two modules can have __entry functions with identical line ranges and
@@ -4316,6 +4334,9 @@ TZrBool ZrLibrary_AotRuntime_GetClosureValue(SZrState *state,
     TZrStackValuePointer destinationPointer;
     SZrTypeValue *closureValue = ZR_NULL;
 
+    if (state != ZR_NULL && aot_runtime_try_read_capture(state, frame, destinationSlot, closureIndex)) {
+        return ZR_TRUE;
+    }
     destinationPointer = aot_runtime_frame_slot(frame, destinationSlot);
     if (state == ZR_NULL || destinationPointer == ZR_NULL ||
         !aot_runtime_resolve_current_closure_capture(state, frame, closureIndex, &closureValue, ZR_NULL) ||
@@ -4336,6 +4357,9 @@ TZrBool ZrLibrary_AotRuntime_SetClosureValue(SZrState *state,
     SZrTypeValue *sourceValue;
     SZrRawObject *barrierObject = ZR_NULL;
 
+    if (state != ZR_NULL && aot_runtime_try_write_capture(state, frame, sourceSlot, closureIndex)) {
+        return ZR_TRUE;
+    }
     sourcePointer = aot_runtime_frame_slot(frame, sourceSlot);
     if (state == ZR_NULL || sourcePointer == ZR_NULL ||
         !aot_runtime_resolve_current_closure_capture(state, frame, closureIndex, &targetValue, &barrierObject) ||
@@ -9859,7 +9883,7 @@ TZrBool ZrLibrary_AotRuntime_PrepareDirectCall(SZrState *state,
     if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL)) {
         SZrCallInfo *caller = state->callInfoList;
         TZrUInt32 calleeIndex;
-        SZrCallInfo *callee = aot_runtime_try_enter_linked_method(
+        SZrCallInfo *callee = aot_runtime_try_enter_module_call(
                 state, frame, destinationSlot, functionSlot, argumentCount, &calleeIndex);
 
         if (callee != ZR_NULL) {

@@ -1,0 +1,76 @@
+// Captured variables that are shared, still open in the parent, or hold strings, objects and other functions.
+let system = import("zr.system");
+class Box {
+    pub var value: int = 0;
+    pub @constructor(value: int) { this.value = value; }
+}
+fn makeCounter(start: int) {
+    var count = start;
+    var add = fn(d: int): int => { count = count + d; return count; };
+    return add;
+}
+// Both functions and the parent use the same variable while the parent is running.
+fn shared(rounds: int): int {
+    var total = 0;
+    var up = fn(d: int): int => { total = total + d; return total; };
+    var down = fn(d: int): int => { total = total - d; return total; };
+    var i = 0;
+    var seen = 0;
+    while (i < rounds) {
+        up(i);
+        total = total + 1;
+        down(2);
+        seen = seen + total;
+        i = i + 1;
+    }
+    return seen;
+}
+fn texts(rounds: int): int {
+    var text = "a";
+    var grow = fn(n: int): int => { text = text + "b" + n; if (text.length > 40) { text = "c"; } return text.length; };
+    var i = 0;
+    var sum = 0;
+    while (i < rounds) {
+        sum = sum + grow(i);
+        if (i % 40 == 0) { system.gc.collect(); }
+        i = i + 1;
+    }
+    return sum;
+}
+fn objects(rounds: int): int {
+    var box = new Box(1);
+    var replace = fn(n: int): int => { var old = box.value; box = new Box(old + n); return old; };
+    var i = 0;
+    var sum = 0;
+    while (i < rounds) {
+        sum = sum + replace(i);
+        if (i % 50 == 0) { system.gc.collect(); }
+        i = i + 1;
+    }
+    return sum + box.value;
+}
+fn nested(start: int): int {
+    var base = start;
+    fn outer(a: int): int {
+        var middle = a + base;
+        fn inner(b: int): int { base = base + 1; middle = middle + b; return middle; }
+        return inner(1) + inner(2);
+    }
+    return outer(10) + outer(20) + base;
+}
+fn failing(rounds: int): int {
+    var calls = 0;
+    var divide = fn(d: int): int => { calls = calls + 1; return 100 / d; };
+    var i = 0;
+    var sum = 0;
+    while (i < rounds) {
+        try { sum = sum + divide(i % 4); } catch (e) { sum = sum + 1; }
+        i = i + 1;
+    }
+    return sum * 1000 + calls;
+}
+var first = makeCounter(0);
+var second = makeCounter(1000);
+var i = 0;
+while (i < 500) { first(1); second(first(1)); i = i + 1; }
+return first(0) + second(0) + shared(300) + texts(200) + objects(200) + nested(5) + failing(80);
