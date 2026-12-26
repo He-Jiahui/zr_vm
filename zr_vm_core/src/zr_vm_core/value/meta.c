@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "zr_vm_core/meta.h"
+#include "value/meta_internal.h"
+#include "zr_vm_core/profile.h"
 
 #include "zr_vm_common/zr_meta_conf.h"
 #include "zr_vm_common/zr_runtime_limits_conf.h"
@@ -260,22 +262,26 @@ static TZrInt64 meta_to_bool_object(SZrState *state) {
 
 // TO_INT 元方法实现
 
+static ZR_FORCE_INLINE TZrInt64 meta_number_to_int(const SZrTypeValue *self) {
+    if (ZR_VALUE_IS_TYPE_INT(self->type)) {
+        return self->value.nativeObject.nativeInt64;
+    }
+    if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(self->type)) {
+        return (TZrInt64) self->value.nativeObject.nativeUInt64;
+    }
+    if (ZR_VALUE_IS_TYPE_FLOAT(self->type)) {
+        return (TZrInt64) self->value.nativeObject.nativeDouble;
+    }
+    return 0;
+}
+
 // 数字转整数（截断）
 static TZrInt64 meta_to_int_number(SZrState *state) {
     SZrCallInfo *callInfo = state->callInfoList;
     TZrStackValuePointer base = callInfo->functionBase.valuePointer;
     SZrTypeValue *self = ZrCore_Stack_GetValue(ZR_META_CALL_SELF_SLOT(base));
-    TZrInt64 result = 0;
 
-    if (ZR_VALUE_IS_TYPE_INT(self->type)) {
-        result = self->value.nativeObject.nativeInt64;
-    } else if (ZR_VALUE_IS_TYPE_UNSIGNED_INT(self->type)) {
-        result = (TZrInt64) self->value.nativeObject.nativeUInt64;
-    } else if (ZR_VALUE_IS_TYPE_FLOAT(self->type)) {
-        result = (TZrInt64) self->value.nativeObject.nativeDouble;
-    }
-
-    ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(base), result);
+    ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(base), meta_number_to_int(self));
     state->stackTop.valuePointer = base + 1;
     return 1;
 }
@@ -1000,6 +1006,54 @@ static void meta_register_meta_method(SZrState *state, EZrValueType valueType, E
 
     // 标记为永久对象（避免被 GC 回收）
     ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(closure));
+}
+
+static ZR_FORCE_INLINE TZrBool meta_can_skip_native_call(const SZrState *state) {
+    const SZrProfileRuntime *profile = state->global->profileRuntime;
+
+    return (TZrBool)(state->executionBudget == ZR_NULL && state->debugHookSignal == 0u &&
+                     (profile == ZR_NULL || (!profile->recordHelpers && !profile->recordSlowPaths)));
+}
+
+static ZR_FORCE_INLINE FZrNativeFunction meta_native_function(const SZrMeta *meta) {
+    const SZrRawObject *callable = meta != ZR_NULL ? (const SZrRawObject *) meta->function : ZR_NULL;
+
+    if (callable == ZR_NULL || callable->type != ZR_RAW_OBJECT_TYPE_CLOSURE || !callable->isNative) {
+        return ZR_NULL;
+    }
+    return ((const SZrClosureNative *) callable)->nativeFunction;
+}
+
+TZrBool meta_try_builtin_number_to_int(const SZrState *state,
+                                       const SZrMeta *meta,
+                                       const SZrTypeValue *self,
+                                       TZrInt64 *outResult) {
+    if (meta_native_function(meta) != meta_to_int_number || !meta_can_skip_native_call(state)) {
+        return ZR_FALSE;
+    }
+    *outResult = meta_number_to_int(self);
+    return ZR_TRUE;
+}
+
+SZrString *meta_try_builtin_to_string(SZrState *state, const SZrMeta *meta, const SZrTypeValue *self) {
+    FZrNativeFunction function = meta_native_function(meta);
+    SZrTypeValue stableSelf;
+    SZrString *result;
+
+    if ((function != meta_to_string_number && function != meta_to_string_string) ||
+        self->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE || !meta_can_skip_native_call(state)) {
+        return ZR_NULL;
+    }
+    if (function == meta_to_string_string) {
+        return ZR_CAST_STRING(state, self->value.object);
+    }
+
+    stableSelf = *self;
+    result = ZrCore_String_FromNumber(state, &stableSelf);
+    if (result == ZR_NULL) {
+        ZrCore_Exception_Throw(state, ZR_THREAD_STATUS_MEMORY_ERROR);
+    }
+    return result;
 }
 
 // 为指定类型初始化所有默认元方法
