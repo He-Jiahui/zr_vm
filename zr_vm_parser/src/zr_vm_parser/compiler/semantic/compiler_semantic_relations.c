@@ -252,9 +252,11 @@ TZrBool compiler_publish_member_override_relation(
         return ZR_TRUE;
     }
     /* Imported members have metadata identities, without source symbol ranges.
-     * A use such as super.name() gives them a symbol, still without a range. */
+     * A use such as super.name() gives them a symbol, still without a range.
+     * Only the accessors of an imported property have a token, not the property. */
     if (targetMember->declarationNode == ZR_NULL &&
-        targetMember->metadataToken != 0u) {
+        (targetMember->metadataToken != 0u ||
+         targetMember->memberType == ZR_AST_PROPERTY_DECLARATION)) {
         return ZR_TRUE;
     }
     return ZrParser_SemanticRelations_PublishSymbolRelation(

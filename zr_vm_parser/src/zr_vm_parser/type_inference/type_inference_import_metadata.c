@@ -1165,6 +1165,30 @@ static TZrBool import_property_parameter_name_and_type_match(
     return ZR_TRUE;
 }
 
+/* The value parameter of a setter is implicit in the source, so the compiled function does not describe it.
+ * Its type is the type of the property. */
+static void import_describe_property_value_parameter(
+        SZrCompilerState *cs,
+        SZrTypeMemberInfo *accessor,
+        const SZrInferredType *propertyType) {
+    SZrInferredType valueType;
+    SZrString *valueName;
+
+    if (accessor == ZR_NULL || accessor->parameterCount != 1U ||
+        accessor->parameterTypes.length != 0U || accessor->parameterNames.length != 0U) {
+        return;
+    }
+    valueName = ZrCore_String_CreateFromNative(cs->state, "value");
+    if (valueName == ZR_NULL) {
+        return;
+    }
+    ZrParser_InferredType_Copy(cs->state, &valueType, propertyType);
+    ZrCore_Array_Init(cs->state, &accessor->parameterTypes, sizeof(SZrInferredType), 1U);
+    ZrCore_Array_Push(cs->state, &accessor->parameterTypes, &valueType);
+    ZrCore_Array_Init(cs->state, &accessor->parameterNames, sizeof(SZrString *), 1U);
+    ZrCore_Array_Push(cs->state, &accessor->parameterNames, &valueName);
+}
+
 static TZrBool import_publish_one_property_contract(
         SZrCompilerState *cs,
         SZrTypePrototypeInfo *prototype,
@@ -1242,6 +1266,8 @@ static TZrBool import_publish_one_property_contract(
     propertyTypeId = ZrParser_CanonicalType_FromInferred(
             cs->semanticContext,
             &propertyType);
+    import_describe_property_value_parameter(cs, setter, &propertyType);
+    import_describe_property_value_parameter(cs, initializer, &propertyType);
     ZrParser_InferredType_Free(cs->state, &propertyType);
     if (propertyTypeId == ZR_SEMANTIC_ID_INVALID ||
         (setter != ZR_NULL &&
