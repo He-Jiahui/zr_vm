@@ -94,6 +94,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
         TZrChar instructionLabel[96];
         TZrChar bodyLabel[96];
         TZrChar nextLabel[96];
+        TZrUInt32 stepFlags;
 
         instructionContext.instructionIndex = instructionIndex;
         instructionContext.opcode = instruction->instruction.operationCode;
@@ -128,13 +129,11 @@ void backend_aot_write_llvm_function_body(FILE *file,
 
         fprintf(file, "%s:\n", instructionLabel);
         backend_aot_llvm_write_loop_safepoint(file, &tempCounter, &safepoints, instructionIndex);
-        backend_aot_llvm_write_fast_path(&loweringContext, &instructionContext);
-        backend_aot_llvm_write_begin_instruction(file,
-                                                 &tempCounter,
-                                                 instructionIndex,
-                                                 backend_aot_c_step_flags_for_instruction(entry->function, instruction),
-                                                 bodyLabel,
-                                                 failLabel);
+        stepFlags = backend_aot_c_step_flags_for_instruction(entry->function, instruction);
+        if (!backend_aot_llvm_write_fast_path(&loweringContext, &instructionContext)) {
+            backend_aot_llvm_write_direct_step(&loweringContext, &instructionContext, stepFlags, bodyLabel);
+        }
+        backend_aot_llvm_write_begin_instruction(file, &tempCounter, instructionIndex, stepFlags, bodyLabel, failLabel);
         fprintf(file, "%s:\n", bodyLabel);
         backend_aot_llvm_write_allocation_safepoint(file, instructionContext.opcode);
 

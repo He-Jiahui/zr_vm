@@ -16,8 +16,9 @@ struct SZrTypeLayout;
 
 /** @brief AOT 描述符的精确匹配版本，加载器据此拒绝不兼容的动态库。 */
 /* v23 adds ZrAotGeneratedFrame.functionStates and ZrLibrary_AotRuntime_PauseScalarCalls.
- * v24 adds ZrLibrary_AotRuntime_LoadRestParameter. */
-#define ZR_VM_AOT_ABI_VERSION 24u
+ * v24 adds ZrLibrary_AotRuntime_LoadRestParameter.
+ * v25 lets native code use the layout of SZrState, SZrCallInfo, SZrFunction and SZrObject. */
+#define ZR_VM_AOT_ABI_VERSION 25u
 
 /** @brief What a loaded module keeps for each of its functions, indexed by flat function index. */
 typedef struct ZrAotFunctionState {
