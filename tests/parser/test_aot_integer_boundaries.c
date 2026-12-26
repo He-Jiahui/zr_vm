@@ -252,6 +252,11 @@ static void test_generated_locals_match_the_frame(void) {
                  "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
                  "var total: int = 1; var other: int = total; add(ref total, 4); other = other + total; total = total * 2; return total * 100 + other; ",
                  ZR_TRUE, 1006);
+    check_source(n++,
+                 "fn bump(x: ref int, a: int): int { x = x % 1009 + a % 1009; return 1; } "
+                 "fn t(): int { var v: int = 3; bump(ref v, 1); return v; } "
+                 "return t(); ",
+                 ZR_TRUE, 4);
     /* A loop outside any function runs without a frame. */
     check_source(n++,
                  "var i = 0; var sum = 0; while (i < 2000) { sum = sum + (i & 7); i = i + 1; } return sum; ",
