@@ -15,8 +15,18 @@ struct SZrAotGcRootMap;
 struct SZrTypeLayout;
 
 /** @brief AOT 描述符的精确匹配版本，加载器据此拒绝不兼容的动态库。 */
-/* v22 adds ZrLibrary_AotRuntime_AsyncStart and ZrLibrary_AotRuntime_AwaitTask. */
-#define ZR_VM_AOT_ABI_VERSION 22u
+/* v23 adds ZrAotGeneratedFrame.functionStates and ZrLibrary_AotRuntime_PauseScalarCalls. */
+#define ZR_VM_AOT_ABI_VERSION 23u
+
+/** @brief What a loaded module keeps for each of its functions, indexed by flat function index. */
+typedef struct ZrAotFunctionState {
+    TZrUInt32 frameSlotCount;
+    /* Calls that still have to use the ordinary version. Generated code counts this down. */
+    TZrUInt32 scalarCallsToSkip;
+    /* How many calls to skip when the scalar version next gives up. */
+    TZrUInt32 scalarPauseLength;
+} ZrAotFunctionState;
+
 typedef enum EZrAotArithmeticFault {
     ZR_AOT_ARITHMETIC_DIVIDE_ZERO = 1,
     ZR_AOT_ARITHMETIC_MODULO_ZERO,

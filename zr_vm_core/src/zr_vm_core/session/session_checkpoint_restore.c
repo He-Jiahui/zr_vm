@@ -1,4 +1,6 @@
 #include "session/session_checkpoint_private.h"
+#include "object/object_super_array_internal.h"
+#include "zr_vm_core/string.h"
 
 static void checkpoint_restore_native_calls(SZrState *state, const SZrSessionCheckpoint *checkpoint,
         const ZrCheckpointRestorePlan *plan, const ZrCheckpointObject *snapshot, SZrFunction *function) {
@@ -90,6 +92,13 @@ void checkpoint_commit_restore_plan(
                      pair != ZR_NULL; pair = pair->next) {
                     ZrCore_Value_Barrier(state, raw, &pair->key);
                     ZrCore_Value_Barrier(state, raw, &pair->value);
+                    /* Indexed reads of an array trust this pair, so it cannot be left for a later lookup. */
+                    if (snapshot->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY &&
+                        pair->key.type == ZR_VALUE_TYPE_STRING && pair->key.value.object != ZR_NULL &&
+                        strcmp(ZrCore_String_GetNativeString((const SZrString *)pair->key.value.object),
+                               ZR_OBJECT_HIDDEN_ITEMS_FIELD) == 0) {
+                        object->cachedHiddenItemsPair = pair;
+                    }
                 }
             }
             if (snapshot->internalType == ZR_OBJECT_INTERNAL_TYPE_MODULE) {

@@ -272,11 +272,11 @@ static ZR_FORCE_INLINE TZrBool object_try_copy_own_entry_by_index(const SZrState
     if (ZR_VALUE_IS_TYPE_INT(key->type)) {
         TZrUInt64 index = key->value.nativeObject.nativeUInt64;
 
-        /* Raw integer storage and hidden items keep the elements elsewhere. */
+        /* Raw integer storage and hidden items keep the elements elsewhere. Every write of the hidden
+         * items field, and a checkpoint restore, records its pair in the array. */
         if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || prototype == ZR_NULL ||
             object->superArrayStorageMode == ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL ||
-            object->cachedHiddenItemsObject != ZR_NULL ||
-            (prototype->protocolMask & ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE)) != 0u ||
+            object->cachedHiddenItemsPair != ZR_NULL || object->cachedHiddenItemsObject != ZR_NULL ||
             prototype->indexContract.getByIndexFunction != ZR_NULL ||
             index >= (TZrUInt64)object->nodeMap.elementCount) {
             return ZR_FALSE;
