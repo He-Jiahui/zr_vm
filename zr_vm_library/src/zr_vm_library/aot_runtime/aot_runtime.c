@@ -10226,7 +10226,7 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
 
     if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL) && resultCount == 1u &&
         aot_runtime_try_finish_plain(state, frame, directCall)) {
-        memset(directCall, 0, sizeof(*directCall));
+        directCall->prepared = ZR_FALSE;
         return ZR_TRUE;
     }
 
