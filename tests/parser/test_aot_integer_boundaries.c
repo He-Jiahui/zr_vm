@@ -308,6 +308,12 @@ static void test_generated_object_operations(void) {
                  "fn f(e: E, s: string): int { var r = 0; if (e == E.B) { r = r + 1; } if (e != E.C) { r = r + 10; } if (s == \"ab\") { r = r + 100; } return r; } "
                  "return f(E.B, \"a\" + \"b\") * 1000 + f(E.C, \"b\"); ",
                  ZR_TRUE, 111000);
+    /* A comparison with a constant stored in a field. */
+    check_source(n++,
+                 "class Q { pub var b: bool = false; } "
+                 "fn f(q: Q, x: int): int { q.b = x == 5; return q.b ? 6 : 7; } "
+                 "return f(new Q(), 5) * 10 + f(new Q(), 4); ",
+                 ZR_TRUE, 67);
     /* A native member call copies its receiver from another slot. */
     check_source(n++,
                  "let c = import(\"zr.container\"); "
