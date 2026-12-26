@@ -1206,6 +1206,19 @@ void backend_aot_write_c_function_body(FILE *output,
             case ZR_INSTRUCTION_ENUM(TYPEOF):
                 backend_aot_write_c_direct_typeof(file, destinationSlot, operandA1);
                 break;
+            case ZR_INSTRUCTION_ENUM(ASYNC_START):
+                fprintf(file,
+                        "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_AsyncStart(state, &frame, %u, %u));\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)operandA1);
+                break;
+            /* The task scheduler interprets the body of an async function, so generated code never gets here. */
+            case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
+                fprintf(file,
+                        "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_AwaitTask(state, &frame, %u, %u));\n",
+                        (unsigned)destinationSlot,
+                        (unsigned)operandA1);
+                break;
             case ZR_INSTRUCTION_ENUM(TO_BOOL):
                 backend_aot_write_c_direct_to_bool(file, functionIr, destinationSlot, operandA1, instructionIndex);
                 break;
