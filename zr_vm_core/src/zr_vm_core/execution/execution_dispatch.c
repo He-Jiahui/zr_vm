@@ -1117,6 +1117,18 @@ static ZR_NO_INLINE void execution_stage_frame_layout_call_values(SZrState *stat
     }
 }
 
+static ZR_FORCE_INLINE TZrBool execution_try_reuse_packed_tail_frame(SZrState *state,
+                                                                     SZrCallInfo *callInfo,
+                                                                     TZrUInt32 functionSlot,
+                                                                     TZrSize parametersCount) {
+    if (state->exceptionHandlerStackLength != 0u &&
+        execution_has_exception_handler_for_callinfo(state, callInfo)) {
+        return ZR_FALSE;
+    }
+    return (TZrBool)(!execution_callinfo_has_pending_close_work(state, callInfo) &&
+                     function_try_reuse_packed_tail_frame(state, callInfo, functionSlot, parametersCount));
+}
+
 /* General call window. Kept apart from the packed path below, which needs no snapshot
  * buffer and serves most calls. */
 static ZR_NO_INLINE TZrStackValuePointer execution_prepare_staged_call_window(
@@ -4556,6 +4568,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
+        if (!recordHelpers &&                                                                                          \
+            execution_try_reuse_packed_tail_frame(                                                                     \
+                    state, callInfo, (TZrUInt32)functionSlot__, parametersCount__)) {                                  \
+            goto LZrStart;                                                                                             \
+        }                                                                                                              \
         execution_stage_frame_layout_call_values(                                                                      \
                 state, currentFunction, base, (TZrUInt32)functionSlot__, parametersCount__);                          \
         state->stackTop.valuePointer = BASE(functionSlot__) + parametersCount__ + 1;                                  \
