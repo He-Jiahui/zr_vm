@@ -679,6 +679,7 @@ static TZrBool garbage_collector_function_references_live_young(SZrState *state,
         garbage_collector_raw_object_is_live_young(ZR_CAST_RAW_OBJECT_AS_SUPER(function->prototypeContextFunction)) ||
         garbage_collector_string_references_live_young(function->functionName) ||
         garbage_collector_raw_object_is_live_young(ZR_CAST_RAW_OBJECT_AS_SUPER(function->cachedStatelessClosure)) ||
+        garbage_collector_raw_object_is_live_young(ZR_CAST_RAW_OBJECT_AS_SUPER(function->cachedNativeClosure)) ||
         garbage_collector_string_references_live_young(function->sourceCodeList) ||
         garbage_collector_string_references_live_young(function->sourceHash) ||
         (function->hasDecoratorMetadata && garbage_collector_value_references_live_young(&function->decoratorMetadataValue)) ||
@@ -2163,6 +2164,7 @@ static TZrSize garbage_collector_rewrite_function_graph(SZrState *state, SZrFunc
                                                   function,
                                                   ZR_CAST(SZrFunction *, function->cachedStatelessClosure));
     garbage_collector_rewrite_raw_object_slot((SZrRawObject **)&function->cachedStatelessClosure);
+    garbage_collector_rewrite_raw_object_slot((SZrRawObject **)&function->cachedNativeClosure);
 
     return work;
 }

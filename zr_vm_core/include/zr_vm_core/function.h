@@ -820,6 +820,9 @@ struct ZR_STRUCT_ALIGN SZrFunction {
     /* Runtime-only hint: where this function is in the table of the native module that holds it. It is never
      * reset, so a reader has to compare that table entry with the function. */
     TZrUInt32 nativeFunctionIndex;
+    /* Runtime-only: the closure that generated code uses for this function when it captures nothing. A reader has
+     * to check that it belongs to this function, because functions can be copied. */
+    struct SZrClosureNative *cachedNativeClosure;
 };
 
 typedef struct SZrFunction SZrFunction;

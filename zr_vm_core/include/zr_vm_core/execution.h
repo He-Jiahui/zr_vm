@@ -26,6 +26,16 @@ ZR_CORE_API TZrBool ZrCore_Execution_Add(struct SZrState *state,
                                          struct SZrTypeValue *destination,
                                          const struct SZrTypeValue *opA,
                                          const struct SZrTypeValue *opB);
+/** @brief Run CREATE_OBJECT and the TO_OBJECT or TO_STRUCT after it as one step, without the temporary object.
+ * @pre instructionIndex is a CREATE_OBJECT that is being run, and destination is its slot.
+ * @return True when the new instance is in destination; the caller then skips the conversion. False when the next
+ * instruction is not such a conversion of the same slot or the type is not known; nothing has changed then.
+ * @note The caller copies the value to the slot's inline storage, as after a conversion.
+ */
+ZR_CORE_API TZrBool ZrCore_Execution_TryCreateInstance(struct SZrState *state,
+                                                       const struct SZrFunction *function,
+                                                       TZrUInt32 instructionIndex,
+                                                       struct SZrTypeValue *destination);
 /** @brief 为解释器/AOT bridge 按类型名称查找 class/enum 原型并转换对象。
  * @pre state、destination、source、typeNameValue 非空；调用方维持借用值的有效性和结果可达性。
  * @return 空指针参数为假；正常处理为真，类型名无效或转换不成立也可写入 null。

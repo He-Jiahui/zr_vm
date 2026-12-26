@@ -10056,8 +10056,20 @@ LZrFastInstruction_CREATE_OBJECT:
 #endif
             ZR_INSTRUCTION_LABEL(CREATE_OBJECT) {
                 // 创建空对象
-                SZrObject *object = ZrCore_Object_New(state, ZR_NULL);
+                SZrObject *object;
                 destination = E(instruction) == ZR_INSTRUCTION_USE_RET_FLAG ? &ret : FRAME_VALUE_SLOT(E(instruction));
+                if (currentFunction != ZR_NULL &&
+                    ZrCore_Execution_TryCreateInstance(
+                            state,
+                            currentFunction,
+                            (TZrUInt32)(programCounter - currentFunction->instructionsList),
+                            destination)) {
+                    (void)ZrCore_Function_CopyObjectValueToFrameSlotInline(
+                            state, currentFunction, base, E(instruction), destination);
+                    EXECUTION_POLL_AFTER_ALLOCATION();
+                    DONE_SKIP(2);
+                }
+                object = ZrCore_Object_New(state, ZR_NULL);
                 execution_prepare_destination_for_direct_store_no_profile(state, destination);
                 if (object != ZR_NULL) {
                     ZrCore_Object_Init(state, object);

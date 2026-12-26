@@ -24,6 +24,36 @@ static TZrBool backend_aot_llvm_lower_single_slot_creation_call(const SZrAotLlvm
     return ZR_TRUE;
 }
 
+/* `new` makes an object and then converts it to the class. One call does both, and the conversion stays for code
+ * that jumps to it. */
+static TZrBool backend_aot_llvm_try_lower_instance_creation(const SZrAotLlvmLoweringContext *context,
+                                                            const SZrAotLlvmInstructionContext *instruction) {
+    const TZrInstruction *convert;
+    TZrChar argsBuffer[64];
+    TZrChar afterLabel[96];
+
+    if (instruction->instructionIndex + 2u >= context->instructionCount) {
+        return ZR_FALSE;
+    }
+    convert = &context->entry->function->instructionsList[instruction->instructionIndex + 1u];
+    if ((convert->instruction.operationCode != ZR_INSTRUCTION_ENUM(TO_OBJECT) &&
+         convert->instruction.operationCode != ZR_INSTRUCTION_ENUM(TO_STRUCT)) ||
+        convert->instruction.operandExtra != instruction->destinationSlot ||
+        convert->instruction.operand.operand1[0] != instruction->destinationSlot) {
+        return ZR_FALSE;
+    }
+    snprintf(argsBuffer, sizeof(argsBuffer), "ptr %%state, ptr %%frame, i32 %u", (unsigned)instruction->instructionIndex);
+    backend_aot_llvm_make_instruction_label(
+            afterLabel, sizeof(afterLabel), context->entry->flatIndex, instruction->instructionIndex + 2u, ZR_NULL);
+    backend_aot_llvm_write_guarded_call_text(context->file,
+                                             context->tempCounter,
+                                             "ZrLibrary_AotRuntime_CreateInstance",
+                                             argsBuffer,
+                                             afterLabel,
+                                             context->failLabel);
+    return ZR_TRUE;
+}
+
 static TZrBool backend_aot_llvm_lower_inline_array_creation_call(
         const SZrAotLlvmLoweringContext *context,
         const SZrAotLlvmInstructionContext *instruction) {
@@ -72,7 +102,8 @@ TZrBool backend_aot_llvm_lower_creation_value_family(const SZrAotLlvmLoweringCon
 
     switch (instruction->opcode) {
         case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
-            return backend_aot_llvm_lower_single_slot_creation_call(context,
+            return backend_aot_llvm_try_lower_instance_creation(context, instruction) ||
+                   backend_aot_llvm_lower_single_slot_creation_call(context,
                                                                     instruction,
                                                                     "ZrLibrary_AotRuntime_CreateObject");
         case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):

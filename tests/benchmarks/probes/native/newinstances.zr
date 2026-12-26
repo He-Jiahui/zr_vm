@@ -1,0 +1,78 @@
+// Instances of classes, structs and resource classes: each `new`, `own` or `init` is a separate object, a copied struct
+// does not change its source, and functions without captures stay equal to themselves.
+class P {
+    pub var a: int = 3;
+    pub var b: int = 4;
+    pub @constructor(a: int) { this.a = a; }
+    pub fn sum(): int { return this.a * 10 + this.b; }
+}
+class Q: P {
+    pub var c: int = 5;
+    pub @constructor(a: int) super(a + 1) { this.c = this.a + 1; }
+}
+class E { pub var n: int; }
+class Counts { pub static var destroyed: int = 0; }
+resource class Handle {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub @destructor() { Counts.destroyed += 1; }
+}
+struct V {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+fn twice(x: int): int { return x * 2; }
+fn thrice(x: int): int { return x * 3; }
+fn apply(f: fn(int) -> int, x: int): int { return f(x); }
+fn pick(c: bool): fn(int) -> int {
+    if (c) { return twice; }
+    return thrice;
+}
+fn churn(n: int): int {
+    var last: P = new P(0);
+    var total = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var p = new P(i);
+        var q = new Q(i);
+        if (i % 1000 == 0) { last = q; }
+        total = (total + p.sum() + q.sum() + q.c + last.a) % 1000003;
+    }
+    return total;
+}
+fn structs(n: int): int {
+    var total = 0;
+    var kept = init V(1, 2);
+    for (var i = 0; i < n; i = i + 1) {
+        var v = init V(i, i + 1);
+        var w = v;
+        w.x = w.x + 5;
+        if (i % 7 == 0) { kept = w; }
+        total = (total + v.x + w.x * 3 + kept.y) % 1000003;
+    }
+    return total;
+}
+fn handles(n: int): int {
+    var total = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var h = own Handle(i);
+        total = total + h.n;
+    }
+    return total;
+}
+var e1 = new E();
+var e2 = new E();
+e1.n = 5;
+e2.n = 6;
+var r = churn(20000);
+r = (r * 31 + structs(20000)) % 1000003;
+r = (r * 31 + e1.n * 10 + e2.n) % 1000003;
+r = (r * 31 + handles(500)) % 1000003;
+r = (r * 31 + Counts.destroyed) % 1000003;
+for (var i = 0; i < 2000; i = i + 1) {
+    r = (r * 31 + apply(pick(i % 3 == 0), i) + apply(twice, i)) % 1000003;
+}
+var f = twice;
+var g = twice;
+if (f == g) { r = r * 2 + 1; }
+return r;
