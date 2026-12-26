@@ -1544,6 +1544,61 @@ static void test_member_set_cached_instance_field_hit_does_not_fallback_when_des
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* The first write to a new object of the cached class adds the field and leaves the cached object as it is. */
+static void test_member_set_cached_adds_missing_field_of_new_instance(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrFunction *runtimeFunction;
+    SZrFunctionCallSitePicSlot *slot;
+    SZrTypeValue assignedValue;
+    SZrTypeValue receiver;
+    SZrTypeValue key;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    runtimeFunction = create_runtime_fixture_function(state, &fixture);
+    fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+    fixture.cacheEntry.runtimeHitCount = 0;
+    fixture.cacheEntry.runtimeMissCount = 0;
+    slot = &fixture.cacheEntry.picSlots[0];
+    slot->cachedAccessKind = ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD;
+    slot->cachedReceiverObject = fixture.instance;
+    ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(fixture.memberName));
+    key.type = ZR_VALUE_TYPE_STRING;
+    ZrCore_Value_InitAsInt(state, &assignedValue, 105);
+
+    for (int round = 0; round < 3; round++) {
+        TZrBool isWritable = (TZrBool)(round < 2);
+        SZrObject *object = ZrCore_Object_New(state, fixture.prototype);
+        const SZrTypeValue *stored;
+
+        TEST_ASSERT_NOT_NULL(object);
+        ZrCore_Object_Init(state, object);
+        ZrCore_Value_InitAsRawObject(state, &receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+        fixture.prototype->memberDescriptors[0].isWritable = isWritable;
+        if (round == 1) {
+            /* The same class can be found in a later slot as well. */
+            fixture.cacheEntry.picSlots[1] = *slot;
+            memset(slot, 0, sizeof(*slot));
+            fixture.cacheEntry.picSlotCount = 2u;
+        }
+        TEST_ASSERT_EQUAL_INT(isWritable, execution_member_set_cached(state, ZR_NULL, runtimeFunction, 0, &receiver,
+                                                                      &assignedValue));
+        stored = ZrCore_Object_GetValue(state, object, &key);
+        TEST_ASSERT_EQUAL_UINT64(isWritable ? 1u : 0u, object->nodeMap.elementCount);
+        if (isWritable) {
+            TEST_ASSERT_NOT_NULL(stored);
+            TEST_ASSERT_EQUAL_INT64(105, stored->value.nativeObject.nativeInt64);
+            TEST_ASSERT_EQUAL_PTR(fixture.instance, fixture.cacheEntry.picSlots[round].cachedReceiverObject);
+            TEST_ASSERT_EQUAL_UINT32((TZrUInt32)round + 1u, fixture.cacheEntry.runtimeHitCount);
+            TEST_ASSERT_EQUAL_UINT32(0u, fixture.cacheEntry.runtimeMissCount);
+        }
+    }
+
+    detach_runtime_fixture_function(runtimeFunction);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrMemberAccessFixture fixture;
@@ -5412,6 +5467,7 @@ int main(void) {
     RUN_TEST(test_member_get_cached_multi_slot_exact_receiver_object_hit_uses_cached_member_name_without_owner_metadata);
     RUN_TEST(test_member_get_cached_multi_slot_exact_receiver_object_backfills_cached_member_name_to_sibling_slot);
     RUN_TEST(test_member_set_cached_instance_field_hit_does_not_fallback_when_descriptor_index_is_missing);
+    RUN_TEST(test_member_set_cached_adds_missing_field_of_new_instance);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_cached_member_name_without_owner_metadata);
     RUN_TEST(test_member_set_cached_exact_receiver_object_backfills_cached_member_name_for_symbolless_followup);

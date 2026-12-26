@@ -5,6 +5,7 @@
 #include "execution/execution_internal.h"
 #include "object/object_internal.h"
 #include "object/object_super_array_internal.h"
+#include "object/object_write_internal.h"
 
 #include <string.h>
 
@@ -1092,6 +1093,33 @@ static ZR_FORCE_INLINE TZrBool execution_member_try_cached_same_prototype_instan
     return ZR_TRUE;
 }
 
+/* A constructor writes fields that the new object does not have yet. An empty bucket proves that without a search. */
+static ZR_FORCE_INLINE TZrBool execution_member_try_add_cached_instance_field(SZrState *state,
+                                                                              SZrObject *object,
+                                                                              const SZrFunctionCallSitePicSlot *slot,
+                                                                              SZrString *memberName,
+                                                                              const SZrTypeValue *assignedValue) {
+    const SZrObjectPrototype *owner = slot->cachedOwnerPrototype;
+    const SZrHashSet *map = &object->nodeMap;
+    const SZrMemberDescriptor *descriptor;
+    SZrTypeValue key;
+
+    if ((object->internalType != ZR_OBJECT_INTERNAL_TYPE_OBJECT &&
+         object->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT) ||
+        !map->isValid || map->buckets == ZR_NULL || map->capacity == 0u ||
+        map->buckets[ZR_HASH_MOD(ZR_CAST_RAW_OBJECT_AS_SUPER(memberName)->hash, map->capacity)] != ZR_NULL ||
+        owner->memberDescriptors == ZR_NULL || slot->cachedDescriptorIndex >= owner->memberDescriptorCount) {
+        return ZR_FALSE;
+    }
+    descriptor = &owner->memberDescriptors[slot->cachedDescriptorIndex];
+    if (descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_FIELD || descriptor->isStatic || !descriptor->isWritable ||
+        descriptor->name != memberName) {
+        return ZR_FALSE;
+    }
+    execution_member_make_key(state, memberName, &key);
+    return ZrCore_Object_TryAddPlainStringEntry(state, object, &key, assignedValue);
+}
+
 static ZR_FORCE_INLINE TZrBool execution_member_try_cached_same_prototype_instance_field_set(
         SZrState *state,
         SZrFunction *function,
@@ -1113,8 +1141,14 @@ static ZR_FORCE_INLINE TZrBool execution_member_try_cached_same_prototype_instan
     }
 
     memberName = execution_member_slot_resolve_cached_name(state, function, slot, entry->memberEntryIndex);
-    if (memberName == ZR_NULL ||
-        !execution_member_try_cached_instance_field_object_set(state, receiverObject, slot, memberName, assignedValue)) {
+    if (memberName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (execution_member_try_add_cached_instance_field(state, receiverObject, slot, memberName, assignedValue)) {
+        entry->runtimeHitCount++;
+        return ZR_TRUE;
+    }
+    if (!execution_member_try_cached_instance_field_object_set(state, receiverObject, slot, memberName, assignedValue)) {
         return ZR_FALSE;
     }
 
@@ -1975,6 +2009,12 @@ static ZR_FORCE_INLINE TZrBool execution_member_try_cached_multi_slot_set(
             memberName = execution_member_slot_resolve_cached_name(state, function, slot, entry->memberEntryIndex);
             if (needsCachedNameBackfill && memberName != ZR_NULL) {
                 execution_member_backfill_multi_slot_instance_field_cached_name(state, function, entry, memberName);
+            }
+            if (memberName != ZR_NULL && receiverObject != ZR_NULL &&
+                execution_member_try_add_cached_instance_field(
+                        state, receiverObject, slot, memberName, assignedValue)) {
+                entry->runtimeHitCount++;
+                return ZR_TRUE;
             }
             if (memberName != ZR_NULL &&
                 execution_member_try_cached_instance_field_object_set(
