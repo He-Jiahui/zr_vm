@@ -10,6 +10,7 @@
 #include "compiler/compiler_call_binding.h"
 #include "compiler/compiler_typed_call_binding.h"
 #include "compiler/compiler_type_prototype_lookup.h"
+#include "zr_vm_library/native_registry.h"
 
 static TZrBool compile_expression_is_testing_throws_call(
         const SZrTypeMemberInfo *memberInfo,
@@ -324,6 +325,73 @@ static SZrTypeMemberInfo *find_compiler_type_member_recursive(
     }
 
     return ZR_NULL;
+}
+
+static void report_unknown_static_member(SZrCompilerState *cs,
+                                         const char *kind,
+                                         SZrString *ownerName,
+                                         SZrString *memberName,
+                                         SZrFileRange location) {
+    TZrChar diagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
+    const char *owner = ZrCore_String_GetNativeString(ownerName);
+    const char *wanted = ZrCore_String_GetNativeString(memberName);
+    const char *suggestion = ZR_NULL;
+    SZrTypePrototypeInfo *prototype = find_compiler_type_prototype(cs, ownerName);
+
+    for (TZrSize index = 0; prototype != ZR_NULL && index < prototype->members.length; ++index) {
+        const SZrTypeMemberInfo *candidate = ZrCore_Array_Get(&prototype->members, index);
+        const char *text;
+        if (candidate == ZR_NULL || candidate->name == ZR_NULL || !candidate->isStatic ||
+            candidate->accessModifier != ZR_ACCESS_PUBLIC || candidate->isMetaMethod ||
+            candidate->accessorRole != ZR_PROPERTY_ACCESSOR_ROLE_NONE) {
+            continue;
+        }
+        text = ZrCore_String_GetNativeString(candidate->name);
+        if (text == ZR_NULL || !compiler_names_one_edit_apart(wanted, text)) {
+            continue;
+        }
+        if (suggestion != ZR_NULL && strcmp(suggestion, text) != 0) {
+            suggestion = ZR_NULL;
+            break;
+        }
+        suggestion = text;
+    }
+    if (suggestion != ZR_NULL) {
+        snprintf(diagnostic, sizeof(diagnostic), "Unknown %s member '%s.%s'\nhelp: did you mean '%s'?",
+                 kind, owner, wanted, suggestion);
+    } else {
+        snprintf(diagnostic, sizeof(diagnostic), "Unknown %s member '%s.%s'", kind, owner, wanted);
+    }
+    ZrParser_Compiler_Error(cs, diagnostic, location);
+}
+
+/* The registry describes every export of a native module, so a name that it does not have can only
+ * fail when the script runs. A module with onMaterialize may add exports when it loads, as zr.task
+ * does. "zr" has a synthetic prototype, and script modules may have partial metadata. */
+TZrBool compiler_report_missing_native_module_member(SZrCompilerState *cs,
+                                                     SZrString *moduleName,
+                                                     SZrString *memberName,
+                                                     SZrFileRange location) {
+    const SZrTypePrototypeInfo *prototype;
+    const ZrLibModuleDescriptor *descriptor;
+    const char *moduleText;
+
+    if (cs == ZR_NULL || moduleName == ZR_NULL || memberName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    prototype = find_compiler_type_prototype(cs, moduleName);
+    moduleText = ZrCore_String_GetNativeString(moduleName);
+    if (prototype == ZR_NULL || prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE ||
+        !prototype->isNativeRuntime || moduleText == ZR_NULL || strcmp(moduleText, "zr") == 0 ||
+        find_compiler_type_member(cs, moduleName, memberName) != ZR_NULL) {
+        return ZR_FALSE;
+    }
+    descriptor = ZrLibrary_NativeRegistry_FindModule(cs->state->global, moduleText);
+    if (descriptor == ZR_NULL || descriptor->onMaterialize != ZR_NULL) {
+        return ZR_FALSE;
+    }
+    report_unknown_static_member(cs, "module", moduleName, memberName, location);
+    return ZR_TRUE;
 }
 
 SZrTypeMemberInfo *find_compiler_type_member(SZrCompilerState *cs, SZrString *typeName, SZrString *memberName) {
@@ -2806,26 +2874,12 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                     !compiler_receiver_guard_allows_runtime_missing_member(
                             cs, &receiverGuards, member, i,
                             currentSegmentGuarded)) {
-                    TZrChar diagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
-                    const char *wanted = ZrCore_String_GetNativeString(memberName);
-                    const char *suggestion = NULL;
-                    SZrTypePrototypeInfo *owner = find_compiler_type_prototype(cs, rootTypeName);
-                    for (size_t n = 0; owner && n < owner->members.length; ++n) {
-                        const SZrTypeMemberInfo *candidate = ZrCore_Array_Get(&owner->members, n);
-                        if (!candidate || !candidate->name || !candidate->isStatic ||
-                            candidate->accessModifier != ZR_ACCESS_PUBLIC || candidate->isMetaMethod ||
-                            candidate->accessorRole != ZR_PROPERTY_ACCESSOR_ROLE_NONE) continue;
-                        const char *text = ZrCore_String_GetNativeString(candidate->name);
-                        if (!text || !compiler_names_one_edit_apart(wanted, text)) continue;
-                        if (suggestion && strcmp(suggestion, text)) { suggestion = NULL; break; }
-                        suggestion = text;
-                    }
-                    if (suggestion) snprintf(diagnostic, sizeof(diagnostic),
-                        "Unknown static member '%s.%s'\nhelp: did you mean '%s'?",
-                        ZrCore_String_GetNativeString(rootTypeName), wanted, suggestion);
-                    else snprintf(diagnostic, sizeof(diagnostic), "Unknown static member '%s.%s'",
-                        ZrCore_String_GetNativeString(rootTypeName), wanted);
-                    ZrParser_Compiler_Error(cs, diagnostic, member->location);
+                    report_unknown_static_member(cs, "static", rootTypeName, memberName, member->location);
+                    goto cleanup;
+                }
+                if (typeMember == ZR_NULL && !declaredFieldMatch &&
+                    compiler_report_missing_native_module_member(
+                            cs, rootTypeName, memberName, member->location)) {
                     goto cleanup;
                 }
                 bindReceiverForCall = member_call_requires_bound_receiver(typeMember);
