@@ -532,6 +532,50 @@ static ZR_FORCE_INLINE SZrTypeValue *execution_get_call_return_destination_value
     return (SZrTypeValue *)place.address;
 }
 
+/* One plain result between two packed frames. Such frames have no inline structs to copy back or to store to, and
+ * a plain value is stored by its bits, so it goes to the caller's dense slot and frame slot. Returns false, with
+ * nothing changed, when the complete return is needed. */
+static ZR_FORCE_INLINE TZrBool execution_try_post_call_plain_packed_result(SZrState *state,
+                                                                           SZrCallInfo *callInfo,
+                                                                           const SZrTypeValue *value) {
+    SZrCallInfo *caller = callInfo->previous;
+    const SZrFunction *callerFunction;
+    TZrStackValuePointer callerBase;
+    TZrStackValuePointer destination;
+    TZrStackValuePointer storageTop;
+    TZrStackValuePointer frameSlot;
+    TZrUInt32 storageCountPlusOne;
+
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callInfo->metadataFunction) || caller == ZR_NULL ||
+        !ZR_CALL_INFO_IS_VM(caller) || caller->functionBase.valuePointer == ZR_NULL ||
+        !(function_precall_value_is_plain_scalar(value) || function_precall_value_is_plain_reference(value))) {
+        return ZR_FALSE;
+    }
+    callerFunction = caller->metadataFunction;
+    storageCountPlusOne = ZrCore_CallInfo_GetFrameStorageSlotCountPlusOne(caller);
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction) || storageCountPlusOne == 0u) {
+        return ZR_FALSE;
+    }
+    callerBase = caller->functionBase.valuePointer + 1;
+    destination = callInfo->hasReturnDestination ? callInfo->returnDestination : callInfo->functionBase.valuePointer;
+    if (destination < callerBase || destination >= callerBase + callerFunction->frameSlotLayoutLength) {
+        return ZR_FALSE;
+    }
+    frameSlot = destination + callerFunction->stackSize;
+    if (destination->value.ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+        frameSlot->value.ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+
+    destination->value = *value;
+    execution_drop_call_info_inline_frame_values_if_available(state, callInfo);
+    frameSlot->value = destination->value;
+    storageTop = callerBase + storageCountPlusOne - 1u;
+    state->stackTop.valuePointer = storageTop > destination + 1 ? storageTop : destination + 1;
+    state->callInfoList = caller;
+    return ZR_TRUE;
+}
+
 static ZR_FORCE_INLINE void execution_post_call_single_result_resolved_source_fast(
         SZrState *state,
         SZrCallInfo *callInfo,
@@ -552,6 +596,9 @@ static ZR_FORCE_INLINE void execution_post_call_single_result_resolved_source_fa
     ZR_ASSERT(callInfo->expectedReturnCount == 1u);
     ZR_ASSERT(callInfo->callStatus == ZR_CALL_STATUS_NONE);
 
+    if (ZR_LIKELY(execution_try_post_call_plain_packed_result(state, callInfo, returnSourceValue))) {
+        return;
+    }
     destination = callInfo->hasReturnDestination ? callInfo->returnDestination : callInfo->functionBase.valuePointer;
     ZR_ASSERT(destination != ZR_NULL);
     previousFrameStorageTop = ZrCore_Function_GetCallInfoFrameStorageTop(state, callInfo->previous);

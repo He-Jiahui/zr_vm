@@ -389,6 +389,42 @@ static void test_shared_and_plain_arguments_alternate_in_call_slots(void) {
     ZrCore_Function_Free(g_state, function);
 }
 
+/* Results without owners return straight to the caller's slots. A result with an owner, or one that replaces
+ * an owner, still has to settle it. */
+static void test_shared_and_plain_results_alternate_in_return_slots(void) {
+    SZrFunction *function = compile_source(
+            "resource class Leaf {\n"
+            "  pub static var dropCount: int = 0;\n"
+            "  pub @destructor() { Leaf.dropCount = Leaf.dropCount + 1; }\n"
+            "}\n"
+            "fn echo(value: Shared<Leaf>): Shared<Leaf> { return value; }\n"
+            "fn label(flag: bool): string { if (flag) { return \"yes\"; } return \"no\"; }\n"
+            "fn pass(value) { return value; }\n"
+            "fn run(): int {\n"
+            "  var unique: Unique<Leaf> = own Leaf();\n"
+            "  var shared: Shared<Leaf> = share(unique);\n"
+            "  var numbers = [5, 7];\n"
+            "  var total = 0;\n"
+            "  for (var i = 0; i < 4; i = i + 1) {\n"
+            "    { var again: Shared<Leaf> = echo(shared); }\n"
+            "    if (label(i > 1) == \"yes\") { total = total + 1; }\n"
+            "    if (pass(numbers)[1] == 7) { total = total + 1; }\n"
+            "    if (pass(null) == null) { total = total + 1; }\n"
+            "  }\n"
+            "  var before = Leaf.dropCount;\n"
+            "  drop(shared);\n"
+            "  return total * 100 + before * 10 + Leaf.dropCount;\n"
+            "}\n"
+            "return run();\n");
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(
+            g_state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(1001, result);
+    ZrCore_Function_Free(g_state, function);
+}
+
 static void test_resource_nested_shared_and_weak_fields_release_in_order(void) {
     SZrFunction *function = compile_source(
             "resource class Leaf {\n"
@@ -584,6 +620,7 @@ int main(void) {
     RUN_TEST(test_resource_shared_cleanup_runs_on_throw);
     RUN_TEST(test_shared_value_parameter_releases_its_copy);
     RUN_TEST(test_shared_and_plain_arguments_alternate_in_call_slots);
+    RUN_TEST(test_shared_and_plain_results_alternate_in_return_slots);
     RUN_TEST(test_resource_nested_shared_and_weak_fields_release_in_order);
     RUN_TEST(test_resource_drop_body_cannot_wake_weak_self);
     RUN_TEST(test_resource_shared_field_cycles_publish_process_local_lints);
