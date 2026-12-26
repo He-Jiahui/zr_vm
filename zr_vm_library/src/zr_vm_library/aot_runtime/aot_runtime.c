@@ -200,6 +200,8 @@ static void aot_runtime_free_string(SZrGlobalState *global, TZrChar *text);
 static void aot_runtime_set_error(SZrLibraryAotRuntimeState *runtimeState, const TZrChar *format, ...);
 void aot_runtime_fail(SZrState *state, SZrLibraryAotRuntimeState *runtimeState, const TZrChar *format, ...);
 static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *format, ...);
+static void aot_runtime_finish_staged_call(SZrState *state, ZrAotGeneratedFrame *frame, SZrCallInfo *callInfo,
+                                           TZrMemoryOffset frameTop, TZrBool succeeded);
 static TZrBool aot_runtime_raise_missing_member(SZrState *state, ZrAotGeneratedFrame *frame,
                                                 const SZrTypeValue *receiver, SZrString *memberName);
 static TZrBool aot_runtime_normalize_module_name(const TZrChar *moduleName, TZrChar *buffer, TZrSize bufferSize);
@@ -4996,6 +4998,9 @@ static TZrBool aot_runtime_invoke_bound_cached_accessor(
                                                     functionSlot,
                                                     argumentCount,
                                                     setter ? 0u : 1u)) {
+        if (hasCallerTopAnchor) {
+            aot_runtime_finish_staged_call(state, frame, frame->callInfo, callerTopOffset, ZR_FALSE);
+        }
         return ZR_FALSE;
     }
     if (setter) {
@@ -10219,6 +10224,7 @@ static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, co
     TZrChar message[ZR_RUNTIME_ERROR_BUFFER_LENGTH];
     SZrCallInfo *callInfo = frame != ZR_NULL ? frame->callInfo : ZR_NULL;
     TZrUInt32 resumeIndex;
+    TZrBool alreadyRaised;
     va_list arguments;
 
     va_start(arguments, format);
@@ -10228,12 +10234,15 @@ static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, co
         aot_runtime_fail(state, aot_runtime_get_state_from_global(state->global), "%s", message);
         return ZR_FALSE;
     }
-    if (!state->hasCurrentException || state->callInfoList == callInfo) {
-        if (!execution_raise_vm_runtime_error(state, &callInfo, "%s", message)) {
-            return ZR_FALSE;
-        }
+    /* A finally block runs with its error still current, but at the position of the failing instruction. */
+    alreadyRaised = (TZrBool)(state->hasCurrentException &&
+                              (state->callInfoList != callInfo ||
+                               (aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex) &&
+                                resumeIndex != frame->currentInstructionIndex)));
+    if (!alreadyRaised && !execution_raise_vm_runtime_error(state, &callInfo, "%s", message)) {
+        return ZR_FALSE;
     }
-    if (callInfo == frame->callInfo && aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
+    if (state->callInfoList == frame->callInfo && aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
         aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
         frame->arithmeticResume = resumeIndex + 1u;
     }
