@@ -83,36 +83,28 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
 runner. It checks every result. The `aot_native_probes` test runs it with short loops.
 
-Loops over plain values run faster than the interpreter. Calls and member access are close to it
-under WSL and faster on Windows.
+One run each on 2026-12-26, median of 5, GCC 11 Release under WSL2 and MSVC Release on Windows, on
+the same computer:
 
-The table predates [automatic collection](#collection) in native code. With it, three runs under WSL gave
-`strdrop` 1.11 and `objauto` 0.87, with peak memory down from 303 to 12 MiB and from 1,471 to 9 MiB.
-`calls` (0.73), `methods` (0.91), `closure` (1.99) and `fib` (1.02) pay for the polls; the mean is
-1.40. One run each on 2026-12-25, median of 3, GCC 11 Release under WSL2 and MSVC Release on
-Windows. "Before" is the same measurement without call-site caches for members:
+| Probe | WSL interpreter | WSL native AOT | WSL speedup | Windows speedup |
+| --- | ---: | ---: | ---: | ---: |
+| `objauto` | 1,039 ms | 1,081 ms | 0.96 | 1.16 |
+| `strcat` | 40 ms | 36 ms | 1.11 | 1.78 |
+| `strdrop` | 478 ms | 358 ms | 1.34 | 1.18 |
+| `arrays` | 128 ms | 81 ms | 1.57 | 4.50 |
+| `methods` | 611 ms | 337 ms | 1.81 | 2.78 |
+| `fields` | 320 ms | 166 ms | 1.92 | 3.59 |
+| `intloop` | 268 ms | 99 ms | 2.70 | 8.91 |
+| `floatloop` | 148 ms | 49 ms | 3.03 | 8.89 |
+| `loop_lt` | 301 ms | 88 ms | 3.40 | 10.82 |
+| `closure` | 820 ms | 232 ms | 3.53 | 4.04 |
+| `calls` | 330 ms | 39 ms | 8.41 | 15.95 |
+| `fib` | 69 ms | 2.4 ms | 29.14 | 35.75 |
+| geometric mean | | | 2.75 | 4.95 |
 
-| Probe | WSL interpreter | WSL native AOT | WSL speedup | Before | Windows speedup | Before |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `objauto` | 1,915 ms | 2,877 ms | 0.67 | 0.69 | 1.23 | 1.19 |
-| `strdrop` | 852 ms | 1,196 ms | 0.71 | 0.62 | 0.59 | 0.59 |
-| `calls` | 366 ms | 495 ms | 0.74 | 0.87 | 1.37 | 1.31 |
-| `methods` | 650 ms | 678 ms | 0.96 | 0.70 | 1.26 | 1.04 |
-| `strcat` | 149 ms | 153 ms | 0.97 | 1.01 | 1.15 | 1.18 |
-| `fields` | 340 ms | 337 ms | 1.01 | 0.40 | 1.64 | 0.74 |
-| `fib` | 106 ms | 99 ms | 1.07 | 1.10 | 1.24 | 1.27 |
-| `intloop` | 267 ms | 146 ms | 1.83 | 1.80 | 4.82 | 4.76 |
-| `arrays` | 264 ms | 112 ms | 2.36 | 2.46 | 3.71 | 3.47 |
-| `closure` | 1,073 ms | 436 ms | 2.46 | 2.13 | 2.20 | 2.07 |
-| `floatloop` | 142 ms | 48 ms | 3.00 | 3.09 | 8.23 | 9.70 |
-| `loop_lt` | 295 ms | 81 ms | 3.67 | 3.60 | 13.36 | 13.08 |
-| geometric mean | | | 1.36 | 1.23 | 2.20 | 2.02 |
-
-`calls` and `fib` have since moved to [scalar functions](#functions-that-only-use-numbers): one WSL run on
-2026-12-25 gave 9.5 and 35, and a mean of 2.58 over all probes.
-
-The MSVC interpreter is slower in these loops, so its ratios are higher. Only `fields` and
-`methods` changed by more than the runs normally vary; `objauto`, `strdrop` and `calls` vary most.
+`fib` and `calls` run as [scalar functions](#functions-that-only-use-numbers). `objauto` and `strdrop`
+mostly create and collect objects, which the runtime does in both modes. The MSVC interpreter is slower
+in loops, so the Windows ratios are higher.
 
 ## Direct paths
 
@@ -289,6 +281,26 @@ overflow or division by zero and leaves `out` unchanged. Functions that need the
 are rejected with `ZR_AOT_IR_UNSUPPORTED`. The generated code has no safepoint poll in
 loops, so callers must not run unbounded loops through it while other threads wait for
 a collection.
+
+## Testing on AArch64
+
+A cross build runs its tests through `CMAKE_CROSSCOMPILING_EMULATOR`. With an emulator set on a Unix host,
+`aot_native_module_run` and `aot_native_probes` are registered too, so whole native programs run:
+
+```text
+cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+      -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++
+      "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu"
+cmake --build build-arm64
+ctest --test-dir build-arm64 -R "^(machine_code|aot_ir_machine_code|aot_native_.*)$"
+```
+
+Tests that start a program by its path, such as the script suites and the language server, still need a
+real AArch64 computer. So do the tests that link LLVM output with `clang`, unless it can link for the target.
+
+An emulated Linux cannot show Apple's own rules. `machine_code` checks the layout of stack arguments for
+`arm64-apple-darwin` in the generated instructions. Whole programs have not been run on a Mac.
 
 ## Limits
 
