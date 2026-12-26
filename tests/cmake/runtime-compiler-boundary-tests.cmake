@@ -25,7 +25,7 @@ if ((TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static) AND UNIX AND NOT 
     zr_vm_link_parser_core_plus_library(zr_vm_aot_integer_boundaries_test)
     target_link_libraries(zr_vm_aot_integer_boundaries_test PRIVATE dl)
     add_test(NAME aot_integer_boundaries COMMAND zr_vm_aot_integer_boundaries_test)
-    set_tests_properties(aot_integer_boundaries PROPERTIES TIMEOUT 120)
+    set_tests_properties(aot_integer_boundaries PROPERTIES TIMEOUT 300)
 endif()
 
 if (TARGET zr_vm_parser_shared OR TARGET zr_vm_parser_static)

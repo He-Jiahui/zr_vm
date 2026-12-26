@@ -126,13 +126,14 @@ static void backend_aot_write_c_direct_signed_load_const_binary(FILE *file,
             "        if (zr_aot_destination == ZR_NULL || zr_aot_left == ZR_NULL || zr_aot_materialized_constant == ZR_NULL) {\n"
             "            ZR_AOT_C_FAIL();\n"
             "        }\n"
-            "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_left->type)) {\n"
-            "            ZR_AOT_C_FAIL();\n"
-            "        }\n"
+            "        /* The left operand can be the constant's own slot, as in v * v. */\n"
             "        ZR_VALUE_FAST_SET(zr_aot_materialized_constant,\n"
             "                          nativeInt64,\n"
             "                          %s,\n"
             "                          %s);\n"
+            "        if (!ZR_VALUE_IS_TYPE_SIGNED_INT(zr_aot_left->type)) {\n"
+            "            ZR_AOT_C_FAIL();\n"
+            "        }\n"
             "        zr_aot_left_scalar = zr_aot_left->value.nativeObject.nativeInt64;\n",
             (unsigned)destinationSlot,
             (unsigned)leftSlot,

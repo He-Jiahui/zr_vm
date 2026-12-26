@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "compiler/compiler_internal.h"
+#include "compiler/semantic/compiler_semir.h"
 
 #define ZR_SEMIR_TYPE_TABLE_DEFAULT_ENTRY_COUNT 1U
 #define ZR_SEMIR_TYPE_TABLE_DEFAULT_INDEX 0U
@@ -323,6 +324,151 @@ static EZrStaticCType semir_static_c_type_for_typed_scalar_instruction(EZrInstru
     }
 }
 
+TZrBool compiler_semir_typed_opcode(EZrInstructionCode opcode, TZrUInt32 *outSemIrOpcode) {
+    switch (opcode) {
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
+        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(ADD_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_ADD;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(SUB_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_SUB;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
+        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MUL_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_MUL;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(DIV_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_DIV;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST_PLAIN_DEST):
+        case ZR_INSTRUCTION_ENUM(MOD_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_MOD;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_STRING):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_EQ;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_FLOAT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_STRING):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_NE;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_LT;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_LE;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_GT;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_GE;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(BITWISE_NOT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_BIT_NOT;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(BITWISE_AND):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_BIT_AND;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(BITWISE_OR):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_BIT_OR;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(BITWISE_XOR):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_BIT_XOR;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT_INT):
+        case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_LEFT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_SHL;
+            return ZR_TRUE;
+
+        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT):
+        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT_INT):
+        case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_RIGHT):
+            *outSemIrOpcode = ZR_SEMIR_OPCODE_SHR;
+            return ZR_TRUE;
+
+        default:
+            return ZR_FALSE;
+    }
+}
+
 static TZrBool semir_map_typed_scalar_instruction(const SZrFunction *function,
                                                   const TZrInstruction *instruction,
                                                   SZrSemIrMappedInstruction *outMapped) {
@@ -353,148 +499,7 @@ static TZrBool semir_map_typed_scalar_instruction(const SZrFunction *function,
 
     outMapped->hasExplicitStaticCType = (TZrBool)(staticCType != ZR_STATIC_C_TYPE_DYNAMIC);
     outMapped->staticCType = staticCType;
-    switch (opcode) {
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
-        case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(ADD_UNSIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(ADD_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_ADD;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED):
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
-        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(SUB_UNSIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(SUB_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_SUB;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
-        case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
-        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(MUL_UNSIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MUL_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_MUL;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(DIV_SIGNED):
-        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
-        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(DIV_UNSIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(DIV_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_DIV;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(MOD_SIGNED):
-        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
-        case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
-        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(MOD_UNSIGNED_CONST_PLAIN_DEST):
-        case ZR_INSTRUCTION_ENUM(MOD_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_MOD;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_SIGNED_CONST):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_FLOAT):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_STRING):
-            outMapped->opcode = ZR_SEMIR_OPCODE_EQ;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_FLOAT):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_STRING):
-            outMapped->opcode = ZR_SEMIR_OPCODE_NE;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_LT;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_LE;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_GT;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_SIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_UNSIGNED):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_GE;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(BITWISE_NOT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_BIT_NOT;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(BITWISE_AND):
-            outMapped->opcode = ZR_SEMIR_OPCODE_BIT_AND;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(BITWISE_OR):
-            outMapped->opcode = ZR_SEMIR_OPCODE_BIT_OR;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(BITWISE_XOR):
-            outMapped->opcode = ZR_SEMIR_OPCODE_BIT_XOR;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT):
-        case ZR_INSTRUCTION_ENUM(SHIFT_LEFT_INT):
-        case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_LEFT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_SHL;
-            return ZR_TRUE;
-
-        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT):
-        case ZR_INSTRUCTION_ENUM(SHIFT_RIGHT_INT):
-        case ZR_INSTRUCTION_ENUM(BITWISE_SHIFT_RIGHT):
-            outMapped->opcode = ZR_SEMIR_OPCODE_SHR;
-            return ZR_TRUE;
-
-        default:
-            return ZR_FALSE;
-    }
+    return compiler_semir_typed_opcode(opcode, &outMapped->opcode);
 }
 
 static TZrBool semir_callsite_cache_kind_matches(const SZrFunctionCallSiteCacheEntry *cacheEntry,

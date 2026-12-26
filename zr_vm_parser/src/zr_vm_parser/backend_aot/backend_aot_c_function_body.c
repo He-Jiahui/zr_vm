@@ -1,4 +1,5 @@
 #include "backend_aot/backend_aot_c_function_body.h"
+#include "backend_aot/backend_aot_c_operand_slots.h"
 
 #include "backend_aot/backend_aot_c_emitter.h"
 #include "backend_aot/backend_aot_c_frame_descriptor.h"
@@ -510,12 +511,14 @@ static TZrBool backend_aot_stack_copy_destination_has_upcoming_bool_value_operan
 }
 
 /* 单函数入口根据真实 lowering 所需资源保留帧、根与析构，然后逐字节码发射。 */
-void backend_aot_write_c_function_body(FILE *file,
+void backend_aot_write_c_function_body(FILE *output,
                                        SZrState *state,
                                        const SZrAotFunctionTable *functionTable,
                                        const SZrAotExecIrModule *module,
                                        const SZrAotFunctionEntry *entry,
                                        const SZrAotWriterOptions *options, SZrAotUnsupportedReport *report) {
+    FILE *file = output;
+    SZrAotCInstructionText instructionText = {0};
     TZrUInt32 instructionIndex;
     TZrBool publishExports;
     TZrBool requireFullAot;
@@ -601,6 +604,8 @@ void backend_aot_write_c_function_body(FILE *file,
         TZrUInt32 operandB1 = instruction->instruction.operand.operand1[1];
         TZrInt32 operandA2 = instruction->instruction.operand.operand2[0];
 
+        backend_aot_c_instruction_text_end(&instructionText);
+        file = output;
         fprintf(file, "zr_aot_fn_%u_ins_%u:\n", (unsigned)entry->flatIndex, (unsigned)instructionIndex);
         /* 已链接的调用点必须先校验运行时目标契约，再让该指令走标量/通用 lowering。 */
         if (entry->function->callBindingInstructionMap != ZR_NULL) {
@@ -639,6 +644,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 (unsigned)operandA1,
                 (unsigned)operandB1,
                 (int)operandA2);
+        file = backend_aot_c_instruction_text_begin(&instructionText, output, functionIr, instruction, instructionIndex);
         if (backend_aot_try_write_c_scalar_semir_for_exec_instruction(file,
                                                                       module,
                                                                       functionIr,
@@ -2151,31 +2157,12 @@ void backend_aot_write_c_function_body(FILE *file,
                                                             instruction->instruction.operationCode);
                 break;
         }
-        /* The fused direct emitters materialize only the frame result. Keep
-         * the scalar write promised by the reaching-definition analysis. */
-        switch (instruction->instruction.operationCode) {
-            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_CONST):
-            case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_CONST):
-            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_CONST):
-            case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_CONST):
-            case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_CONST):
-            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_CONST):
-            case ZR_INSTRUCTION_ENUM(SUB_SIGNED_LOAD_STACK_CONST):
-            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK_CONST):
-            case ZR_INSTRUCTION_ENUM(DIV_SIGNED_LOAD_STACK_CONST):
-            case ZR_INSTRUCTION_ENUM(MOD_SIGNED_LOAD_STACK_CONST):
-            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK):
-            case ZR_INSTRUCTION_ENUM(MUL_SIGNED_LOAD_STACK):
-            case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
-                if (backend_aot_c_scalar_locals_has_i64_slot(functionIr, destinationSlot)) {
-                    fprintf(file, "    ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_SyncSignedIntLocal(state, &frame, %u, &zr_aot_s%u));\n",
-                            (unsigned)destinationSlot, (unsigned)destinationSlot);
-                }
-                break;
-            default:
-                break;
-        }
+        /* The reaching-definition analysis expects the C locals to follow every write. */
+        backend_aot_write_c_result_locals(file, functionIr, instruction);
     }
+    backend_aot_c_instruction_text_end(&instructionText);
+    backend_aot_c_instruction_text_free(&instructionText);
+    file = output;
 
     /* 意外落到字节码末尾仍报错；正常 return/fail 经统一出口逆序弹根并析构。 */
     backend_aot_write_c_unsupported_instruction(file, entry->flatIndex, entry->function->instructionsLength, 0);
