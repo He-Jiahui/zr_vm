@@ -73,6 +73,10 @@ if (NOT TARGET zr_vm_machine_code_test)
             ${CMAKE_SOURCE_DIR}/zr_vm_lib_container/include)
     target_compile_definitions(zr_vm_aot_project_runner PRIVATE _CRT_SECURE_NO_WARNINGS)
     zr_vm_link_parser_core_plus_library(zr_vm_aot_project_runner)
+    if (MSVC)
+        # The same stack as the command line program.
+        target_link_options(zr_vm_aot_project_runner PRIVATE /STACK:8388608)
+    endif ()
     # The native module and its host must share one copy of the runtime.
     if (TARGET zr_vm_cli_executable AND ZR_VM_BENCHMARK_PYTHON_EXECUTABLE AND
             BUILD_SHARED_LIB AND NOT CMAKE_CROSSCOMPILING)

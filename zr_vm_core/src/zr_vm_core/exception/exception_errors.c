@@ -11,6 +11,8 @@
 /* 非托管诊断暂存区有固定上限，格式化失败时上层仍可返回状态。 */
 /* 缓冲含终止零；实际 length 由 Debug 返回 */
 #define ZR_EXCEPTION_TRACEBACK_BUFFER_SIZE 4096u
+/* The innermost frames that Error.stacks lists. A full stack can hold over a hundred thousand. */
+#define ZR_EXCEPTION_MAX_STACK_FRAMES 1000u
 
 /* 进程内只读 NUL 文本；不属于 VM 托管字符串 */
 static const TZrChar kZrExceptionDefaultRuntimeStatusFaultMessage[] = "Runtime status fault";
@@ -299,6 +301,7 @@ static SZrObject *exception_capture_stack_frames(SZrState *state, SZrCallInfo *t
     SZrObject *frames;
     SZrCallInfo *callInfo;
     SZrExceptionRoots roots;
+    TZrUInt32 frameCount = 0u;
 
     if (state == ZR_NULL || state->global == ZR_NULL || state->global->stackFramePrototype == ZR_NULL) {
         return ZR_NULL;
@@ -315,7 +318,7 @@ static SZrObject *exception_capture_stack_frames(SZrState *state, SZrCallInfo *t
     roots.objects[0] = ZR_CAST_RAW_OBJECT_AS_SUPER(frames);
 
     callInfo = throwCallInfo != ZR_NULL ? throwCallInfo : state->callInfoList;
-    while (callInfo != ZR_NULL) {
+    while (callInfo != ZR_NULL && frameCount < ZR_EXCEPTION_MAX_STACK_FRAMES) {
         SZrFunction *function = exception_call_info_function(state, callInfo);
         TZrMemoryOffset instructionOffset;
         TZrUInt32 sourceLine;
@@ -371,6 +374,7 @@ static SZrObject *exception_capture_stack_frames(SZrState *state, SZrCallInfo *t
         roots.objects[1] = ZR_NULL;
         roots.objects[2] = ZR_NULL;
 
+        frameCount++;
         callInfo = callInfo->previous;
     }
 

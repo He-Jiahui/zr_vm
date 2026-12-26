@@ -16,6 +16,9 @@
 
 
 #define ZR_VM_ERROR_STACK (ZR_VM_MAX_STACK + 200)
+/* A call whose frame would end above this raises a stack overflow. The slots above it are for native
+ * scratch space and for raising that error. */
+#define ZR_VM_MAX_CALL_STACK (ZR_VM_MAX_STACK - ZR_VM_MAX_STACK / 15)
 #define ZR_VM_STACK_GLOBAL_MODULE_REGISTRY (-(ZR_VM_MAX_STACK) - 1000)
 /* BUG: value.c 的 GetStackOffsetValue 以负数 offset 比较此正数上界，检查恒成立；
  *      无法阻止过大的 closureIndex，须在调用处按换算后的索引核对捕获数量与上界。 */

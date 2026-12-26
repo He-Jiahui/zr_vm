@@ -154,6 +154,11 @@ if (EMSCRIPTEN)
             "SHELL:-s STACK_SIZE=4194304")
 endif ()
 
+if (MSVC)
+    # Compiled functions call each other on the native stack. Windows gives a program 1 MB unless it asks for more.
+    target_link_options(${zr_curr_module_exec} PRIVATE /STACK:8388608)
+endif ()
+
 if (TARGET zr_vm_jit)
     target_link_libraries(${zr_curr_module_exec} PRIVATE zr_vm_jit)
     target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_CLI_HAS_JIT=1)

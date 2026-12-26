@@ -87,9 +87,9 @@ ZR_CORE_API void ZrCore_Stack_Deconstruct(struct SZrState *state, TZrStackPointe
 ZR_CORE_API TZrStackValuePointer ZrCore_Stack_GetAddressFromOffset(struct SZrState *state, TZrMemoryOffset offset);
 
 /** @brief 将逻辑栈容量扩至至少 requiredSize 个槽。
- * @pre requiredSize 不小于当前逻辑容量，且不超过 ZR_VM_MAX_STACK（错误栈容量除外）。
- *      容量须覆盖所有活动栈槽及调用方所需空间。
+ * @pre requiredSize 不小于当前逻辑容量；容量须覆盖所有活动栈槽及调用方所需空间。
  * @return 扩容成功返回 true；失败返回 false，canThrowError 为 true 时改为抛出内存错误。
+ *      超过 ZR_VM_MAX_STACK 时不扩容：返回 false，或在 canThrowError 为 true 时抛出 stack overflow。
  * @note 可能搬移整个槽数组；扩容前保存的裸栈指针随后失效，额外尾部缓冲由实现另行保留。
  */
 ZR_CORE_API TZrBool ZrCore_Stack_GrowTo(struct SZrState *state, TZrSize requiredSize, TZrBool canThrowError);

@@ -2255,10 +2255,14 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     TZrUInt32 generatedFrameSlotCount;
     TZrSize frameSlotCount;
     TZrSize allocationSlotCount;
+    TZrSize storageSlotCount;
     TZrBool hasInlineArguments = ZR_FALSE;
 
     if (directCall != ZR_NULL) {
         memset(directCall, 0, sizeof(*directCall));
+    }
+    if (ZR_UNLIKELY(aot_runtime_native_stack_is_low()) && state != ZR_NULL && frame != ZR_NULL) {
+        return aot_runtime_raise(state, frame, "stack overflow");
     }
     if (state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL && metadataFunction != ZR_NULL &&
         aot_runtime_record_try_get_generated_slot_count(record, calleeFunctionIndex, &generatedFrameSlotCount)) {
@@ -2323,6 +2327,11 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
     callWindowBase = ZrCore_Function_GetCallInfoFrameStorageTop(state, callerCallInfo);
     if (callWindowBase == ZR_NULL || callWindowBase < state->stackTop.valuePointer) {
         callWindowBase = state->stackTop.valuePointer;
+    }
+    storageSlotCount = ZrCore_Function_GetFrameStorageSlotCount(metadataFunction);
+    if (storageSlotCount < frameSlotCount) storageSlotCount = frameSlotCount;
+    if ((TZrSize)(callWindowBase - state->stackBase.valuePointer) + storageSlotCount + 1u > ZR_VM_MAX_CALL_STACK) {
+        return aot_runtime_raise(state, frame, "stack overflow");
     }
     callBase = ZrCore_Function_CheckStackAndGc(state, allocationSlotCount, callWindowBase);
     destinationPointer = ZrCore_Function_StackAnchorRestore(state, &destinationAnchor);
@@ -9728,6 +9737,14 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGeneric(SZrState *state,
     }
 
     if (!directCall->nativeFunction(state)) {
+        TZrUInt32 resumeIndex;
+
+        /* A handler in this frame is left for the generated failure edge. */
+        if (ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(
+                    state, frame, directCall, ZR_FALSE, resultCount, &resumeIndex) &&
+            resumeIndex != ZR_AOT_RUNTIME_RESUME_FALLTHROUGH) {
+            frame->arithmeticResume = resumeIndex + 1u;
+        }
         return ZR_FALSE;
     }
 
