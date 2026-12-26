@@ -1400,6 +1400,20 @@ static void garbage_collector_remember_object(SZrGlobalState *global, SZrRawObje
             (TZrUInt32)global->garbageCollector->rememberedObjectCount;
 }
 
+static ZR_FORCE_INLINE TZrBool gc_barrier_has_no_effect(SZrGlobalState *global, const SZrRawObject *object,
+                                                       const SZrRawObject *valueObject) {
+    return (TZrBool)(!global->garbageCollector->concurrentMajorActive &&
+        valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
+        !(garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) &&
+        ((!ZrCore_GarbageCollector_IsInvariant(global) && !ZrCore_GarbageCollector_IsSweeping(global)) ||
+         !garbage_collector_object_is_barrier_source_live(object) || !ZrCore_RawObject_IsMarkInited(valueObject)));
+}
+
+TZrBool garbage_collector_barrier_has_no_effect(SZrGlobalState *global, const SZrRawObject *object,
+                                               const SZrRawObject *valueObject) {
+    return gc_barrier_has_no_effect(global, object, valueObject);
+}
+
 void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrRawObject *valueObject) {
     SZrGlobalState *global;
     TZrBool sourceIsLive;
@@ -1416,10 +1430,7 @@ void ZrCore_GarbageCollector_Barrier(SZrState *state, SZrRawObject *object, SZrR
         return;
     }
     TZrBool exclusive = ZrCore_GcDomain_TryExclusiveMutation(state->gcDomain);
-    if (exclusive && !global->garbageCollector->concurrentMajorActive && valueObject->garbageCollectMark.ignoredRegistryIndex == ZR_MAX_SIZE &&
-        !(garbage_collector_object_is_old_or_pinned(object) && garbage_collector_object_is_young(valueObject)) &&
-        ((!ZrCore_GarbageCollector_IsInvariant(global) && !ZrCore_GarbageCollector_IsSweeping(global)) ||
-         !garbage_collector_object_is_barrier_source_live(object) || !ZrCore_RawObject_IsMarkInited(valueObject))) {
+    if (exclusive && gc_barrier_has_no_effect(global, object, valueObject)) {
         ZrCore_GcDomain_MutationUnlock(state->gcDomain);
         return;
     }

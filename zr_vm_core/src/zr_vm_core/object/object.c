@@ -6,6 +6,7 @@
 #include "object/object_write_internal.h"
 #include "object/object_super_array_internal.h"
 #include "gc/gc_domain_internal.h"
+#include "gc/gc_internal.h"
 #include "gc/gc_temporary_roots.h"
 
 #include "zr_vm_core/call_info.h"
@@ -1749,6 +1750,86 @@ TZrBool ZrCore_Object_PrepareGenericStorageWrite(
     *skipWriteBarrier = (TZrBool)(*skipWriteBarrier && object_can_skip_new_owner_write_barrier_for_object(object));
     return (TZrBool)(!object_key_hits_active_raw_index(object, key) ||
                      object_disable_raw_int_storage_for_generic_array_write(state, object));
+}
+
+TZrBool ZrCore_Object_TryAddPlainStringEntry(
+        SZrState *state, SZrObject *object, const SZrTypeValue *key, const SZrTypeValue *value) {
+    SZrGlobalState *global;
+    const SZrProfileRuntime *profile;
+    SZrHashSet *map;
+    SZrHashKeyValuePair **bucket;
+    SZrHashKeyValuePair *pair;
+    TZrUInt64 hash;
+
+    if (state == ZR_NULL || state->global == ZR_NULL || state->global->garbageCollector == ZR_NULL ||
+        value == ZR_NULL || !object_node_map_is_ready(object) ||
+        object_try_get_direct_storage_key_unchecked(key) == ZR_NULL ||
+        key->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE || value->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE) {
+        return ZR_FALSE;
+    }
+    /* The first write to an array also settles its storage mode. */
+    if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_OBJECT &&
+        (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY ||
+         object->superArrayStorageMode == ZR_SUPER_ARRAY_STORAGE_MODE_NONE)) {
+        return ZR_FALSE;
+    }
+    /* Copying a struct object can clone it. */
+    if (value->isGarbageCollectable &&
+        (value->value.object == ZR_NULL ||
+         (value->type == ZR_VALUE_TYPE_OBJECT &&
+          ZR_CAST(const SZrObject *, value->value.object)->internalType == ZR_OBJECT_INTERNAL_TYPE_STRUCT))) {
+        return ZR_FALSE;
+    }
+    global = state->global;
+    profile = global->profileRuntime;
+    if ((profile != ZR_NULL && (profile->recordHelpers || profile->recordSlowPaths)) ||
+        /* Looking up the interned name could allocate it. */
+        strcmp(ZrCore_String_GetNativeStringShort(ZR_CAST(const SZrString *, key->value.object)),
+               ZR_OBJECT_HIDDEN_ITEMS_FIELD) == 0 ||
+        !ZrCore_GcDomain_ValidateValueWrite(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), key) ||
+        !ZrCore_GcDomain_ValidateValueWrite(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value) ||
+        !ZrCore_GcDomain_TryExclusiveMutation(state->gcDomain)) {
+        return ZR_FALSE;
+    }
+
+    map = &object->nodeMap;
+    hash = key->value.object->hash;
+    if (!garbage_collector_barrier_has_no_effect(global, ZR_CAST_RAW_OBJECT_AS_SUPER(object), key->value.object) ||
+        (value->isGarbageCollectable &&
+         !garbage_collector_barrier_has_no_effect(global, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value->value.object))) {
+        goto declined;
+    }
+    for (pair = map->buckets[ZR_HASH_MOD(hash, map->capacity)]; pair != ZR_NULL; pair = pair->next) {
+        if (pair->key.type == ZR_VALUE_TYPE_STRING && pair->key.value.object->hash == hash) {
+            goto declined;
+        }
+    }
+    if (map->elementCount + 1u > map->resizeThreshold &&
+        !ZrCore_HashSet_Rehash(state, map, map->capacity * ZR_HASH_SET_CAPACITY_GROWTH_FACTOR)) {
+        goto declined;
+    }
+    pair = ZR_CAST(SZrHashKeyValuePair *,
+                   ZrCore_Memory_RawMallocWithType(global, sizeof(*pair), ZR_MEMORY_NATIVE_TYPE_HASH_PAIR));
+    if (pair == ZR_NULL) {
+        goto declined;
+    }
+
+    pair->key = *key;
+    pair->value = *value;
+    bucket = &map->buckets[ZR_HASH_MOD(hash, map->capacity)];
+    pair->next = *bucket;
+    *bucket = pair;
+    map->elementCount++;
+    object_cache_string_lookup_pair_mru(object, pair);
+    object_bump_member_version(object);
+    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+    ZrCore_GarbageCollector_AddDebtSpace(global, (TZrMemoryOffset)sizeof(*pair));
+    state->threadStatus = ZR_THREAD_STATUS_FINE;
+    return ZR_TRUE;
+
+declined:
+    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+    return ZR_FALSE;
 }
 
 void ZrCore_Object_CommitStoragePair(

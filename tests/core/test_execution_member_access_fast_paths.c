@@ -1,5 +1,6 @@
 #include "unity.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "tests/harness/runtime_support.h"
@@ -15,6 +16,7 @@
 #include "zr_vm_core/src/zr_vm_core/execution/execution_internal.h"
 #include "zr_vm_core/src/zr_vm_core/object/object_internal.h"
 #include "zr_vm_core/src/zr_vm_core/object/object_super_array_internal.h"
+#include "zr_vm_core/src/zr_vm_core/object/object_write_internal.h"
 
 /* 正常返回时各用例自行销毁 VM；Unity 钩子不持有用例的局部 state。 */
 void setUp(void) {}
@@ -3876,6 +3878,140 @@ static void test_object_try_replace_entry_by_index_matches_complete_write(void) 
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void init_interned_key(SZrState *state, SZrTypeValue *key, const char *text) {
+    SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)text);
+
+    TEST_ASSERT_NOT_NULL(name);
+    ZrCore_Value_InitAsRawObject(state, key, ZR_CAST_RAW_OBJECT_AS_SUPER(name));
+    key->type = ZR_VALUE_TYPE_STRING;
+}
+
+/* A new plain member is added this way first. It must leave the same object as the
+ * complete write, and leave everything else to it. */
+static void test_object_try_add_plain_string_entry_matches_complete_write(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrProfileRuntime counting;
+    SZrProfileRuntime *previousProfile;
+    SZrGarbageCollector *collector;
+    SZrObject *direct;
+    SZrObject *complete;
+    SZrObject *child;
+    SZrObject *structure;
+    SZrRawObject *parentRaw;
+    SZrTypeValue values[4];
+    SZrTypeValue key;
+    SZrTypeValue owner;
+    char name[16];
+
+    TEST_ASSERT_NOT_NULL(state);
+    collector = state->global->garbageCollector;
+    previousProfile = state->global->profileRuntime;
+    memset(&counting, 0, sizeof(counting));
+    counting.recordHelpers = ZR_TRUE;
+    child = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    structure = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_STRUCT);
+    ZrCore_Value_InitAsInt(state, &values[0], -7);
+    ZrCore_Value_InitAsFloat(state, &values[1], 2.5);
+    init_interned_key(state, &values[2], "stored");
+    ZrCore_Value_ResetAsNull(&values[3]);
+
+    for (int internalType = 0; internalType < 2; internalType++) {
+        EZrObjectInternalType kind = internalType == 0 ? ZR_OBJECT_INTERNAL_TYPE_OBJECT : ZR_OBJECT_INTERNAL_TYPE_ARRAY;
+
+        direct = create_rooted_object(state, kind);
+        complete = create_rooted_object(state, kind);
+        if (kind == ZR_OBJECT_INTERNAL_TYPE_ARRAY) {
+            /* The first write to an array settles its storage mode. */
+            init_interned_key(state, &key, "first");
+            TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[0]));
+            direct->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NODE_CANONICAL;
+            complete->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NODE_CANONICAL;
+        }
+        /* Enough members to grow the table more than once. */
+        for (int index = 0; index < 20; index++) {
+            SZrHashKeyValuePair *first;
+            SZrHashKeyValuePair *second;
+            TZrInt64 debt;
+
+            snprintf(name, sizeof(name), "member%d", index);
+            init_interned_key(state, &key, name);
+            debt = (TZrInt64)collector->gcDebtSize;
+            TEST_ASSERT_TRUE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[index % 4]));
+            debt = (TZrInt64)collector->gcDebtSize - debt;
+            TEST_ASSERT_EQUAL_INT64((TZrInt64)sizeof(SZrHashKeyValuePair), debt);
+            /* Counting helper calls selects the complete write. */
+            state->global->profileRuntime = &counting;
+            TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, complete, &key, &values[index % 4]));
+            TEST_ASSERT_TRUE(ZrCore_Object_TrySetValue(state, complete, &key, &values[index % 4]));
+            state->global->profileRuntime = previousProfile;
+
+            first = ZrCore_HashSet_Find(state, &direct->nodeMap, &key);
+            second = ZrCore_HashSet_Find(state, &complete->nodeMap, &key);
+            TEST_ASSERT_NOT_NULL(first);
+            TEST_ASSERT_NOT_NULL(second);
+            TEST_ASSERT_EQUAL_INT(second->value.type, first->value.type);
+            TEST_ASSERT_EQUAL_INT(second->value.isGarbageCollectable, first->value.isGarbageCollectable);
+            TEST_ASSERT_EQUAL_UINT64(second->value.value.nativeObject.nativeUInt64,
+                                     first->value.value.nativeObject.nativeUInt64);
+            TEST_ASSERT_EQUAL_PTR(second->key.value.object, first->key.value.object);
+            TEST_ASSERT_EQUAL_PTR(first, direct->cachedStringLookupPair);
+            TEST_ASSERT_EQUAL_UINT64(complete->nodeMap.elementCount, direct->nodeMap.elementCount);
+            TEST_ASSERT_EQUAL_UINT64(complete->nodeMap.capacity, direct->nodeMap.capacity);
+            TEST_ASSERT_EQUAL_UINT32(complete->memberVersion, direct->memberVersion);
+            TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[0]));
+        }
+        for (int index = 0; index < 20; index++) {
+            const SZrTypeValue *stored;
+
+            snprintf(name, sizeof(name), "member%d", index);
+            init_interned_key(state, &key, name);
+            stored = ZrCore_Object_GetValue(state, direct, &key);
+            TEST_ASSERT_NOT_NULL(stored);
+            TEST_ASSERT_EQUAL_INT(values[index % 4].type, stored->type);
+        }
+    }
+
+    /* The hidden items name has its own cache, and a struct can need a clone. */
+    direct = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    init_interned_key(state, &key, ZR_OBJECT_HIDDEN_ITEMS_FIELD);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[0]));
+    init_interned_key(state, &key, "other");
+    ZrCore_Value_InitAsRawObject(state, &values[3], ZR_CAST_RAW_OBJECT_AS_SUPER(structure));
+    values[3].type = ZR_VALUE_TYPE_OBJECT;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[3]));
+
+    /* An owner, a concurrent marker, and values the barrier has to see. */
+    ZrCore_Value_ResetAsNull(&owner);
+    ZrCore_Value_InitAsRawObject(state, &values[3], ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &owner, &values[3]));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &owner));
+    ZrCore_Ownership_ReleaseValue(state, &owner);
+    collector->concurrentMajorActive = ZR_TRUE;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[0]));
+    collector->concurrentMajorActive = ZR_FALSE;
+    child = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    ZrCore_Value_InitAsRawObject(state, &values[3], ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[3]));
+
+    child = ZrCore_Object_New(state, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(child);
+    parentRaw = ZR_CAST_RAW_OBJECT_AS_SUPER(direct);
+    ZrCore_RawObject_MarkAsReferenced(parentRaw);
+    ZrCore_RawObject_MarkAsInit(state, ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    ZrCore_RawObject_SetStorageKind(parentRaw, ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_MOVABLE);
+    ZrCore_RawObject_SetRegionKind(parentRaw, ZR_GARBAGE_COLLECT_REGION_KIND_OLD);
+    ZrCore_RawObject_SetStorageKind(ZR_CAST_RAW_OBJECT_AS_SUPER(child), ZR_GARBAGE_COLLECT_STORAGE_KIND_YOUNG_MOVABLE);
+    ZrCore_RawObject_SetRegionKind(ZR_CAST_RAW_OBJECT_AS_SUPER(child), ZR_GARBAGE_COLLECT_REGION_KIND_EDEN);
+    ZrCore_Value_InitAsRawObject(state, &values[3], ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddPlainStringEntry(state, direct, &key, &values[3]));
+    TEST_ASSERT_EQUAL_UINT64(0u, direct->nodeMap.elementCount);
+    TEST_ASSERT_TRUE(ZrCore_Object_TrySetValue(state, direct, &key, &values[3]));
+    TEST_ASSERT_EQUAL_UINT64(1u, direct->nodeMap.elementCount);
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parentRaw));
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* The interpreter reads a member this way first in packed frames. It must decline
  * whenever the complete lookup does more than copy bits. */
 static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values(void) {
@@ -5089,6 +5225,7 @@ int main(void) {
     RUN_TEST(test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values);
     RUN_TEST(test_object_try_read_array_length_matches_complete_lookup);
     RUN_TEST(test_object_try_replace_entry_by_index_matches_complete_write);
+    RUN_TEST(test_object_try_add_plain_string_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
