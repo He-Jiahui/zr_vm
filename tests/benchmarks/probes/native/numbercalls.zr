@@ -46,4 +46,13 @@ fn run(): int {
     for (var i = 0; i < 300; i = i + 1) { sum = sum + power(2, 60 + i % 2) % 1009 + depth(i); }
     return sum + signs() * 7 + errors * 31;
 }
-return run();
+fn callsLate(k: int): int {
+    var t = 0;
+    try { t = late(k); } catch (e) { t = 1; } finally { t = t + 10; }
+    try { late(k); t = t + 100; } catch (e) { t = t + 1000; }
+    return t;
+}
+// Here late does not exist yet.
+var early = callsLate(2);
+fn late(n: int): int { return n + 5; }
+return run() + early * 10000 + callsLate(3);
