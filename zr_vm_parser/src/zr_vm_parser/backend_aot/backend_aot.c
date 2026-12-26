@@ -215,6 +215,9 @@ TZrBool backend_aot_instruction_in_legacy_subset(const TZrInstruction *instructi
         case ZR_INSTRUCTION_ENUM(SET_PENDING_CONTINUE):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER):
         case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT_NULL):
+        case ZR_INSTRUCTION_ENUM(ASYNC_START):
+        case ZR_INSTRUCTION_ENUM(AWAIT_TASK):
         case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
         case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
         case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
