@@ -9,6 +9,7 @@
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/constant_reference.h"
+#include "zr_vm_core/execution.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/io.h"
@@ -1821,6 +1822,92 @@ static void test_function_prototype_field_layouts_are_cached(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static SZrObjectPrototype *test_cast_to_struct(SZrState *state, SZrFunction *caller, SZrTypeValue *typeName) {
+    SZrObject *sourceObject = ZrCore_Object_New(state, ZR_NULL);
+    SZrTypeValue source;
+    SZrTypeValue result;
+
+    TEST_ASSERT_NOT_NULL(sourceObject);
+    ZrCore_Object_Init(state, sourceObject);
+    ZrCore_Value_InitAsRawObject(state, &source, ZR_CAST_RAW_OBJECT_AS_SUPER(sourceObject));
+    source.type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Value_ResetAsNull(&result);
+    state->callInfoList->metadataFunction = caller;
+    TEST_ASSERT_TRUE(ZrCore_Execution_ToStruct(state, state->callInfoList, &result, &source, typeName));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, result.type);
+    return ZR_CAST_OBJECT(state, result.value.object)->prototype;
+}
+
+/* A cast finds the caller's own private type, and sets the caller's types up only when that is needed. */
+static void test_cast_reuses_the_types_of_the_calling_function(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *functions[2];
+    SZrObjectPrototype *prototypes[2];
+    SZrCompiledPrototypeInfo info;
+    SZrTypeValue constants[2];
+    SZrCallInfo callInfo;
+    TZrStackValuePointer base;
+    union {
+        TZrUInt64 align;
+        TZrByte bytes[sizeof(TZrUInt32) + sizeof(SZrCompiledPrototypeInfo)];
+    } data;
+    TZrUInt32 dataLength;
+
+    TEST_ASSERT_NOT_NULL(state);
+    ZrCore_Value_ResetAsNull(&constants[0]);
+    test_init_string_constant(state, &constants[1], "PrivatePair");
+    test_init_compiled_struct_prototype(&info, 8u, 8u, 0u);
+    info.nameStringIndex = 1u;
+    info.accessModifier = ZR_ACCESS_CONSTANT_PRIVATE;
+    dataLength = test_write_compiled_prototype_data(data.bytes, (TZrUInt32)sizeof(data.bytes), &info, ZR_NULL, 0u);
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        functions[index] = ZrCore_Function_New(state);
+        TEST_ASSERT_NOT_NULL(functions[index]);
+        functions[index]->constantValueList = constants;
+        functions[index]->constantValueLength = ZR_ARRAY_COUNT(constants);
+        functions[index]->prototypeData = data.bytes;
+        functions[index]->prototypeDataLength = dataLength;
+        functions[index]->prototypeCount = 1u;
+    }
+
+    base = ZrCore_Function_CheckStackAndGc(state, 4u, state->stackTop.valuePointer);
+    memset(&callInfo, 0, sizeof(callInfo));
+    callInfo.functionBase.valuePointer = base;
+    callInfo.functionTop.valuePointer = base + 2;
+    callInfo.callStatus = ZR_CALL_STATUS_NONE;
+    callInfo.previous = &state->baseCallInfo;
+    state->callInfoList = &callInfo;
+    state->stackTop.valuePointer = base + 2;
+
+    prototypes[0] = test_cast_to_struct(state, functions[0], &constants[1]);
+    TEST_ASSERT_NOT_NULL(prototypes[0]);
+    TEST_ASSERT_EQUAL_PTR(functions[0]->prototypeInstances[0], prototypes[0]);
+
+    /* Setting the types up again would restore this number from the compiled data. */
+    prototypes[0]->nextPropertyIdentity = 77u;
+    TEST_ASSERT_EQUAL_PTR(prototypes[0], test_cast_to_struct(state, functions[0], &constants[1]));
+    TEST_ASSERT_EQUAL_UINT32(77u, prototypes[0]->nextPropertyIdentity);
+
+    /* Another file's private type has the same name, so the two replace each other in the global table. */
+    prototypes[1] = test_cast_to_struct(state, functions[1], &constants[1]);
+    TEST_ASSERT_NOT_NULL(prototypes[1]);
+    TEST_ASSERT_EQUAL_PTR(functions[1]->prototypeInstances[0], prototypes[1]);
+    TEST_ASSERT_TRUE(prototypes[0] != prototypes[1]);
+    TEST_ASSERT_EQUAL_PTR(prototypes[0], test_cast_to_struct(state, functions[0], &constants[1]));
+    TEST_ASSERT_EQUAL_PTR(prototypes[1], test_cast_to_struct(state, functions[1], &constants[1]));
+
+    state->callInfoList = &state->baseCallInfo;
+    state->stackTop.valuePointer = base;
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        functions[index]->constantValueList = ZR_NULL;
+        functions[index]->constantValueLength = 0u;
+        functions[index]->prototypeData = ZR_NULL;
+        functions[index]->prototypeDataLength = 0u;
+        functions[index]->prototypeCount = 0u;
+    }
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_function_prototype_type_layout_resolver_accepts_primitive_scalar_field_as_pod(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrFunction function = {0};
@@ -3263,6 +3350,7 @@ int main(void) {
     RUN_TEST(test_function_frame_slot_inline_copy_uses_source_and_destination_layouts);
     RUN_TEST(test_function_prototype_type_layout_resolver_accepts_pod_struct_metadata);
     RUN_TEST(test_function_prototype_field_layouts_are_cached);
+    RUN_TEST(test_cast_reuses_the_types_of_the_calling_function);
     RUN_TEST(test_function_prototype_type_layout_resolver_accepts_primitive_scalar_field_as_pod);
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_managed_value_field_layout);
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_gc_value_field_for_value_sized_reference_type);
