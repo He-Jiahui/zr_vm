@@ -3223,6 +3223,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             TZrBool canUseDirectKnownMemberCall =
                                     ZR_FALSE;
                             TZrBool canUseInlineCompiledMemberCall = ZR_FALSE;
+                            TZrBool isMethodOfOpenClass = ZR_FALSE;
                             TZrBool canLowerContiguousViewCall = ZR_FALSE;
                             if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
                                 ZrParser_Compiler_Error(cs,
@@ -3246,6 +3247,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     memberId < cs->currentFunction->memberEntryLength &&
                                     cs->currentFunction->memberEntries[memberId].entryKind ==
                                             ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR;
+                            isMethodOfOpenClass =
+                                    compiler_member_is_method_of_open_class(cs, typeMember);
                             canUseDirectKnownMemberCall =
                                     nextIsFunctionCall &&
                                     pendingReceiverRequiresBinding &&
@@ -3253,6 +3256,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember != ZR_NULL &&
                                     typeMember->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
                                     (memberEntryBoundAtCompileTime ||
+                                     (isMethodOfOpenClass && !cs->isInTailCallContext) ||
                                      (typeMember != ZR_NULL && compiler_native_call_binding_is_provider_contract(
                                              &typeMember->callBindingFact))) &&
                                     typeMember != ZR_NULL &&
@@ -3388,7 +3392,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 pendingInlineCompiledMemberCall = ZR_TRUE;
                             } else if (nextIsFunctionCall && typeMember != ZR_NULL &&
-                                       typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                                       (typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE ||
+                                        (isMethodOfOpenClass && !memberUsesSuperLookup &&
+                                         pendingReceiverRequiresBinding)) &&
                                        /* super.name() must not dispatch on the receiver. The base
                                         * prototype gives the implementation by name below. */
                                        !(memberUsesSuperLookup &&

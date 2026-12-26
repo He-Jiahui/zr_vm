@@ -1,0 +1,70 @@
+// Methods and properties that a class uses on its own object: with and without a result, returned directly,
+// with default values, shadowed and overridden in a derived class, on another object, and inside a lambda.
+let ex = import("zr.system.exception");
+class Base {
+    pub var total: int = 0;
+    pub property doubled: int { get { return this.total * 2; } }
+    pub fn add(amount: int): int { this.total = this.total + amount; return this.total; }
+    pub fn mix(a: int, b: int = 5): int { return a * 3 + b; }
+    pub fn tag(k: int): int { return k + 1; }
+    pub virtual fn weight(k: int): int { return k; }
+    pub fn fail(k: int): int { if (k > 2) { throw new ex.RuntimeError("large"); } return k; }
+    pub fn step(k: int): int { return this.mix(this.tag(k), k); }
+    pub fn loop(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) {
+            this.add(i % 3);
+            sum = (sum + this.mix(i) + this.mix(i, 1) + this.tag(i) + this.weight(i) + this.doubled) % 1000003;
+            sum = sum + this.step(i % 10);
+            i = i + 1;
+        }
+        return sum;
+    }
+    pub fn both(other: Base, rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) {
+            sum = sum + this.tag(i) - other.tag(i - 1) + other.add(1);
+            i = i + 1;
+        }
+        return sum;
+    }
+    pub fn guarded(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) {
+            try { sum = sum + this.fail(i % 5); }
+            catch (e) { sum = sum + 10; }
+            i = i + 1;
+        }
+        return sum;
+    }
+    pub fn later(rounds: int): int {
+        var once = (k: int) => { return this.tag(k) + this.doubled; };
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) { sum = sum + once(i); i = i + 1; }
+        return sum;
+    }
+}
+class Derived: Base {
+    pub shadow fn tag(k: int): int { return k + 1000; }
+    pub override fn weight(k: int): int { return this.tag(k) + this.mix(k); }
+    pub fn own(rounds: int): int {
+        var sum = 0;
+        var i = 0;
+        while (i < rounds) { sum = sum + this.tag(i) + this.weight(i) + this.step(i); i = i + 1; }
+        return sum;
+    }
+}
+fn run(): int {
+    var base = new Base();
+    var derived = new Derived();
+    var result = base.loop(20000);
+    result = result + derived.loop(20000);
+    result = result + base.both(derived, 5000) + derived.both(base, 5000);
+    result = result + base.guarded(100) + base.later(3000) + derived.own(5000);
+    return result;
+}
+return run();

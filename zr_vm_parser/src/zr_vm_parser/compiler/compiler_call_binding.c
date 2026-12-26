@@ -197,6 +197,15 @@ TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member) 
                                                ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u);
 }
 
+TZrBool compiler_member_is_method_of_open_class(const SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
+    return (TZrBool)(compiler != ZR_NULL && compiler->currentTypeName != ZR_NULL && member != ZR_NULL &&
+                     member->memberType == ZR_AST_CLASS_METHOD && !member->isStatic && !member->isMetaMethod &&
+                     member->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                     !compiler_member_dispatches_on_receiver(member) && member->compiledFunction != ZR_NULL &&
+                     member->compiledFunction->closureValueLength == 0u && member->ownerTypeName != ZR_NULL &&
+                     ZrCore_String_Equal(member->ownerTypeName, compiler->currentTypeName));
+}
+
 /** @brief 从成员解析结果构造或复制一个调用点的 dispatch fact。
  *  @pre fact 必须指向可写输出；member 可为空。
  *  @note VM-module/native provider 自带的身份优先原样保留；普通成员则按 interface、virtual 与静态直接调用规则补齐 operation。
@@ -365,17 +374,19 @@ static TZrBool binding_publish_owner(SZrCompilerState *compiler, SZrFunction *fu
     return ZR_TRUE;
 }
 
-/* While the bodies of a class are compiled, its members have neither slots nor descriptors, so a virtual
- * accessor used there is recorded with a fixed target. The class is complete now: bind the site to the slot. */
-static TZrBool binding_complete_virtual_accessor(SZrCompilerState *compiler, SZrFunction *function,
-                                                 SZrFunctionCallSiteCacheEntry *entry, const SZrFunction *target) {
+/* While the bodies of a class are compiled, its members have neither slots nor descriptors, so a method or an
+ * accessor used there is recorded with a fixed target only. The class is complete now: add its descriptor, and
+ * let the receiver choose when the accessor is virtual. */
+static TZrBool binding_complete_open_class_member(SZrCompilerState *compiler, SZrFunction *function,
+                                                  SZrFunctionCallSiteCacheEntry *entry, const SZrFunction *target) {
     const TZrUInt32 virtualModifiers = ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
                                        ZR_DECLARATION_MODIFIER_ABSTRACT;
     SZrFunction *owner;
     SZrFunctionMemberEntry *entries;
     TZrSize oldSize;
 
-    if ((entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET &&
+    if ((entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
+         entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET &&
          entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_SET) ||
         entry->binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT || target == ZR_NULL ||
         entry->memberEntryIndex >= function->memberEntryLength ||
@@ -391,8 +402,7 @@ static TZrBool binding_complete_virtual_accessor(SZrCompilerState *compiler, SZr
         for (TZrUInt32 row = 0u; prototype != ZR_NULL && row < prototype->memberDescriptorCount; ++row) {
             const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[row];
             if (descriptor->methodFunction != target) continue;
-            if ((descriptor->modifierFlags & virtualModifiers) == 0u || descriptor->isStatic ||
-                descriptor->virtualSlotIndex == ZR_CALL_BINDING_SLOT_NONE) return ZR_TRUE;
+            if (descriptor->isStatic) return ZR_TRUE;
             /* The unbound entry can belong to other instructions as well. */
             oldSize = sizeof(*entries) * function->memberEntryLength;
             entries = ZrCore_Memory_RawMallocWithType(compiler->state->global, oldSize + sizeof(*entries),
@@ -407,8 +417,11 @@ static TZrBool binding_complete_virtual_accessor(SZrCompilerState *compiler, SZr
                                           ZR_MEMORY_NATIVE_TYPE_FUNCTION);
             function->memberEntries = entries;
             entry->memberEntryIndex = function->memberEntryLength++;
-            entry->binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
-            entry->binding.contract.dispatchSlot = descriptor->virtualSlotIndex;
+            if ((descriptor->modifierFlags & virtualModifiers) != 0u &&
+                descriptor->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE) {
+                entry->binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
+                entry->binding.contract.dispatchSlot = descriptor->virtualSlotIndex;
+            }
             return ZR_TRUE;
         }
     }
@@ -471,7 +484,7 @@ static TZrBool binding_finalize_function(SZrFunction *function, void *data) {
                     &function->constantValueList[entry->bindingLocation.targetIndex]);
             entry->binding.contract.signatureHash = ZrCore_CallBinding_FunctionSignatureHash(target);
             marker = ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT;
-            if (!binding_complete_virtual_accessor(compiler, function, entry, target)) return ZR_FALSE;
+            if (!binding_complete_open_class_member(compiler, function, entry, target)) return ZR_FALSE;
         } else if (entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_MODULE &&
                    (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE ||
                     entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL)) {
