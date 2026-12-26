@@ -7,6 +7,7 @@
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/global.h"
+#include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
 
@@ -288,6 +289,108 @@ static void test_imported_binding_owner_must_be_a_definition_token(void) {
     TEST_ASSERT_EQUAL_UINT32(1u, diagnostic.instructionIndex);
 }
 
+/* A virtual site remembers the method of the classes it has seen, until one of the classes or the method changes. */
+static void test_virtual_site_remembers_methods_until_a_class_changes(void) {
+    enum { LEAF_COUNT = 6 };
+    SZrGlobalState global = {0};
+    SZrState state = {0};
+    SZrFunction caller = {0};
+    SZrFunction baseMethod = {0};
+    SZrFunction middleMethod = {0};
+    SZrFunctionCallSiteCacheEntry entry = {0};
+    SZrMemberDescriptor baseDescriptor = {0};
+    SZrMemberDescriptor middleDescriptor = {0};
+    SZrObjectPrototype base = {0};
+    SZrObjectPrototype middle = {0};
+    SZrObjectPrototype leaves[LEAF_COUNT] = {0};
+    SZrObject objects[LEAF_COUNT] = {0};
+    SZrTypeValue receivers[LEAF_COUNT] = {0};
+    SZrTypeValue callable = {0};
+    SZrCallBindingDiagnostic diagnostic = {0};
+
+    global.allocator = site_allocator;
+    state.global = &global;
+    baseMethod.super.type = ZR_RAW_OBJECT_TYPE_FUNCTION;
+    baseMethod.callBindingGeneration = 1u;
+    middleMethod = baseMethod;
+    baseDescriptor.methodFunction = &baseMethod;
+    middleDescriptor.methodFunction = &middleMethod;
+    base.shapeId = 1u;
+    base.layoutGeneration = 1u;
+    base.memberDescriptors = &baseDescriptor;
+    base.memberDescriptorCount = 1u;
+    base.nextVirtualSlotIndex = 1u;
+    middle.shapeId = 2u;
+    middle.layoutGeneration = 1u;
+    middle.superPrototype = &base;
+    for (TZrUInt32 index = 0u; index < LEAF_COUNT; ++index) {
+        leaves[index].shapeId = 3u + index;
+        leaves[index].layoutGeneration = 1u;
+        leaves[index].superPrototype = index == 0u ? &middle : &base;
+        objects[index].prototype = &leaves[index];
+        receivers[index].type = ZR_VALUE_TYPE_OBJECT;
+        receivers[index].value.object = ZR_CAST_RAW_OBJECT_AS_SUPER(&objects[index]);
+    }
+    caller.super.type = ZR_RAW_OBJECT_TYPE_FUNCTION;
+    caller.callBindingGeneration = 1u;
+    caller.callSiteCaches = &entry;
+    caller.callSiteCacheLength = 1u;
+    entry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
+    entry.picSlotCount = 1u;
+    entry.picSlots[0].cachedOwnerPrototype = &base;
+    entry.picSlots[0].cachedOwnerShapeId = base.shapeId;
+    entry.binding.generation = 1u;
+    entry.binding.contract = contract();
+    entry.binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
+    entry.binding.contract.dispatchSlot = 0u;
+    entry.binding.contract.ownerTypeToken = ZR_METADATA_TOKEN_MAKE(ZR_METADATA_TABLE_TYPE_DEF, 1u);
+    entry.binding.contract.layoutHash = 1u;
+    entry.binding.contract.layoutVersion = ZR_CALL_BINDING_SCHEMA_VERSION;
+    entry.binding.contract.signatureHash = ZrCore_CallBinding_FunctionSignatureHash(&baseMethod);
+
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryRepeatDispatch(&state, &caller, 0u, &receivers[0], &callable));
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_PrepareMember(&state, &caller, 0u, &receivers[0], &callable, &diagnostic));
+    TEST_ASSERT_EQUAL_PTR(&baseMethod, callable.value.object);
+    callable.value.object = ZR_NULL;
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_TryRepeatDispatch(&state, &caller, 0u, &receivers[0], &callable));
+    TEST_ASSERT_EQUAL_PTR(&baseMethod, callable.value.object);
+
+    /* The class between the receiver's class and the base class gets its own version. */
+    middle.memberDescriptors = &middleDescriptor;
+    middle.memberDescriptorCount = 1u;
+    ++middle.layoutGeneration;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryRepeatDispatch(&state, &caller, 0u, &receivers[0], &callable));
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_PrepareMember(&state, &caller, 0u, &receivers[0], &callable, &diagnostic));
+    TEST_ASSERT_EQUAL_PTR(&middleMethod, callable.value.object);
+
+    /* More classes than the site can remember. */
+    for (TZrUInt32 round = 0u; round < 3u; ++round) {
+        for (TZrUInt32 index = 0u; index < LEAF_COUNT; ++index) {
+            TEST_ASSERT_TRUE(ZrCore_CallBinding_PrepareMember(
+                    &state, &caller, 0u, &receivers[index], &callable, &diagnostic));
+            TEST_ASSERT_EQUAL_PTR(index == 0u ? &middleMethod : &baseMethod, callable.value.object);
+            TEST_ASSERT_EQUAL_PTR(callable.value.object, entry.binding.target.vm.function);
+            TEST_ASSERT_TRUE(entry.picSlotCount <= ZR_FUNCTION_CALLSITE_CACHE_PIC_CAPACITY);
+            TEST_ASSERT_EQUAL_PTR(&base, entry.picSlots[0].cachedOwnerPrototype);
+        }
+    }
+
+    /* A changed method, an unloaded caller and a changed owner need a new selection. */
+    TEST_ASSERT_TRUE(ZrCore_CallBinding_TryRepeatDispatch(
+            &state, &caller, 0u, &receivers[LEAF_COUNT - 1], &callable));
+    ++baseMethod.callBindingGeneration;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryRepeatDispatch(
+            &state, &caller, 0u, &receivers[LEAF_COUNT - 1], &callable));
+    --baseMethod.callBindingGeneration;
+    ++caller.callBindingGeneration;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryRepeatDispatch(
+            &state, &caller, 0u, &receivers[LEAF_COUNT - 1], &callable));
+    --caller.callBindingGeneration;
+    ++base.layoutGeneration;
+    TEST_ASSERT_FALSE(ZrCore_CallBinding_TryRepeatDispatch(
+            &state, &caller, 0u, &receivers[LEAF_COUNT - 1], &callable));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_resolve_vm_native_and_aot_targets);
@@ -298,5 +401,6 @@ int main(void) {
     RUN_TEST(test_generation_walk_visits_shared_constant_and_cycle_once);
     RUN_TEST(test_deferred_binding_rejects_operation_cache_and_instruction_mismatches);
     RUN_TEST(test_imported_binding_owner_must_be_a_definition_token);
+    RUN_TEST(test_virtual_site_remembers_methods_until_a_class_changes);
     return UNITY_END();
 }
