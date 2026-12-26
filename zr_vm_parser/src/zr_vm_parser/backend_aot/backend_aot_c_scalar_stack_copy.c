@@ -554,7 +554,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
         TZrBool forceValueSlotWrite,
         EZrStaticCType *ioStaticCType,
         TZrBool *outHasSourceLocal) {
-    /* A signed constant sets both integer locals, so keep a type that already fits. */
+    /* A signed constant sets both integer locals. Keep a type that already fits, and otherwise try signed first. */
     if (backend_aot_c_scalar_stack_copy_source_local_is_available(
                 functionIr, sourceSlot, execInstructionIndex, *ioStaticCType)) {
         *outHasSourceLocal = ZR_TRUE;
@@ -574,7 +574,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
                                                                          destinationSlot,
                                                                          sourceSlot,
                                                                          execInstructionIndex,
-                                                                         ZR_STATIC_C_TYPE_U64,
+                                                                         ZR_STATIC_C_TYPE_I64,
                                                                          forceValueSlotWrite,
                                                                          ioStaticCType,
                                                                          outHasSourceLocal)) {
@@ -584,7 +584,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
                                                                          destinationSlot,
                                                                          sourceSlot,
                                                                          execInstructionIndex,
-                                                                         ZR_STATIC_C_TYPE_I64,
+                                                                         ZR_STATIC_C_TYPE_U64,
                                                                          forceValueSlotWrite,
                                                                          ioStaticCType,
                                                                          outHasSourceLocal)) {
