@@ -478,6 +478,31 @@ static TZrBool materialize_entry_function_prototypes_for_lookup(SZrState *state,
 }
 
 
+/*
+ * Setting up the running file's types again would register the same prototype under this name and return it.
+ * When the global table already holds that prototype, the lookup can stop here.
+ */
+static SZrObjectPrototype *find_prototype_in_entry_function(SZrState *state,
+                                                            SZrString *typeName,
+                                                            EZrObjectPrototypeType expectedType) {
+    SZrFunction *entryFunction = execution_find_entry_function(state, ZR_NULL, state->callInfoList);
+
+    if (entryFunction == ZR_NULL || entryFunction->prototypeInstances == ZR_NULL) {
+        return ZR_NULL;
+    }
+    for (TZrUInt32 index = 0u; index < entryFunction->prototypeInstancesLength; index++) {
+        SZrObjectPrototype *prototype = entryFunction->prototypeInstances[index];
+
+        if (prototype != ZR_NULL && prototype->name != ZR_NULL &&
+            prototype_type_matches(expectedType, prototype->type) &&
+            ZrCore_String_Equal(prototype->name, typeName) &&
+            find_prototype_in_global_zr_object(state, typeName, expectedType) == prototype) {
+            return prototype;
+        }
+    }
+    return ZR_NULL;
+}
+
 SZrObjectPrototype *find_type_prototype(SZrState *state,
                                         SZrString *typeName,
                                         EZrObjectPrototypeType expectedType) {
@@ -512,6 +537,11 @@ SZrObjectPrototype *find_type_prototype(SZrState *state,
             }
         }
     } else {
+        SZrObjectPrototype *entryPrototype = find_prototype_in_entry_function(state, actualTypeName, expectedType);
+        if (entryPrototype != ZR_NULL) {
+            return entryPrototype;
+        }
+
         module = execution_find_lookup_module(state);
         if (module != ZR_NULL) {
             SZrObjectPrototype *prototype = find_prototype_in_module(state, module, actualTypeName, expectedType);
