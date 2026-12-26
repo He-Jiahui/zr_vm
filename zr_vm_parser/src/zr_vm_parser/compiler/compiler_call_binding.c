@@ -191,8 +191,8 @@ TZrBool compiler_record_typed_call_binding(SZrCompilerState *compiler,
 }
 
 TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member) {
+    /* The slot is assigned after the bodies of the class are compiled, so it says nothing here. */
     return (TZrBool)(member != ZR_NULL && !member->isStatic &&
-                     member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
                      (member->modifierFlags & (ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
                                                ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u);
 }
@@ -222,7 +222,8 @@ void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
         member->compiledFunction == ZR_NULL) {
         fact->bindingKind = ZR_CALL_BINDING_INTERFACE;
         fact->dispatchSlot = member->interfaceContractSlot;
-    } else if (compiler_member_dispatches_on_receiver(member)) {
+    } else if (compiler_member_dispatches_on_receiver(member) &&
+               member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE) {
         fact->bindingKind = ZR_CALL_BINDING_VIRTUAL;
         fact->dispatchSlot = member->virtualSlotIndex;
     }
