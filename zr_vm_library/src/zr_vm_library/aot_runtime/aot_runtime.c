@@ -4922,7 +4922,9 @@ static TZrBool aot_runtime_invoke_bound_cached_accessor(
     entry = &function->callSiteCaches[cacheIndex];
     if ((EZrFunctionCallSiteCacheKind)entry->kind != expectedKind ||
         entry->binding.contract.bindingKind == ZR_CALL_BINDING_NONE ||
-        ((entry->binding.contract.bindingKind == ZR_CALL_BINDING_DIRECT ||
+        /* An imported accessor may still be linked by its first call below. */
+        (entry->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+         (entry->binding.contract.bindingKind == ZR_CALL_BINDING_DIRECT ||
           entry->binding.contract.bindingKind == ZR_CALL_BINDING_TYPED_FUNCTION) &&
          entry->binding.target.callableObject == ZR_NULL)) {
         aot_runtime_fail(state,

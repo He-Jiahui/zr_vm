@@ -9,6 +9,7 @@
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
+#include "module/module_internal.h"
 #include "object/object_internal.h"
 
 /* The link target identifies the method body, not its lexical environment.
@@ -50,6 +51,14 @@ static TZrBool member_fail(SZrFunctionCallSiteCacheEntry *entry,
     return ZR_FALSE;
 }
 
+/* No import of this function has linked the site yet, because its module is one that an imported
+ * class uses. An invalidated site has generation 0 and is not pending. */
+static ZR_FORCE_INLINE TZrBool site_is_pending(const SZrFunction *function, const SZrFunctionCallSiteCacheEntry *entry) {
+    return (TZrBool)(entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_NONE &&
+                     entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                     entry->binding.generation == function->callBindingGeneration);
+}
+
 /* 执行器和 AOT 共享的成员调用准备：先验证静态契约，再根据当前接收者选择目标。 */
 TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic) {
@@ -64,6 +73,8 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
     if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
         function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
+    if (ZR_UNLIKELY(site_is_pending(function, entry)) &&
+        !zr_module_link_loaded_site(state, function, cacheIndex, diagnostic)) return ZR_FALSE;
     if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration, diagnostic) != ZR_CALL_BINDING_OK) {
         if (diagnostic != ZR_NULL) diagnostic->instructionIndex = entry->instructionIndex;
         return ZR_FALSE;
@@ -228,6 +239,11 @@ TZrBool ZrCore_CallBinding_TryPrepareKnownCall(SZrState *state, SZrFunction *fun
             ZrCore_Value_InitAsRawObject(state, callable, targetObject);
             ++entry->runtimeHitCount;
             return ZR_TRUE;
+        }
+        if (site_is_pending(function, entry)) {
+            if (!zr_module_link_loaded_site(state, function, mapEntry - 1u, diagnostic)) return ZR_FALSE;
+            if (!site_is_pending(function, entry))
+                return ZrCore_CallBinding_TryPrepareKnownCall(state, function, instructionIndex, callable, diagnostic);
         }
         if (entry->binding.contract.ownerTypeToken != 0u && entry->picSlotCount != 0u &&
             (entry->picSlots[0].cachedOwnerPrototype == ZR_NULL ||

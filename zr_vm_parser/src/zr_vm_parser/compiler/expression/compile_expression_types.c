@@ -3388,7 +3388,11 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 pendingInlineCompiledMemberCall = ZR_TRUE;
                             } else if (nextIsFunctionCall && typeMember != ZR_NULL &&
-                                       typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE) {
+                                       typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                                       /* super.name() must not dispatch on the receiver. The base
+                                        * prototype gives the implementation by name below. */
+                                       !(memberUsesSuperLookup &&
+                                         typeMember->callBindingFact.bindingKind == ZR_CALL_BINDING_VIRTUAL)) {
                                 TZrUInt16 providerCacheIndex;
                                 /* Methods must retain the provider contract independently
                                  * of the field-only member-slot lowering below. */

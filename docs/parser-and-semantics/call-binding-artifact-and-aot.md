@@ -115,6 +115,13 @@ existing invalid-function-index sentinel. The runtime loader validates its
 contract and leaves interface/virtual selection deferred until receiver
 dispatch.
 
+A call site of an imported member stores the name of the module that declares
+the member. An import links all call sites of the importing function graph that
+belong to the imported module. A program can also use a member of a module that
+it does not import, when an imported class inherits it. The first call links
+such a site to the loaded module, with the same checks. A site that an unload
+or a mismatch has invalidated is not linked this way.
+
 Projection fails when a local static target no longer exists in the retained
 function table. The generated table contains indices, and the generated thunk
 table contains ordinary linker-resolved symbols. No compiler-process pointer

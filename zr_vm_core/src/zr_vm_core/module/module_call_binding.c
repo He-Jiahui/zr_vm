@@ -323,91 +323,96 @@ static TZrBool imported_aot_target(SZrImportedBindingContext *context,
     return ZR_TRUE;
 }
 
+/* Link one VM_MODULE call site of the consumer. Sites of other modules are left as they are. */
+static TZrBool link_imported_site(SZrImportedBindingContext *context, SZrFunction *consumer, TZrUInt32 index) {
+    SZrFunctionCallSiteCacheEntry *entry = &consumer->callSiteCaches[index];
+    SZrCallBindingCandidate candidate = {0};
+    const SZrMetadataTokenRecord *definition = ZR_NULL;
+    const SZrTypeValue *callable = ZR_NULL;
+    if (entry->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_VM_MODULE ||
+        entry->binding.contract.moduleSignatureHash != context->provider->moduleSignatureHash) return ZR_TRUE;
+    if (entry->bindingLocation.targetIndex >= consumer->constantValueLength ||
+        consumer->constantValueList == ZR_NULL ||
+        consumer->constantValueList[entry->bindingLocation.targetIndex].type != ZR_VALUE_TYPE_STRING ||
+        consumer->constantValueList[entry->bindingLocation.targetIndex].value.object == ZR_NULL)
+        return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
+    if (context->importName == ZR_NULL || !ZrCore_String_Equal(
+                ZR_CAST_STRING(context->state,
+                        consumer->constantValueList[entry->bindingLocation.targetIndex].value.object),
+                context->importName)) return ZR_TRUE;
+    if (!zr_call_binding_site_matches(consumer, index))
+        return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
+    if (entry->binding.target.targetKind != ZR_CALL_BINDING_TARGET_NONE) {
+        EZrCallBindingStatus status = ZrCore_CallBinding_Validate(&entry->binding,
+                consumer->callBindingGeneration, context->diagnostic);
+        if (status == ZR_CALL_BINDING_OK) return ZR_TRUE;
+        /* 同契约 provider 重载时只清进程内旧目标；结构性失配仍是链接错误。 */
+        if (status != ZR_CALL_BINDING_STALE_GENERATION) return ZR_FALSE;
+        ZrCore_CallBinding_Invalidate(&entry->binding);
+    }
+    for (TZrUInt32 row = 0u; row < context->provider->metadataTokenRecordLength; ++row) {
+        const SZrMetadataTokenRecord *record = &context->provider->metadataTokenRecords[row];
+        if (record->token != entry->binding.contract.targetMetadataToken) continue;
+        if (definition != ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_AMBIGUOUS_TARGET);
+        definition = record;
+    }
+    if (definition == ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
+    if (definition->reserved0 == ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT) {
+        if (definition->ownerIndex >= context->provider->constantValueLength)
+            return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
+        callable = &context->provider->constantValueList[definition->ownerIndex];
+        if (!constant_contract(context->provider, definition, &candidate.contract))
+            return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
+    } else {
+        const SZrFunctionTypedExportSymbol *symbol = ZR_NULL;
+        for (TZrUInt32 row = 0u; row < context->provider->typedExportedSymbolLength; ++row) {
+            const SZrFunctionTypedExportSymbol *item = &context->provider->typedExportedSymbols[row];
+            if (item->metadataToken != definition->token ||
+                item->symbolKind != ZR_FUNCTION_TYPED_SYMBOL_FUNCTION) continue;
+            if (symbol != ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_AMBIGUOUS_TARGET);
+            symbol = item;
+        }
+        if (symbol == ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
+        /* 模块初始化后的导出闭包保存捕获状态，必须从已安装导出取得现场值。 */
+        callable = ZrCore_Module_GetPubExport(context->state, context->module, symbol->name);
+        candidate.contract.bindingKind = ZR_CALL_BINDING_DIRECT;
+        candidate.contract.targetMetadataToken = symbol->metadataToken;
+        candidate.contract.signatureToken = symbol->signatureToken;
+        candidate.contract.signatureHash = symbol->signatureHash;
+        candidate.contract.moduleSignatureHash = context->provider->moduleSignatureHash;
+        candidate.contract.dispatchSlot = ZR_CALL_BINDING_SLOT_NONE;
+    }
+    candidate.target.vm.function = ZrCore_Closure_GetMetadataFunctionFromValue(context->state, callable);
+    if (candidate.target.vm.function == ZR_NULL)
+        return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
+    if (definition->reserved0 == ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT &&
+        ZrCore_CallBinding_FunctionSignatureHash(candidate.target.vm.function) != definition->signatureHash)
+        return imported_fail(context, entry, ZR_CALL_BINDING_SIGNATURE_MISMATCH);
+    candidate.generation = consumer->callBindingGeneration;
+    candidate.target.targetKind = ZR_CALL_BINDING_TARGET_VM;
+    candidate.target.callableObject = callable->value.object;
+    candidate.target.targetGeneration = candidate.target.vm.function->callBindingGeneration;
+    if (!imported_owner(context, consumer, entry, &candidate, definition)) return ZR_FALSE;
+    if (context->module->hasMetadataRuntime &&
+        context->module->metadataRuntime.codeRegistration != ZR_NULL) {
+        if (!imported_aot_target(context, entry, &candidate)) return ZR_FALSE;
+    } else if (callable->isNative) {
+        return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
+    }
+    if (ZrCore_CallBinding_Resolve(&entry->binding.contract, &candidate, 1u,
+            consumer->callBindingGeneration, &entry->binding, context->diagnostic) != ZR_CALL_BINDING_OK)
+        return ZR_FALSE;
+    if (candidate.target.targetKind == ZR_CALL_BINDING_TARGET_VM)
+        ZrCore_RawObject_Barrier(context->state, ZR_CAST_RAW_OBJECT_AS_SUPER(consumer),
+                ZR_CAST_RAW_OBJECT_AS_SUPER(candidate.target.vm.function));
+    ZrCore_RawObject_Barrier(context->state, ZR_CAST_RAW_OBJECT_AS_SUPER(consumer), candidate.target.callableObject);
+    return ZR_TRUE;
+}
+
 /* 导入后扫描 consumer 图，只处理模块签名属于当前 provider 的 VM_MODULE 调用点。 */
 static TZrBool link_imported_function(SZrFunction *consumer, void *data) {
-    SZrImportedBindingContext *context = data;
     for (TZrUInt32 index = 0u; index < consumer->callSiteCacheLength; ++index) {
-        SZrFunctionCallSiteCacheEntry *entry = &consumer->callSiteCaches[index];
-        SZrCallBindingCandidate candidate = {0};
-        const SZrMetadataTokenRecord *definition = ZR_NULL;
-        const SZrTypeValue *callable = ZR_NULL;
-        if (entry->bindingLocation.kind != ZR_CALL_BINDING_RELOCATION_VM_MODULE ||
-            entry->binding.contract.moduleSignatureHash != context->provider->moduleSignatureHash) continue;
-        if (entry->bindingLocation.targetIndex >= consumer->constantValueLength ||
-            consumer->constantValueList == ZR_NULL ||
-            consumer->constantValueList[entry->bindingLocation.targetIndex].type != ZR_VALUE_TYPE_STRING ||
-            consumer->constantValueList[entry->bindingLocation.targetIndex].value.object == ZR_NULL)
-            return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
-        if (context->importName == ZR_NULL || !ZrCore_String_Equal(
-                    ZR_CAST_STRING(context->state,
-                            consumer->constantValueList[entry->bindingLocation.targetIndex].value.object),
-                    context->importName)) continue;
-        if (!zr_call_binding_site_matches(consumer, index))
-            return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
-        if (entry->binding.target.targetKind != ZR_CALL_BINDING_TARGET_NONE) {
-            EZrCallBindingStatus status = ZrCore_CallBinding_Validate(&entry->binding,
-                    consumer->callBindingGeneration, context->diagnostic);
-            if (status == ZR_CALL_BINDING_OK) continue;
-            /* 同契约 provider 重载时只清进程内旧目标；结构性失配仍是链接错误。 */
-            if (status != ZR_CALL_BINDING_STALE_GENERATION) return ZR_FALSE;
-            ZrCore_CallBinding_Invalidate(&entry->binding);
-        }
-        for (TZrUInt32 row = 0u; row < context->provider->metadataTokenRecordLength; ++row) {
-            const SZrMetadataTokenRecord *record = &context->provider->metadataTokenRecords[row];
-            if (record->token != entry->binding.contract.targetMetadataToken) continue;
-            if (definition != ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_AMBIGUOUS_TARGET);
-            definition = record;
-        }
-        if (definition == ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
-        if (definition->reserved0 == ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT) {
-            if (definition->ownerIndex >= context->provider->constantValueLength)
-                return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
-            callable = &context->provider->constantValueList[definition->ownerIndex];
-            if (!constant_contract(context->provider, definition, &candidate.contract))
-                return imported_fail(context, entry, ZR_CALL_BINDING_INVALID_RELOCATION);
-        } else {
-            const SZrFunctionTypedExportSymbol *symbol = ZR_NULL;
-            for (TZrUInt32 row = 0u; row < context->provider->typedExportedSymbolLength; ++row) {
-                const SZrFunctionTypedExportSymbol *item = &context->provider->typedExportedSymbols[row];
-                if (item->metadataToken != definition->token ||
-                    item->symbolKind != ZR_FUNCTION_TYPED_SYMBOL_FUNCTION) continue;
-                if (symbol != ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_AMBIGUOUS_TARGET);
-                symbol = item;
-            }
-            if (symbol == ZR_NULL) return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_NOT_FOUND);
-            /* 模块初始化后的导出闭包保存捕获状态，必须从已安装导出取得现场值。 */
-            callable = ZrCore_Module_GetPubExport(context->state, context->module, symbol->name);
-            candidate.contract.bindingKind = ZR_CALL_BINDING_DIRECT;
-            candidate.contract.targetMetadataToken = symbol->metadataToken;
-            candidate.contract.signatureToken = symbol->signatureToken;
-            candidate.contract.signatureHash = symbol->signatureHash;
-            candidate.contract.moduleSignatureHash = context->provider->moduleSignatureHash;
-            candidate.contract.dispatchSlot = ZR_CALL_BINDING_SLOT_NONE;
-        }
-        candidate.target.vm.function = ZrCore_Closure_GetMetadataFunctionFromValue(context->state, callable);
-        if (candidate.target.vm.function == ZR_NULL)
-            return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
-        if (definition->reserved0 == ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT &&
-            ZrCore_CallBinding_FunctionSignatureHash(candidate.target.vm.function) != definition->signatureHash)
-            return imported_fail(context, entry, ZR_CALL_BINDING_SIGNATURE_MISMATCH);
-        candidate.generation = consumer->callBindingGeneration;
-        candidate.target.targetKind = ZR_CALL_BINDING_TARGET_VM;
-        candidate.target.callableObject = callable->value.object;
-        candidate.target.targetGeneration = candidate.target.vm.function->callBindingGeneration;
-        if (!imported_owner(context, consumer, entry, &candidate, definition)) return ZR_FALSE;
-        if (context->module->hasMetadataRuntime &&
-            context->module->metadataRuntime.codeRegistration != ZR_NULL) {
-            if (!imported_aot_target(context, entry, &candidate)) return ZR_FALSE;
-        } else if (callable->isNative) {
-            return imported_fail(context, entry, ZR_CALL_BINDING_TARGET_KIND_MISMATCH);
-        }
-        if (ZrCore_CallBinding_Resolve(&entry->binding.contract, &candidate, 1u,
-                consumer->callBindingGeneration, &entry->binding, context->diagnostic) != ZR_CALL_BINDING_OK)
-            return ZR_FALSE;
-        if (candidate.target.targetKind == ZR_CALL_BINDING_TARGET_VM)
-            ZrCore_RawObject_Barrier(context->state, ZR_CAST_RAW_OBJECT_AS_SUPER(consumer),
-                    ZR_CAST_RAW_OBJECT_AS_SUPER(candidate.target.vm.function));
-        ZrCore_RawObject_Barrier(context->state, ZR_CAST_RAW_OBJECT_AS_SUPER(consumer), candidate.target.callableObject);
+        if (!link_imported_site(data, consumer, index)) return ZR_FALSE;
     }
     return ZR_TRUE;
 }
@@ -421,6 +426,23 @@ TZrBool zr_module_link_imported_name(SZrState *state, SZrFunction *consumer,
     if (context.provider == ZR_NULL) return ZR_TRUE;
     while (consumer->ownerFunction != ZR_NULL) consumer = consumer->ownerFunction;
     return ZrCore_CallBinding_VisitFunctions(consumer, link_imported_function, &context);
+}
+
+TZrBool zr_module_link_loaded_site(SZrState *state, SZrFunction *consumer, TZrUInt32 cacheIndex,
+        SZrCallBindingDiagnostic *diagnostic) {
+    const SZrFunctionCallSiteCacheEntry *entry = &consumer->callSiteCaches[cacheIndex];
+    SZrImportedBindingContext context = {state, ZR_NULL, ZR_NULL, diagnostic, ZR_NULL};
+    if (entry->bindingLocation.targetIndex >= consumer->constantValueLength ||
+        consumer->constantValueList == ZR_NULL ||
+        consumer->constantValueList[entry->bindingLocation.targetIndex].type != ZR_VALUE_TYPE_STRING ||
+        consumer->constantValueList[entry->bindingLocation.targetIndex].value.object == ZR_NULL) return ZR_TRUE;
+    context.importName = ZR_CAST_STRING(state,
+            consumer->constantValueList[entry->bindingLocation.targetIndex].value.object);
+    context.module = ZrCore_Module_GetFromCache(state, context.importName);
+    if (context.module == ZR_NULL) return ZR_TRUE;
+    context.provider = ZrCore_CallBinding_GetModuleFunction(state, context.module);
+    if (context.provider == ZR_NULL) return ZR_TRUE;
+    return link_imported_site(&context, consumer, cacheIndex);
 }
 
 TZrBool ZrCore_CallBinding_LinkImportedModule(SZrState *state, SZrFunction *consumer,

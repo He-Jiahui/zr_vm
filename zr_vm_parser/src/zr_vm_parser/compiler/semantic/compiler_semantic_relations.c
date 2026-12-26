@@ -251,9 +251,9 @@ TZrBool compiler_publish_member_override_relation(
         sourceMember == ZR_NULL || targetMember == ZR_NULL) {
         return ZR_TRUE;
     }
-    /* Imported members have metadata identities, without source symbol ranges. */
+    /* Imported members have metadata identities, without source symbol ranges.
+     * A use such as super.name() gives them a symbol, still without a range. */
     if (targetMember->declarationNode == ZR_NULL &&
-        targetMember->symbolId == ZR_SEMANTIC_ID_INVALID &&
         targetMember->metadataToken != 0u) {
         return ZR_TRUE;
     }
@@ -275,7 +275,6 @@ TZrBool compiler_publish_member_implementation_relation(
     /* Native contracts have metadata identities, without source symbol ranges.
      * Their checked implementation is bound through the interface contract slot. */
     if (targetMember->declarationNode == ZR_NULL &&
-        targetMember->symbolId == ZR_SEMANTIC_ID_INVALID &&
         targetMember->metadataToken != 0u) {
         return ZR_TRUE;
     }
