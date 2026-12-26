@@ -365,6 +365,56 @@ static TZrBool binding_publish_owner(SZrCompilerState *compiler, SZrFunction *fu
     return ZR_TRUE;
 }
 
+/* While the bodies of a class are compiled, its members have neither slots nor descriptors, so a virtual
+ * accessor used there is recorded with a fixed target. The class is complete now: bind the site to the slot. */
+static TZrBool binding_complete_virtual_accessor(SZrCompilerState *compiler, SZrFunction *function,
+                                                 SZrFunctionCallSiteCacheEntry *entry, const SZrFunction *target) {
+    const TZrUInt32 virtualModifiers = ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
+                                       ZR_DECLARATION_MODIFIER_ABSTRACT;
+    SZrFunction *owner;
+    SZrFunctionMemberEntry *entries;
+    TZrSize oldSize;
+
+    if ((entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET &&
+         entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_SET) ||
+        entry->binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT || target == ZR_NULL ||
+        entry->memberEntryIndex >= function->memberEntryLength ||
+        function->memberEntries[entry->memberEntryIndex].entryKind == ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR) {
+        return ZR_TRUE;
+    }
+    owner = ZrCore_CallBinding_PrototypeOwner(function);
+    if (owner == ZR_NULL) return ZR_TRUE;
+    if (owner->prototypeInstances == ZR_NULL) ZrCore_Module_CreatePrototypesFromData(compiler->state, ZR_NULL, owner);
+    if (owner->prototypeInstances == ZR_NULL) return ZR_TRUE;
+    for (TZrUInt32 index = 0u; index < owner->prototypeInstancesLength; ++index) {
+        const SZrObjectPrototype *prototype = owner->prototypeInstances[index];
+        for (TZrUInt32 row = 0u; prototype != ZR_NULL && row < prototype->memberDescriptorCount; ++row) {
+            const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[row];
+            if (descriptor->methodFunction != target) continue;
+            if ((descriptor->modifierFlags & virtualModifiers) == 0u || descriptor->isStatic ||
+                descriptor->virtualSlotIndex == ZR_CALL_BINDING_SLOT_NONE) return ZR_TRUE;
+            /* The unbound entry can belong to other instructions as well. */
+            oldSize = sizeof(*entries) * function->memberEntryLength;
+            entries = ZrCore_Memory_RawMallocWithType(compiler->state->global, oldSize + sizeof(*entries),
+                                                      ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            if (entries == ZR_NULL) return ZR_FALSE;
+            memcpy(entries, function->memberEntries, oldSize);
+            entries[function->memberEntryLength] = entries[entry->memberEntryIndex];
+            entries[function->memberEntryLength].entryKind = ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR;
+            entries[function->memberEntryLength].prototypeIndex = index;
+            entries[function->memberEntryLength].descriptorIndex = row;
+            ZrCore_Memory_RawFreeWithType(compiler->state->global, function->memberEntries, oldSize,
+                                          ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            function->memberEntries = entries;
+            entry->memberEntryIndex = function->memberEntryLength++;
+            entry->binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
+            entry->binding.contract.dispatchSlot = descriptor->virtualSlotIndex;
+            return ZR_TRUE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 /** @brief VisitFunctions 回调共享的编译期状态与当前模块签名身份。 */
 typedef struct SZrCompilerCallBindingContext {
     SZrCompilerState *compiler;
@@ -421,6 +471,7 @@ static TZrBool binding_finalize_function(SZrFunction *function, void *data) {
                     &function->constantValueList[entry->bindingLocation.targetIndex]);
             entry->binding.contract.signatureHash = ZrCore_CallBinding_FunctionSignatureHash(target);
             marker = ZR_METADATA_TOKEN_RECORD_CALLABLE_CONSTANT;
+            if (!binding_complete_virtual_accessor(compiler, function, entry, target)) return ZR_FALSE;
         } else if (entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_MODULE &&
                    (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE ||
                     entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL)) {

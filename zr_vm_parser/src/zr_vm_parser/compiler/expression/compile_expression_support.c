@@ -2188,17 +2188,6 @@ static TZrUInt32 compile_expression_into_slot_impl(SZrCompilerState *cs, SZrAstN
     return normalize_top_result_to_slot(cs, targetSlot);
 }
 
-/* While the body of a class is compiled, its members have no descriptors yet. A site of a virtual
- * accessor would then have a fixed target instead of a slot, so such an accessor is looked up by name. */
-static TZrBool property_accessor_needs_lookup(SZrCompilerState *cs, const SZrTypeMemberInfo *accessor,
-                                              TZrUInt32 memberId) {
-    return (TZrBool)(compiler_member_dispatches_on_receiver(accessor) &&
-                     accessor->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
-                     memberId < cs->currentFunction->memberEntryLength &&
-                     cs->currentFunction->memberEntries[memberId].entryKind !=
-                             ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR);
-}
-
 TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                   TZrUInt32 resultSlot,
                                   TZrUInt32 receiverSlot,
@@ -2226,7 +2215,7 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
         ZrParser_Compiler_Error(cs, "Failed to register property getter member symbol", location);
         return ZR_FALSE;
     }
-    if (getterAccessor != ZR_NULL && !property_accessor_needs_lookup(cs, getterAccessor, memberId) &&
+    if (getterAccessor != ZR_NULL &&
         (getterAccessor->compiledFunction != ZR_NULL ||
          getterAccessor->callBindingFact.bindingKind != ZR_CALL_BINDING_NONE ||
          compiler_native_call_binding_is_provider_contract(&getterAccessor->callBindingFact))) {
@@ -2287,7 +2276,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
         ZrParser_Compiler_Error(cs, "Failed to register property setter member symbol", location);
         return ZR_PARSER_SLOT_NONE;
     }
-    if (setterAccessor != ZR_NULL && !property_accessor_needs_lookup(cs, setterAccessor, memberId) &&
+    if (setterAccessor != ZR_NULL &&
         (setterAccessor->compiledFunction != ZR_NULL ||
          setterAccessor->callBindingFact.bindingKind != ZR_CALL_BINDING_NONE ||
          compiler_native_call_binding_is_provider_contract(&setterAccessor->callBindingFact))) {
