@@ -193,6 +193,19 @@ static ZR_FORCE_INLINE const SZrCallBindingTarget *linked_method_target(const SZ
     return &entry->binding.target;
 }
 
+/* Whether the receiver chose the callable: the lookup before the call has found and checked it. */
+static ZR_FORCE_INLINE TZrBool receiver_chose_callable(const SZrFunction *function, TZrUInt32 callSite) {
+    const SZrFunctionCallSiteCacheEntry *entry;
+
+    if (function->callSiteCaches == ZR_NULL || callSite > function->callSiteCacheLength) return ZR_FALSE;
+    entry = &function->callSiteCaches[callSite - 1u];
+    return (TZrBool)(entry->kind == (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
+                     (entry->binding.contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
+                      entry->binding.contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE) &&
+                     entry->binding.target.targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT &&
+                     entry->binding.generation != 0u && entry->binding.generation == function->callBindingGeneration);
+}
+
 SZrCallInfo *aot_runtime_try_enter_module_call(SZrState *state,
                                                const ZrAotGeneratedFrame *frame,
                                                TZrUInt32 destinationSlot,
@@ -212,7 +225,7 @@ SZrCallInfo *aot_runtime_try_enter_module_call(SZrState *state,
     }
     callable = ZrCore_Stack_GetValueNoProfile(frame->slotBase + functionSlot);
     callSite = linked_call_site(frame);
-    if (callSite != 0u) {
+    if (callSite != 0u && !receiver_chose_callable(frame->function, callSite)) {
         const SZrCallBindingTarget *target = linked_method_target(frame->function, callSite, callable);
 
         if (target == ZR_NULL) return ZR_NULL;

@@ -209,7 +209,7 @@ TZrBool compiler_member_is_method_of_open_class(const SZrCompilerState *compiler
                      !type_has_generic_parameters(compiler->currentTypePrototypeInfo) &&
                      member->memberType == ZR_AST_CLASS_METHOD && !member->isStatic && !member->isMetaMethod &&
                      member->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
-                     !compiler_member_dispatches_on_receiver(member) && member->compiledFunction != ZR_NULL &&
+                     member->compiledFunction != ZR_NULL &&
                      member->compiledFunction->closureValueLength == 0u && member->ownerTypeName != ZR_NULL &&
                      ZrCore_String_Equal(member->ownerTypeName, compiler->currentTypeName));
 }
@@ -384,11 +384,13 @@ static TZrBool binding_publish_owner(SZrCompilerState *compiler, SZrFunction *fu
 
 /* While the bodies of a class are compiled, its members have neither slots nor descriptors, so a method or an
  * accessor used there is recorded with a fixed target only. The class is complete now: add its descriptor, and
- * let the receiver choose when the accessor is virtual. */
+ * let the receiver choose when the member is virtual. A virtual site without a slot has to get one here. */
 static TZrBool binding_complete_open_class_member(SZrCompilerState *compiler, SZrFunction *function,
                                                   SZrFunctionCallSiteCacheEntry *entry, const SZrFunction *target) {
     const TZrUInt32 virtualModifiers = ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
                                        ZR_DECLARATION_MODIFIER_ABSTRACT;
+    const TZrBool needsSlot = (TZrBool)(entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL &&
+                                        entry->binding.contract.dispatchSlot == ZR_CALL_BINDING_SLOT_NONE);
     SZrFunction *owner;
     SZrFunctionMemberEntry *entries;
     TZrSize oldSize;
@@ -396,22 +398,22 @@ static TZrBool binding_complete_open_class_member(SZrCompilerState *compiler, SZ
     if ((entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
          entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET &&
          entry->kind != ZR_FUNCTION_CALLSITE_CACHE_KIND_META_SET) ||
-        entry->binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT || target == ZR_NULL ||
+        (entry->binding.contract.bindingKind != ZR_CALL_BINDING_DIRECT && !needsSlot) || target == ZR_NULL ||
         entry->memberEntryIndex >= function->memberEntryLength ||
         function->memberEntries[entry->memberEntryIndex].entryKind == ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR) {
-        return ZR_TRUE;
+        return (TZrBool)!needsSlot;
     }
     owner = ZrCore_CallBinding_PrototypeOwner(function);
-    if (owner == ZR_NULL) return ZR_TRUE;
+    if (owner == ZR_NULL) return (TZrBool)!needsSlot;
     if (owner->prototypeInstances == ZR_NULL) ZrCore_Module_CreatePrototypesFromData(compiler->state, ZR_NULL, owner);
-    if (owner->prototypeInstances == ZR_NULL) return ZR_TRUE;
+    if (owner->prototypeInstances == ZR_NULL) return (TZrBool)!needsSlot;
     for (TZrUInt32 index = 0u; index < owner->prototypeInstancesLength; ++index) {
         const SZrObjectPrototype *prototype = owner->prototypeInstances[index];
         for (TZrUInt32 row = 0u; prototype != ZR_NULL && row < prototype->memberDescriptorCount; ++row) {
             const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[row];
             if (descriptor->methodFunction != target) continue;
             if (descriptor->isStatic ||
-                type_has_generic_parameters(find_compiler_type_prototype(compiler, prototype->name))) return ZR_TRUE;
+                type_has_generic_parameters(find_compiler_type_prototype(compiler, prototype->name))) return (TZrBool)!needsSlot;
             /* The unbound entry can belong to other instructions as well. */
             oldSize = sizeof(*entries) * function->memberEntryLength;
             entries = ZrCore_Memory_RawMallocWithType(compiler->state->global, oldSize + sizeof(*entries),
@@ -430,11 +432,13 @@ static TZrBool binding_complete_open_class_member(SZrCompilerState *compiler, SZ
                 descriptor->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE) {
                 entry->binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
                 entry->binding.contract.dispatchSlot = descriptor->virtualSlotIndex;
+            } else if (needsSlot) {
+                return ZR_FALSE;
             }
             return ZR_TRUE;
         }
     }
-    return ZR_TRUE;
+    return (TZrBool)!needsSlot;
 }
 
 /** @brief VisitFunctions 回调共享的编译期状态与当前模块签名身份。 */

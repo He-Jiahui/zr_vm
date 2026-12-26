@@ -233,6 +233,12 @@ TZrBool reserve_member_slot_get_cache(SZrCompilerState *cs,
         } else {
             compiler_get_member_call_binding_fact(cs, memberInfo, &entry->binding.contract);
         }
+        /* The slot follows when the class is complete; until then the site must not count as a fixed call. */
+        if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_DIRECT &&
+            compiler_member_dispatches_on_receiver(memberInfo) &&
+            compiler_member_is_method_of_open_class(cs, memberInfo)) {
+            entry->binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
+        }
         if (memberInfo->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE) {
             SZrTypePrototypeInfo *owner = find_compiler_type_prototype(cs, memberInfo->ownerTypeName);
             if (owner == ZR_NULL || owner->importModuleName == ZR_NULL) {

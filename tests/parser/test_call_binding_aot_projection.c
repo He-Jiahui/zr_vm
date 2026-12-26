@@ -99,20 +99,25 @@ static const SZrFunctionCallSiteCacheEntry *find_site(const SZrFunction *functio
 
 /* A class body is compiled before the descriptors of its members exist; they are added to the sites later. */
 static void test_members_used_inside_their_own_class_are_bound(void) {
-    static const struct { const char *user; TZrUInt32 kind; } sites[] = {
-            {"calls", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET},
-            {"returns", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET},
-            {"reads", ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET}};
+    static const struct { const char *user; TZrUInt32 kind; TZrUInt32 binding; } sites[] = {
+            {"calls", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, ZR_CALL_BINDING_DIRECT},
+            {"returns", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, ZR_CALL_BINDING_DIRECT},
+            {"reads", ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET, ZR_CALL_BINDING_DIRECT},
+            {"asks", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, ZR_CALL_BINDING_VIRTUAL},
+            {"forwards", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, ZR_CALL_BINDING_VIRTUAL}};
     const char *source =
             "class Box {\n"
             "    pub fn one(): int { return 1; }\n"
             "    pub property two: int { get { return 2; } }\n"
+            "    pub virtual fn three(): int { return 3; }\n"
+            "    pub fn asks(): int { var value = this.three(); return value + 1; }\n"
+            "    pub fn forwards(): int { return this.three(); }\n"
             "    pub fn calls(): int { var value = this.one(); return value + 1; }\n"
             "    pub fn returns(): int { return this.one(); }\n"
             "    pub fn reads(): int { var value = this.two; return value + 1; }\n"
             "}\n"
             "var box = new Box();\n"
-            "return box.calls() + box.returns() + box.reads();\n";
+            "return box.calls() + box.returns() + box.reads() + box.asks() + box.forwards();\n";
     SZrFunction *function = ZrParser_Source_Compile(
             g_state, source, strlen(source), ZrCore_String_CreateFromNative(g_state, "own_members.zr"));
     SZrAotFunctionTable table;
@@ -128,7 +133,9 @@ static void test_members_used_inside_their_own_class_are_bound(void) {
             if (strcmp(ZrCore_String_GetNativeString(user->functionName), sites[row].user) != 0) continue;
             entry = find_site(user, sites[row].kind);
             TEST_ASSERT_NOT_NULL_MESSAGE(entry, sites[row].user);
-            TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_DIRECT, entry->binding.contract.bindingKind);
+            TEST_ASSERT_EQUAL_UINT32(sites[row].binding, entry->binding.contract.bindingKind);
+            TEST_ASSERT_EQUAL(sites[row].binding == ZR_CALL_BINDING_VIRTUAL,
+                              entry->binding.contract.dispatchSlot != ZR_CALL_BINDING_SLOT_NONE);
             TEST_ASSERT_NOT_EQUAL_UINT32(0u, entry->binding.contract.ownerTypeToken);
             TEST_ASSERT_LESS_THAN_UINT32(user->memberEntryLength, entry->memberEntryIndex);
             TEST_ASSERT_EQUAL_UINT32(ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR,
@@ -136,7 +143,7 @@ static void test_members_used_inside_their_own_class_are_bound(void) {
             ++found;
         }
     }
-    TEST_ASSERT_EQUAL_UINT32(3u, found);
+    TEST_ASSERT_EQUAL_UINT32(5u, found);
     backend_aot_release_function_table(g_state, &table);
 }
 
