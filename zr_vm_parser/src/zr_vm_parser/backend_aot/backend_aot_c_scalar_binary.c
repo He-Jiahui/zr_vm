@@ -1,4 +1,5 @@
 #include "backend_aot/backend_aot_c_scalar_binary.h"
+#include "backend_aot/backend_aot_c_operand_slots.h"
 #include "backend_aot/backend_aot_c_scalar_locals.h"
 
 static const char *backend_aot_c_scalar_i64_operator(TZrUInt32 semIrOpcode) {
@@ -931,6 +932,7 @@ TZrBool backend_aot_try_write_c_scalar_binary(FILE *file,
                                                            &rightSlot,
                                                            &hasRightLiteral,
                                                            &rightLiteral)) {
+        backend_aot_write_c_fused_loads(file, functionIr, execInstruction, semIrInstruction->execInstructionIndex);
         backend_aot_write_c_scalar_i64_binary(file,
                                               functionIr,
                                               semIrInstruction,

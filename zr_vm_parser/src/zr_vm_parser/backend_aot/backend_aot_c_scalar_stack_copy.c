@@ -57,6 +57,18 @@ static EZrStaticCType backend_aot_c_scalar_stack_copy_static_type_from_type_ref(
     }
 }
 
+EZrStaticCType backend_aot_c_scalar_stack_copy_parameter_static_type(const SZrFunction *function, TZrUInt32 slot) {
+    for (TZrUInt32 index = 0u; index < function->typedLocalBindingLength; index++) {
+        const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
+
+        if (binding->stackSlot == slot &&
+            (binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) != 0u) {
+            return backend_aot_c_scalar_stack_copy_static_type_from_type_ref(&binding->type);
+        }
+    }
+    return ZR_STATIC_C_TYPE_DYNAMIC;
+}
+
 static EZrStaticCType backend_aot_c_scalar_stack_copy_static_type_for_slot(const SZrFunction *function,
                                                                            TZrUInt32 slot) {
     TZrUInt32 bindingIndex;
@@ -542,6 +554,12 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
         TZrBool forceValueSlotWrite,
         EZrStaticCType *ioStaticCType,
         TZrBool *outHasSourceLocal) {
+    /* A signed constant sets both integer locals. Keep a type that already fits, and otherwise try signed first. */
+    if (backend_aot_c_scalar_stack_copy_source_local_is_available(
+                functionIr, sourceSlot, execInstructionIndex, *ioStaticCType)) {
+        *outHasSourceLocal = ZR_TRUE;
+        return ZR_TRUE;
+    }
     if (backend_aot_c_scalar_stack_copy_try_prefer_available_source_type(functionIr,
                                                                          destinationSlot,
                                                                          sourceSlot,
@@ -556,7 +574,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
                                                                          destinationSlot,
                                                                          sourceSlot,
                                                                          execInstructionIndex,
-                                                                         ZR_STATIC_C_TYPE_U64,
+                                                                         ZR_STATIC_C_TYPE_I64,
                                                                          forceValueSlotWrite,
                                                                          ioStaticCType,
                                                                          outHasSourceLocal)) {
@@ -566,7 +584,7 @@ static TZrBool backend_aot_c_scalar_stack_copy_prefer_available_source_type(
                                                                          destinationSlot,
                                                                          sourceSlot,
                                                                          execInstructionIndex,
-                                                                         ZR_STATIC_C_TYPE_I64,
+                                                                         ZR_STATIC_C_TYPE_U64,
                                                                          forceValueSlotWrite,
                                                                          ioStaticCType,
                                                                          outHasSourceLocal)) {
@@ -895,6 +913,22 @@ TZrBool backend_aot_c_scalar_stack_copy_can_use_local_only(const SZrAotExecIrFun
     return ZR_FALSE;
 }
 
+/* A local that every path sets proves that the slot holds a number, even when another block set it. */
+static TZrBool backend_aot_c_scalar_stack_copy_has_current_source_local(const SZrAotExecIrFunction *functionIr,
+                                                                         TZrUInt32 sourceSlot,
+                                                                         TZrUInt32 execInstructionIndex) {
+    static const EZrStaticCType types[] = {
+            ZR_STATIC_C_TYPE_I64, ZR_STATIC_C_TYPE_U64, ZR_STATIC_C_TYPE_F64, ZR_STATIC_C_TYPE_BOOL};
+
+    for (TZrUInt32 index = 0u; index < sizeof(types) / sizeof(types[0]); index++) {
+        if (backend_aot_c_scalar_stack_copy_source_local_is_available(
+                    functionIr, sourceSlot, execInstructionIndex, types[index])) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
                                                   const SZrAotExecIrFunction *functionIr,
                                                   TZrUInt32 destinationSlot,
@@ -915,6 +949,8 @@ TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
             functionIr, sourceSlot);
     if (!sourceIsParameter &&
         !backend_aot_c_scalar_stack_copy_has_scalar_provenance_before(
+                functionIr, sourceSlot, execInstructionIndex) &&
+        !backend_aot_c_scalar_stack_copy_has_current_source_local(
                 functionIr, sourceSlot, execInstructionIndex)) {
         return ZR_FALSE;
     }
@@ -985,15 +1021,7 @@ TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
         /* A parameter slot can later hold an unrelated local. Only its own
          * parameter declaration licenses a guarded scalar read at entry. */
         if (!sourceIsParameter) return ZR_FALSE;
-        const SZrFunction *f = functionIr->function;
-        staticCType = ZR_STATIC_C_TYPE_DYNAMIC;
-        for (TZrUInt32 i = 0; i < f->typedLocalBindingLength; ++i) {
-            const SZrFunctionTypedLocalBinding *b = &f->typedLocalBindings[i];
-            if (b->stackSlot == sourceSlot && (b->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK)) {
-                staticCType = backend_aot_c_scalar_stack_copy_static_type_from_type_ref(&b->type);
-                break;
-            }
-        }
+        staticCType = backend_aot_c_scalar_stack_copy_parameter_static_type(functionIr->function, sourceSlot);
         if (staticCType == ZR_STATIC_C_TYPE_DYNAMIC) return ZR_FALSE;
         forceValueSlotWrite = ZR_TRUE;
     }

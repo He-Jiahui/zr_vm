@@ -71,6 +71,10 @@ TZrBool backend_aot_c_scalar_locals_can_infer_return_u64_local(const SZrAotExecI
 TZrBool backend_aot_c_scalar_locals_can_infer_return_f64_local(const SZrAotExecIrFunction *functionIr,
                                                                TZrUInt32 slot,
                                                                TZrUInt32 execInstructionIndex);
+/** @brief Whether no reachable instruction reads the value that this instruction leaves in the slot. */
+TZrBool backend_aot_c_scalar_locals_slot_is_unread_after(const SZrAotExecIrFunction *functionIr,
+                                                         TZrUInt32 slot,
+                                                         TZrUInt32 execInstructionIndex);
 /** @brief 仅在复位槽后无值槽消费者时省去单槽复位的值槽写入。 */
 TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIrFunction *functionIr,
                                                               TZrUInt32 slot,

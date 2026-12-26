@@ -8739,7 +8739,8 @@ static TZrBool compiler_quickening_try_dematerialize_dead_signed_load_const_arit
     leftSlot = (TZrUInt32)instruction->instruction.operand.operand0[0];
     materializedSlot = (TZrUInt32)instruction->instruction.operand.operand0[1];
     constantIndex = (TZrUInt32)instruction->instruction.operand.operand1[1];
-    if (constantIndex > UINT16_MAX ||
+    /* In v * v the left operand is the constant's own slot, so this instruction still needs the store. */
+    if (constantIndex > UINT16_MAX || leftSlot == materializedSlot ||
         !compiler_quickening_temp_slot_is_dead_after_instruction_cfg(function,
                                                                      blockStarts,
                                                                      instructionIndex,

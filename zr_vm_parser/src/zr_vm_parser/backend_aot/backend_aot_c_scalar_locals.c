@@ -6,6 +6,8 @@
 #include "backend_aot/backend_aot_c_emitter.h"
 #include "backend_aot/backend_aot_c_scalar_call_result.h"
 #include "backend_aot/backend_aot_c_scalar_stack_copy.h"
+#include "backend_aot/backend_aot_c_operand_slots.h"
+#include "compiler/semantic/compiler_semir.h"
 #include "backend_aot/backend_aot_internal.h"
 
 #include "zr_vm_core/closure.h"
@@ -2505,6 +2507,25 @@ static void backend_aot_c_scalar_locals_clear_captured_slots(
     }
 }
 
+/* A callee writes a slot through a reference to it, so a C copy of that slot would go stale. */
+static void backend_aot_c_scalar_locals_clear_referenced_slots(EZrAotScalarLocalKind *slotKinds,
+                                                               TZrUInt32 slotCount,
+                                                               const SZrFunction *function) {
+    if (slotKinds == ZR_NULL || function == ZR_NULL || function->instructionsList == ZR_NULL) {
+        return;
+    }
+    for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
+        const TZrInstruction *instruction = &function->instructionsList[index];
+
+        if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL)) {
+            backend_aot_c_scalar_locals_set_slot(slotKinds,
+                                                 slotCount,
+                                                 (TZrUInt32)instruction->instruction.operand.operand2[0],
+                                                 ZR_AOT_SCALAR_LOCAL_KIND_NONE);
+        }
+    }
+}
+
 static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
                                                    TZrUInt32 slotCount,
                                                    const SZrAotExecIrFunction *functionIr) {
@@ -2527,6 +2548,7 @@ static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKi
     backend_aot_c_scalar_locals_record_generic_logical_not_destinations(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_record_generic_bool_compare_destinations(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_clear_captured_slots(slotKinds, slotCount, function);
+    backend_aot_c_scalar_locals_clear_referenced_slots(slotKinds, slotCount, function);
 }
 
 static const SZrTypeValue *backend_aot_c_scalar_locals_get_constant_value(const SZrFunction *function,
@@ -2624,6 +2646,25 @@ static TZrBool backend_aot_c_scalar_locals_find_exec_block_index_and_bounds(
     return ZR_FALSE;
 }
 
+/* Fusing instructions leaves the record of a removed one on its successor, so check that a record belongs here. */
+static TZrBool backend_aot_c_scalar_locals_semir_describes_exec_instruction(
+        const SZrFunction *function,
+        const SZrSemIrInstruction *record,
+        TZrUInt32 execInstructionIndex) {
+    const TZrInstruction *instruction;
+    TZrUInt32 typedOpcode;
+
+    if (record->execInstructionIndex != execInstructionIndex || function->instructionsList == ZR_NULL ||
+        execInstructionIndex >= function->instructionsLength) {
+        return ZR_FALSE;
+    }
+    instruction = &function->instructionsList[execInstructionIndex];
+    return (TZrBool)(record->destinationSlot == instruction->instruction.operandExtra &&
+                     (!compiler_semir_typed_opcode((EZrInstructionCode)instruction->instruction.operationCode,
+                                                   &typedOpcode) ||
+                      record->opcode == typedOpcode));
+}
+
 static void backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction(
         EZrAotScalarLocalKind *slotKinds,
         TZrUInt32 slotCount,
@@ -2641,7 +2682,8 @@ static void backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction
         const SZrSemIrInstruction *instruction = &function->semIrInstructions[semIrInstructionIndex];
         EZrAotScalarLocalKind kind;
 
-        if (instruction->execInstructionIndex != execInstructionIndex) {
+        if (!backend_aot_c_scalar_locals_semir_describes_exec_instruction(
+                    function, instruction, execInstructionIndex)) {
             continue;
         }
 
@@ -3154,7 +3196,9 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_write(EZrAotScal
             declaredSlotKinds != ZR_NULL &&
             ((functionIr != ZR_NULL && sourceSlot < functionIr->frameLayout.parameterCount) ||
              sourceSlot < function->parameterCount)) {
-            sourceKind = declaredSlotKinds[sourceSlot];
+            /* A reused slot has several declared kinds. The copy writes the parameter's own. */
+            sourceKind = backend_aot_c_scalar_locals_kind_from_static_type(
+                    backend_aot_c_scalar_stack_copy_parameter_static_type(function, sourceSlot));
         }
         backend_aot_c_scalar_locals_set_slot(
                 slotKinds, slotCount, destinationSlot, sourceKind);
@@ -3332,6 +3376,25 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_bool_value_write
     }
 }
 
+/* A fused instruction also writes the slots that it loads. */
+static void backend_aot_c_scalar_locals_record_fused_loads(EZrAotScalarLocalKind *slotKinds,
+                                                           const EZrAotScalarLocalKind *declaredKinds,
+                                                           TZrUInt32 slotCount,
+                                                           const TZrInstruction *instruction) {
+    TZrUInt32 slots[2];
+    TZrUInt32 count = backend_aot_c_fused_load_slots(instruction, slots);
+
+    for (TZrUInt32 index = 0u; index < count; index++) {
+        if (slots[index] < slotCount && slots[index] != instruction->instruction.operandExtra) {
+            backend_aot_c_scalar_locals_set_slot(
+                    slotKinds, slotCount, slots[index],
+                    (EZrAotScalarLocalKind)(declaredKinds != ZR_NULL
+                                                    ? declaredKinds[slots[index]] & ZR_AOT_SCALAR_LOCAL_KIND_I64
+                                                    : ZR_AOT_SCALAR_LOCAL_KIND_NONE));
+        }
+    }
+}
+
 static void backend_aot_c_scalar_locals_record_range_state(
         EZrAotScalarLocalKind *slotKinds,
         const EZrAotScalarLocalKind *declaredKinds,
@@ -3358,6 +3421,8 @@ static void backend_aot_c_scalar_locals_record_range_state(
          instructionIndex++) {
         TZrUInt32 observedSlot = function->instructionsList[instructionIndex].instruction.operandExtra;
 
+        backend_aot_c_scalar_locals_record_fused_loads(
+                slotKinds, declaredKinds, slotCount, &function->instructionsList[instructionIndex]);
         if (boolValueOnly) {
             backend_aot_c_scalar_locals_record_exec_instruction_bool_value_write(
                     slotKinds,
@@ -3378,6 +3443,11 @@ static void backend_aot_c_scalar_locals_record_range_state(
                     observedSlot);
         }
         backend_aot_c_scalar_locals_clear_captured_slots(slotKinds, slotCount, function);
+        /* Without a declared local there is nothing that could be current. */
+        if (declaredKinds != ZR_NULL && observedSlot < slotCount &&
+            declaredKinds[observedSlot] == ZR_AOT_SCALAR_LOCAL_KIND_NONE) {
+            slotKinds[observedSlot] = ZR_AOT_SCALAR_LOCAL_KIND_NONE;
+        }
     }
 }
 
@@ -5689,6 +5759,14 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
         return ZR_AOT_SCALAR_LOCAL_KIND_I64;
     }
 
+    /* Bitwise instructions take either integer kind, so they do not change a known one. */
+    if ((candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_I64) != 0 &&
+        (candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) == 0 &&
+        backend_aot_c_scalar_locals_instruction_is_i64_local_consumer(opcode) &&
+        backend_aot_c_scalar_locals_i64_consumer_mentions_slot(instruction, slot)) {
+        return ZR_AOT_SCALAR_LOCAL_KIND_I64;
+    }
+
     if (backend_aot_c_scalar_locals_instruction_is_generic_numeric_u64_binary_opcode(opcode) &&
         (candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) != 0 &&
         backend_aot_c_scalar_locals_u64_consumer_mentions_slot(instruction, slot)) {
@@ -5719,12 +5797,44 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
     return candidateKind;
 }
 
+/* These instructions store, throw or check the value of their first operand instead of writing a result there. */
+static TZrBool backend_aot_c_scalar_locals_instruction_reads_extra_slot(const TZrInstruction *instruction,
+                                                                        TZrUInt32 slot) {
+    if (instruction->instruction.operandExtra != slot) {
+        return ZR_FALSE;
+    }
+    switch (instruction->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(SET_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(SETUPVAL):
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER):
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
+        case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT_ITEMS):
+        case ZR_INSTRUCTION_ENUM(META_SET):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_CACHED):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_STATIC_CACHED):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_NULL):
+        case ZR_INSTRUCTION_ENUM(REQUIRE_NON_NULL):
+        case ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED):
+        case ZR_INSTRUCTION_ENUM(THROW):
+        case ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN):
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
 static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_operand(const TZrInstruction *instruction,
                                                                                 TZrUInt32 slot) {
     EZrInstructionCode opcode;
 
     if (instruction == ZR_NULL) {
         return ZR_FALSE;
+    }
+    if (backend_aot_c_scalar_locals_instruction_reads_extra_slot(instruction, slot)) {
+        return ZR_TRUE;
     }
 
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
@@ -5736,13 +5846,6 @@ static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_operand(
     }
 
     switch (opcode) {
-        case ZR_INSTRUCTION_ENUM(SET_MEMBER):
-        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
-        case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
-            if (instruction->instruction.operandExtra == slot) {
-                return ZR_TRUE;
-            }
-            break;
         case ZR_INSTRUCTION_OP_GET_CONSTANT:
         case ZR_INSTRUCTION_OP_RESET_STACK_NULL:
         case ZR_INSTRUCTION_OP_RESET_STACK_NULL2:
@@ -6203,6 +6306,12 @@ static TZrBool backend_aot_c_scalar_locals_result_scan_live_value_block(
             TZrBool readsSlot = backend_aot_c_scalar_locals_result_consumer_reads_slot(
                     functionIr, instruction, instructionIndex, slot, expectedKind);
 
+            /* Where only some paths set the local, the reader takes the value slot. */
+            if (readsSlot && !backend_aot_c_scalar_locals_primitive_slot_kind_written_before(
+                                     functionIr, slot, instructionIndex, expectedKind)) {
+                return ZR_FALSE;
+            }
+
             if (readsSlot && backend_aot_c_scalar_locals_result_instruction_overwrites_slot(
                                      functionIr, instruction, slot, expectedKind)) {
                 *outValueStillLive = ZR_FALSE;
@@ -6305,6 +6414,12 @@ static TZrBool backend_aot_c_scalar_locals_constant_can_skip_value_slot_kind(
         if (backend_aot_c_scalar_locals_instruction_is_result_local_consumer(expectedKind, opcode)) {
             TZrBool readsSlot = backend_aot_c_scalar_locals_result_consumer_reads_slot(
                     functionIr, instruction, instructionIndex, slot, expectedKind);
+
+            /* Where only some paths set the local, the reader takes the value slot. */
+            if (readsSlot && !backend_aot_c_scalar_locals_primitive_slot_kind_written_before(
+                                     functionIr, slot, instructionIndex, expectedKind)) {
+                return ZR_FALSE;
+            }
 
             if (readsSlot && backend_aot_c_scalar_locals_result_instruction_overwrites_slot(
                                      functionIr, instruction, slot, expectedKind)) {
@@ -6528,6 +6643,9 @@ static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_source_o
 
     if (instruction == ZR_NULL) {
         return ZR_FALSE;
+    }
+    if (backend_aot_c_scalar_locals_instruction_reads_extra_slot(instruction, slot)) {
+        return ZR_TRUE;
     }
 
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
@@ -6891,9 +7009,9 @@ TZrBool backend_aot_c_scalar_locals_reset2_can_skip_value_slots(const SZrAotExec
     return result;
 }
 
-TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIrFunction *functionIr,
-                                                              TZrUInt32 slot,
-                                                              TZrUInt32 execInstructionIndex) {
+TZrBool backend_aot_c_scalar_locals_slot_is_unread_after(const SZrAotExecIrFunction *functionIr,
+                                                         TZrUInt32 slot,
+                                                         TZrUInt32 execInstructionIndex) {
     const SZrFunction *function;
     TZrBool *queuedBlocks;
     TZrBool *visitedBlocks;
@@ -6917,10 +7035,6 @@ TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIr
         execInstructionIndex >= function->instructionsLength ||
         functionIr->basicBlocks == ZR_NULL ||
         functionIr->basicBlockCount == 0u ||
-        !(backend_aot_c_scalar_locals_has_i64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_u64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_f64_slot(functionIr, slot) ||
-          backend_aot_c_scalar_locals_has_bool_slot(functionIr, slot)) ||
         !backend_aot_c_scalar_locals_find_exec_block_index_and_bounds(
                 functionIr, execInstructionIndex, &blockIndex, &blockStart, &blockEnd) ||
         blockIndex >= functionIr->basicBlockCount ||
@@ -7006,4 +7120,11 @@ TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIr
     free(visitedBlocks);
     free(workQueue);
     return result;
+}
+
+TZrBool backend_aot_c_scalar_locals_reset_can_skip_value_slot(const SZrAotExecIrFunction *functionIr,
+                                                              TZrUInt32 slot,
+                                                              TZrUInt32 execInstructionIndex) {
+    return (TZrBool)(backend_aot_c_scalar_locals_has_any_scalar_slot(functionIr, slot) &&
+                     backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slot, execInstructionIndex));
 }

@@ -3,16 +3,22 @@
 #include "backend_aot/backend_aot_c_scalar_bitwise.h"
 #include "backend_aot/backend_aot_c_scalar_conversion.h"
 #include "backend_aot/backend_aot_c_scalar_locals.h"
+#include "compiler/semantic/compiler_semir.h"
 
 static const SZrAotExecIrInstruction *backend_aot_c_scalar_find_exec_ir_instruction(
         const SZrAotExecIrModule *module,
         const SZrAotExecIrFunction *functionIr,
+        const TZrInstruction *execInstruction,
         TZrUInt32 execInstructionIndex) {
     TZrUInt32 instructionIndex;
+    TZrUInt32 typedOpcode;
+    TZrBool isTyped;
 
     if (module == ZR_NULL || functionIr == ZR_NULL || module->instructions == ZR_NULL) {
         return ZR_NULL;
     }
+    /* Fusing two instructions leaves the removed one's record on the instruction after them. */
+    isTyped = compiler_semir_typed_opcode((EZrInstructionCode)execInstruction->instruction.operationCode, &typedOpcode);
 
     for (instructionIndex = 0; instructionIndex < functionIr->instructionCount; instructionIndex++) {
         TZrUInt32 moduleInstructionIndex = functionIr->firstInstructionOffset + instructionIndex;
@@ -23,7 +29,8 @@ static const SZrAotExecIrInstruction *backend_aot_c_scalar_find_exec_ir_instruct
         }
 
         instruction = &module->instructions[moduleInstructionIndex];
-        if (instruction->execInstructionIndex == execInstructionIndex) {
+        if (instruction->execInstructionIndex == execInstructionIndex &&
+            (!isTyped || (TZrUInt32)instruction->semIrOpcode == typedOpcode)) {
             return instruction;
         }
     }
@@ -740,7 +747,8 @@ TZrBool backend_aot_try_write_c_scalar_semir_for_exec_instruction(FILE *file,
         return ZR_TRUE;
     }
 
-    semIrInstruction = backend_aot_c_scalar_find_exec_ir_instruction(module, functionIr, execInstructionIndex);
+    semIrInstruction = backend_aot_c_scalar_find_exec_ir_instruction(
+            module, functionIr, execInstruction, execInstructionIndex);
     staticCType = backend_aot_c_scalar_static_type(functionIr, semIrInstruction);
     if (backend_aot_try_write_c_scalar_bitwise(file, functionIr, semIrInstruction, execInstruction, staticCType)) {
         return ZR_TRUE;

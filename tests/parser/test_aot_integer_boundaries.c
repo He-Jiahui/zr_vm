@@ -140,6 +140,129 @@ static void test_generated_integer_boundaries(void) {
     check_source(n++, "var a: int[] = [1, 2]; a[0] = 3; return a[0] + a[1];", ZR_TRUE, 5);
 }
 
+/* Generated C keeps numbers in C locals, and other instructions read them from the frame. */
+static void test_generated_locals_match_the_frame(void) {
+    unsigned n = 100;
+    /* Recursive calls pass arguments that only a C local holds. */
+    check_source(n++,
+                 "fn ack(m: int, n: int): int { if (m == 0) { return n + 1; } if (n == 0) { return ack(m - 1, 1); } return ack(m - 1, ack(m, n - 1)); } "
+                 "return ack(2, 3); ",
+                 ZR_TRUE, 9);
+    check_source(n++,
+                 "fn down(m: int, n: int): int { if (m == 0) { return n; } return down(m - 1, 1); } "
+                 "return down(4, 3); ",
+                 ZR_TRUE, 1);
+    check_source(n++,
+                 "fn f(n: int): int { if (n == 0) { return 1; } return f(n - 1) + f(n - 1); } "
+                 "return f(4); ",
+                 ZR_TRUE, 16);
+    /* A fused instruction also loads its constant into a slot. */
+    check_source(n++,
+                 "fn f0(p1: int, p2: int, p3: bool): int { var v2: int = 64; return ((-(1)) + ((p3 ? p1 : p2) - (-(v2)))); } "
+                 "return f0(5, 7, true); ",
+                 ZR_TRUE, 68);
+    check_source(n++,
+                 "fn f3(p1: int, p2: int): int { return p1 + p2; } "
+                 "fn t(p0: int): int { var s: int = 0; for (var k = 0; k < 4; k = k + 1) { var v: int = k; s = s + f3(p0, v); } return s; } "
+                 "return t(9); ",
+                 ZR_TRUE, 42);
+    check_source(n++,
+                 "fn t(p0: int, p3: bool): int { if (p0 <= 0) { return p0 * p0; } var b: bool = false; return t(p0 - 1, !b) % 1000003 + 1; } "
+                 "return t(4, false); ",
+                 ZR_TRUE, 4);
+    check_source(n++,
+                 "fn t(p0: int): int { var r: int = p0; if (p0 > 0) { var v: int = 6; p0 = v * v; } return p0 + r; } return t(3); ",
+                 ZR_TRUE, 39);
+    /* The left operand can be the constant that the instruction loads. */
+    check_source(n++,
+                 "fn t(p0: int): int { if (p0 > 0) { var v10: int = 6; p0 = v10 - v10; } if (p0 == 0) { return 5; } return p0; } "
+                 "return t(3); ",
+                 ZR_TRUE, 5);
+    check_source(n++,
+                 "fn t(p0: int): int { if (p0 > 0) { var a: int = 41; p0 = p0 + a; } if (p0 > 0) { var v: int = 6; p0 = v - v; } return p0 + 5; } "
+                 "return t(3); ",
+                 ZR_TRUE, 5);
+    check_source(n++,
+                 "fn f1(p0: bool, p1: int, p2: int, p3: int): int { return 1; } "
+                 "fn t(p0: bool): int { "
+                 "    if (true) { if (p0) { var v10: int = 0; p0 = ((((v10 * v10)) % 1) != 1); } } "
+                 "    if (true) { var v19: float = 1.5; var v20: int = 1; var v22: bool = (true || (-1 >= f1(p0, 64, 10, 2))); } "
+                 "    return 1; "
+                 "} "
+                 "return t(true); ",
+                 ZR_TRUE, 1);
+    /* One slot holds values of different types in turn. */
+    check_source(n++,
+                 "fn f0(p0: bool): int { return -1; } "
+                 "fn t(p0: bool, p1: int): bool { if (p0) { if (true) { p1 = f0(true); p1 = p1; } p0 = (p1 > ((p1 | 0) * -1)); } return (<float>(p1) < 1.5) && p0; } "
+                 "return t(true, 1) ? 1 : 2; ",
+                 ZR_TRUE, 2);
+    check_source(n++,
+                 "fn t(p0: int, p1: float, p3: bool): bool { if (p3) { p1 = p1; } return 0.5 <= p1; } "
+                 "return (t(1, -2.25, false) ? 1 : 2) * 10 + (t(1, 2.25, true) ? 1 : 2); ",
+                 ZR_TRUE, 21);
+    check_source(n++,
+                 "fn t(p0: int, p1: float, p2: int): int { for (var k = 0; k < 4; k = k + 1) { p0 = p0; if (false) { } } return p0; } "
+                 "return t(9, 1.5, 3); ",
+                 ZR_TRUE, 9);
+    check_source(n++,
+                 "fn t(p0: int): int { var v: int = p0; if (true) { var w: int = v; p0 = p0; } return v; } "
+                 "return t(30); ",
+                 ZR_TRUE, 30);
+    check_source(n++,
+                 "fn t(p0: int, p1: float, p3: bool): int { if (p0 <= 0) { return p0; } if (p3) { p1 = p1; } return t(p0 - 1, 1.5, true); } "
+                 "return t(5, -2.25, true); ",
+                 ZR_TRUE, 0);
+    check_source(n++,
+                 "fn f1(p0: int, p1: bool, p2: int): int { "
+                 "    if (p0 <= 0) { return 1; } "
+                 "    var v8: bool = (((-3.0 + 0.5) * (-3.0 * 0.5)) >= 1.5); "
+                 "    return (f1(p0 - 1, (-3.0 >= 2.25), 1)) % 1000003 + 1; "
+                 "} "
+                 "return f1(2, true, -1); ",
+                 ZR_TRUE, 3);
+    check_source(n++,
+                 "fn g(a: int, b: int): int { if (a <= 0) { return b; } return a + b; } "
+                 "fn t(p0: int, p1: int): int { "
+                 "    if (p0 > 100) { var a: bool = p0 > 5; if (a) { return 1; } } "
+                 "    if (p0 > 1) { var v9: int = 3; p1 = g(v9, p1) ^ g(p0, p1); v9 = p0 / v9; return p1 + v9; } "
+                 "    return p1; "
+                 "} "
+                 "return t(9, 5); ",
+                 ZR_TRUE, 9);
+    check_source(n++,
+                 "fn g(a: int, b: int): int { if (a <= 0) { return b; } return a + b; } "
+                 "fn h(a: uint, b: int): int { return <int>a + b; } "
+                 "fn t(p0: int, p1: int): int { "
+                 "    if (p0 > 1) { var a: uint = <uint>7; p1 = h(a, p1); } "
+                 "    if (p0 > 2) { var v9: int = 3; p1 = g(v9, p1) ^ g(p0, p1); } "
+                 "    if (p0 > 3) { var f: float = 2.5; p1 = p1 + <int>(f * 2.0); } "
+                 "    if (p0 > 4) { var b: bool = p1 > 3; if (b) { p1 = p1 + 1; } } "
+                 "    return p1; "
+                 "} "
+                 "return t(9, 5); ",
+                 ZR_TRUE, 32);
+    /* A callee writes the slot through a reference. */
+    check_source(n++,
+                 "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
+                 "fn run(): int { var total = 0; var i = 0; while (i < 5) { add(ref total, i); i = i + 1; } total = total + 7; return total; } "
+                 "return run(); ",
+                 ZR_TRUE, 17);
+    check_source(n++,
+                 "fn add(x: ref int, a: int): int { x = x + a; return 1; } "
+                 "var total: int = 1; var other: int = total; add(ref total, 4); other = other + total; total = total * 2; return total * 100 + other; ",
+                 ZR_TRUE, 1006);
+    check_source(n++,
+                 "fn bump(x: ref int, a: int): int { x = x % 1009 + a % 1009; return 1; } "
+                 "fn t(): int { var v: int = 3; bump(ref v, 1); return v; } "
+                 "return t(); ",
+                 ZR_TRUE, 4);
+    /* A loop outside any function runs without a frame. */
+    check_source(n++,
+                 "var i = 0; var sum = 0; while (i < 2000) { sum = sum + (i & 7); i = i + 1; } return sum; ",
+                 ZR_TRUE, 7000);
+}
+
 static void test_compile_time_integer_boundaries(void) {
     const char *sources[] = {
         "comptime { var x: int = 9223372036854775807; var y: int = x + 1; } return 0;",
@@ -161,6 +284,7 @@ static void test_compile_time_integer_boundaries(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_generated_integer_boundaries);
+    RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_compile_time_integer_boundaries);
     return UNITY_END();
 }
