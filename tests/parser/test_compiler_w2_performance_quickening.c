@@ -2075,10 +2075,10 @@ void test_w2_array_loop_slots_get_their_own_storage(void) {
             "while (i < 10) { values[i] = values[i] * 3; sum = sum + values[i]; i = i + 1; }\n"
             "return sum;",
             "let container = import(\"zr.container\");\n"
-            "struct Span { pub var x: int; pub var y: int;\n"
+            "struct TestPoint { pub var x: int; pub var y: int;\n"
             "    pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
             "var values = new container.Array<int>();\n"
-            "var pair = init Span(7, 5);\n"
+            "var pair = init TestPoint(7, 5);\n"
             "var i = 0;\n"
             "while (i < 10) { values.add(i); i = i + 1; }\n"
             "var sum = pair.y - 5;\n"
