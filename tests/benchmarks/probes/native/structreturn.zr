@@ -27,7 +27,7 @@ struct Pair {
     pub @constructor(tag: Tag, k: int) { this.tag = tag; this.k = k; }
     pub fn me(): Pair { return this; }
 }
-fn pair(i: int): Pair { return init Pair(tag(i), i * 2); }
+fn pair(i: int): Pair { var t = tag(i); return init Pair(t, i * 2); }
 fn first(p: Pair): Tag { return p.tag; }
 fn next(t: Tag): Tag { return init Tag(t.name + "z", t.at + 1); }
 fn cleanup(i: int): Tag { var t = tag(i); try { return t; } finally { t.at = 99; } }

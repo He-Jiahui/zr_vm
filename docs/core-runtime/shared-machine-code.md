@@ -257,6 +257,12 @@ Frame storage also mirrors value slots, but generated code writes only the dense
 that takes a struct argument, the runtime updates the mirror of the other arguments.
 `tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
 
+A function that returns a struct copies it straight into the caller's variable, as the interpreter does. The
+struct only becomes an object when the caller needs one, for example in an array or for a library function.
+
+The core resolves the fields of a struct once for each prototype and keeps them next to its type layouts
+(`prototypeFrameFieldCaches`).
+
 ## Fields
 
 A field instruction shares the interpreter's member cache at its call site. If the site saw the same object
