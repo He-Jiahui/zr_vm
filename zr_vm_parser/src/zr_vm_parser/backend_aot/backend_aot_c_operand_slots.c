@@ -152,14 +152,20 @@ static TZrBool operand_slots_decode(const TZrInstruction *instruction, SZrAotCOp
         case ZR_INSTRUCTION_ENUM(LOGICAL_OR):
         case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL):
         case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
             operand_slots_set(slots, instruction, 2u, ZR_AOT_C_NUMBER_ANY, ZR_AOT_C_NUMBER_NONE);
             return ZR_TRUE;
-        case ZR_INSTRUCTION_ENUM(NEG):
-        case ZR_INSTRUCTION_ENUM(NEG_FLOAT):
-        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_EQUAL_BOOL):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_EQUAL_BOOL):
+            operand_slots_set(slots, instruction, 2u, ZR_AOT_C_NUMBER_BOOL, ZR_AOT_C_NUMBER_NONE);
+            return ZR_TRUE;
         case ZR_INSTRUCTION_ENUM(LOGICAL_NOT_BOOL):
+            operand_slots_set(slots, instruction, 1u, ZR_AOT_C_NUMBER_BOOL, ZR_AOT_C_NUMBER_NONE);
+            return ZR_TRUE;
+        case ZR_INSTRUCTION_ENUM(NEG_FLOAT):
+            operand_slots_set(slots, instruction, 1u, ZR_AOT_C_NUMBER_FLOAT, ZR_AOT_C_NUMBER_NONE);
+            return ZR_TRUE;
+        case ZR_INSTRUCTION_ENUM(NEG):
+        case ZR_INSTRUCTION_ENUM(LOGICAL_NOT):
         case ZR_INSTRUCTION_ENUM(TO_BOOL):
         case ZR_INSTRUCTION_ENUM(TO_INT):
         case ZR_INSTRUCTION_ENUM(TO_UINT):

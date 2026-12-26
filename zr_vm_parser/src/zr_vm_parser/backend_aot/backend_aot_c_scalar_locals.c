@@ -7,6 +7,7 @@
 #include "backend_aot/backend_aot_c_scalar_call_result.h"
 #include "backend_aot/backend_aot_c_scalar_stack_copy.h"
 #include "backend_aot/backend_aot_c_operand_slots.h"
+#include "compiler/semantic/compiler_semir.h"
 #include "backend_aot/backend_aot_internal.h"
 
 #include "zr_vm_core/closure.h"
@@ -2625,6 +2626,25 @@ static TZrBool backend_aot_c_scalar_locals_find_exec_block_index_and_bounds(
     return ZR_FALSE;
 }
 
+/* Fusing instructions leaves the record of a removed one on its successor, so check that a record belongs here. */
+static TZrBool backend_aot_c_scalar_locals_semir_describes_exec_instruction(
+        const SZrFunction *function,
+        const SZrSemIrInstruction *record,
+        TZrUInt32 execInstructionIndex) {
+    const TZrInstruction *instruction;
+    TZrUInt32 typedOpcode;
+
+    if (record->execInstructionIndex != execInstructionIndex || function->instructionsList == ZR_NULL ||
+        execInstructionIndex >= function->instructionsLength) {
+        return ZR_FALSE;
+    }
+    instruction = &function->instructionsList[execInstructionIndex];
+    return (TZrBool)(record->destinationSlot == instruction->instruction.operandExtra &&
+                     (!compiler_semir_typed_opcode((EZrInstructionCode)instruction->instruction.operationCode,
+                                                   &typedOpcode) ||
+                      record->opcode == typedOpcode));
+}
+
 static void backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction(
         EZrAotScalarLocalKind *slotKinds,
         TZrUInt32 slotCount,
@@ -2642,7 +2662,8 @@ static void backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction
         const SZrSemIrInstruction *instruction = &function->semIrInstructions[semIrInstructionIndex];
         EZrAotScalarLocalKind kind;
 
-        if (instruction->execInstructionIndex != execInstructionIndex) {
+        if (!backend_aot_c_scalar_locals_semir_describes_exec_instruction(
+                    function, instruction, execInstructionIndex)) {
             continue;
         }
 
