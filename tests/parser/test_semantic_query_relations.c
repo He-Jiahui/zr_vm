@@ -1089,6 +1089,14 @@ static void test_override_relation_accepts_metadata_only_target_without_source_e
     TEST_ASSERT_TRUE(compiler_publish_member_implementation_relation(
             &cs, &sourceMember, &targetMember));
     targetMember.symbolId = ZR_SEMANTIC_ID_INVALID;
+    {
+        /* An imported property has no metadata token of its own, only its accessors have one. */
+        SZrTypeMemberInfo property = targetMember;
+        property.memberType = ZR_AST_PROPERTY_DECLARATION;
+        property.metadataToken = 0U;
+        TEST_ASSERT_TRUE(compiler_publish_member_override_relation(
+                &cs, &sourceMember, &property));
+    }
     TEST_ASSERT_EQUAL_UINT(0U, cs.semanticContext->relationFacts.length);
 
     /* Missing metadata and broken source declarations still fail closed. */

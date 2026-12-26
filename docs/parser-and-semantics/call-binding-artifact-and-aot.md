@@ -122,6 +122,14 @@ it does not import, when an imported class inherits it. The first call links
 such a site to the loaded module, with the same checks. A site that an unload
 or a mismatch has invalidated is not linked this way.
 
+The body of a class is compiled before its members have dispatch slots and
+descriptors. A call of a virtual, override or abstract method inside that body
+therefore has no fixed target: it is looked up by name on the receiver. For a
+property accessor, the site is recorded with the accessor of the class and
+becomes a virtual site when the module is finished and the slots are known. An
+abstract accessor has an empty function, which supplies the signature. In all
+cases `this.member` runs the version of the receiver's class.
+
 Projection fails when a local static target no longer exists in the retained
 function table. The generated table contains indices, and the generated thunk
 table contains ordinary linker-resolved symbols. No compiler-process pointer

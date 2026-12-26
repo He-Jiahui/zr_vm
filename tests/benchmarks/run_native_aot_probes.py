@@ -16,7 +16,7 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "importedbase": 97718, "inheritedimport": 61421, "objectliterals": 957077, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 909048477, "structs": 916657, "superargs": 262220}
+CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "importedbase": 97718, "inheritedimport": 61421, "objectliterals": 957077, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 909048477, "structs": 916657, "superargs": 262220, "virtualcalls": 246921916}
 # The interpreter does not resume correctly after an error inside an operator.
 NATIVE_ONLY = {"operatorerrors"}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)

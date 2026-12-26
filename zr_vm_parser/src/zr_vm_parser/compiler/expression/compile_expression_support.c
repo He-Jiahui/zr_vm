@@ -282,11 +282,7 @@ TZrBool reserve_meta_call_binding_cache(SZrCompilerState *cs,
     /* Virtual @call lives in the receiver's meta table, outside the ordinary
      * descriptor slots. Resolve it through the runtime meta cache; the base
      * declaration may be all that is compiled while a derived body is built. */
-    if (memberInfo != ZR_NULL &&
-        memberInfo->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
-        (memberInfo->modifierFlags & (ZR_DECLARATION_MODIFIER_VIRTUAL |
-                                     ZR_DECLARATION_MODIFIER_OVERRIDE |
-                                     ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u) {
+    if (compiler_member_dispatches_on_receiver(memberInfo)) {
         return compiler_append_callsite_cache_entry(cs,
                 ZR_FUNCTION_CALLSITE_CACHE_KIND_META_CALL,
                 (TZrUInt32)cs->instructionCount, memberEntryIndex,
@@ -342,6 +338,9 @@ TZrBool compiler_record_known_call_binding(SZrCompilerState *cs,
     if (memberInfo != ZR_NULL && !memberInfo->isStatic &&
         memberInfo->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE)
         return ZR_TRUE;
+    /* The callable was loaded from the receiver, or from the base class for
+     * super.name(). A fixed target would replace an override with it. */
+    if (compiler_member_dispatches_on_receiver(memberInfo)) return ZR_TRUE;
     if (memberInfo == ZR_NULL ||
         (memberInfo->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
          !compiler_native_call_binding_is_provider_contract(&memberInfo->callBindingFact) &&

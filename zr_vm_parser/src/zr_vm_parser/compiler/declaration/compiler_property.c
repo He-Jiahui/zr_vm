@@ -549,7 +549,9 @@ static TZrBool compiler_property_emit_accessor(
             return ZR_FALSE;
         }
     }
-    if (!isContractOnly && compileBodies) {
+    /* An abstract accessor of a class gets an empty function, like an abstract method. Its signature
+     * binds the calls, which run the accessor of the derived class. */
+    if ((!isContractOnly || containerKind == ZR_COMPILER_PROPERTY_CONTAINER_CLASS) && compileBodies) {
         SZrFunction *compiledAccessor = compile_property_accessor_function(
                 cs,
                 propertyNode,

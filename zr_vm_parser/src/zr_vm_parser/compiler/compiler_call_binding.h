@@ -10,6 +10,9 @@
 void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
         const SZrTypeMemberInfo *member, SZrCallBindingContract *fact);
 
+/** @brief Whether the class of the receiver selects the implementation of the member. */
+TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member);
+
 /** @brief 返回 core call-binding 使用的 typed callable 结构签名哈希；失败时返回 0。
  *  @note 此接口只计算身份，不记录诊断或修改 call-site cache。
  */
