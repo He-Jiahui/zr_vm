@@ -1,0 +1,41 @@
+// Classes that extend a class of another module, found through the module, an import variable of another name or a
+// destructured name. Two modules export a class called Base.
+var base = import("base");
+var renamed = import("other");
+var {Plain, Fields} = import("base");
+var parts = import("parts/middle");
+var ex = import("zr.system.exception");
+class First: base.Base {
+    pub var b: int;
+    pub @constructor(a: int) super(a, 2) { this.b = a; }
+    pub fn twice(): int { return super.read() * 2; }
+}
+class Defaults: base.Base { pub @constructor(a: int) super(a) { } }
+class Second: renamed.Base { pub @constructor(k: int) super(k) { } }
+class NoConstructor: Plain { pub var n: int = 2; }
+class OnlyFields: Fields { }
+class Third: parts.Middle { pub @constructor(a: int) super(a + 1) { } }
+class Failure: ex.RuntimeError {
+    pub var code: int;
+    pub @constructor(message: string, code: int) super(message) { this.code = code; }
+}
+fn fail(code: int): int {
+    try { throw new Failure("failed", code); } catch (error) {
+        return error.message == "failed" ? code : 0;
+    }
+    return 0;
+}
+fn run(n: int): int {
+    var total = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var first = new First(i);
+        var second = new Second(i);
+        var none = new NoConstructor();
+        var third = new Third(i);
+        total = (total + first.a + first.b + first.read() + first.twice() + new Defaults(i).a + second.k) % 1000003;
+        total = (total + none.x * none.y + none.n + new OnlyFields().z + third.both() + third.a + third.m) % 1000003;
+        if (first.tag == "base") { total = total + fail(i % 10); }
+    }
+    return total;
+}
+return run(2000);

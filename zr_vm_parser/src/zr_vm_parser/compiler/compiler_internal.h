@@ -959,6 +959,8 @@ TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrStr
 SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompilerState *cs,
                                                                       SZrString *moduleName,
                                                                       SZrString *memberName);
+/* The name that an imported type has in its own module, or null for a type of this module. */
+SZrString *compiler_imported_type_export_name(SZrCompilerState *cs, const SZrTypePrototypeInfo *info);
 /* Load the prototype of a base class. An imported one comes from its module. */
 TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location);
 /* Add the default values an imported constructor has for the arguments after argCount, which includes the receiver. */

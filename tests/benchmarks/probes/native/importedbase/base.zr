@@ -1,0 +1,12 @@
+pub class Base {
+    pub var a: int;
+    pub var tag: string = "base";
+    pub @constructor(a: int, factor: int = 7) { this.a = a * factor; }
+    pub fn read(): int { return this.a; }
+}
+pub class Plain {
+    pub var x: int = 5;
+    pub var y: int;
+    pub @constructor() { this.y = this.x + 1; }
+}
+pub class Fields { pub var z: int = 8; }

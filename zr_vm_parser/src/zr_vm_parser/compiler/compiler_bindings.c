@@ -1093,31 +1093,36 @@ ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitImportModuleExpression(SZrCompiler
                                                              location);
 }
 
+SZrString *compiler_imported_type_export_name(SZrCompilerState *cs, const SZrTypePrototypeInfo *info) {
+    const TZrChar *name;
+    const TZrChar *moduleName;
+    TZrSize moduleNameLength;
+
+    if (info == ZR_NULL || !info->isImportedNative || info->importModuleName == ZR_NULL || info->name == ZR_NULL) {
+        return ZR_NULL;
+    }
+    /* The second class of the same name is registered as "module.Name". */
+    name = ZrCore_String_GetNativeString(info->name);
+    moduleName = ZrCore_String_GetNativeString(info->importModuleName);
+    moduleNameLength = strlen(moduleName);
+    return strncmp(name, moduleName, moduleNameLength) == 0 && name[moduleNameLength] == '.'
+                   ? ZrCore_String_CreateFromNative(cs->state, name + moduleNameLength + 1u)
+                   : info->name;
+}
+
 TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location) {
     const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
-    const TZrChar *exportName;
-    const TZrChar *moduleName;
-    SZrString *exportString;
-    TZrSize moduleNameLength;
+    SZrString *exportName = compiler_imported_type_export_name(cs, info);
     TZrUInt32 slot;
     TZrUInt32 memberId;
 
-    if (info == ZR_NULL || !info->isImportedNative || info->importModuleName == ZR_NULL || info->name == ZR_NULL) {
+    if (exportName == ZR_NULL) {
         return emit_load_global_identifier(cs, typeName);
     }
 
-    /* The second class of the same name is registered as "module.Name". */
-    exportString = info->name;
-    exportName = ZrCore_String_GetNativeString(info->name);
-    moduleName = ZrCore_String_GetNativeString(info->importModuleName);
-    moduleNameLength = strlen(moduleName);
-    if (strncmp(exportName, moduleName, moduleNameLength) == 0 && exportName[moduleNameLength] == '.') {
-        exportString = ZrCore_String_CreateFromNative(cs->state, exportName + moduleNameLength + 1u);
-    }
     slot = ZrParser_Compiler_EmitImportModuleExpression(cs, info->importModuleName, location);
-    memberId = slot != ZR_PARSER_SLOT_NONE && exportString != ZR_NULL
-                       ? compiler_get_or_add_member_entry(cs, exportString)
-                       : ZR_PARSER_MEMBER_ID_NONE;
+    memberId = slot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, exportName)
+                                           : ZR_PARSER_MEMBER_ID_NONE;
     if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
         return ZR_PARSER_SLOT_NONE;
     }

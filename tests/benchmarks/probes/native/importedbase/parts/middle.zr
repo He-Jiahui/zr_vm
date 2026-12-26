@@ -1,0 +1,6 @@
+var lib = import("base");
+pub class Middle: lib.Base {
+    pub var m: int;
+    pub @constructor(a: int, m: int = 3) super(a, 2) { this.m = m; }
+    pub fn both(): int { return this.read() * 10 + this.m; }
+}

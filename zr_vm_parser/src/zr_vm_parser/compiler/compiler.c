@@ -304,13 +304,13 @@ TZrBool compiler_type_prototype_serializes_to_runtime(
  * the name of the import variable. "m.Base" makes it load the module. */
 static SZrString *compiler_runtime_inherited_type_name(SZrCompilerState *cs, SZrString *typeName) {
     const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+    SZrString *exportName = compiler_imported_type_export_name(cs, info);
     SZrString *qualifiedName;
 
-    if (info == ZR_NULL || !info->isImportedNative || info->importModuleName == ZR_NULL || info->name == ZR_NULL ||
-        strchr(ZrCore_String_GetNativeString(info->name), '<') != ZR_NULL) {
+    if (exportName == ZR_NULL || strchr(ZrCore_String_GetNativeString(exportName), '<') != ZR_NULL) {
         return typeName;
     }
-    qualifiedName = compile_expression_build_qualified_module_member_type_name(cs, info->importModuleName, info->name);
+    qualifiedName = compile_expression_build_qualified_module_member_type_name(cs, info->importModuleName, exportName);
     return qualifiedName != ZR_NULL ? qualifiedName : typeName;
 }
 
