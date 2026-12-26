@@ -4,7 +4,10 @@
 #include <string.h>
 
 #include "zr_vm_common/zr_contract_conf.h"
+#include "zr_vm_core/call_info.h"
+#include "zr_vm_core/closure.h"
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/state.h"
 #include "runtime/task_frame_runtime.h"
 
 /* 默认预算保留首尾帧和折叠标记，让有限缓冲区仍显示异常来源。 */
@@ -67,13 +70,12 @@ static void debug_traceback_append_u32(SZrDebugTracebackWriter *writer, TZrUInt3
 
 static TZrUInt32 debug_traceback_count_frames(struct SZrState *state, TZrUInt32 level) {
     TZrUInt32 count = 0u;
-    SZrDebugActivation activation;
 
-    while (ZrCore_Debug_GetStack(state, level + count, &activation)) {
-        count++;
+    /* One walk. Asking for each level in turn would start again from the top every time. */
+    for (SZrCallInfo *callInfo = state->callInfoList; callInfo != ZR_NULL; callInfo = callInfo->previous) {
+        if (ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo) != ZR_NULL) count++;
     }
-
-    return count;
+    return count > level ? count - level : 0u;
 }
 
 static void debug_traceback_append_prefix(SZrDebugTracebackWriter *writer, TZrNativeString prefixMessage) {

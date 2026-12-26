@@ -3980,7 +3980,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             }                                                                                                          \
         }                                                                                                              \
         if (resolvedFunction__ == ZR_NULL) {                                                                           \
-            KNOWN_VM_CALL_FAILED("KNOWN_VM_CALL: invalid known VM callable");                                        \
+            ZrCore_Debug_RunError(state, "KNOWN_VM_CALL: invalid known VM callable");                                \
         }                                                                                                              \
         callWindow__ = execution_prepare_frame_layout_call_window(                                                     \
                 state, callInfo, currentFunction, &base, (TZrUInt32)functionSlot__, parametersCount__);               \
