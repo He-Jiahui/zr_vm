@@ -1,4 +1,5 @@
 #include "zr_vm_core/call_binding.h"
+#include "call/call_binding_contract_internal.h"
 #include "call/typed_call_binding.h"
 
 #include <string.h>
@@ -168,6 +169,35 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
     return ZR_TRUE;
 }
 
+/* The checks of ZrCore_CallBinding_Validate for a direct call without an owner type whose target is a VM
+ * function or a native closure, which is what most linked calls are. A false result says nothing about the
+ * binding: the caller continues with the complete validation, which also reports what is wrong. */
+static ZR_FORCE_INLINE TZrBool known_direct_binding_is_current(const SZrCallBinding *binding, TZrUInt64 generation,
+                                                               SZrCallBindingDiagnostic *diagnostic) {
+    const SZrCallBindingTarget *target = &binding->target;
+
+    if (binding->contract.bindingKind != ZR_CALL_BINDING_DIRECT || binding->contract.ownerTypeToken != 0u ||
+        generation == 0u || binding->generation != generation) {
+        return ZR_FALSE;
+    }
+    if (target->targetKind == ZR_CALL_BINDING_TARGET_VM) {
+        if (target->vm.function == ZR_NULL ||
+            (target->targetGeneration != 0u &&
+             target->vm.function->callBindingGeneration != target->targetGeneration)) {
+            return ZR_FALSE;
+        }
+    } else if (target->targetKind == ZR_CALL_BINDING_TARGET_NATIVE) {
+        if (target->native.function == ZR_NULL || target->callableObject == ZR_NULL ||
+            !target->callableObject->isNative || target->callableObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE ||
+            ((const SZrClosureNative *)target->callableObject)->callBindingGeneration != target->targetGeneration) {
+            return ZR_FALSE;
+        }
+    } else {
+        return ZR_FALSE;
+    }
+    return (TZrBool)(zr_core_call_binding_check_contract(&binding->contract, diagnostic) == ZR_CALL_BINDING_OK);
+}
+
 /* 已知调用指令先按链接映射找到缓存；无静态绑定时让原解释器调用路径继续运行。 */
 TZrBool ZrCore_CallBinding_TryPrepareKnownCall(SZrState *state, SZrFunction *function,
         TZrUInt32 instructionIndex, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic) {
@@ -194,6 +224,11 @@ TZrBool ZrCore_CallBinding_TryPrepareKnownCall(SZrState *state, SZrFunction *fun
         SZrRawObject *targetObject = entry->binding.target.callableObject != ZR_NULL
                 ? entry->binding.target.callableObject : entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_VM
                 ? ZR_CAST_RAW_OBJECT_AS_SUPER(entry->binding.target.vm.function) : ZR_NULL;
+        if (ZR_LIKELY(known_direct_binding_is_current(&entry->binding, function->callBindingGeneration, diagnostic))) {
+            ZrCore_Value_InitAsRawObject(state, callable, targetObject);
+            ++entry->runtimeHitCount;
+            return ZR_TRUE;
+        }
         if (entry->binding.contract.ownerTypeToken != 0u && entry->picSlotCount != 0u &&
             (entry->picSlots[0].cachedOwnerPrototype == ZR_NULL ||
              entry->picSlots[0].cachedOwnerPrototype->shapeId != entry->picSlots[0].cachedOwnerShapeId ||

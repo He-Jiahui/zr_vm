@@ -1463,6 +1463,18 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
     return nextCallInfo;
 }
 
+/* Most call sites have no linked binding, and then callable stays as it is. */
+static ZR_FORCE_INLINE void execution_prepare_known_call(SZrState *state,
+                                                         SZrFunction *function,
+                                                         TZrUInt32 instructionIndex,
+                                                         SZrTypeValue *callable) {
+    if (function->callBindingInstructionMap != ZR_NULL &&
+        instructionIndex < function->callBindingInstructionMapLength &&
+        function->callBindingInstructionMap[instructionIndex] != 0u) {
+        ZrCore_CallBinding_PrepareKnownCall(state, function, instructionIndex, callable);
+    }
+}
+
 /* callable is the value in functionSlot. A call that stays between packed frames skips the staging. */
 static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_frame_layout_single_result(
         SZrState *state,
@@ -3992,7 +4004,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                         \
         resolvedFunction__ = execution_try_resolve_stateless_vm_function_value_fast(state, opA);                       \
@@ -4039,7 +4051,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callWindow__ = execution_prepare_frame_layout_call_window(                                                     \
@@ -4168,7 +4180,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
@@ -4215,7 +4227,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
             callWindow__ = BASE(functionSlot__);                                                                       \
         }                                                                                                              \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         state->stackTop.valuePointer = callWindow__ + 1;                                                               \
@@ -4244,7 +4256,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callWindow__ = execution_prepare_frame_layout_call_window(                                                     \
@@ -4281,7 +4293,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
@@ -4316,7 +4328,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
         nextCallInfo__ = execution_pre_call_frame_layout_spread_single_result(                                         \
@@ -4605,7 +4617,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         if (packedDirectValueBase != ZR_NULL && opA->isNative && execution_call_window_value_is_callable(opA)) {       \
@@ -4679,7 +4691,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         if (callWindow__ == ZR_NULL) {                                                                                 \
             ZrCore_Debug_RunError(state, "KNOWN_VM_TAIL_CALL: failed to prepare call frame");                       \
         }                                                                                                              \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList),                                      \
                 ZrCore_Stack_GetValueNoProfile(callWindow__));                                                        \
         state->stackTop.valuePointer = callWindow__ + parametersCount__ + 1;                                          \
@@ -4726,7 +4738,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         execution_stage_frame_layout_call_values(                                                                      \
@@ -4767,7 +4779,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         execution_stage_frame_layout_call_values(state, currentFunction, base, (TZrUInt32)functionSlot__, 0u);         \
@@ -4806,7 +4818,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         execution_stage_frame_layout_call_values(state, currentFunction, base, (TZrUInt32)functionSlot__, 0u);         \
@@ -4851,7 +4863,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                                                                                                        \
         opA = FRAME_VALUE_SLOT(functionSlot__);                                                                        \
         EXECUTION_REQUIRE_OPERANDS(!ZR_VALUE_IS_TYPE_NULL(opA->type));                                                \
-        ZrCore_CallBinding_PrepareKnownCall(state, currentFunction,                                                  \
+        execution_prepare_known_call(state, currentFunction,                                                         \
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         execution_stage_frame_layout_call_values(state, currentFunction, base, (TZrUInt32)functionSlot__, 0u);         \
