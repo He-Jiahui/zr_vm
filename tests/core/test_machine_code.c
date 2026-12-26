@@ -164,6 +164,79 @@ static void test_text_module_runs(const SZrMachineTarget *host) {
     ZrCore_MachineIr_Free(&module);
 }
 
+static const TZrChar STACK_ARGUMENTS[] =
+        "define i64 @callee(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, "
+        "i32 %word, i8 %byte, i64 %wide) {\nentry:\n"
+        "  %x = zext i32 %word to i64\n"
+        "  %y = zext i8 %byte to i64\n"
+        "  %s = add i64 %x, %y\n"
+        "  %t = add i64 %s, %wide\n"
+        "  %u = sub i64 %t, %h\n"
+        "  ret i64 %u\n}\n"
+        "define i64 @caller(i32 %word, i8 %byte, i64 %wide) {\nentry:\n"
+        "  %r = call i64 @callee(i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8, "
+        "i32 %word, i8 %byte, i64 %wide)\n"
+        "  ret i64 %r\n}\n";
+
+/* Whether the ARM64 code holds the instruction, whichever register it moves. */
+static TZrBool has_arm64_access(const SZrMachineObject *object, TZrUInt32 instruction) {
+    const SZrMachineBuffer *text = &object->sections[ZR_MACHINE_SECTION_TEXT];
+    for (TZrSize i = 0u; i + 4u <= text->size; i += 4u) {
+        TZrUInt32 word = (TZrUInt32)text->bytes[i] | (TZrUInt32)text->bytes[i + 1u] << 8 |
+                         (TZrUInt32)text->bytes[i + 2u] << 16 | (TZrUInt32)text->bytes[i + 3u] << 24;
+        if ((word & ~31u) == instruction) return ZR_TRUE;
+    }
+    return ZR_FALSE;
+}
+
+/* Apple packs stack arguments at their natural size; every other ARM64 system gives each one
+ * eight bytes. Only this check covers the Apple layout where no Apple computer runs the tests. */
+static void test_arm64_stack_arguments(void) {
+    /* Stores relative to sp, then loads relative to x29, which points 16 bytes below the arguments. */
+    static const TZrUInt32 APPLE[] = {0xB90003E0u, 0x390013E0u, 0xF90007E0u, 0xB94013A0u, 0x394053A0u, 0xF9400FA0u};
+    static const TZrUInt32 LINUX[] = {0xF90003E0u, 0xF90007E0u, 0xF9000BE0u, 0xB94013A0u, 0x394063A0u, 0xF94013A0u};
+    for (int apple = 0; apple < 2; ++apple) {
+        const TZrUInt32 *expected = apple ? APPLE : LINUX;
+        SZrMirModule module = {0};
+        SZrMachineDiagnostic diagnostic = {0};
+        SZrMachineObject object = {0};
+        SZrMachineTarget target;
+        assert(ZrCore_MachineTarget_FromTriple(apple ? "arm64-apple-darwin" : "aarch64-unknown-linux-gnu", &target));
+        expect_ok("parse", ZrCore_MachineIr_ParseText(STACK_ARGUMENTS, sizeof(STACK_ARGUMENTS) - 1u, &module,
+                                                      &diagnostic), &diagnostic);
+        expect_ok("compile", ZrCore_MachineCode_Compile(&module, &target, &object, &diagnostic), &diagnostic);
+        for (size_t i = 0u; i < 6u; ++i) {
+            if (!has_arm64_access(&object, expected[i])) {
+                fprintf(stderr, "%s: no access %08x\n", apple ? "apple" : "linux", (unsigned)expected[i]);
+                abort();
+            }
+        }
+        assert(has_arm64_access(&object, 0x390013E0u) == (TZrBool)(apple != 0));
+        ZrCore_MachineObject_Free(&object);
+        ZrCore_MachineIr_Free(&module);
+    }
+}
+
+static void test_stack_arguments_run(const SZrMachineTarget *host) {
+    typedef TZrInt64 (*FCallee)(TZrInt64, TZrInt64, TZrInt64, TZrInt64, TZrInt64, TZrInt64, TZrInt64, TZrInt64,
+                                TZrUInt32, TZrUInt8, TZrInt64);
+    SZrMirModule module = {0};
+    SZrMachineDiagnostic diagnostic = {0};
+    SZrMachineExecutable *image;
+    FCallee callee;
+    TZrInt64 (*caller)(TZrUInt32, TZrUInt8, TZrInt64);
+    expect_ok("parse", ZrCore_MachineIr_ParseText(STACK_ARGUMENTS, sizeof(STACK_ARGUMENTS) - 1u, &module,
+                                                  &diagnostic), &diagnostic);
+    image = load_for_host(&module, host);
+    callee = (FCallee)ZrCore_MachineExecutable_Find(image, "callee");
+    caller = (TZrInt64(*)(TZrUInt32, TZrUInt8, TZrInt64))ZrCore_MachineExecutable_Find(image, "caller");
+    assert(callee != ZR_NULL && caller != ZR_NULL);
+    assert(callee(1, 2, 3, 4, 5, 6, 7, 8, 4000000000u, 200u, 1000) == 4000001192);
+    assert(caller(4000000000u, 200u, 1000) == 4000001192);
+    ZrCore_MachineExecutable_Free(image);
+    ZrCore_MachineIr_Free(&module);
+}
+
 static void test_unresolved_symbol_is_reported(const SZrMachineTarget *host) {
     static const TZrChar TEXT[] = "declare void @absent()\ndefine void @f() {\nentry:\n"
                                   "  call void @absent()\n  ret void\n}\n";
@@ -298,6 +371,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     test_objects_for_every_target();
+    test_arm64_stack_arguments();
     test_unsupported_targets();
     test_reader_and_verifier_reject_bad_input();
     if (!ZrCore_MachineTarget_Host(&host)) {
@@ -307,6 +381,7 @@ int main(int argc, char **argv) {
     printf("host=%s\n", ZrCore_MachineTarget_Triple(&host));
     test_generated_code_matches_reference(&host);
     test_text_module_runs(&host);
+    test_stack_arguments_run(&host);
     test_unresolved_symbol_is_reported(&host);
     test_longjmp_leaves_generated_frames(&host);
     puts("machine_code: all checks passed");
