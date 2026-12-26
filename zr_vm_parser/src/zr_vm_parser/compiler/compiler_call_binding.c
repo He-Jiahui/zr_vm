@@ -190,6 +190,13 @@ TZrBool compiler_record_typed_call_binding(SZrCompilerState *compiler,
     return ZR_TRUE;
 }
 
+TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member) {
+    return (TZrBool)(member != ZR_NULL && !member->isStatic &&
+                     member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
+                     (member->modifierFlags & (ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
+                                               ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u);
+}
+
 /** @brief 从成员解析结果构造或复制一个调用点的 dispatch fact。
  *  @pre fact 必须指向可写输出；member 可为空。
  *  @note VM-module/native provider 自带的身份优先原样保留；普通成员则按 interface、virtual 与静态直接调用规则补齐 operation。
@@ -215,9 +222,7 @@ void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
         member->compiledFunction == ZR_NULL) {
         fact->bindingKind = ZR_CALL_BINDING_INTERFACE;
         fact->dispatchSlot = member->interfaceContractSlot;
-    } else if (!member->isStatic && member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
-        (member->modifierFlags & (ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
-                                  ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u) {
+    } else if (compiler_member_dispatches_on_receiver(member)) {
         fact->bindingKind = ZR_CALL_BINDING_VIRTUAL;
         fact->dispatchSlot = member->virtualSlotIndex;
     }
