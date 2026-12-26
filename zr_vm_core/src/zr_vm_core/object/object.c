@@ -4006,6 +4006,79 @@ TZrBool ZrCore_Object_SetByIndexUnchecked(struct SZrState *state,
     return object_set_by_index_unchecked_core(state, receiver, key, value, ZR_FALSE, ZR_FALSE);
 }
 
+TZrBool ZrCore_Object_TryReplaceEntryByIndex(struct SZrState *state,
+                                             const SZrTypeValue *receiver,
+                                             const SZrTypeValue *key,
+                                             const SZrTypeValue *value) {
+    SZrObject *object;
+    const SZrObjectPrototype *prototype;
+    SZrHashKeyValuePair *pair;
+    TZrBool hasStringKey;
+
+    ZR_ASSERT(state != ZR_NULL && receiver != ZR_NULL && key != ZR_NULL && value != ZR_NULL);
+    if ((receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY) ||
+        receiver->value.object == ZR_NULL || value->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+        state->global == ZR_NULL || state->global->garbageCollector == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST(SZrObject *, receiver->value.object);
+    if (!object_node_map_is_ready(object) || object->cachedHiddenItemsPair != ZR_NULL ||
+        object->cachedHiddenItemsObject != ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    prototype = object->prototype;
+    hasStringKey = (TZrBool)(key->type == ZR_VALUE_TYPE_STRING);
+    if (ZR_VALUE_IS_TYPE_INT(key->type)) {
+        TZrUInt64 index = key->value.nativeObject.nativeUInt64;
+
+        if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || prototype == ZR_NULL ||
+            object->superArrayStorageMode != ZR_SUPER_ARRAY_STORAGE_MODE_NODE_CANONICAL ||
+            index >= (TZrUInt64)object->nodeMap.elementCount) {
+            return ZR_FALSE;
+        }
+        pair = object->nodeMap.buckets[ZR_HASH_MOD(index, object->nodeMap.capacity)];
+        while (pair != ZR_NULL && (pair->key.value.nativeObject.nativeUInt64 != index ||
+                                   pair->key.type != key->type)) {
+            pair = pair->next;
+        }
+    } else if (hasStringKey && key->value.object != ZR_NULL && prototype == ZR_NULL &&
+               object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT) {
+        const SZrRawObject *name = key->value.object;
+
+        prototype = state->global->basicTypeObjectPrototype[receiver->type];
+        pair = object->nodeMap.buckets[ZR_HASH_MOD(name->hash, object->nodeMap.capacity)];
+        while (pair != ZR_NULL && (pair->key.value.object != name || pair->key.type != ZR_VALUE_TYPE_STRING)) {
+            pair = pair->next;
+        }
+    } else {
+        return ZR_FALSE;
+    }
+
+    if (pair == ZR_NULL || pair->value.ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+        (prototype != ZR_NULL && prototype->indexContract.setByIndexFunction != ZR_NULL) ||
+        !ZrCore_GcDomain_ValidateValueWrite(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), value) ||
+        !ZrCore_GcDomain_TryExclusiveMutation(state->gcDomain)) {
+        return ZR_FALSE;
+    }
+    /* A concurrent marker may be reading the entry. */
+    if (state->global->garbageCollector->concurrentMajorActive) {
+        ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+        return ZR_FALSE;
+    }
+
+    pair->value = *value;
+    if (hasStringKey) {
+        object_cache_string_lookup_pair_mru(object, pair);
+    }
+    object_bump_member_version(object);
+    ZrCore_GcDomain_MutationUnlock(state->gcDomain);
+    if (value->isGarbageCollectable) {
+        ZrCore_Gc_WriteBarrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), &pair->value);
+    }
+    return ZR_TRUE;
+}
+
 TZrBool ZrCore_Object_SetByIndexUncheckedStackOperands(struct SZrState *state,
                                                        SZrTypeValue *receiver,
                                                        const SZrTypeValue *key,

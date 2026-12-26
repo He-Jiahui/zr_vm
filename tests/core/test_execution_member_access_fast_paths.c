@@ -3725,6 +3725,157 @@ static void test_object_try_read_array_length_matches_complete_lookup(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static SZrObject *create_rooted_object(SZrState *state, EZrObjectInternalType internalType) {
+    SZrObject *object = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), internalType);
+
+    TEST_ASSERT_NOT_NULL(object);
+    ZrCore_Object_Init(state, object);
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IgnoreObject(state, ZR_CAST_RAW_OBJECT_AS_SUPER(object)));
+    return object;
+}
+
+/* Write the same value to one object directly and to its twin with the complete write. */
+static void assert_entry_replaced_like_complete_write(SZrState *state, SZrObject *direct, SZrObject *complete,
+                                                      const SZrTypeValue *key, const SZrTypeValue *value) {
+    SZrTypeValue directValue;
+    SZrTypeValue completeValue;
+    SZrTypeValue first;
+    SZrTypeValue second;
+    TZrUInt32 directVersion = direct->memberVersion;
+    TZrUInt32 completeVersion = complete->memberVersion;
+    TZrSize count = direct->nodeMap.elementCount;
+
+    ZrCore_Value_InitAsRawObject(state, &directValue, ZR_CAST_RAW_OBJECT_AS_SUPER(direct));
+    ZrCore_Value_InitAsRawObject(state, &completeValue, ZR_CAST_RAW_OBJECT_AS_SUPER(complete));
+    ZrCore_Value_ResetAsNull(&first);
+    ZrCore_Value_ResetAsNull(&second);
+    TEST_ASSERT_TRUE(ZrCore_Object_TryReplaceEntryByIndex(state, &directValue, key, value));
+    TEST_ASSERT_TRUE(ZrCore_Object_SetByIndex(state, &completeValue, key, value));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &directValue, key, &first));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetByIndex(state, &completeValue, key, &second));
+    TEST_ASSERT_EQUAL_INT(value->type, first.type);
+    TEST_ASSERT_EQUAL_INT(second.type, first.type);
+    TEST_ASSERT_EQUAL_UINT64(value->value.nativeObject.nativeUInt64, first.value.nativeObject.nativeUInt64);
+    TEST_ASSERT_EQUAL_UINT64(second.value.nativeObject.nativeUInt64, first.value.nativeObject.nativeUInt64);
+    TEST_ASSERT_EQUAL_UINT32(complete->memberVersion - completeVersion, direct->memberVersion - directVersion);
+    TEST_ASSERT_EQUAL_UINT64(count, direct->nodeMap.elementCount);
+    TEST_ASSERT_EQUAL_INT(complete->superArrayStorageMode, direct->superArrayStorageMode);
+    TEST_ASSERT_EQUAL_UINT64(complete->superArrayStorageGeneration, direct->superArrayStorageGeneration);
+}
+
+/* Packed frames write an indexed entry this way first. It must do what the complete
+ * write does for an existing plain entry, and leave everything else to it. */
+static void test_object_try_replace_entry_by_index_matches_complete_write(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrObject *arrays[2];
+    SZrObject *maps[2];
+    SZrObject *child;
+    SZrObjectPrototype *prototype;
+    SZrFunction *indexFunction;
+    SZrRawObject *parentRaw;
+    SZrTypeValue arrayValue;
+    SZrTypeValue mapValue;
+    SZrTypeValue names[3];
+    SZrTypeValue values[4];
+    SZrTypeValue key;
+    SZrTypeValue owner;
+    SZrHashKeyValuePair *pair;
+    static const char *const nameTexts[] = {"alpha", "beta", "gamma"};
+
+    TEST_ASSERT_NOT_NULL(state);
+    prototype = state->global->basicTypeObjectPrototype[ZR_VALUE_TYPE_ARRAY];
+    TEST_ASSERT_NOT_NULL(prototype);
+    child = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    ZrCore_Value_InitAsInt(state, &values[0], -7);
+    ZrCore_Value_InitAsFloat(state, &values[1], 2.5);
+    ZrCore_Value_InitAsRawObject(state, &values[2], ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    ZrCore_Value_ResetAsNull(&values[3]);
+
+    for (TZrSize side = 0u; side < 2u; side++) {
+        arrays[side] = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+        arrays[side]->prototype = prototype;
+        maps[side] = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+        for (TZrInt64 index = 0; index < 12; index++) {
+            ZrCore_Value_InitAsInt(state, &key, index);
+            ZrCore_Object_SetValue(state, arrays[side], &key, &key);
+        }
+        for (TZrSize index = 0u; index < 3u; index++) {
+            SZrString *name = ZrCore_String_CreateFromNative(state, (TZrNativeString)nameTexts[index]);
+
+            TEST_ASSERT_NOT_NULL(name);
+            ZrCore_Value_InitAsRawObject(state, &names[index], ZR_CAST_RAW_OBJECT_AS_SUPER(name));
+            names[index].type = ZR_VALUE_TYPE_STRING;
+            ZrCore_Object_SetValue(state, maps[side], &names[index], &values[0]);
+        }
+    }
+    ZrCore_Value_InitAsRawObject(state, &arrayValue, ZR_CAST_RAW_OBJECT_AS_SUPER(arrays[0]));
+    ZrCore_Value_InitAsRawObject(state, &mapValue, ZR_CAST_RAW_OBJECT_AS_SUPER(maps[0]));
+
+    for (TZrSize index = 0u; index < 4u; index++) {
+        ZrCore_Value_InitAsInt(state, &key, (TZrInt64)index * 3);
+        assert_entry_replaced_like_complete_write(state, arrays[0], arrays[1], &key, &values[index]);
+        assert_entry_replaced_like_complete_write(state, maps[0], maps[1], &names[index % 3u], &values[index]);
+        TEST_ASSERT_EQUAL_PTR(maps[0]->cachedStringLookupPair->key.value.object, names[index % 3u].value.object);
+    }
+
+    /* An old owner that gets a young value has to be remembered. */
+    parentRaw = ZR_CAST_RAW_OBJECT_AS_SUPER(maps[0]);
+    child = ZrCore_Object_New(state, ZR_NULL);
+    TEST_ASSERT_NOT_NULL(child);
+    ZrCore_RawObject_MarkAsReferenced(parentRaw);
+    ZrCore_RawObject_MarkAsInit(state, ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    ZrCore_RawObject_SetStorageKind(parentRaw, ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_MOVABLE);
+    ZrCore_RawObject_SetRegionKind(parentRaw, ZR_GARBAGE_COLLECT_REGION_KIND_OLD);
+    ZrCore_RawObject_SetStorageKind(ZR_CAST_RAW_OBJECT_AS_SUPER(child), ZR_GARBAGE_COLLECT_STORAGE_KIND_YOUNG_MOVABLE);
+    ZrCore_RawObject_SetRegionKind(ZR_CAST_RAW_OBJECT_AS_SUPER(child), ZR_GARBAGE_COLLECT_REGION_KIND_EDEN);
+    ZrCore_Value_InitAsRawObject(state, &values[2], ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+    TEST_ASSERT_FALSE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parentRaw));
+    TEST_ASSERT_TRUE(ZrCore_Object_TryReplaceEntryByIndex(state, &mapValue, &names[0], &values[1]));
+    TEST_ASSERT_FALSE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parentRaw));
+    TEST_ASSERT_TRUE(ZrCore_Object_TryReplaceEntryByIndex(state, &mapValue, &names[0], &values[2]));
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parentRaw));
+
+    /* A new entry, an index past the end, and a receiver without entries. */
+    ZrCore_Value_InitAsInt(state, &key, 12);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    ZrCore_Value_InitAsInt(state, &key, -1);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_String_CreateFromNative(state, "delta")));
+    key.type = ZR_VALUE_TYPE_STRING;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &mapValue, &key, &values[0]));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &values[0], &key, &values[0]));
+
+    /* Raw integer storage, a custom setter, and a concurrent marker. */
+    ZrCore_Value_InitAsInt(state, &key, 1);
+    arrays[0]->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_RAW_CANONICAL;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    arrays[0]->superArrayStorageMode = ZR_SUPER_ARRAY_STORAGE_MODE_NODE_CANONICAL;
+    indexFunction = prototype->indexContract.setByIndexFunction;
+    prototype->indexContract.setByIndexFunction = (SZrFunction *)child;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    prototype->indexContract.setByIndexFunction = indexFunction;
+    state->global->garbageCollector->concurrentMajorActive = ZR_TRUE;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    state->global->garbageCollector->concurrentMajorActive = ZR_FALSE;
+
+    /* An owner in the entry or in the value needs the ownership rules. */
+    ZrCore_Value_ResetAsNull(&owner);
+    ZrCore_Value_InitAsRawObject(state, &values[2], ZR_CAST_RAW_OBJECT_AS_SUPER(maps[1]));
+    TEST_ASSERT_TRUE(ZrCore_Ownership_SharePlainValue(state, &owner, &values[2]));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &owner));
+    pair = ZrCore_HashSet_Find(state, &arrays[0]->nodeMap, &key);
+    TEST_ASSERT_NOT_NULL(pair);
+    TEST_ASSERT_EQUAL_INT64(1, pair->value.value.nativeObject.nativeInt64);
+    pair->value = owner;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    ZrCore_Value_InitAsInt(state, &pair->value, 1);
+    TEST_ASSERT_TRUE(ZrCore_Object_TryReplaceEntryByIndex(state, &arrayValue, &key, &values[0]));
+    ZrCore_Ownership_ReleaseValue(state, &owner);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* The interpreter reads a member this way first in packed frames. It must decline
  * whenever the complete lookup does more than copy bits. */
 static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values(void) {
@@ -4937,6 +5088,7 @@ int main(void) {
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_preserves_existing_cache_on_miss);
     RUN_TEST(test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values);
     RUN_TEST(test_object_try_read_array_length_matches_complete_lookup);
+    RUN_TEST(test_object_try_replace_entry_by_index_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
