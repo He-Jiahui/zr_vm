@@ -21,6 +21,27 @@ fn pick(c: int): Vec { var v = init Vec(8, 9); if (c > 1) { return init Vec(c, 1
 fn guard(d: int): Vec { try { return init Vec(6 / d, 1); } catch (e) { return init Vec(9, 9); } }
 fn tag(i: int): Tag { return init Tag("t" + i, i); }
 fn climb(n: int): Vec { if (n == 0) { return init Vec(0, 1); } var p = climb(n - 1); return init Vec(p.x + n, p.y + 1); }
+struct Pair {
+    pub var tag: Tag;
+    pub var k: int;
+    pub @constructor(tag: Tag, k: int) { this.tag = tag; this.k = k; }
+    pub fn me(): Pair { return this; }
+}
+fn pair(i: int): Pair { return init Pair(tag(i), i * 2); }
+fn first(p: Pair): Tag { return p.tag; }
+fn next(t: Tag): Tag { return init Tag(t.name + "z", t.at + 1); }
+fn cleanup(i: int): Tag { var t = tag(i); try { return t; } finally { t.at = 99; } }
+// The result goes into a variable that is also the argument or the receiver.
+fn reuse(): int {
+    var t = first(pair(5));
+    var i = 0;
+    while (i < 40) { t = next(t); i = i + 1; }
+    var p = pair(3);
+    p = p.me();
+    p = p.me();
+    make(1, 2);
+    return t.at * 1000 + t.name.length * 10 + p.k + p.tag.at + cleanup(4).at;
+}
 fn run(): int {
     var box = new Box(4);
     var total = 0;
@@ -37,6 +58,7 @@ fn run(): int {
     var g = guard(0);
     var h = guard(2);
     var c = climb(100);
+    total = total + reuse();
     return total * 100 + p.x + q.y + g.x + h.x + c.x + c.y;
 }
 return run();
