@@ -5797,12 +5797,44 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
     return candidateKind;
 }
 
+/* These instructions store, throw or check the value of their first operand instead of writing a result there. */
+static TZrBool backend_aot_c_scalar_locals_instruction_reads_extra_slot(const TZrInstruction *instruction,
+                                                                        TZrUInt32 slot) {
+    if (instruction->instruction.operandExtra != slot) {
+        return ZR_FALSE;
+    }
+    switch (instruction->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(SET_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(SETUPVAL):
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER):
+        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
+        case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT):
+        case ZR_INSTRUCTION_ENUM(SUPER_ARRAY_SET_INT_ITEMS):
+        case ZR_INSTRUCTION_ENUM(META_SET):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_CACHED):
+        case ZR_INSTRUCTION_ENUM(SUPER_META_SET_STATIC_CACHED):
+        case ZR_INSTRUCTION_ENUM(PROPERTY_REF_STORE):
+        case ZR_INSTRUCTION_ENUM(JUMP_IF_NULL):
+        case ZR_INSTRUCTION_ENUM(REQUIRE_NON_NULL):
+        case ZR_INSTRUCTION_ENUM(MARK_TO_BE_CLOSED):
+        case ZR_INSTRUCTION_ENUM(THROW):
+        case ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN):
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
 static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_operand(const TZrInstruction *instruction,
                                                                                 TZrUInt32 slot) {
     EZrInstructionCode opcode;
 
     if (instruction == ZR_NULL) {
         return ZR_FALSE;
+    }
+    if (backend_aot_c_scalar_locals_instruction_reads_extra_slot(instruction, slot)) {
+        return ZR_TRUE;
     }
 
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
@@ -5814,13 +5846,6 @@ static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_operand(
     }
 
     switch (opcode) {
-        case ZR_INSTRUCTION_ENUM(SET_MEMBER):
-        case ZR_INSTRUCTION_ENUM(SET_MEMBER_SLOT):
-        case ZR_INSTRUCTION_ENUM(SET_BY_INDEX):
-            if (instruction->instruction.operandExtra == slot) {
-                return ZR_TRUE;
-            }
-            break;
         case ZR_INSTRUCTION_OP_GET_CONSTANT:
         case ZR_INSTRUCTION_OP_RESET_STACK_NULL:
         case ZR_INSTRUCTION_OP_RESET_STACK_NULL2:
@@ -6618,6 +6643,9 @@ static TZrBool backend_aot_c_scalar_locals_instruction_mentions_slot_as_source_o
 
     if (instruction == ZR_NULL) {
         return ZR_FALSE;
+    }
+    if (backend_aot_c_scalar_locals_instruction_reads_extra_slot(instruction, slot)) {
+        return ZR_TRUE;
     }
 
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
