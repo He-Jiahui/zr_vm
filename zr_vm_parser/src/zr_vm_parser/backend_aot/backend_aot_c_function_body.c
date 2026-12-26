@@ -511,12 +511,14 @@ static TZrBool backend_aot_stack_copy_destination_has_upcoming_bool_value_operan
 }
 
 /* 单函数入口根据真实 lowering 所需资源保留帧、根与析构，然后逐字节码发射。 */
-void backend_aot_write_c_function_body(FILE *file,
+void backend_aot_write_c_function_body(FILE *output,
                                        SZrState *state,
                                        const SZrAotFunctionTable *functionTable,
                                        const SZrAotExecIrModule *module,
                                        const SZrAotFunctionEntry *entry,
                                        const SZrAotWriterOptions *options, SZrAotUnsupportedReport *report) {
+    FILE *file = output;
+    SZrAotCInstructionText instructionText = {0};
     TZrUInt32 instructionIndex;
     TZrBool publishExports;
     TZrBool requireFullAot;
@@ -602,6 +604,8 @@ void backend_aot_write_c_function_body(FILE *file,
         TZrUInt32 operandB1 = instruction->instruction.operand.operand1[1];
         TZrInt32 operandA2 = instruction->instruction.operand.operand2[0];
 
+        backend_aot_c_instruction_text_end(&instructionText);
+        file = output;
         fprintf(file, "zr_aot_fn_%u_ins_%u:\n", (unsigned)entry->flatIndex, (unsigned)instructionIndex);
         /* 已链接的调用点必须先校验运行时目标契约，再让该指令走标量/通用 lowering。 */
         if (entry->function->callBindingInstructionMap != ZR_NULL) {
@@ -640,6 +644,7 @@ void backend_aot_write_c_function_body(FILE *file,
                 (unsigned)operandA1,
                 (unsigned)operandB1,
                 (int)operandA2);
+        file = backend_aot_c_instruction_text_begin(&instructionText, output, functionIr, instruction, instructionIndex);
         if (backend_aot_try_write_c_scalar_semir_for_exec_instruction(file,
                                                                       module,
                                                                       functionIr,
@@ -648,7 +653,6 @@ void backend_aot_write_c_function_body(FILE *file,
             continue;
         }
 
-        backend_aot_write_c_operand_slots(file, functionIr, instruction, instructionIndex);
         switch (instruction->instruction.operationCode) {
             /* 常量先尝试稳定 callable；值槽省略只用于已证明的局部短链。 */
             case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
@@ -2156,6 +2160,9 @@ void backend_aot_write_c_function_body(FILE *file,
         /* The reaching-definition analysis expects the C locals to follow every write. */
         backend_aot_write_c_result_locals(file, functionIr, instruction);
     }
+    backend_aot_c_instruction_text_end(&instructionText);
+    backend_aot_c_instruction_text_free(&instructionText);
+    file = output;
 
     /* 意外落到字节码末尾仍报错；正常 return/fail 经统一出口逆序弹根并析构。 */
     backend_aot_write_c_unsupported_instruction(file, entry->flatIndex, entry->function->instructionsLength, 0);

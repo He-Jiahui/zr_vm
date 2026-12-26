@@ -6,15 +6,30 @@
 #include "backend_aot/backend_aot_exec_ir.h"
 
 /*
- * A number may exist only in a C local when every reader is typed. The direct emitters for typed
- * instructions work on value slots, so these functions keep slots and locals equal around them.
+ * A number may exist only in a C local when every reader is typed, but some emitters for typed
+ * instructions still read value slots. The code of an instruction is therefore buffered: if it
+ * refers to an operand's value slot, the slot is stored from the C local first.
  */
+typedef struct SZrAotCInstructionText {
+    FILE *buffer;
+    FILE *output;
+    const SZrAotExecIrFunction *functionIr;
+    const TZrInstruction *instruction;
+    TZrUInt32 instructionIndex;
+} SZrAotCInstructionText;
 
-/** @brief Stores the operands held in C locals to the value slots that the instruction's direct emitter reads. */
-void backend_aot_write_c_operand_slots(FILE *file,
-                                       const SZrAotExecIrFunction *functionIr,
-                                       const TZrInstruction *instruction,
-                                       TZrUInt32 instructionIndex);
+/** @brief Starts the code of one instruction. Returns the file to write it to. */
+FILE *backend_aot_c_instruction_text_begin(SZrAotCInstructionText *text,
+                                           FILE *output,
+                                           const SZrAotExecIrFunction *functionIr,
+                                           const TZrInstruction *instruction,
+                                           TZrUInt32 instructionIndex);
+
+/** @brief Writes the operand slots that the buffered code needs, then the code. Does nothing without buffered code. */
+void backend_aot_c_instruction_text_end(SZrAotCInstructionText *text);
+
+/** @brief Closes the buffer. */
+void backend_aot_c_instruction_text_free(SZrAotCInstructionText *text);
 
 /** @brief Updates the C locals of the value slots that the instruction's direct emitter wrote. */
 void backend_aot_write_c_result_locals(FILE *file,
@@ -24,7 +39,6 @@ void backend_aot_write_c_result_locals(FILE *file,
 /** @brief Stores what a fused instruction loads besides its result, for emitters that compute from C locals. */
 void backend_aot_write_c_fused_loads(FILE *file,
                                      const SZrAotExecIrFunction *functionIr,
-                                     const TZrInstruction *instruction,
-                                     TZrUInt32 instructionIndex);
+                                     const TZrInstruction *instruction);
 
 #endif

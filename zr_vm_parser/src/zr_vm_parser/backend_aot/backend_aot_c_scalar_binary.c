@@ -932,7 +932,7 @@ TZrBool backend_aot_try_write_c_scalar_binary(FILE *file,
                                                            &rightSlot,
                                                            &hasRightLiteral,
                                                            &rightLiteral)) {
-        backend_aot_write_c_fused_loads(file, functionIr, execInstruction, semIrInstruction->execInstructionIndex);
+        backend_aot_write_c_fused_loads(file, functionIr, execInstruction);
         backend_aot_write_c_scalar_i64_binary(file,
                                               functionIr,
                                               semIrInstruction,
