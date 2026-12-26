@@ -109,8 +109,7 @@ static void check_source(unsigned caseIndex, const char *source, TZrBool expecte
     state->global->userData = project;
     TEST_ASSERT_TRUE(ZrLibrary_AotRuntime_ConfigureGlobal(state->global, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C, ZR_TRUE));
     success = ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &result);
-    /* Keep the original compiler result across generated code's GC safepoints. */
-    ZrCore_Function_Free(state, function);
+    /* Destroying the state frees the compiled function. Classes still refer to their methods in it. */
     if (success != expectedSuccess) {
         printf("Case %u: %s\n%s\n", caseIndex, source, ZrLibrary_AotRuntime_GetLastError(state->global));
     }
@@ -335,6 +334,50 @@ static void test_generated_object_operations(void) {
                  ZR_TRUE, 36);
 }
 
+static void test_deep_recursion_raises_an_error(void) {
+    unsigned n = 9000;
+
+    /* The second overflow finds the stack that the first one left. */
+    check_source(n++,
+                 "fn h(n: int, t: string): int { return 1 + h(n + 1, t); } "
+                 "fn once(): int { try { return h(0, \"x\"); } catch (e) { return 7; } } "
+                 "return once() * 10 + once(); ",
+                 ZR_TRUE, 77);
+    check_source(n++,
+                 "fn h(n: int): int { return 1 + h(n + 1); } "
+                 "fn once(): int { try { return h(0); } catch (e) { return 8; } } "
+                 "return once() * 10 + once(); ",
+                 ZR_TRUE, 88);
+    /* Each frame has a handler, and the program goes on after the error. */
+    check_source(n++,
+                 "fn h(n: int, t: string): int { try { return h(n + 1, t); } finally { t = \"y\"; } } "
+                 "fn sum(n: int, t: string): int { if (n == 0) { return 0; } return n + sum(n - 1, t); } "
+                 "fn f(): int { var r = 0; try { r = h(0, \"x\"); } catch (e) { r = 1; } return r * 1000000 + sum(1000, \"z\"); } "
+                 "return f(); ",
+                 ZR_TRUE, 1500500);
+}
+
+static void test_errors_from_dynamic_calls_are_caught(void) {
+    unsigned n = 9100;
+
+    /* An interface call and a call through a variable reach the callee without a known target. */
+    check_source(n++,
+                 "interface I { fn s(n: int): int; } "
+                 "class A : I { pub fn s(n: int): int { if (n > 2) { var most = 9223372036854775807; return most + n; } return 1 + go(this, n + 1); } } "
+                 "fn go(i: I, n: int): int { return 1 + i.s(n); } "
+                 "fn f(): int { var r = 0; try { r = go(new A(), 0); } catch (e) { r = r + 7; } return r * 10 + go(new A(), 2) ; } "
+                 "fn g(): int { try { return f(); } catch (e) { return 5; } } "
+                 "return g(); ",
+                 ZR_TRUE, 5);
+    check_source(n++,
+                 "interface I { fn s(n: int): int; } "
+                 "class A : I { pub fn s(n: int): int { return 1 + go(this, n + 1); } } "
+                 "fn go(i: I, n: int): int { return 1 + i.s(n); } "
+                 "fn f(): int { try { return go(new A(), 0); } catch (e) { return 6; } } "
+                 "return f() * 10 + f(); ",
+                 ZR_TRUE, 66);
+}
+
 static void test_compile_time_integer_boundaries(void) {
     const char *sources[] = {
         "comptime { var x: int = 9223372036854775807; var y: int = x + 1; } return 0;",
@@ -358,6 +401,8 @@ int main(void) {
     RUN_TEST(test_generated_integer_boundaries);
     RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_generated_object_operations);
+    RUN_TEST(test_deep_recursion_raises_an_error);
+    RUN_TEST(test_errors_from_dynamic_calls_are_caught);
     RUN_TEST(test_compile_time_integer_boundaries);
     return UNITY_END();
 }

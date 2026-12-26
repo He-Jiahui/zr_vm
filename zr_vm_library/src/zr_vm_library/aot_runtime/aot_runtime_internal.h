@@ -68,6 +68,9 @@ TZrBool aot_runtime_try_return_plain(struct SZrState *state,
 /* Whether an open capture or a value waiting to be closed lies at or above frameBase. */
 TZrBool aot_runtime_frame_has_open_values(const struct SZrState *state, TZrStackValuePointer frameBase);
 
+/* Whether this thread has too little native stack left to enter another compiled function. */
+TZrBool aot_runtime_native_stack_is_low(void);
+
 /* Release the owners left in a call window and set its slots to null. */
 void aot_runtime_discard_direct_call_window(struct SZrState *state,
                                             TZrStackValuePointer callBase,

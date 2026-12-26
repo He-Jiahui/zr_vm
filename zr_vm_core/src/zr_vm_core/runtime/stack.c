@@ -5,6 +5,7 @@
 #include "zr_vm_core/stack.h"
 
 #include "zr_vm_core/conversion.h"
+#include "zr_vm_core/debug.h"
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/memory.h"
@@ -206,13 +207,38 @@ TZrStackValuePointer ZrCore_Stack_GetAddressFromOffset(struct SZrState *state, T
     return state->stackTop.valuePointer + offset;
 }
 
+/* The last slots are kept so that raising this error does not overflow the stack again. */
+static TZrBool stack_raise_overflow(SZrState *state) {
+    enum { ERROR_SLOT_COUNT = 32 };
+
+    if (ZrCore_State_StackGetSize(state) < ZR_VM_ERROR_STACK &&
+        !stack_realloc_internal(state, ZR_VM_ERROR_STACK, ZR_TRUE)) {
+        return ZR_FALSE;
+    }
+    if (state->stackTail.valuePointer - state->stackTop.valuePointer < (TZrMemoryOffset)ERROR_SLOT_COUNT) {
+        ZrCore_Debug_ErrorWhenHandlingError(state);
+    }
+    ZrCore_Debug_RunError(state, "stack overflow");
+}
+
+/* Doubles the stack, because moving it visits every call frame. */
+static TZrBool stack_grow_at_least(SZrState *state, TZrSize requiredSize, TZrBool throwError) {
+    TZrSize newSize = ZrCore_State_StackGetSize(state) * 2u;
+
+    if (requiredSize > ZR_VM_MAX_STACK) {
+        return throwError ? stack_raise_overflow(state) : ZR_FALSE;
+    }
+    if (newSize > ZR_VM_MAX_CALL_STACK) newSize = ZR_VM_MAX_CALL_STACK;
+    return stack_realloc_internal(state, newSize > requiredSize ? newSize : requiredSize, throwError);
+}
+
 TZrBool ZrCore_Stack_GrowTo(struct SZrState *state, TZrSize requiredSize, TZrBool canThrowError) {
-    return stack_realloc_internal(state, requiredSize, canThrowError);
+    return stack_grow_at_least(state, requiredSize, canThrowError);
 }
 
 TZrBool ZrCore_Stack_Grow(struct SZrState *state, TZrSize space, TZrBool canThrowError) {
     TZrSize requiredSize = stack_required_size_from_pointer(state, state->stackTop.valuePointer, space);
-    return stack_realloc_internal(state, requiredSize, canThrowError);
+    return stack_grow_at_least(state, requiredSize, canThrowError);
 }
 
 TZrBool ZrCore_Stack_CheckFullAndGrow(SZrState *state, TZrSize space, TZrNativeString errorMessage) {
@@ -224,7 +250,7 @@ TZrBool ZrCore_Stack_CheckFullAndGrow(SZrState *state, TZrSize space, TZrNativeS
         result = ZR_TRUE;
     } else {
         TZrSize requiredSize = stack_required_size_from_pointer(state, state->stackTop.valuePointer, space);
-        result = stack_realloc_internal(state, requiredSize, ZR_FALSE);
+        result = stack_grow_at_least(state, requiredSize, ZR_FALSE);
     }
     if (result && callInfoTop->functionTop.valuePointer < state->stackTop.valuePointer + space) {
         callInfoTop->functionTop.valuePointer = state->stackTop.valuePointer + space;

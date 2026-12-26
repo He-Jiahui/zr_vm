@@ -388,6 +388,9 @@ static struct SZrObjectModule *execution_find_module_for_function(SZrState *stat
 }
 
 static struct SZrObjectModule *execution_find_lookup_module(SZrState *state) {
+    /* Recursion repeats the same few functions, and each search visits every module. */
+    SZrFunction *searched[4] = {ZR_NULL};
+    TZrSize searchedNext = 0u;
     SZrCallInfo *callInfo;
 
     if (state == ZR_NULL) {
@@ -400,9 +403,18 @@ static struct SZrObjectModule *execution_find_lookup_module(SZrState *state) {
             callInfo->functionBase.valuePointer >= state->stackBase.valuePointer &&
             callInfo->functionBase.valuePointer < state->stackTop.valuePointer) {
             SZrFunction *function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
-            struct SZrObjectModule *module = execution_find_module_for_function(state, function);
-            if (module != ZR_NULL) {
-                return module;
+            struct SZrObjectModule *module;
+            TZrBool isSearched = ZR_FALSE;
+
+            for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(searched); index++) {
+                if (searched[index] == function) isSearched = ZR_TRUE;
+            }
+            if (!isSearched) {
+                module = execution_find_module_for_function(state, function);
+                if (module != ZR_NULL) {
+                    return module;
+                }
+                searched[searchedNext++ % ZR_ARRAY_COUNT(searched)] = function;
             }
         }
         callInfo = callInfo->previous;

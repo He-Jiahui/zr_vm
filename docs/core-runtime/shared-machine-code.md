@@ -178,6 +178,19 @@ current error. The `caughterrors` probe covers this.
 does not overwrite the caller's structs. The core binds the array of a rest parameter (`...xs`) in frame
 storage, and function entry copies it to the dense slot. Structs in a rest array are objects.
 
+### Calls that nest too deeply
+
+A call that does not fit raises a `stack overflow` error in the caller, and a `catch` there can handle it.
+There are two limits, and both apply to machine code and to generated C:
+
+- The VM stack. A frame may not end above `ZR_VM_MAX_CALL_STACK`. The interpreter uses the same limit.
+- The native stack. `aot_runtime_native_stack_is_low` keeps 384 KiB free, or half of a smaller stack.
+  Generated C uses larger native frames than machine code, so it reaches this limit first. With an
+  8 MB stack a simple function gets past 5,000 levels in generated C and past 20,000 in machine code.
+
+On Windows the command line program is linked with an 8 MB stack. A host that runs compiled code on a
+smaller stack gets fewer levels.
+
 ## Functions that only use numbers
 
 A function that computes with `int`, `float` and `bool` values, and calls only such functions, also gets a scalar

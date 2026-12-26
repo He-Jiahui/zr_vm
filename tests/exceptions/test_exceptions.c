@@ -507,6 +507,41 @@ static void test_caught_error_exposes_stack_frames_in_throw_order(void) {
     TEST_DIVIDER();
 }
 
+/** @brief A full stack raises an error that a script can catch, more than once, with a bounded frame list. */
+static void test_stack_overflow_is_caught(void) {
+    const TZrChar *source =
+            "fn deep(n: int, text: string): int { return 1 + deep(n + 1, text); }\n"
+            "fn plain(n: int): int { return 1 + plain(n + 1); }\n"
+            "fn once(): int {\n"
+            "    try { return deep(0, \"x\"); }\n"
+            "    catch (e) { return e.message == \"stack overflow\" && e.stacks[999].functionName == \"deep\" ? 1 : 0; }\n"
+            "}\n"
+            "fn other(): int { try { return plain(0); } catch (e) { return 1; } }\n"
+            "return once() + once() * 10 + other() * 100;\n";
+    TZrInt64 result = 0;
+    SZrState *state = create_test_state();
+
+    TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(execute_source_expect_int64(state, source, "stack_overflow_test.zr", &result));
+    TEST_ASSERT_EQUAL_INT64(111, result);
+    destroy_test_state(state);
+}
+
+/** @brief Operators that call themselves nest the interpreter. That raises an error before the process runs out of stack. */
+static void test_nested_operator_calls_raise_an_error(void) {
+    const TZrChar *source =
+            "class V { pub var x: int = 1; pub @add(other: V): V { return this + other; } }\n"
+            "var v = new V();\n"
+            "var w = v + v;\n"
+            "return w.x;\n";
+    TZrInt64 result = 0;
+    SZrState *state = create_test_state();
+
+    TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_FALSE(execute_source_expect_int64(state, source, "nested_operator_test.zr", &result));
+    destroy_test_state(state);
+}
+
 /** @brief 从字节码和执行结果核对普通函数没有被测试专用异常包装覆盖。
  * TODO: 当前只断言执行失败；应捕获逃逸的错误值并核验其身份。
  */
@@ -564,6 +599,8 @@ int main(void) {
     RUN_TEST(test_named_function_finally_closure_and_sibling_function_metadata);
     RUN_TEST(test_return_from_catch_discards_frame_exception_handlers);
     RUN_TEST(test_caught_error_exposes_stack_frames_in_throw_order);
+    RUN_TEST(test_stack_overflow_is_caught);
+    RUN_TEST(test_nested_operator_calls_raise_an_error);
     RUN_TEST(test_ordinary_function_throw_is_not_wrapped);
     RUN_TEST(test_named_conditional_return_preserves_both_pending_values);
     RUN_TEST(test_named_both_arm_returns_preserve_values_and_run_finally_once);
