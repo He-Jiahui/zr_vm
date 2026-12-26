@@ -3242,7 +3242,8 @@ TZrBool ZrCore_Function_TryCopyObjectReturnValueToInlineDestination(struct SZrSt
     }
 
     callerFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo->previous);
-    if (callerFunction == ZR_NULL ||
+    /* A frame that holds only value slots has no inline destination. */
+    if (callerFunction == ZR_NULL || ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction) ||
         (!function_frame_layout_slot_from_frame_pointer(state,
                                                         callerFunction,
                                                         callerFrameBase,
@@ -5793,8 +5794,9 @@ static ZR_FORCE_INLINE void function_post_call_single_result_no_debug_fast(
     state->callInfoList = callInfo->previous;
     ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
 }
-/* One plain result between two frames that hold only value slots. Nothing can be inline, owned or cloned, so
- * the result goes straight to the caller's dense slot and to its frame slot, as function_move_returns does. */
+/* One plain result for a frame that holds only value slots, from another such frame or from a native function.
+ * Nothing can be inline, owned or cloned, so the result goes straight to the caller's dense slot and to its
+ * frame slot, as function_move_returns does. */
 static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *state,
                                                                    SZrCallInfo *callInfo,
                                                                    TZrStackValuePointer destination,
@@ -5808,13 +5810,17 @@ static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *sta
     SZrTypeValue *frameValue = ZR_NULL;
 
     if (resultCount != 1u || callInfo->expectedReturnCount != 1u || caller == ZR_NULL ||
-        caller->functionBase.valuePointer == ZR_NULL || source != callInfo->functionBase.valuePointer) {
+        caller->functionBase.valuePointer == ZR_NULL) {
         return ZR_FALSE;
     }
-    callee = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
     callerFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, caller);
-    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callee) ||
-        !ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction)) {
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(callerFunction)) {
+        return ZR_FALSE;
+    }
+    /* A callee without a function has only dense slots, so its result is read where it was left. */
+    callee = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+    if (callee != ZR_NULL && (source != callInfo->functionBase.valuePointer ||
+                              !ZrCore_Function_HasDirectValueFrameSlotSummary(callee))) {
         return ZR_FALSE;
     }
     callerBase = caller->functionBase.valuePointer + 1;
