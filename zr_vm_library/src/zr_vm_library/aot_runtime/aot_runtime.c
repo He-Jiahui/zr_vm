@@ -9843,6 +9843,13 @@ TZrBool ZrLibrary_AotRuntime_PrepareDirectCall(SZrState *state,
                                                TZrUInt32 functionSlot,
                                                TZrUInt32 argumentCount,
                                                ZrAotGeneratedDirectCall *directCall) {
+    const SZrTypeValue *callable = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, functionSlot));
+
+    /* Such as a function that the program has not defined yet. */
+    if (callable != ZR_NULL && (callable->type == ZR_VALUE_TYPE_NULL || callable->type == ZR_VALUE_TYPE_BOOL ||
+                                ZR_VALUE_IS_TYPE_NUMBER(callable->type))) {
+        return aot_runtime_raise(state, frame, "Attempted to call non-callable value (type=%d)", (int)callable->type);
+    }
     return aot_runtime_try_prepare_direct_call(state,
                                                frame,
                                                destinationSlot,
