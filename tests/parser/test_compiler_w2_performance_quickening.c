@@ -2066,36 +2066,29 @@ void test_w2_index_reads_keep_lookup_results_and_errors(void) {
  * packed layout. */
 void test_w2_array_loop_slots_get_their_own_storage(void) {
     static const char *const sources[] = {
-            "let {Array} = import(\"zr.container\");\n"
-            "fn fill(count: int): int {\n"
-            "    var values = new Array<int>();\n"
-            "    var i = 0;\n"
-            "    while (i < count) { values.add(i); i = i + 1; }\n"
-            "    var sum = 0;\n"
-            "    i = 0;\n"
-            "    while (i < count) { values[i] = values[i] * 3; sum = sum + values[i]; i = i + 1; }\n"
-            "    return sum;\n"
-            "}\n"
-            "return fill(10);",
-            "let {Array} = import(\"zr.container\");\n"
+            "let container = import(\"zr.container\");\n"
+            "var values = new container.Array<int>();\n"
+            "var i = 0;\n"
+            "while (i < 10) { values.add(i); i = i + 1; }\n"
+            "var sum = 0;\n"
+            "i = 0;\n"
+            "while (i < 10) { values[i] = values[i] * 3; sum = sum + values[i]; i = i + 1; }\n"
+            "return sum;",
+            "let container = import(\"zr.container\");\n"
             "struct Pair { pub var x: int; pub var y: int;\n"
             "    pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
-            "fn fill(count: int): int {\n"
-            "    var values = new Array<int>();\n"
-            "    var pair = init Pair(count, 5);\n"
-            "    var i = 0;\n"
-            "    while (i < count) { values.add(i); i = i + 1; }\n"
-            "    var sum = pair.y - 5;\n"
-            "    i = 0;\n"
-            "    while (i < count) { values[i] = values[i] * 3; sum = sum + values[i]; i = i + 1; }\n"
-            "    return sum + pair.x - count;\n"
-            "}\n"
-            "return fill(10);",
+            "var values = new container.Array<int>();\n"
+            "var pair = init Pair(7, 5);\n"
+            "var i = 0;\n"
+            "while (i < 10) { values.add(i); i = i + 1; }\n"
+            "var sum = pair.y - 5;\n"
+            "i = 0;\n"
+            "while (i < 10) { values[i] = values[i] * 3; sum = sum + values[i]; i = i + 1; }\n"
+            "return sum + pair.x - 7;",
     };
 
     for (TZrUInt32 index = 0u; index < ZR_ARRAY_COUNT(sources); index++) {
         SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
-        const SZrFunction *fill = ZR_NULL;
         SZrFunction *function;
         TZrInt64 result = 0;
 
@@ -2103,26 +2096,20 @@ void test_w2_array_loop_slots_get_their_own_storage(void) {
         TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
         function = w2_compile_scalar_fixture(state, sources[index]);
         TEST_ASSERT_NOT_NULL(function);
-        for (TZrUInt32 child = 0u; child < function->childFunctionLength; child++) {
-            if (count_opcode_recursive(&function->childFunctionList[child],
-                                       ZR_INSTRUCTION_ENUM(SUPER_ARRAY_BIND_ITEMS)) > 0u) {
-                fill = &function->childFunctionList[child];
-            }
-        }
-        TEST_ASSERT_NOT_NULL_MESSAGE(fill, "the loop should bind the array's items");
-        TEST_ASSERT_EQUAL_UINT32(fill->stackSize, fill->frameSlotLayoutLength);
-        TEST_ASSERT_EQUAL(index == 0u, ZrCore_Function_HasDirectValueFrameSlotSummary(fill));
-        for (TZrUInt32 slot = 0u; slot < fill->frameSlotLayoutLength; slot++) {
-            const SZrFunctionFrameSlotLayout *layout = &fill->frameSlotLayouts[slot];
+        TEST_ASSERT_GREATER_THAN_UINT32(0u, count_opcode_recursive(function, ZR_INSTRUCTION_ENUM(SUPER_ARRAY_BIND_ITEMS)));
+        TEST_ASSERT_EQUAL_UINT32(function->stackSize, function->frameSlotLayoutLength);
+        TEST_ASSERT_EQUAL(index == 0u, ZrCore_Function_HasDirectValueFrameSlotSummary(function));
+        for (TZrUInt32 slot = 0u; slot < function->frameSlotLayoutLength; slot++) {
+            const SZrFunctionFrameSlotLayout *layout = &function->frameSlotLayouts[slot];
 
             if ((layout->reserved0 & ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS) != 0u) continue;
-            TEST_ASSERT_GREATER_OR_EQUAL_UINT32(fill->stackSize * sizeof(SZrTypeValueOnStack), layout->byteOffset);
-            TEST_ASSERT_LESS_OR_EQUAL_UINT32(fill->frameByteSize, layout->byteOffset + layout->byteSize);
+            TEST_ASSERT_GREATER_OR_EQUAL_UINT32(function->stackSize * sizeof(SZrTypeValueOnStack), layout->byteOffset);
+            TEST_ASSERT_LESS_OR_EQUAL_UINT32(function->frameByteSize, layout->byteOffset + layout->byteSize);
             if (layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE) {
                 TEST_ASSERT_EQUAL_UINT32(0u, layout->byteOffset % sizeof(SZrTypeValueOnStack));
             }
             for (TZrUInt32 other = 0u; other < slot; other++) {
-                const SZrFunctionFrameSlotLayout *earlier = &fill->frameSlotLayouts[other];
+                const SZrFunctionFrameSlotLayout *earlier = &function->frameSlotLayouts[other];
 
                 if ((earlier->reserved0 & ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS) != 0u) continue;
                 TEST_ASSERT_TRUE_MESSAGE(earlier->byteOffset + earlier->byteSize <= layout->byteOffset ||

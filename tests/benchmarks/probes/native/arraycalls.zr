@@ -1,5 +1,5 @@
 // Functions that loop over arrays and call others meanwhile, with structs, captures, errors and collections.
-let {Array} = import("zr.container");
+let container = import("zr.container");
 let system = import("zr.system");
 struct Pair {
     pub var x: int;
@@ -16,8 +16,8 @@ class Rule {
 }
 fn route(rule: Rule, value: int, step: int): int { return rule.apply(value, step) % 1009; }
 fn pick(pair: Pair, step: int): int { return pair.x * step + pair.y; }
-fn numbers(count: int): Array<int> {
-    var values = new Array<int>();
+fn numbers(count: int): container.Array<int> {
+    var values = new container.Array<int>();
     var i = 0;
     while (i < count) { values.add(i * 7 % 31); i = i + 1; }
     return values;
