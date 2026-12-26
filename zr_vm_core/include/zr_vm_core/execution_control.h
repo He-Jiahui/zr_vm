@@ -45,6 +45,21 @@ static inline void execution_finish_finally(SZrState *state, SZrVmExceptionHandl
     }
 }
 
+/* Whether an error is on its way through the current frame. Entering a finally block for it sets it aside. */
+static inline TZrBool execution_error_is_unwinding(const SZrState *state) {
+    const SZrVmExceptionHandlerState *top;
+
+    if (state->hasCurrentException) {
+        return ZR_TRUE;
+    }
+    if (state->exceptionHandlerStackLength == 0u) {
+        return ZR_FALSE;
+    }
+    top = &state->exceptionHandlerStack[state->exceptionHandlerStackLength - 1u];
+    return (TZrBool)(top->callInfo == state->callInfoList && top->hasSuspendedException &&
+                     top->phase == ZR_VM_EXCEPTION_HANDLER_PHASE_FINALLY);
+}
+
 ZR_CORE_API void execution_discard_exception_handlers_for_callinfo(SZrState *state, SZrCallInfo *callInfo);
 
 static inline void execution_discard_top_handler(SZrState *state, TZrPtr argument) {

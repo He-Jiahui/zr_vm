@@ -6772,7 +6772,7 @@ static void aot_runtime_finish_staged_call(SZrState *state,
     }
     callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTop);
     state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
-    if (!succeeded && state->threadStatus == ZR_THREAD_STATUS_FINE && state->hasCurrentException &&
+    if (!succeeded && state->threadStatus == ZR_THREAD_STATUS_FINE && execution_error_is_unwinding(state) &&
         aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
         aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
         frame->arithmeticResume = resumeIndex + 1u;
@@ -9788,7 +9788,7 @@ TZrBool ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(
     /* 失败的 callee 已被 core 展开时，不再 PostCall；仅在活动帧恰为原 caller 时把其 PC 交给生成器 dispatch。 */
     if (state->callInfoList != directCall->calleeCallInfo &&
         state->threadStatus == ZR_THREAD_STATUS_FINE &&
-        state->hasCurrentException) {
+        execution_error_is_unwinding(state)) {
         if (state->callInfoList != directCall->callerCallInfo) {
             return ZR_FALSE;
         }
@@ -10235,7 +10235,7 @@ static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, co
         return ZR_FALSE;
     }
     /* A finally block runs with its error still current, but at the position of the failing instruction. */
-    alreadyRaised = (TZrBool)(state->hasCurrentException &&
+    alreadyRaised = (TZrBool)(execution_error_is_unwinding(state) &&
                               (state->callInfoList != callInfo ||
                                (aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex) &&
                                 resumeIndex != frame->currentInstructionIndex)));
@@ -12154,7 +12154,7 @@ TZrInt64 ZrLibrary_AotRuntime_FailGeneratedFunctionAt(
             frame != ZR_NULL ? frame->currentInstructionIndex : ZR_AOT_RUNTIME_RESUME_FALLTHROUGH;
 
     /* 异常已离开该生成帧时直接返回失败标志，避免再补 runtime error 覆盖上层 handler 正在处理的异常。 */
-    if (state != ZR_NULL && frame != ZR_NULL && state->hasCurrentException &&
+    if (state != ZR_NULL && frame != ZR_NULL && execution_error_is_unwinding(state) &&
         state->callInfoList != ZR_NULL && frame->callInfo != ZR_NULL &&
         state->callInfoList != frame->callInfo) {
         return 0;
@@ -12162,7 +12162,7 @@ TZrInt64 ZrLibrary_AotRuntime_FailGeneratedFunctionAt(
 
     /* A frame-free function has no callInfo to compare. After a fault found a
      * caller's handler, the status is fine and the exception is still current. */
-    if (state != ZR_NULL && frame == ZR_NULL && state->hasCurrentException &&
+    if (state != ZR_NULL && frame == ZR_NULL && execution_error_is_unwinding(state) &&
         state->threadStatus == ZR_THREAD_STATUS_FINE) {
         return 0;
     }
