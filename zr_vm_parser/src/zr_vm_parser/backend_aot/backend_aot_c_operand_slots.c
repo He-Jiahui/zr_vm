@@ -456,10 +456,13 @@ void backend_aot_write_c_fused_loads(FILE *file,
     const SZrFunction *function = functionIr->function;
     TZrUInt32 constantIndex = instruction->instruction.operand.operand1[1];
     SZrAotCOperandSlots slots;
+    TZrBool readsConstantSlot;
 
     if (!operand_slots_decode_fused(instruction, &slots)) {
         return;
     }
+    /* In v * v the left operand is the constant's own slot, so this instruction reads it. */
+    readsConstantSlot = (TZrBool)(slots.constantSlot != NO_SLOT && slots.sources[0] == slots.constantSlot);
     /* A slot that nothing reads again needs no store, which can save the whole frame. */
     if (slots.stackCopySlot != NO_SLOT &&
         !backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slots.stackCopySlot, instructionIndex)) {
@@ -470,11 +473,13 @@ void backend_aot_write_c_fused_loads(FILE *file,
         write_local_from_slot(file, functionIr, ZR_AOT_C_NUMBER_SIGNED, slots.stackCopySlot);
     }
     if (slots.constantSlot != NO_SLOT && constantIndex < function->constantValueLength &&
-        !backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slots.constantSlot, instructionIndex)) {
+        (readsConstantSlot ||
+         !backend_aot_c_scalar_locals_slot_is_unread_after(functionIr, slots.constantSlot, instructionIndex))) {
         const SZrTypeValue *constant = &function->constantValueList[constantIndex];
         long long literal = (long long)constant->value.nativeObject.nativeInt64;
 
-        if (!backend_aot_c_scalar_locals_i64_result_can_skip_value_slot(
+        if (readsConstantSlot ||
+            !backend_aot_c_scalar_locals_i64_result_can_skip_value_slot(
                     functionIr, slots.constantSlot, instructionIndex)) {
             fprintf(file,
                     "    /* zr_aot_fused_constant_slot */\n"
