@@ -1042,7 +1042,7 @@ class_member_type_scope_cleanup:
     if (!compiler_build_function_parameter_metadata(
                 cs,
                 params,
-                ZR_FALSE,
+                ZR_TRUE,
                 &newFunc->parameterMetadata,
                 &newFunc->parameterMetadataCount)) {
         ZrParser_Compiler_Error(

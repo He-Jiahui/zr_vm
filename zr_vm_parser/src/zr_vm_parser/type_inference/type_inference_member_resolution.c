@@ -6,6 +6,24 @@
 #include <limits.h>
 #include <stdio.h>
 
+/* Members of source types keep their parameter names and default values in the declaration. */
+static const SZrParameter *member_resolution_declared_parameter_at(const SZrTypeMemberInfo *memberInfo,
+                                                                   TZrSize index) {
+    const SZrAstNodeArray *parameters = memberInfo != ZR_NULL
+                                                ? type_inference_member_parameter_list(memberInfo->declarationNode)
+                                                : ZR_NULL;
+    const SZrAstNode *node =
+            parameters != ZR_NULL && index < parameters->count ? parameters->nodes[index] : ZR_NULL;
+
+    return node != ZR_NULL && node->type == ZR_AST_PARAMETER ? &node->data.parameter : ZR_NULL;
+}
+
+static TZrBool member_resolution_declares_default_at(const SZrTypeMemberInfo *memberInfo, TZrSize index) {
+    const SZrParameter *parameter = member_resolution_declared_parameter_at(memberInfo, index);
+
+    return (TZrBool)(parameter != ZR_NULL && parameter->defaultValue != ZR_NULL);
+}
+
 static TZrUInt32 member_resolution_min_argument_count(const SZrTypeMemberInfo *memberInfo) {
     if (memberInfo == ZR_NULL) {
         return 0;
@@ -91,7 +109,16 @@ static TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo,
     if (outName != ZR_NULL) {
         *outName = ZR_NULL;
     }
-    if (memberInfo == ZR_NULL || outName == ZR_NULL || index >= memberInfo->parameterNames.length) {
+    if (memberInfo == ZR_NULL || outName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (memberInfo->parameterNames.length == 0U) {
+        const SZrParameter *parameter = member_resolution_declared_parameter_at(memberInfo, index);
+
+        *outName = parameter != ZR_NULL && parameter->name != ZR_NULL ? parameter->name->name : ZR_NULL;
+        return (TZrBool)(*outName != ZR_NULL);
+    }
+    if (index >= memberInfo->parameterNames.length) {
         return ZR_FALSE;
     }
 
@@ -249,7 +276,8 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
     }
 
     for (TZrSize index = 0; index < slotCount; index++) {
-        if (!provided[index] && index < minArgumentCount) {
+        if (!provided[index] && index < minArgumentCount &&
+            !member_resolution_declares_default_at(memberInfo, index)) {
             mismatch = ZR_TRUE;
             goto cleanup;
         }
@@ -716,6 +744,15 @@ static TZrBool find_compiler_type_member_call_for_prototype(
                                               &firstActualType,
                                               location);
                 }
+            } else if (!cs->hasError) {
+                TZrChar errorMessage[ZR_PARSER_ERROR_BUFFER_LENGTH];
+
+                /* The argument count or an argument name fits no overload. */
+                snprintf(errorMessage,
+                         sizeof(errorMessage),
+                         "No matching overload for member '%s'",
+                         ZrCore_String_GetNativeString(memberName));
+                ZrParser_Compiler_Error(cs, errorMessage, location);
             }
             ZrParser_InferredType_Free(cs->state, &firstExpectedType);
             ZrParser_InferredType_Free(cs->state, &firstActualType);

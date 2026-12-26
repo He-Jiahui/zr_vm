@@ -1501,11 +1501,9 @@ SZrString *compiler_create_hidden_property_accessor_name(SZrCompilerState *cs, S
     return result;
 }
 
-void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName, SZrAstNodeArray *superArgs) {
-    if (cs == ZR_NULL || superTypeName == ZR_NULL || cs->hasError) {
-        return;
-    }
-
+static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
+                                                       SZrString *superTypeName,
+                                                       SZrAstNodeArray *superArgs) {
     TZrUInt32 prototypeSlot = emit_load_global_identifier(cs, superTypeName);
     if (prototypeSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
         return;
@@ -1560,5 +1558,28 @@ void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName,
     TZrInstruction callSuperInst = create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_CALL), (TZrUInt16)functionSlot,
                                                         (TZrUInt16)functionSlot, (TZrUInt16)argCount);
     emit_instruction(cs, callSuperInst);
+}
+
+void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName, SZrAstNodeArray *superArgs) {
+    SZrAstNodeArray *arguments;
+    SZrFileRange location;
+
+    if (cs == ZR_NULL || superTypeName == ZR_NULL || cs->hasError) {
+        return;
+    }
+    location = cs->errorLocation;
+    if (cs->currentFunctionNode != ZR_NULL) {
+        location = cs->currentFunctionNode->type == ZR_AST_CLASS_META_FUNCTION &&
+                                   cs->currentFunctionNode->data.classMetaFunction.hasSuperCall
+                           ? cs->currentFunctionNode->data.classMetaFunction.superCallRange
+                           : cs->currentFunctionNode->location;
+    }
+    if (!compiler_match_constructor_arguments(cs, superTypeName, superArgs, location, &arguments)) {
+        return;
+    }
+    emit_super_constructor_call_with_arguments(cs, superTypeName, arguments);
+    if (arguments != superArgs) {
+        ZrParser_AstNodeArray_Free(cs->state, arguments);
+    }
 }
 

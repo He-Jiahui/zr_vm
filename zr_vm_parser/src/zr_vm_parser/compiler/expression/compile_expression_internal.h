@@ -365,6 +365,18 @@ TZrBool compiler_receiver_guard_finish(
         TZrSize chainSegmentEnd);
 
 SZrAstNode *find_function_declaration(SZrCompilerState *cs, SZrString *funcName);
+/* Like match_named_arguments, but also reports a missing argument or a default value that is not a constant. */
+SZrAstNodeArray *compiler_match_member_arguments(SZrCompilerState *cs,
+                                                 SZrFunctionCall *call,
+                                                 SZrAstNodeArray *paramList,
+                                                 SZrFileRange location);
+/* The arguments for a constructor of typeName, one for each parameter. Returns ZR_FALSE after reporting an error.
+ * The caller frees *outArguments when it differs from arguments. */
+TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
+                                             SZrString *typeName,
+                                             SZrAstNodeArray *arguments,
+                                             SZrFileRange location,
+                                             SZrAstNodeArray **outArguments);
 SZrAstNodeArray *match_named_arguments(SZrCompilerState *cs,
                                        SZrFunctionCall *call,
                                        SZrAstNodeArray *paramList);
