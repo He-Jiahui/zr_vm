@@ -23,4 +23,7 @@ void backend_aot_llvm_target_end(void);
 /** @brief Layout selected by Begin, or the host layout outside a module. */
 const SZrAotLlvmTargetLayout *backend_aot_llvm_target_layout(void);
 
+/** @brief True when the module runs on this machine, so offsets of runtime structures are those of this build. */
+TZrBool backend_aot_llvm_target_is_host(void);
+
 #endif
