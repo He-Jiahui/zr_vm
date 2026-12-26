@@ -5689,6 +5689,14 @@ static EZrAotScalarLocalKind backend_aot_c_scalar_locals_stack_copy_operand_cons
         return ZR_AOT_SCALAR_LOCAL_KIND_I64;
     }
 
+    /* Bitwise instructions take either integer kind, so they do not change a known one. */
+    if ((candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_I64) != 0 &&
+        (candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) == 0 &&
+        backend_aot_c_scalar_locals_instruction_is_i64_local_consumer(opcode) &&
+        backend_aot_c_scalar_locals_i64_consumer_mentions_slot(instruction, slot)) {
+        return ZR_AOT_SCALAR_LOCAL_KIND_I64;
+    }
+
     if (backend_aot_c_scalar_locals_instruction_is_generic_numeric_u64_binary_opcode(opcode) &&
         (candidateKind & ZR_AOT_SCALAR_LOCAL_KIND_U64) != 0 &&
         backend_aot_c_scalar_locals_u64_consumer_mentions_slot(instruction, slot)) {
@@ -6203,6 +6211,12 @@ static TZrBool backend_aot_c_scalar_locals_result_scan_live_value_block(
             TZrBool readsSlot = backend_aot_c_scalar_locals_result_consumer_reads_slot(
                     functionIr, instruction, instructionIndex, slot, expectedKind);
 
+            /* Where only some paths set the local, the reader takes the value slot. */
+            if (readsSlot && !backend_aot_c_scalar_locals_primitive_slot_kind_written_before(
+                                     functionIr, slot, instructionIndex, expectedKind)) {
+                return ZR_FALSE;
+            }
+
             if (readsSlot && backend_aot_c_scalar_locals_result_instruction_overwrites_slot(
                                      functionIr, instruction, slot, expectedKind)) {
                 *outValueStillLive = ZR_FALSE;
@@ -6305,6 +6319,12 @@ static TZrBool backend_aot_c_scalar_locals_constant_can_skip_value_slot_kind(
         if (backend_aot_c_scalar_locals_instruction_is_result_local_consumer(expectedKind, opcode)) {
             TZrBool readsSlot = backend_aot_c_scalar_locals_result_consumer_reads_slot(
                     functionIr, instruction, instructionIndex, slot, expectedKind);
+
+            /* Where only some paths set the local, the reader takes the value slot. */
+            if (readsSlot && !backend_aot_c_scalar_locals_primitive_slot_kind_written_before(
+                                     functionIr, slot, instructionIndex, expectedKind)) {
+                return ZR_FALSE;
+            }
 
             if (readsSlot && backend_aot_c_scalar_locals_result_instruction_overwrites_slot(
                                      functionIr, instruction, slot, expectedKind)) {
