@@ -279,13 +279,17 @@ TZrBool aot_runtime_try_repeat_method_lookup(SZrState *state,
     entry = &function->callSiteCaches[cacheIndex];
     binding = &entry->binding;
     target = &binding->target;
+    if (binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
+        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE) {
+        return (TZrBool)(entry->kind == (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
+                         ZrCore_CallBinding_TryRepeatDispatch(state, (SZrFunction *)function, cacheIndex, receiver,
+                                                              callable));
+    }
     /* The first lookup checked the contract, which never changes after that. */
     if (entry->runtimeHitCount == 0u || entry->kind != (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET ||
         binding->generation == 0u || binding->generation != function->callBindingGeneration ||
         binding->contract.ownerTypeToken == 0u ||
         binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_NONE ||
-        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
-        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE ||
         target->targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT || target->aot.thunk == ZR_NULL ||
         target->aot.methodInfo == ZR_NULL || target->aot.invoker == ZR_NULL || target->callableObject == ZR_NULL) {
         return ZR_FALSE;

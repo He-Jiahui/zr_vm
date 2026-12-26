@@ -127,6 +127,49 @@ static void remember_implementation(SZrState *state, SZrFunction *function, SZrF
                              ZR_CAST_RAW_OBJECT_AS_SUPER(implementationOwner));
 }
 
+static ZR_FORCE_INLINE TZrBool try_repeat_dispatch(SZrState *state, SZrFunction *function,
+                                                   SZrFunctionCallSiteCacheEntry *entry,
+                                                   const SZrTypeValue *receiver, SZrTypeValue *callable) {
+    SZrCallBinding *binding = &entry->binding;
+    const SZrFunctionCallSitePicSlot *guard = &entry->picSlots[0];
+    const SZrFunctionCallSitePicSlot *known;
+    SZrFunction *implementation;
+
+    /* The first selection checked the contract, which never changes after that. */
+    if ((binding->contract.bindingKind != ZR_CALL_BINDING_VIRTUAL &&
+         binding->contract.bindingKind != ZR_CALL_BINDING_INTERFACE) ||
+        entry->picSlotCount < 2u || binding->target.targetKind != ZR_CALL_BINDING_TARGET_VM ||
+        binding->generation == 0u || binding->generation != function->callBindingGeneration ||
+        guard->cachedOwnerPrototype == ZR_NULL ||
+        guard->cachedOwnerPrototype->shapeId != guard->cachedOwnerShapeId ||
+        guard->cachedOwnerPrototype->layoutGeneration != binding->target.ownerLayoutGeneration ||
+        receiver == ZR_NULL || (receiver->type != ZR_VALUE_TYPE_OBJECT && receiver->type != ZR_VALUE_TYPE_ARRAY) ||
+        receiver->isNative || receiver->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    known = find_known_implementation(entry, ZR_CAST_OBJECT(state, receiver->value.object));
+    /* The callable of a method with captures is not the function itself. */
+    if (known == ZR_NULL || known->cachedFunction->closureValueLength != 0u) return ZR_FALSE;
+    implementation = known->cachedFunction;
+    if (binding->target.vm.function != implementation) {
+        binding->target.vm.function = implementation;
+        binding->target.targetGeneration = implementation->callBindingGeneration;
+        entry->picSlots[0].cachedFunction = implementation;
+        ZrCore_RawObject_Barrier(state, ZR_CAST_RAW_OBJECT_AS_SUPER(function),
+                                 ZR_CAST_RAW_OBJECT_AS_SUPER(implementation));
+    }
+    ZrCore_Value_InitAsRawObject(state, callable, ZR_CAST_RAW_OBJECT_AS_SUPER(implementation));
+    ++entry->runtimeHitCount;
+    return ZR_TRUE;
+}
+
+TZrBool ZrCore_CallBinding_TryRepeatDispatch(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
+                                             const SZrTypeValue *receiver, SZrTypeValue *callable) {
+    if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
+        function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
+    return try_repeat_dispatch(state, function, &function->callSiteCaches[cacheIndex], receiver, callable);
+}
+
 /* 执行器和 AOT 共享的成员调用准备：先验证静态契约，再根据当前接收者选择目标。 */
 TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic) {
@@ -142,6 +185,7 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
     if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
         function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
+    if (try_repeat_dispatch(state, function, entry, receiver, callable)) return ZR_TRUE;
     if (ZR_UNLIKELY(site_is_pending(function, entry)) &&
         !zr_module_link_loaded_site(state, function, cacheIndex, diagnostic)) return ZR_FALSE;
     if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration, diagnostic) != ZR_CALL_BINDING_OK) {
