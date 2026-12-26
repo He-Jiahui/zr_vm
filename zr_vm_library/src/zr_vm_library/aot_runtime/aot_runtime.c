@@ -12099,8 +12099,8 @@ TZrBool ZrLibrary_AotRuntime_PublishModuleExports(SZrState *state, ZrAotGenerate
 }
 
 /* 普通返回先关闭作用域和 upvalue，再从当前 callInfo 重新取得返回位置以容忍清理回调扩栈。 */
-/* Copy a struct from this frame straight into the inline slot where a compiled caller wants it. The call window
- * then holds null, which leaves that slot as it is. Returns false with nothing changed when the caller needs an
+/* Copy a struct from this frame straight into the inline slot where the caller wants it. The call window then
+ * holds null, which leaves that slot as it is. Returns false with nothing changed when the caller needs an
  * object. */
 static TZrBool aot_runtime_try_return_struct_inline(SZrState *state,
                                                     ZrAotGeneratedFrame *frame,
@@ -12109,7 +12109,7 @@ static TZrBool aot_runtime_try_return_struct_inline(SZrState *state,
     SZrTypeValue *result;
 
     if (!callInfo->hasReturnDestination || callInfo->expectedReturnCount != 1u || callInfo->previous == ZR_NULL ||
-        ZR_CALL_INFO_IS_VM(callInfo->previous) || aot_runtime_slot_holds_value(frame->function, sourceSlot) ||
+        aot_runtime_slot_holds_value(frame->function, sourceSlot) ||
         /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
         ZrCore_Stack_GetValue(frame->slotBase + sourceSlot)->type == ZR_VALUE_TYPE_OBJECT ||
         !ZrCore_Function_TryCopyInlineFrameReturnValue(state,
