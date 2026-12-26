@@ -1,0 +1,60 @@
+// Errors that generated code raises must reach the handler around them, in functions and in the module's own code.
+class Item {
+    pub var size: int = 0;
+    pub property share: int {
+        get { return 12 / this.size; }
+        set { this.size = value / this.size; }
+    }
+}
+fn divide(a: int, b: int): int { return a / b; }
+fn sizeOf(item: Item): int { return item.size; }
+fn members(item: Item): int {
+    var total = 0;
+    try { total = item.size; } catch (e) { total = total + 1; }
+    try { item.size = 4; } catch (e) { total = total + 10; }
+    try { total = sizeOf(item); } catch (e) { total = total + 100; }
+    return total;
+}
+fn indexes(values: int[]): int {
+    var total = 0;
+    try { total = values[0]; } catch (e) { total = total + 1; }
+    try { values[0] = 4; } catch (e) { total = total + 10; }
+    try { for (var value in values) { total = total + value; } } catch (e) { total = total + 100; }
+    return total;
+}
+fn properties(item: Item): int {
+    var total = 0;
+    try { total = item.share; } catch (e) { total = total + 1; }
+    try { item.share = 4; } catch (e) { total = total + 10; }
+    try { try { total = total + item.share; } finally { total = total + 100; } } catch (e) { total = total + 1000; }
+    return total;
+}
+fn handlersInOrder(item: Item, zero: int): int {
+    var total = 0;
+    try { try { total = 1 / zero; } catch (e) { total = item.size; } } catch (e) { total = total + 1; }
+    try { try { total = 1 / zero; } finally { total = total + 10; total = item.size; } } catch (e) { total = total + 100; }
+    return total;
+}
+fn finallyAround(zero: int): int {
+    var total = 0;
+    var i = 0;
+    while (i < 100) {
+        i = i + 1;
+        try {
+            try { if (i % 4 == 0) { continue; } total = total + divide(i, zero); } finally { total = total + 1; }
+        } catch (e) { total = total + 10; }
+    }
+    try { try { total = total + divide(1, zero); } finally { total = total + divide(2, zero); } } catch (e) { total = total + 5; }
+    return total;
+}
+var zero = 0;
+var result = 0;
+var i = 0;
+while (i < 300) {
+    try { result = result + 1 / zero; } catch (e) { result = result + 1; } finally { result = result + 1; }
+    try { result = result + divide(4, zero); } catch (e) { result = result + 1; }
+    i = i + 1;
+}
+var missing: Item = null;
+try { result = missing.size; } catch (e) { result = result + 1000; }
+return result + members(null) * 10000 + indexes(null) * 10000000 + properties(new Item()) + handlersInOrder(null, zero) + finallyAround(zero);

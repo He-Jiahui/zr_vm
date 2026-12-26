@@ -164,6 +164,12 @@ returns the same way when the frame has no open capture, value to close, excepti
 reference. Each path checks before it writes and otherwise leaves the call to the general path, which
 also handles debug hooks, variable arguments and stack growth. The same test covers both paths.
 
+An error that a runtime helper raises, such as a missing receiver, or that a callee raises reaches the
+nearest handler in a generated frame, the frame of a module's own code included. The runtime records where to
+resume in `ZrAotGeneratedFrame.arithmeticResume`, and the generated failure edge jumps there. Entering a
+`finally` block sets the error aside, so the runtime asks `execution_error_is_unwinding` instead of testing for a
+current error. The `caughterrors` probe covers this.
+
 `ZrLibrary_AotRuntime_CallSpread` expands its array in a window above the frame too, so a long array
 does not overwrite the caller's structs. The core binds the array of a rest parameter (`...xs`) in frame
 storage, and function entry copies it to the dense slot. Structs in a rest array are objects.

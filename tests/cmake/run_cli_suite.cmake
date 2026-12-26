@@ -1155,8 +1155,9 @@ if (run_repl_runtime_error)
     message("---- repl_runtime_error")
     set(repl_runtime_error_input_file "${CLI_SUITE_ROOT}/repl_runtime_error_input.txt")
     file(WRITE "${repl_runtime_error_input_file}"
-        "let system = import(\"zr.system\");\n"
-        "system.s.console.print(\"xxx\");\n"
+        # zr.task adds exports when it loads, so the compiler leaves its missing members to the runtime.
+        "let task = import(\"zr.task\");\n"
+        "task.s.console.print(\"xxx\");\n"
         "\n"
         ":quit\n")
     execute_process(
