@@ -25,12 +25,12 @@
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/writer.h"
 
-#define EXPECTED_RESULT 6161 /* 1111 from run() plus 5050 from sumTo(100) */
+#define EXPECTED_RESULT 206161 /* 1111 from run(), 5050 from sumTo(100) and two caught stack overflows */
 
 static const char PROJECT[] =
         "{\"name\":\"aot-native-module\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}";
 
-/* Loops, classes, allocation, ownership, and exceptions caught across calls. */
+/* Loops, classes, allocation, ownership, exceptions caught across calls, and calls nested too deeply. */
 static const char SOURCE[] =
         "resource class Service {\n"
         "    pub const fn add(value: int): int { return value + 10; }\n"
@@ -75,7 +75,12 @@ static const char SOURCE[] =
         "    }\n"
         "    return 0;\n"
         "}\n"
-        "return run() + sumTo(100);\n";
+        "fn deep(depth: int, text: string): int { return 1 + deep(depth + 1, text); }\n"
+        "fn overflow(): int {\n"
+        "    try { return deep(0, \"x\"); }\n"
+        "    catch (error) { return error.message == \"stack overflow\" ? 100000 : 0; }\n"
+        "}\n"
+        "return run() + sumTo(100) + overflow() + overflow();\n";
 
 static void join(char *buffer, size_t size, const char *directory, const char *name) {
     int length = snprintf(buffer, size, "%s/%s", directory, name);
