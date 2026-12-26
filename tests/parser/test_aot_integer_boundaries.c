@@ -109,8 +109,7 @@ static void check_source(unsigned caseIndex, const char *source, TZrBool expecte
     state->global->userData = project;
     TEST_ASSERT_TRUE(ZrLibrary_AotRuntime_ConfigureGlobal(state->global, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_C, ZR_TRUE));
     success = ZrLibrary_AotRuntime_ExecuteEntry(state, ZR_AOT_BACKEND_KIND_C, &result);
-    /* Keep the original compiler result across generated code's GC safepoints. */
-    ZrCore_Function_Free(state, function);
+    /* Destroying the state frees the compiled function. Classes still refer to their methods in it. */
     if (success != expectedSuccess) {
         printf("Case %u: %s\n%s\n", caseIndex, source, ZrLibrary_AotRuntime_GetLastError(state->global));
     }
