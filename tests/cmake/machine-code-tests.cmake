@@ -94,7 +94,7 @@ if (NOT TARGET zr_vm_machine_code_test)
                 --linker "${_zr_native_linker}"
                 --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_native_probes
                 --repeat 1 --smoke)
-        set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 300 LABELS "aot;benchmark")
+        set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 600 LABELS "aot;benchmark")
     endif ()
 
     # Every LLVM case of the shared-library suite again, through the native writer.

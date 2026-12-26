@@ -328,6 +328,7 @@ static void test_virtual_site_remembers_methods_until_a_class_changes(void) {
         leaves[index].shapeId = 3u + index;
         leaves[index].layoutGeneration = 1u;
         leaves[index].superPrototype = index == 0u ? &middle : &base;
+        objects[index].super.type = ZR_RAW_OBJECT_TYPE_OBJECT;
         objects[index].prototype = &leaves[index];
         receivers[index].type = ZR_VALUE_TYPE_OBJECT;
         receivers[index].value.object = ZR_CAST_RAW_OBJECT_AS_SUPER(&objects[index]);
