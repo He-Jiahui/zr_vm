@@ -1,5 +1,6 @@
 #include "aot_runtime_internal.h"
 
+#include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/function.h"
@@ -47,14 +48,16 @@ TZrBool aot_runtime_frame_has_open_values(const SZrState *state, TZrStackValuePo
                      state->toBeClosedValueList.valuePointer >= frameBase);
 }
 
-SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
-                                              const ZrAotGeneratedFrame *frame,
-                                              TZrUInt32 destinationSlot,
-                                              TZrUInt32 functionSlot,
-                                              TZrUInt32 argumentCount,
-                                              SZrFunction *callee,
-                                              FZrAotEntryThunk calleeThunk,
-                                              TZrSize calleeSlotCount) {
+/* callableIsChecked: the caller knows that the callable names the callee and holds its captures. */
+static ZR_FORCE_INLINE SZrCallInfo *enter_plain_call(SZrState *state,
+                                                     const ZrAotGeneratedFrame *frame,
+                                                     TZrUInt32 destinationSlot,
+                                                     TZrUInt32 functionSlot,
+                                                     TZrUInt32 argumentCount,
+                                                     SZrFunction *callee,
+                                                     FZrAotEntryThunk calleeThunk,
+                                                     TZrSize calleeSlotCount,
+                                                     TZrBool callableIsChecked) {
     SZrCallInfo *caller = state->callInfoList;
     const SZrFunction *callerFunction = frame->function;
     const TZrUInt32 callerSlotCount = frame->generatedFrameSlotCount;
@@ -76,7 +79,8 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
     }
     source = frame->slotBase + functionSlot;
     if (savedTop < source + 1 + argumentCount ||
-        !callable_names_entry(state, ZrCore_Stack_GetValueNoProfile(source), callee, calleeThunk)) {
+        (!callableIsChecked &&
+         !callable_names_entry(state, ZrCore_Stack_GetValueNoProfile(source), callee, calleeThunk))) {
         return ZR_NULL;
     }
     for (TZrUInt32 index = 0u; index <= argumentCount; index++) {
@@ -95,8 +99,12 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
         *ZrCore_Stack_GetValueNoProfile(window + index) = *ZrCore_Stack_GetValueNoProfile(source + index);
     }
     state->stackTop.valuePointer = window + 1 + argumentCount;
-    callInfo = ZrCore_Function_PreCallPreparedResolvedVmFunction(
+    callInfo = ZrCore_Function_TryPreCallPlainArguments(
             state, window, callee, argumentCount, 1u, frame->slotBase + destinationSlot);
+    if (callInfo == ZR_NULL) {
+        callInfo = ZrCore_Function_PreCallPreparedResolvedVmFunction(
+                state, window, callee, argumentCount, 1u, frame->slotBase + destinationSlot);
+    }
     if (callInfo == ZR_NULL) {
         state->stackTop.valuePointer = savedTop;
         return ZR_NULL;
@@ -105,6 +113,136 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
         callInfo->functionTop.valuePointer = window + 1 + calleeSlotCount;
     }
     return callInfo;
+}
+
+SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
+                                              const ZrAotGeneratedFrame *frame,
+                                              TZrUInt32 destinationSlot,
+                                              TZrUInt32 functionSlot,
+                                              TZrUInt32 argumentCount,
+                                              SZrFunction *callee,
+                                              FZrAotEntryThunk calleeThunk,
+                                              TZrSize calleeSlotCount) {
+    return enter_plain_call(state, frame, destinationSlot, functionSlot, argumentCount, callee, calleeThunk,
+                            calleeSlotCount, ZR_FALSE);
+}
+
+/* The method that the running call instruction was linked to, when the callable is the one that the member
+ * lookup before it stored. */
+static ZR_FORCE_INLINE const SZrCallBindingTarget *linked_method_target(const ZrAotGeneratedFrame *frame,
+                                                                        const SZrTypeValue *callable) {
+    const SZrFunction *function = frame->function;
+    const SZrFunctionCallSiteCacheEntry *entry;
+    TZrUInt32 mapped;
+
+    if (function->callBindingInstructionMap == ZR_NULL || function->callSiteCaches == ZR_NULL ||
+        frame->currentInstructionIndex >= function->callBindingInstructionMapLength) {
+        return ZR_NULL;
+    }
+    mapped = function->callBindingInstructionMap[frame->currentInstructionIndex];
+    if (mapped == 0u || mapped > function->callSiteCacheLength) return ZR_NULL;
+    entry = &function->callSiteCaches[mapped - 1u];
+    if (entry->kind != (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET ||
+        entry->binding.target.targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT ||
+        entry->binding.generation == 0u || entry->binding.generation != function->callBindingGeneration ||
+        entry->binding.target.aot.methodInfo == ZR_NULL || callable->type != ZR_VALUE_TYPE_CLOSURE ||
+        !callable->isNative || callable->value.object == ZR_NULL ||
+        callable->value.object != entry->binding.target.callableObject) {
+        return ZR_NULL;
+    }
+    return &entry->binding.target;
+}
+
+SZrCallInfo *aot_runtime_try_enter_linked_method(SZrState *state,
+                                                 const ZrAotGeneratedFrame *frame,
+                                                 TZrUInt32 destinationSlot,
+                                                 TZrUInt32 functionSlot,
+                                                 TZrUInt32 argumentCount,
+                                                 TZrUInt32 *outFunctionIndex) {
+    const SZrAotCodeRegistration *registration = frame->codeRegistration;
+    const SZrCallBindingTarget *target;
+    const SZrClosureNative *closure;
+    SZrFunction *callee;
+    TZrUInt32 index;
+
+    if (frame->function == ZR_NULL || frame->slotBase == ZR_NULL || registration == ZR_NULL ||
+        frame->functionStates == ZR_NULL || frame->functionTable == ZR_NULL ||
+        functionSlot >= frame->generatedFrameSlotCount) {
+        return ZR_NULL;
+    }
+    target = linked_method_target(frame, ZrCore_Stack_GetValueNoProfile(frame->slotBase + functionSlot));
+    if (target == ZR_NULL) return ZR_NULL;
+    index = target->aot.methodInfo->functionIndex;
+    /* Only a method of the caller's own module: its tables are at hand. */
+    if (index >= frame->functionCount || index >= registration->methodInfoCount ||
+        index >= registration->functionCount || registration->methodInfos == ZR_NULL ||
+        registration->functionPointers == ZR_NULL || registration->methodInfos[index] != target->aot.methodInfo ||
+        registration->functionPointers[index] == ZR_NULL ||
+        registration->functionPointers[index] != target->aot.thunk) {
+        return ZR_NULL;
+    }
+    closure = ZR_CAST_NATIVE_CLOSURE(state, target->callableObject);
+    callee = closure->aotShimFunction;
+    if (callee == ZR_NULL || callee != frame->functionTable[index] || closure->nativeFunction == ZR_NULL ||
+        aot_runtime_native_stack_is_low()) {
+        return ZR_NULL;
+    }
+    *outFunctionIndex = index;
+    return enter_plain_call(state, frame, destinationSlot, functionSlot, argumentCount, callee, ZR_NULL,
+                            frame->functionStates[index].frameSlotCount, ZR_TRUE);
+}
+
+TZrBool aot_runtime_try_repeat_method_lookup(SZrState *state,
+                                             const SZrFunction *function,
+                                             TZrUInt32 cacheIndex,
+                                             const SZrTypeValue *receiver,
+                                             SZrTypeValue *callable) {
+    SZrFunctionCallSiteCacheEntry *entry;
+    const SZrCallBinding *binding;
+    const SZrCallBindingTarget *target;
+    const SZrFunctionCallSitePicSlot *guard;
+    const SZrObjectPrototype *owner;
+    const SZrObjectPrototype *prototype;
+    const SZrObject *object;
+    const SZrFunction *method;
+
+    if (function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
+    entry = &function->callSiteCaches[cacheIndex];
+    binding = &entry->binding;
+    target = &binding->target;
+    /* The first lookup checked the contract, which never changes after that. */
+    if (entry->runtimeHitCount == 0u || entry->kind != (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET ||
+        binding->generation == 0u || binding->generation != function->callBindingGeneration ||
+        binding->contract.ownerTypeToken == 0u ||
+        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_NONE ||
+        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
+        binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE ||
+        target->targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT || target->aot.thunk == ZR_NULL ||
+        target->aot.methodInfo == ZR_NULL || target->aot.invoker == ZR_NULL || target->callableObject == ZR_NULL ||
+        target->callableObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE || !target->callableObject->isNative) {
+        return ZR_FALSE;
+    }
+    method = ((const SZrClosureNative *)target->callableObject)->aotShimFunction;
+    if (method == ZR_NULL ||
+        (target->targetGeneration != 0u && method->callBindingGeneration != target->targetGeneration)) {
+        return ZR_FALSE;
+    }
+    guard = &entry->picSlots[0];
+    owner = guard->cachedOwnerPrototype;
+    if (owner == ZR_NULL || owner->shapeId != guard->cachedOwnerShapeId ||
+        (target->ownerLayoutGeneration != 0u && owner->layoutGeneration != target->ownerLayoutGeneration) ||
+        receiver->type != ZR_VALUE_TYPE_OBJECT || receiver->isNative || receiver->value.object == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST_OBJECT(state, receiver->value.object);
+    if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE) return ZR_FALSE;
+    prototype = object->prototype;
+    while (prototype != ZR_NULL && prototype != owner) prototype = prototype->superPrototype;
+    if (prototype == ZR_NULL) return ZR_FALSE;
+
+    ZrCore_Value_InitAsRawObject(state, callable, target->callableObject);
+    ++entry->runtimeHitCount;
+    return ZR_TRUE;
 }
 
 TZrBool aot_runtime_try_return_plain(SZrState *state, const ZrAotGeneratedFrame *frame, TZrUInt32 sourceSlot) {

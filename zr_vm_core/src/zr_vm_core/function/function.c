@@ -5252,6 +5252,16 @@ SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
             state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
 }
 
+SZrCallInfo *ZrCore_Function_TryPreCallPlainArguments(struct SZrState *state,
+                                                      TZrStackValuePointer stackPointer,
+                                                      struct SZrFunction *function,
+                                                      TZrSize argumentsCount,
+                                                      TZrSize resultCount,
+                                                      TZrStackValuePointer returnDestination) {
+    return function_try_pre_call_prepared_resolved_vm_packed_direct_exact_args(
+            state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
+}
+
 static ZR_FORCE_INLINE TZrBool function_stack_slots_have_owner(TZrStackValuePointer slot, TZrStackValuePointer end) {
     TZrUInt32 kinds = (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE;
 
@@ -5970,8 +5980,14 @@ static ZR_FORCE_INLINE TZrBool function_try_post_call_plain_result(SZrState *sta
     }
     *ZrCore_Stack_GetValueNoProfile(destination) = *value;
     state->stackTop.valuePointer = destination + 1;
-    function_drop_inline_frame_values_for_function_if_available(
-            state, callee, function_inline_frame_base_from_call_info(callInfo));
+    /* A callee with value slots only has nothing to drop but owners. */
+    ZR_ASSERT(callee == ZR_NULL || ownership_owned_value_may_exist() ||
+              !function_stack_slots_have_owner(callInfo->functionBase.valuePointer + 1,
+                                               callInfo->functionBase.valuePointer + 1 + callee->frameSlotLayoutLength));
+    if (ownership_owned_value_may_exist()) {
+        function_drop_inline_frame_values_for_function_if_available(
+                state, callee, function_inline_frame_base_from_call_info(callInfo));
+    }
     state->callInfoList = caller;
     return ZR_TRUE;
 }

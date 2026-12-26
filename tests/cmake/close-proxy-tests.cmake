@@ -57,6 +57,7 @@ set_tests_properties(close_proxy_aot_runtime PROPERTIES LABELS "ssa;aot" TIMEOUT
 # internal to the library, so the test compiles them itself.
 zr_vm_add_unity_test_target(zr_vm_aot_runtime_call_window_test
         ${CMAKE_SOURCE_DIR}/tests/library/test_aot_runtime_call_window.c
+        ${CMAKE_SOURCE_DIR}/zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_native_stack.c
         ${CMAKE_SOURCE_DIR}/zr_vm_library/src/zr_vm_library/aot_runtime/aot_runtime_plain_call.c)
 target_include_directories(zr_vm_aot_runtime_call_window_test PRIVATE
         ${CMAKE_SOURCE_DIR}

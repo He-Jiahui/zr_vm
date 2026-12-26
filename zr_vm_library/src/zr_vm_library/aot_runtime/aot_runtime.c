@@ -1907,6 +1907,10 @@ static const SZrTypeValue *aot_runtime_frame_constant(const ZrAotGeneratedFrame 
     return &frame->function->constantValueList[constantIndex];
 }
 
+static SZrLibraryAotRuntimeState *aot_runtime_state_of(const SZrState *state) {
+    return state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
+}
+
 /* 调用、元方法和 GC 都可能迁移 VM 栈；生成器重新进入指令前须从 callInfo 取回当前槽基址。 */
 static TZrBool aot_runtime_refresh_frame_from_callinfo(SZrState *state, ZrAotGeneratedFrame *frame, SZrCallInfo *callInfo) {
     if (state == ZR_NULL || frame == ZR_NULL || callInfo == ZR_NULL || callInfo->functionBase.valuePointer == ZR_NULL) {
@@ -8714,13 +8718,14 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
                                            TZrUInt32 cacheIndex) {
     if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->slotBase != ZR_NULL &&
                   destinationSlot < frame->generatedFrameSlotCount && receiverSlot < frame->generatedFrameSlotCount &&
-                  ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function)) &&
-        ZrCore_Execution_TryReadRepeatedField(state,
-                                              frame->function,
-                                              cacheIndex,
-                                              ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot),
-                                              ZrCore_Stack_GetValueNoProfile(frame->slotBase + destinationSlot))) {
-        return ZR_TRUE;
+                  ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function))) {
+        const SZrTypeValue *receiver = ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot);
+        SZrTypeValue *destination = ZrCore_Stack_GetValueNoProfile(frame->slotBase + destinationSlot);
+
+        if (ZrCore_Execution_TryReadRepeatedField(state, frame->function, cacheIndex, receiver, destination) ||
+            aot_runtime_try_repeat_method_lookup(state, frame->function, cacheIndex, receiver, destination)) {
+            return ZR_TRUE;
+        }
     }
     return aot_runtime_get_member_slot(state, frame, destinationSlot, receiverSlot, cacheIndex);
 }
@@ -9719,10 +9724,6 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGeneric(SZrState *state,
                                                    TZrUInt32 functionSlot,
                                                    TZrUInt32 argumentCount,
                                                    TZrUInt32 resultCount) {
-    SZrLibraryAotRuntimeState *runtimeState;
-
-    runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -9732,7 +9733,7 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGeneric(SZrState *state,
     }
 
     if (directCall->nativeFunction == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "generated AOT direct call is missing native thunk");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "generated AOT direct call is missing native thunk");
         return ZR_FALSE;
     }
 
@@ -9761,15 +9762,11 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGenericWithResume(
         TZrUInt32 argumentCount,
         TZrUInt32 resultCount,
         TZrUInt32 *outResumeInstructionIndex) {
-    SZrLibraryAotRuntimeState *runtimeState;
     TZrBool invocationSucceeded;
 
     if (outResumeInstructionIndex != ZR_NULL) {
         *outResumeInstructionIndex = ZR_AOT_RUNTIME_RESUME_FALLTHROUGH;
     }
-    runtimeState = state != ZR_NULL && state->global != ZR_NULL
-                           ? aot_runtime_get_state_from_global(state->global)
-                           : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL ||
         outResumeInstructionIndex == ZR_NULL) {
         return ZR_FALSE;
@@ -9780,7 +9777,7 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGenericWithResume(
                 state, frame, destinationSlot, functionSlot, argumentCount);
     }
     if (directCall->nativeFunction == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "generated AOT direct call is missing native thunk");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "generated AOT direct call is missing native thunk");
         return ZR_FALSE;
     }
 
@@ -9802,10 +9799,7 @@ TZrBool ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(
         TZrBool invocationSucceeded,
         TZrUInt32 resultCount,
         TZrUInt32 *outResumeInstructionIndex) {
-    SZrLibraryAotRuntimeState *runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL
-                    ? aot_runtime_get_state_from_global(state->global)
-                    : ZR_NULL;
+    SZrLibraryAotRuntimeState *runtimeState;
 
     if (outResumeInstructionIndex != ZR_NULL) {
         *outResumeInstructionIndex = ZR_AOT_RUNTIME_RESUME_FALLTHROUGH;
@@ -9837,6 +9831,7 @@ TZrBool ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(
         return ZR_TRUE;
     }
 
+    runtimeState = aot_runtime_state_of(state);
     if (runtimeState == ZR_NULL || runtimeState->lastError[0] == '\0') {
         aot_runtime_fail(
                 state,
@@ -9859,7 +9854,24 @@ TZrBool ZrLibrary_AotRuntime_PrepareDirectCall(SZrState *state,
                                                TZrUInt32 functionSlot,
                                                TZrUInt32 argumentCount,
                                                ZrAotGeneratedDirectCall *directCall) {
-    const SZrTypeValue *callable = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, functionSlot));
+    const SZrTypeValue *callable;
+
+    if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && directCall != ZR_NULL)) {
+        SZrCallInfo *caller = state->callInfoList;
+        TZrUInt32 calleeIndex;
+        SZrCallInfo *callee = aot_runtime_try_enter_linked_method(
+                state, frame, destinationSlot, functionSlot, argumentCount, &calleeIndex);
+
+        if (callee != ZR_NULL) {
+            directCall->nativeFunction = frame->codeRegistration->functionPointers[calleeIndex];
+            directCall->callerCallInfo = caller;
+            directCall->calleeCallInfo = callee;
+            aot_runtime_record_direct_call_context(frame, calleeIndex, directCall);
+            directCall->prepared = ZR_TRUE;
+            return ZR_TRUE;
+        }
+    }
+    callable = ZrCore_Stack_GetValue(aot_runtime_frame_slot(frame, functionSlot));
 
     /* Such as a function that the program has not defined yet. */
     if (callable != ZR_NULL && (callable->type == ZR_VALUE_TYPE_NULL || callable->type == ZR_VALUE_TYPE_BOOL ||
@@ -10027,20 +10039,17 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
                                               ZrAotGeneratedFrame *frame,
                                               ZrAotGeneratedDirectCall *directCall,
                                               TZrUInt32 resultCount) {
-    SZrLibraryAotRuntimeState *runtimeState;
     SZrCallInfo *callInfo;
     TZrUInt32 resultSlot = 0u;
     TZrBool hasGeneratedResultSlot = ZR_FALSE;
     TZrMemoryOffset stagedReturnOffset = 0;
     TZrBool hasCountedStagedReturn = ZR_FALSE;
 
-    runtimeState =
-            state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     callInfo = directCall != ZR_NULL ? directCall->calleeCallInfo : ZR_NULL;
     if (state == ZR_NULL || frame == ZR_NULL || directCall == ZR_NULL || !directCall->prepared || callInfo == ZR_NULL ||
         directCall->callerCallInfo == ZR_NULL || frame->callInfo != directCall->callerCallInfo ||
         state->callInfoList != callInfo) {
-        aot_runtime_fail(state, runtimeState, "generated AOT direct call finish is missing active call info");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "generated AOT direct call finish is missing active call info");
         return ZR_FALSE;
     }
 
@@ -10082,7 +10091,7 @@ TZrBool ZrLibrary_AotRuntime_FinishDirectCall(SZrState *state,
 
     ZrCore_Function_PostCall(state, callInfo, resultCount);
     if (state->callInfoList == ZR_NULL || state->callInfoList->functionBase.valuePointer == ZR_NULL) {
-        aot_runtime_fail(state, runtimeState, "generated AOT direct call lost caller frame");
+        aot_runtime_fail(state, aot_runtime_state_of(state), "generated AOT direct call lost caller frame");
         return ZR_FALSE;
     }
 
