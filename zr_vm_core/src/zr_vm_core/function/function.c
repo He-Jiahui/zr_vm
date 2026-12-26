@@ -31,6 +31,7 @@
 #include "function/function_return_internal.h"
 #include "function/function_rest_parameters.h"
 #include "gc/gc_internal.h"
+#include "ownership/ownership_presence.h"
 #include "gc/gc_temporary_roots.h"
 
 /*
@@ -5251,6 +5252,15 @@ SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
             state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
 }
 
+static ZR_FORCE_INLINE TZrBool function_stack_slots_have_owner(TZrStackValuePointer slot, TZrStackValuePointer end) {
+    TZrUInt32 kinds = (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE;
+
+    for (; slot < end; slot++) {
+        kinds |= (TZrUInt32)slot->value.ownershipKind;
+    }
+    return (TZrBool)(kinds != (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE);
+}
+
 TZrBool function_try_reuse_packed_tail_frame(struct SZrState *state,
                                              SZrCallInfo *callInfo,
                                              TZrUInt32 functionSlot,
@@ -5264,7 +5274,6 @@ TZrBool function_try_reuse_packed_tail_frame(struct SZrState *state,
     SZrTypeValue callable;
     SZrFunction *function;
     TZrSize frameStorageSlotCount;
-    TZrUInt32 ownershipKinds = (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE;
 
     if (state->debugHookSignal != 0u || state->callInfoList != callInfo ||
         !ZrCore_Function_HasDirectValueFrameSlotSummary(previousFunction) ||
@@ -5302,10 +5311,10 @@ TZrBool function_try_reuse_packed_tail_frame(struct SZrState *state,
         }
     }
     /* An owner anywhere in the old frame needs the checked release. */
-    for (TZrStackValuePointer slot = frameBase; slot < callInfo->functionTop.valuePointer; slot++) {
-        ownershipKinds |= (TZrUInt32)slot->value.ownershipKind;
-    }
-    if (ownershipKinds != (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE) {
+    ZR_ASSERT(ownership_owned_value_may_exist() ||
+              !function_stack_slots_have_owner(frameBase, callInfo->functionTop.valuePointer));
+    if (ownership_owned_value_may_exist() &&
+        function_stack_slots_have_owner(frameBase, callInfo->functionTop.valuePointer)) {
         return ZR_FALSE;
     }
 

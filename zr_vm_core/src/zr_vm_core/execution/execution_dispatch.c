@@ -15,6 +15,7 @@
 #include "call/call_binding_inline_frame.h"
 #include "object/object_internal.h"
 #include "object/object_super_array_internal.h"
+#include "ownership/ownership_presence.h"
 #include "value/meta_internal.h"
 #include "gc/gc_temporary_roots.h"
 
@@ -421,6 +422,17 @@ static ZR_FORCE_INLINE void execution_refresh_registered_owner_mirror(
     execution_refresh_registered_owner_mirror_slow(state, slotBase, physicalValue);
 }
 
+static ZR_FORCE_INLINE TZrBool execution_packed_frame_has_owner(const SZrFunction *function,
+                                                               TZrStackValuePointer frameBase) {
+    TZrUInt32 kinds = ZR_OWNERSHIP_VALUE_KIND_NONE;
+
+    for (TZrUInt32 slot = 0u; slot < function->frameSlotLayoutLength; ++slot) {
+        kinds |= frameBase[slot].value.ownershipKind |
+                 frameBase[function->stackSize + slot].value.ownershipKind;
+    }
+    return (TZrBool)(kinds != ZR_OWNERSHIP_VALUE_KIND_NONE);
+}
+
 static ZR_FORCE_INLINE void execution_drop_call_info_inline_frame_values_if_available(SZrState *state,
                                                                                       SZrCallInfo *callInfo) {
     SZrFunction *function;
@@ -445,12 +457,8 @@ static ZR_FORCE_INLINE void execution_drop_call_info_inline_frame_values_if_avai
                 (TZrSize)function->stackSize + function->frameSlotLayoutLength) {
         /* Packed VALUE frames have no inline destructors. Retain the full
          * cleanup whenever either mirror owns a value. */
-        TZrUInt32 kinds = ZR_OWNERSHIP_VALUE_KIND_NONE;
-        for (TZrUInt32 slot = 0u; slot < function->frameSlotLayoutLength; ++slot) {
-            kinds |= frameBase[slot].value.ownershipKind |
-                     frameBase[function->stackSize + slot].value.ownershipKind;
-        }
-        if (ZR_LIKELY(kinds == ZR_OWNERSHIP_VALUE_KIND_NONE)) return;
+        ZR_ASSERT(ownership_owned_value_may_exist() || !execution_packed_frame_has_owner(function, frameBase));
+        if (!ownership_owned_value_may_exist() || !execution_packed_frame_has_owner(function, frameBase)) return;
     }
 
     (void)ZrCore_Function_DropInlineFrameValues(state,
