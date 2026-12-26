@@ -8,7 +8,8 @@
 
 /* Conversions of plain values without entering the native method. They apply only while meta is still
  * the method registered by the runtime and nothing observes native calls: no execution budget, debug
- * hook or profile. Otherwise they decline, with nothing changed, and the caller invokes meta. */
+ * hook or profile of helpers or slow paths. Otherwise they decline, with nothing changed, and the
+ * caller invokes meta. */
 TZrBool meta_try_builtin_number_to_int(const SZrState *state,
                                        const SZrMeta *meta,
                                        const SZrTypeValue *self,

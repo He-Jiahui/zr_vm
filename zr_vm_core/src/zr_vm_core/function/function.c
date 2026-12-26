@@ -5106,7 +5106,7 @@ static ZR_FORCE_INLINE void function_copy_packed_direct_value_frame_parameters_e
         return;
     }
 
-    if (ZR_LIKELY(argumentsArePlain && profileRuntime == ZR_NULL)) {
+    if (ZR_LIKELY(argumentsArePlain && !recordHelpers)) {
         /* The packed slots were just cleared, so there is nothing to release. */
         for (TZrSize index = 0u; index < parameterCount; index++) {
             frameBase[function->stackSize + index].value = frameBase[index].value;

@@ -7,6 +7,7 @@
 
 #include "zr_vm_core/meta.h"
 #include "value/meta_internal.h"
+#include "zr_vm_core/profile.h"
 
 #include "zr_vm_common/zr_meta_conf.h"
 #include "zr_vm_common/zr_runtime_limits_conf.h"
@@ -1008,8 +1009,10 @@ static void meta_register_meta_method(SZrState *state, EZrValueType valueType, E
 }
 
 static ZR_FORCE_INLINE TZrBool meta_can_skip_native_call(const SZrState *state) {
+    const SZrProfileRuntime *profile = state->global->profileRuntime;
+
     return (TZrBool)(state->executionBudget == ZR_NULL && state->debugHookSignal == 0u &&
-                     state->global->profileRuntime == ZR_NULL);
+                     (profile == ZR_NULL || (!profile->recordHelpers && !profile->recordSlowPaths)));
 }
 
 static ZR_FORCE_INLINE FZrNativeFunction meta_native_function(const SZrMeta *meta) {
