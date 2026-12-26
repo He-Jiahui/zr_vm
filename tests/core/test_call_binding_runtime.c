@@ -312,6 +312,7 @@ static void test_virtual_site_remembers_methods_until_a_class_changes(void) {
     state.global = &global;
     baseMethod.super.type = ZR_RAW_OBJECT_TYPE_FUNCTION;
     baseMethod.callBindingGeneration = 1u;
+    baseMethod.hasCallableReturnType = ZR_TRUE;
     middleMethod = baseMethod;
     baseDescriptor.methodFunction = &baseMethod;
     middleDescriptor.methodFunction = &middleMethod;
