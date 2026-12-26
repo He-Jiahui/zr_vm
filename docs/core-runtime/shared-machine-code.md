@@ -108,6 +108,9 @@ Windows. "Before" is the same measurement without call-site caches for members:
 | `loop_lt` | 295 ms | 81 ms | 3.67 | 3.60 | 13.36 | 13.08 |
 | geometric mean | | | 1.36 | 1.23 | 2.20 | 2.02 |
 
+`calls` and `fib` have since moved to [scalar functions](#functions-that-only-use-numbers): one WSL run on
+2026-12-25 gave 9.5 and 35, and a mean of 2.58 over all probes.
+
 The MSVC interpreter is slower in these loops, so its ratios are higher. Only `fields` and
 `methods` changed by more than the runs normally vary; `objauto`, `strdrop` and `calls` vary most.
 
