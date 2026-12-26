@@ -663,7 +663,7 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                                                    &rootOwnershipQualifier)) {
             return ZR_FALSE;
         }
-        currentSlot = emit_load_global_identifier(cs, rootTypeName);
+        currentSlot = emit_load_base_prototype(cs, rootTypeName, primary->property->location);
         if (currentSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
             ZrParser_Compiler_Error(cs,
                                     "Failed to resolve direct base prototype for super.member",

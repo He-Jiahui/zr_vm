@@ -1,0 +1,4 @@
+pub class Base {
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k * 9; }
+}

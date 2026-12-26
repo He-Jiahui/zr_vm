@@ -16,7 +16,7 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "objectliterals": 957077, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 909048477, "structs": 916657, "superargs": 262220}
+CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "importedbase": 97718, "objectliterals": 957077, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "structreturn": 909048477, "structs": 916657, "superargs": 262220}
 # The interpreter does not resume correctly after an error inside an operator.
 NATIVE_ONLY = {"operatorerrors"}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
@@ -35,21 +35,29 @@ def link_command(linker, obj, library, runtime):
 
 def prepare(args, name):
     directory = "native" if name in CHECKS else "interpreter"
-    source = (Path(__file__).parent / "probes" / directory / f"{name}.zr").read_text()
+    probe = Path(__file__).parent / "probes" / directory / name
+    # A directory holds a program of several modules; the first one is main.zr.
+    files = sorted(probe.rglob("*.zr")) if probe.is_dir() else []
+    modules = {path.relative_to(probe).with_suffix(""): path.read_text() for path in files}
+    source = modules.pop(Path("main")) if modules else probe.with_suffix(".zr").read_text()
     if args.smoke and name not in CHECKS:
         for trips in LOOP_TRIPS:
             source = source.replace(str(trips), "20000" if name == "objauto" else "2000")
     project = args.work_dir.resolve() / name
-    (project / "src").mkdir(parents=True, exist_ok=True)
-    (project / "src" / "main.zr").write_text(source)
+    for module, text in {Path("main"): source, **modules}.items():
+        path = project / "src" / module.with_suffix(".zr")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
     manifest = project / f"{name}.zrp"
     manifest.write_text(json.dumps(dict(name=name, source="src", binary="bin", entry="main")))
     extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
-    library = project / "bin" / "aot_native" / "lib" / f"zrvm_aot_main{extension}"
-    library.parent.mkdir(parents=True, exist_ok=True)
-    steps = {"compile": [args.cli.resolve(), "--compile", manifest, "--emit-aot-object"],
-             "link": link_command(args.linker, project / "bin" / "aot_native" / "src" / "main.o",
-                                  library, [path.resolve() for path in args.runtime_library])}
+    output = project / "bin" / "aot_native"
+    (output / "lib").mkdir(parents=True, exist_ok=True)
+    steps = {"compile": [args.cli.resolve(), "--compile", manifest, "--emit-aot-object"]}
+    for module in (Path("main"), *modules):
+        library = output / "lib" / f"zrvm_aot_{'_'.join(module.parts)}{extension}"
+        steps[f"link {module}"] = link_command(args.linker, (output / "src" / module).with_suffix(".o"), library,
+                                               [path.resolve() for path in args.runtime_library])
     for step, command in steps.items():
         done = run(command)
         if done.returncode:

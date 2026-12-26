@@ -82,31 +82,47 @@ TZrBool compiler_type_has_constructor(SZrCompilerState *cs, SZrString *typeName)
         return ZR_FALSE;
     }
 
-    for (TZrSize i = 0; i < cs->typePrototypes.length; i++) {
-        SZrTypePrototypeInfo *info = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, i);
-        if (info == ZR_NULL || info->name == ZR_NULL || !ZrCore_String_Equal(info->name, typeName)) {
-            continue;
-        }
+    /* The name of an imported base can be qualified, so the plain names of the table are not enough. */
+    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
 
-        for (TZrSize memberIndex = 0; memberIndex < info->members.length; memberIndex++) {
-            SZrTypeMemberInfo *memberInfo = (SZrTypeMemberInfo *)ZrCore_Array_Get(&info->members, memberIndex);
-            if (memberInfo != ZR_NULL && memberInfo->isMetaMethod &&
-                memberInfo->metaType == ZR_META_CONSTRUCTOR) {
-                return ZR_TRUE;
-            }
+    for (TZrSize index = 0u; info != ZR_NULL && index < info->members.length; index++) {
+        const SZrTypeMemberInfo *member =
+                (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
+
+        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR) {
+            return ZR_TRUE;
         }
-        return ZR_FALSE;
     }
 
     return ZR_FALSE;
 }
 
+/* An imported constructor has no declaration here, only the metadata of its parameters. */
+static TZrBool constructor_metadata_needs_no_arguments(const SZrTypeMemberInfo *constructor) {
+    if (constructor->parameterCount == 0u) {
+        return ZR_TRUE;
+    }
+    if (constructor->parameterCount == ZR_MEMBER_PARAMETER_COUNT_UNKNOWN ||
+        constructor->parameterCount != constructor->parameterHasDefaultValues.length) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < constructor->parameterHasDefaultValues.length; index++) {
+        const TZrBool *hasDefault =
+                (const TZrBool *)ZrCore_Array_Get((SZrArray *)&constructor->parameterHasDefaultValues, index);
+
+        if (hasDefault == ZR_NULL || !*hasDefault) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 /* A class without a constructor can only call a base constructor that needs no arguments.
- * Constructor calls to an imported base are not supported yet. */
+ * Constructors of the native runtime are only called when the class says so. */
 TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName) {
     const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
 
-    if (info == ZR_NULL || info->isImportedNative) {
+    if (info == ZR_NULL || info->isNativeRuntime) {
         return ZR_FALSE;
     }
 
@@ -118,7 +134,7 @@ TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrStr
             const SZrAstNodeArray *parameters = type_inference_member_parameter_list(member->declarationNode);
 
             if (parameters == ZR_NULL) {
-                return (TZrBool)(member->parameterCount == 0u);
+                return constructor_metadata_needs_no_arguments(member);
             }
             for (TZrSize parameterIndex = 0u; parameterIndex < parameters->count; parameterIndex++) {
                 const SZrAstNode *parameter = parameters->nodes[parameterIndex];
@@ -1075,6 +1091,48 @@ ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitImportModuleExpression(SZrCompiler
                                                              moduleName,
                                                              ZrCore_Module_ImportNativeEntry,
                                                              location);
+}
+
+SZrString *compiler_imported_type_export_name(SZrCompilerState *cs, const SZrTypePrototypeInfo *info) {
+    const TZrChar *name;
+    const TZrChar *moduleName;
+    TZrSize moduleNameLength;
+
+    if (info == ZR_NULL || !info->isImportedNative || info->importModuleName == ZR_NULL || info->name == ZR_NULL) {
+        return ZR_NULL;
+    }
+    /* The second class of the same name is registered as "module.Name". */
+    name = ZrCore_String_GetNativeString(info->name);
+    moduleName = ZrCore_String_GetNativeString(info->importModuleName);
+    moduleNameLength = strlen(moduleName);
+    return strncmp(name, moduleName, moduleNameLength) == 0 && name[moduleNameLength] == '.'
+                   ? ZrCore_String_CreateFromNative(cs->state, name + moduleNameLength + 1u)
+                   : info->name;
+}
+
+TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location) {
+    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+    SZrString *exportName = compiler_imported_type_export_name(cs, info);
+    TZrUInt32 slot;
+    TZrUInt32 memberId;
+
+    if (exportName == ZR_NULL) {
+        return emit_load_global_identifier(cs, typeName);
+    }
+
+    slot = ZrParser_Compiler_EmitImportModuleExpression(cs, info->importModuleName, location);
+    memberId = slot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, exportName)
+                                           : ZR_PARSER_MEMBER_ID_NONE;
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    emit_instruction(cs,
+                     create_instruction_2(ZR_INSTRUCTION_ENUM(GET_MEMBER),
+                                          (TZrUInt16)slot,
+                                          (TZrUInt16)slot,
+                                          (TZrUInt16)memberId));
+    cs->lastExpressionSlot = slot;
+    return slot;
 }
 
 ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitImportGuardModuleExpression(SZrCompilerState *cs,

@@ -659,7 +659,7 @@ static TZrBool resolve_member_segment_names(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
-static SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompilerState *cs,
+SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompilerState *cs,
                                                                              SZrString *moduleTypeName,
                                                                              SZrString *memberResolvedTypeName) {
     TZrNativeString moduleTypeText;
@@ -964,6 +964,25 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
     return (TZrBool)!cs->hasError;
 }
 
+TZrBool emit_missing_constructor_defaults(SZrCompilerState *cs,
+                                          SZrString *typeName,
+                                          TZrUInt32 receiverSlot,
+                                          TZrUInt32 *argCount) {
+    /* Compiling the arguments can move the type table, so look the constructor up again. */
+    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName);
+
+    while (constructor != ZR_NULL && constructor->declarationNode == ZR_NULL &&
+           member_call_parameter_has_default_at(constructor, *argCount - 1U)) {
+        if (!emit_default_constant_argument(cs,
+                                            receiverSlot + *argCount,
+                                            member_call_parameter_default_value_at(constructor, *argCount - 1U))) {
+            return ZR_FALSE;
+        }
+        (*argCount)++;
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                             TZrUInt32 instanceSlot,
                                             SZrAstNodeArray *constructorArgs,
@@ -1056,17 +1075,8 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
         }
         argCount += (TZrUInt32)constructorArgs->count;
     }
-    /* Compiling the arguments can move the type table. */
-    constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
-    while (constructorMemberInfo != ZR_NULL && constructorMemberInfo->declarationNode == ZR_NULL &&
-           member_call_parameter_has_default_at(constructorMemberInfo, argCount - 1U)) {
-        if (!emit_default_constant_argument(
-                    cs,
-                    receiverSlot + argCount,
-                    member_call_parameter_default_value_at(constructorMemberInfo, argCount - 1U))) {
-            return ZR_FALSE;
-        }
-        argCount++;
+    if (!emit_missing_constructor_defaults(cs, typeName, receiverSlot, &argCount)) {
+        return ZR_FALSE;
     }
 
     emit_instruction(cs,

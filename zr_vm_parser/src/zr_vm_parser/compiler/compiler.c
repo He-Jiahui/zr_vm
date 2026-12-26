@@ -5,6 +5,7 @@
 
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_call_binding.h"
+#include "compiler/compiler_type_prototype_lookup.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/compiler_top_level_duplicate.h"
@@ -299,6 +300,20 @@ TZrBool compiler_type_prototype_serializes_to_runtime(
                       (scalarStruct && fieldCount > 0u)));
 }
 
+/* The runtime links a class before its module has run its imports, and knows neither `var {Base} = import("m")` nor
+ * the name of the import variable. "m.Base" makes it load the module. */
+static SZrString *compiler_runtime_inherited_type_name(SZrCompilerState *cs, SZrString *typeName) {
+    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+    SZrString *exportName = compiler_imported_type_export_name(cs, info);
+    SZrString *qualifiedName;
+
+    if (exportName == ZR_NULL || strchr(ZrCore_String_GetNativeString(exportName), '<') != ZR_NULL) {
+        return typeName;
+    }
+    qualifiedName = compile_expression_build_qualified_module_member_type_name(cs, info->importModuleName, exportName);
+    return qualifiedName != ZR_NULL ? qualifiedName : typeName;
+}
+
 TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototypeInfo *info, 
                                                  TZrByte **outData, TZrSize *outSize) {
     if (cs == ZR_NULL || info == ZR_NULL || info->name == ZR_NULL || outData == ZR_NULL || outSize == ZR_NULL) {
@@ -328,7 +343,10 @@ TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototyp
             SZrString **inheritTypeNamePtr = (SZrString **)ZrCore_Array_Get(&info->inherits, i);
             if (inheritTypeNamePtr != ZR_NULL && *inheritTypeNamePtr != ZR_NULL) {
                 SZrTypeValue inheritValue;
-                ZrCore_Value_InitAsRawObject(cs->state, &inheritValue, ZR_CAST_RAW_OBJECT_AS_SUPER(*inheritTypeNamePtr));
+                ZrCore_Value_InitAsRawObject(
+                        cs->state,
+                        &inheritValue,
+                        ZR_CAST_RAW_OBJECT_AS_SUPER(compiler_runtime_inherited_type_name(cs, *inheritTypeNamePtr)));
                 inheritValue.type = ZR_VALUE_TYPE_STRING;
                 inheritStringIndices[i] = add_constant(cs, &inheritValue);
             } else {

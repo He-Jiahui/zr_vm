@@ -815,7 +815,7 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
                                                        &rootOwnershipQualifier)) {
                 return ZR_PARSER_SLOT_NONE;
             }
-            currentSlot = emit_load_global_identifier(cs, rootTypeName);
+            currentSlot = emit_load_base_prototype(cs, rootTypeName, primary->property->location);
             if (currentSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 ZrParser_Compiler_Error(cs, "Failed to resolve direct base prototype for super.member", node->location);
                 return ZR_PARSER_SLOT_NONE;
