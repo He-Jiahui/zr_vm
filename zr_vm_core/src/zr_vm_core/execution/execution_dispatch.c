@@ -1438,16 +1438,21 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
     }
     callWindow = ZrCore_Function_StackAnchorRestore(state, &callWindowAnchor);
     *ioFrameBase = ZrCore_Function_StackAnchorRestore(state, &frameBaseAnchor);
-    execution_release_frame_layout_call_argument_owners(
-            state,
-            function,
-            *ioFrameBase,
-            functionSlot + 1u,
-            parametersCount);
+    if (ownership_owned_value_may_exist()) {
+        execution_release_frame_layout_call_argument_owners(
+                state,
+                function,
+                *ioFrameBase,
+                functionSlot + 1u,
+                parametersCount);
+    }
     if (outCallWindow != ZR_NULL) {
         *outCallWindow = callWindow;
     }
-    if (nextCallInfo == ZR_NULL && resultSlot != ZR_INSTRUCTION_USE_RET_FLAG) {
+    /* The callee has already stored its result in the frame slot. Only a slot that holds an inline struct
+     * needs the value converted, and a frame of plain value slots has none. */
+    if (nextCallInfo == ZR_NULL && resultSlot != ZR_INSTRUCTION_USE_RET_FLAG &&
+        (recordHelpers || !ZrCore_Function_HasDirectValueFrameSlotSummary(function))) {
         const SZrTypeValue *resultSource =
                 effectiveReturnDestination != ZR_NULL
                         ? execution_inline_frame_get_value_slot(state, function, *ioFrameBase, resultSlot)
