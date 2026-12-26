@@ -643,7 +643,7 @@ static void test_linked_call_declines_without_side_effects(void) {
 
 /* The lookup before the call chose the method of a virtual site, so the site itself names no target. */
 static void test_virtual_call_uses_the_method_that_the_lookup_stored(void) {
-    for (TZrUInt32 variant = 0u; variant < 6u; variant++) {
+    for (TZrUInt32 variant = 0u; variant < 7u; variant++) {
         LinkedCall *call = linked_call_begin();
         PlainCall *plain = call->plain;
         SZrCallBinding *binding = &call->site.binding;
@@ -654,12 +654,13 @@ static void test_virtual_call_uses_the_method_that_the_lookup_stored(void) {
         binding->contract.bindingKind = variant == 1u ? ZR_CALL_BINDING_INTERFACE : ZR_CALL_BINDING_VIRTUAL;
         binding->contract.dispatchSlot = 0u;
         memset(&binding->target, 0, sizeof(binding->target));
-        binding->target.targetKind = ZR_CALL_BINDING_TARGET_NONE;
+        binding->target.targetKind = variant == 1u ? ZR_CALL_BINDING_TARGET_VM : ZR_CALL_BINDING_TARGET_NONE;
         switch (variant) {
             case 2u: plain->caller.callBindingGeneration++; break;
             case 3u: binding->contract.bindingKind = ZR_CALL_BINDING_DIRECT; break;
             case 4u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL; break;
             case 5u: plain->callee.nativeFunctionIndex = 0u; break;
+            case 6u: binding->target.targetKind = ZR_CALL_BINDING_TARGET_AOT; break;
             default: break;
         }
         plain_call_snapshot(plain);

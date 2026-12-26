@@ -202,7 +202,7 @@ static ZR_FORCE_INLINE TZrBool receiver_chose_callable(const SZrFunction *functi
     return (TZrBool)(entry->kind == (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
                      (entry->binding.contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
                       entry->binding.contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE) &&
-                     entry->binding.target.targetKind == (TZrUInt32)ZR_CALL_BINDING_TARGET_NONE &&
+                     entry->binding.target.targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT &&
                      entry->binding.generation != 0u && entry->binding.generation == function->callBindingGeneration);
 }
 
