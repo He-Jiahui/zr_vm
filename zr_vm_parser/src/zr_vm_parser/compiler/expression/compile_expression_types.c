@@ -924,6 +924,13 @@ SZrString *resolve_construct_target_type_name(SZrCompilerState *cs, SZrAstNode *
     return ZR_NULL;
 }
 
+static TZrBool member_call_parameter_has_default_at(const SZrTypeMemberInfo *memberInfo, TZrSize index);
+static TZrUInt32 member_call_min_argument_count(const SZrTypeMemberInfo *memberInfo);
+static const SZrTypeValue *member_call_parameter_default_value_at(const SZrTypeMemberInfo *memberInfo, TZrSize index);
+static TZrBool emit_default_constant_argument(SZrCompilerState *cs,
+                                              TZrUInt32 targetSlot,
+                                              const SZrTypeValue *defaultValue);
+
 TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
                                              SZrString *typeName,
                                              SZrAstNodeArray *arguments,
@@ -936,6 +943,15 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
 
     *outArguments = arguments;
     if (parameters == ZR_NULL) {
+        /* An imported constructor has no declaration here, only the metadata of its parameters. */
+        const TZrSize count = arguments != ZR_NULL ? arguments->count : 0U;
+
+        if (constructor != ZR_NULL && constructor->parameterHasDefaultValues.length > 0U &&
+            constructor->parameterCount == constructor->parameterHasDefaultValues.length &&
+            (count > constructor->parameterCount || count < member_call_min_argument_count(constructor))) {
+            ZrParser_Compiler_Error(cs, "Wrong number of constructor arguments", location);
+            return ZR_FALSE;
+        }
         return ZR_TRUE;
     }
     memset(&call, 0, sizeof(call));
@@ -1039,6 +1055,18 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
             }
         }
         argCount += (TZrUInt32)constructorArgs->count;
+    }
+    /* Compiling the arguments can move the type table. */
+    constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
+    while (constructorMemberInfo != ZR_NULL && constructorMemberInfo->declarationNode == ZR_NULL &&
+           member_call_parameter_has_default_at(constructorMemberInfo, argCount - 1U)) {
+        if (!emit_default_constant_argument(
+                    cs,
+                    receiverSlot + argCount,
+                    member_call_parameter_default_value_at(constructorMemberInfo, argCount - 1U))) {
+            return ZR_FALSE;
+        }
+        argCount++;
     }
 
     emit_instruction(cs,
