@@ -575,7 +575,7 @@ int main(void) {
     expect_true(ZR_ARTIFACT_SCHEMA_VERSION == 6u,
                 "canonical artifact schema is not v6");
     expect_true(ZR_VM_AOT_ABI_VERSION == 23u,
-                "AOT ABI is not v22");
+                "AOT ABI is not v23");
     expect_true(ZR_EXECUTION_CONTRACT_SCHEMA_VERSION == 6u,
                 "candidate execution schema is not v6");
     expect_true(ZR_EXECUTION_CONTRACT_ABI_VERSION == 18u,

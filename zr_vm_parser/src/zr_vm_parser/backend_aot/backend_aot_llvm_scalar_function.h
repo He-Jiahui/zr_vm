@@ -62,7 +62,8 @@ TZrBool backend_aot_llvm_scalar_call_site(const TZrInstruction *instruction, SZr
 #define ZR_AOT_LLVM_SCALAR_HOOKS                                                                                       \
     ((TZrUInt32)(ZR_DEBUG_HOOK_MASK_CALL | ZR_DEBUG_HOOK_MASK_RETURN | ZR_DEBUG_HOOK_MASK_LINE | ZR_DEBUG_HOOK_MASK_COUNT))
 
-/* Bytes of native stack that one entry from ordinary code may use. A thread's stack may be only 1 MiB. */
-#define ZR_AOT_LLVM_SCALAR_STACK_BYTES (128u * 1024u)
+/* Bytes of native stack that one entry from ordinary code may claim. Functions claim several times what they use,
+ * and a thread's stack may be only 1 MiB. */
+#define ZR_AOT_LLVM_SCALAR_STACK_BYTES (256u * 1024u)
 
 #endif
