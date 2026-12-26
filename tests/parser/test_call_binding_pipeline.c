@@ -579,6 +579,29 @@ static void test_virtual_meta_call_from_method_preserves_override_and_super(void
     }
 }
 
+/* Every argument of super() must reach its own parameter, whatever it takes to compute the ones before. */
+static void test_super_constructor_receives_each_argument(void) {
+    static const char *sources[] = {
+        "class Base { pub var a: int; pub var b: int; pub var c: int; "
+        "pub @constructor(a: int, b: int, c: int) { this.a = a; this.b = b; this.c = c; } } "
+        "class Derived: Base { pub @constructor(x: int, y: int) super(x, y, 2) { } } "
+        "var value = new Derived(4, 5); return value.a * 100 + value.b * 10 + value.c;",
+        "class Base { pub var a: int; pub var b: int; pub var c: int; "
+        "pub @constructor(a: int, b: int, c: int) { this.a = a; this.b = b; this.c = c; } } "
+        "class Derived: Base { pub @constructor(x: int, y: int) super((x + y) * 2 - 14, x > y ? x : y, y - 3) { "
+        "var sum = x + y; this.c = this.c + sum - 9; } } "
+        "var value = new Derived(4, 5); return value.a * 100 + value.b * 10 + value.c;",
+    };
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(sources); ++index) {
+        SZrFunction *function = compile_source(sources[index]);
+        TZrInt64 result = 0;
+        TEST_ASSERT_NOT_NULL(function);
+        TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+        TEST_ASSERT_EQUAL_INT64(452, result);
+        ZrCore_Function_Free(state, function);
+    }
+}
+
 /* 子方法内的绑定也应执行正常，并随整个函数图的代际推进失效。 */
 static void test_nested_method_body_is_linked_and_invalidated(void) {
     SZrFunction *function = compile_source(
@@ -659,6 +682,7 @@ int main(void) {
     RUN_TEST(test_dynamic_tail_meta_call_preserves_last_argument_after_reuse_declines);
     RUN_TEST(test_meta_call_rejects_stale_binding_generation);
     RUN_TEST(test_virtual_meta_call_from_method_preserves_override_and_super);
+    RUN_TEST(test_super_constructor_receives_each_argument);
     RUN_TEST(test_nested_method_body_is_linked_and_invalidated);
     RUN_TEST(test_interface_implementation_layout_change_is_rejected);
     RUN_TEST(test_bound_graph_survives_full_collection);

@@ -10,13 +10,9 @@ class Base {
         this.c = c;
         this.name = name;
     }
-    pub code(): int {
+    pub fn code(): int {
         return this.a * 10000 + this.b * 100 + this.c;
     }
-}
-
-fn twice(value: int): int {
-    return value * 2;
 }
 
 class Plain: Base {
@@ -26,7 +22,7 @@ class Plain: Base {
 
 class Computed: Base {
     pub var extra: int;
-    pub @constructor(x: int, y: int) super(y, twice(x) + 1, twice(twice(y)), "computed" + <string> x) {
+    pub @constructor(x: int, y: int) super(y, x * 2 + 1, (y + y) * 2, "computed" + <string> x) {
         var local = x + y;
         this.extra = local * 3;
     }
