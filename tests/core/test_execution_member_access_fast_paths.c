@@ -3643,6 +3643,88 @@ static void test_object_get_own_string_pair_by_name_cached_preserves_existing_ca
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void assert_array_length_read(SZrState *state, SZrTypeValue *array, SZrString *name, TZrInt64 expected) {
+    SZrTypeValue result;
+    SZrTypeValue complete;
+
+    ZrCore_Value_ResetAsNull(&result);
+    ZrCore_Value_ResetAsNull(&complete);
+    TEST_ASSERT_TRUE(object_try_read_array_length(state, array, name, &result));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, array, name, &complete));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_INT64, result.type);
+    TEST_ASSERT_EQUAL_INT(complete.type, result.type);
+    TEST_ASSERT_EQUAL_INT64(expected, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_INT64(expected, complete.value.nativeObject.nativeInt64);
+}
+
+/* Packed frames read the length of an array this way. It must agree with the complete
+ * lookup and decline whenever that lookup finds something else first. */
+static void test_object_try_read_array_length_matches_complete_lookup(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrObject *array;
+    SZrObjectPrototype *prototype;
+    SZrFunction *lengthFunction;
+    SZrString *length;
+    SZrTypeValue arrayValue;
+    SZrTypeValue key;
+    SZrTypeValue value;
+    SZrTypeValue result;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    array = ZrCore_Object_NewCustomized(state, sizeof(SZrObject), ZR_OBJECT_INTERNAL_TYPE_ARRAY);
+    TEST_ASSERT_NOT_NULL(array);
+    ZrCore_Object_Init(state, array);
+    TEST_ASSERT_TRUE(ZrCore_GarbageCollector_IgnoreObject(state, ZR_CAST_RAW_OBJECT_AS_SUPER(array)));
+    prototype = state->global->basicTypeObjectPrototype[ZR_VALUE_TYPE_ARRAY];
+    TEST_ASSERT_NOT_NULL(prototype);
+    array->prototype = prototype;
+    ZrCore_Value_InitAsRawObject(state, &arrayValue, ZR_CAST_RAW_OBJECT_AS_SUPER(array));
+    length = ZrCore_String_CreateFromNative(state, "length");
+    TEST_ASSERT_NOT_NULL(length);
+
+    assert_array_length_read(state, &arrayValue, length, 0);
+    for (TZrInt64 index = 0; index < 20; index++) {
+        ZrCore_Value_InitAsInt(state, &key, index);
+        ZrCore_Value_InitAsInt(state, &value, index * 3);
+        ZrCore_Object_SetValue(state, array, &key, &value);
+        assert_array_length_read(state, &arrayValue, length, index + 1);
+    }
+
+    /* The receiver's own slot can take the result. */
+    result = arrayValue;
+    TEST_ASSERT_TRUE(object_try_read_array_length(state, &result, length, &result));
+    TEST_ASSERT_EQUAL_INT64(20, result.value.nativeObject.nativeInt64);
+
+    /* Another name, a receiver that is not an array, and a prototype with its own length. */
+    ZrCore_Value_InitAsInt(state, &result, 5);
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &arrayValue, fixture.memberName, &result));
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &fixture.receiverValue, length, &result));
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &result, length, &result));
+    lengthFunction = prototype->indexContract.getLengthFunction;
+    prototype->indexContract.getLengthFunction = (SZrFunction *)array;
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &arrayValue, length, &result));
+    prototype->indexContract.getLengthFunction = lengthFunction;
+
+    /* An owner in the destination needs the ownership rules. */
+    result.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_SHARED;
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &arrayValue, length, &result));
+    result.ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+
+    /* An own entry with the same name comes first. */
+    ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(length));
+    key.type = ZR_VALUE_TYPE_STRING;
+    ZrCore_Value_InitAsInt(state, &value, 1234);
+    ZrCore_Object_SetValue(state, array, &key, &value);
+    TEST_ASSERT_FALSE(object_try_read_array_length(state, &arrayValue, length, &result));
+    TEST_ASSERT_EQUAL_INT64(5, result.value.nativeObject.nativeInt64);
+    TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, &arrayValue, length, &result));
+    TEST_ASSERT_EQUAL_INT64(1234, result.value.nativeObject.nativeInt64);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* The interpreter reads a member this way first in packed frames. It must decline
  * whenever the complete lookup does more than copy bits. */
 static void test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values(void) {
@@ -4854,6 +4936,7 @@ int main(void) {
     RUN_TEST(test_object_set_value_non_hidden_same_length_string_does_not_refresh_hidden_items_cache);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_preserves_existing_cache_on_miss);
     RUN_TEST(test_object_try_copy_own_member_by_interned_name_only_takes_plain_own_values);
+    RUN_TEST(test_object_try_read_array_length_matches_complete_lookup);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);
     RUN_TEST(test_object_get_member_cached_descriptor_records_helpers_from_state_without_tls_current);
