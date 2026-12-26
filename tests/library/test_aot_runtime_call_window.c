@@ -453,7 +453,81 @@ static TZrBool linked_lookup(LinkedCall *call) {
     TZrStackValuePointer base = call->plain->base;
 
     return aot_runtime_try_repeat_method_lookup(call->plain->state, &call->plain->caller, 0u,
+                                                ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET,
                                                 ZrCore_Stack_GetValue(base), ZrCore_Stack_GetValue(base + 1));
+}
+
+/* The same call as a property access: the receiver is in caller slot 0 and a value to assign in slot 2. */
+static LinkedCall *accessor_begin(TZrBool setter) {
+    LinkedCall *call = linked_call_begin();
+
+    call->site.kind = setter ? ZR_FUNCTION_CALLSITE_CACHE_KIND_META_SET : ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET;
+    call->plain->callee.parameterCount = setter ? 2u : 1u;
+    call->plain->callee.nativeFunctionIndex = 1u;
+    return call;
+}
+
+static void test_accessor_enters_with_the_receiver_and_the_assigned_value(void) {
+    const TZrUInt32 assignedSlot = 2u;
+
+    for (TZrUInt32 setter = 0u; setter < 2u; setter++) {
+        LinkedCall *call = accessor_begin((TZrBool)setter);
+        SZrState *state = call->plain->state;
+        SZrRawObject *receiver = ZrCore_Stack_GetValue(call->plain->base)->value.object;
+        SZrRawObject *untouched = ZrCore_Stack_GetValue(call->plain->base + 1)->value.object;
+        TZrUInt32 index = 0u;
+        SZrCallInfo *callInfo = aot_runtime_try_enter_accessor(
+                state, &call->plain->frame, 3u, 0u, setter ? &assignedSlot : ZR_NULL, 0u, &index);
+
+        TEST_ASSERT_NOT_NULL(callInfo);
+        TEST_ASSERT_EQUAL_UINT32(1u, index);
+        TEST_ASSERT_EQUAL_PTR(callInfo, state->callInfoList);
+        TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
+        TEST_ASSERT_EQUAL_PTR(call->plain->closure, ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer)->value.object);
+        TEST_ASSERT_EQUAL_PTR(receiver, ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer + 1)->value.object);
+        if (setter) TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 2));
+        TEST_ASSERT_EQUAL_PTR(call->plain->base + 3, callInfo->returnDestination);
+        TEST_ASSERT_EQUAL_PTR(receiver, ZrCore_Stack_GetValue(call->plain->base)->value.object);
+        TEST_ASSERT_EQUAL_PTR(untouched, ZrCore_Stack_GetValue(call->plain->base + 1)->value.object);
+        TEST_ASSERT_EQUAL_INT64(41, int_at(call->plain->base + 2));
+        linked_call_end(call);
+    }
+}
+
+static void test_accessor_declines_without_side_effects(void) {
+    for (TZrUInt32 reason = 0u; reason < 11u; reason++) {
+        TZrBool setter = (TZrBool)(reason >= 9u);
+        LinkedCall *call = accessor_begin(setter);
+        PlainCall *plain = call->plain;
+        SZrState *state = plain->state;
+        SZrFunction other = {0};
+        TZrUInt32 receiverSlot = 0u;
+        TZrUInt32 assignedSlot = 2u;
+        TZrUInt32 index = 0u;
+
+        switch (reason) {
+            case 0u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET_STATIC; break;
+            case 1u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET; break;
+            case 2u: ZrCore_Stack_GetValue(plain->base)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE; break;
+            case 3u: call->functions[1] = &other; break;
+            case 4u: call->thunks[1] = ZR_NULL; break;
+            case 5u: state->debugHookSignal = ZR_DEBUG_HOOK_MASK_LINE; break;
+            case 6u: plain->callee.parameterCount = 2u; break;
+            case 7u: receiverSlot = DENSE_SLOTS; break;
+            case 8u: plain->callee.callBindingGeneration++; break;
+            case 9u: ZrCore_Stack_GetValue(plain->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE; break;
+            default: assignedSlot = DENSE_SLOTS; break;
+        }
+        plain_call_snapshot(plain);
+        TEST_ASSERT_NULL_MESSAGE(aot_runtime_try_enter_accessor(state, &plain->frame, 3u, receiverSlot,
+                                                                setter ? &assignedSlot : ZR_NULL, 0u, &index),
+                                 "the accessor needs the general path");
+        plain_call_assert_unchanged(plain, &state->baseCallInfo);
+        state->debugHookSignal = 0u;
+        ZrCore_Stack_GetValue(plain->base)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        ZrCore_Stack_GetValue(plain->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        linked_call_end(call);
+    }
 }
 
 static void test_repeated_method_call_uses_the_linked_method(void) {
@@ -655,6 +729,8 @@ int main(void) {
     RUN_TEST(test_plain_return_declines_without_side_effects);
     RUN_TEST(test_repeated_method_call_uses_the_linked_method);
     RUN_TEST(test_method_lookup_leaves_changes_to_the_full_lookup);
+    RUN_TEST(test_accessor_enters_with_the_receiver_and_the_assigned_value);
+    RUN_TEST(test_accessor_declines_without_side_effects);
     RUN_TEST(test_linked_call_declines_without_side_effects);
     RUN_TEST(test_unlinked_call_uses_the_functions_own_index);
     RUN_TEST(test_plain_captures_are_copied_directly);
