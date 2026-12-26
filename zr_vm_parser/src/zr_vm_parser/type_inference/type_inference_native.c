@@ -3167,6 +3167,7 @@ TZrBool ensure_native_module_compile_info(SZrCompilerState *cs, SZrString *modul
     SZrObjectModule *module;
     SZrObject *moduleInfo;
     const ZrLibModuleDescriptor *nativeDescriptor;
+    SZrNativeContractHashCache contractHashes = {0};
     SZrObject *functionsArray;
     SZrObject *constantsArray;
     SZrObject *typesArray;
@@ -3337,11 +3338,12 @@ translate_module_info:
                                                     &nativeSignatureRidCursor,
                                                     &identity);
             if (nativeDescriptor != ZR_NULL && i < nativeDescriptor->functionCount) {
-                (void)ZrLibrary_NativeCallBinding_GetDescriptorContract(
+                (void)ZrLibrary_NativeCallBinding_GetDescriptorContractCached(
                         nativeDescriptor,
                         ZR_NULL,
                         ZR_NATIVE_CALL_BINDING_FUNCTION,
                         &nativeDescriptor->functions[i],
+                        &contractHashes,
                         &identity.callBindingFact);
             }
             native_module_info_add_method_member_with_identity(cs,
@@ -3675,10 +3677,10 @@ translate_module_info:
                     nativeDescriptor->types[i].methods[methodIndex].callback != ZR_NULL) {
                     /* Abstract native declarations have no provider target.
                      * Keep receiver-based member lookup for their implementations. */
-                    (void)ZrLibrary_NativeCallBinding_GetDescriptorContract(
+                    (void)ZrLibrary_NativeCallBinding_GetDescriptorContractCached(
                             nativeDescriptor, &nativeDescriptor->types[i],
                             ZR_NATIVE_CALL_BINDING_METHOD, &nativeDescriptor->types[i].methods[methodIndex],
-                            &identity.callBindingFact);
+                            &contractHashes, &identity.callBindingFact);
                 }
                 if (propertyName != ZR_NULL &&
                     propertyReferenceAccess != ZR_REFERENCE_ACCESS_NONE) {
@@ -3764,9 +3766,10 @@ translate_module_info:
                 metaIndex < nativeDescriptor->types[i].metaMethodCount) {
                 SZrTypeMemberInfo *metaMember = (SZrTypeMemberInfo *)ZrCore_Array_Get(
                         &typePrototype.members, memberCountBeforeMeta);
-                if (metaMember != ZR_NULL && ZrLibrary_NativeCallBinding_GetDescriptorContract(
+                if (metaMember != ZR_NULL && ZrLibrary_NativeCallBinding_GetDescriptorContractCached(
                         nativeDescriptor, &nativeDescriptor->types[i], ZR_NATIVE_CALL_BINDING_META_METHOD,
-                        &nativeDescriptor->types[i].metaMethods[metaIndex], &metaMember->callBindingFact)) {
+                        &nativeDescriptor->types[i].metaMethods[metaIndex], &contractHashes,
+                        &metaMember->callBindingFact)) {
                     metaMember->metadataToken = metaMember->callBindingFact.targetMetadataToken;
                     metaMember->signatureToken = metaMember->callBindingFact.signatureToken;
                     metaMember->signatureHash = metaMember->callBindingFact.signatureHash;

@@ -287,17 +287,36 @@ static void native_cb_assign_identity(const ZrLibModuleDescriptor *module,
     }
 }
 
+static TZrUInt64 native_cb_module_hash(SZrNativeContractHashCache *cache, const ZrLibModuleDescriptor *module) {
+    if (cache == ZR_NULL) return ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(module);
+    if (cache->module != module) {
+        cache->moduleHash = ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(module);
+        cache->module = module;
+    }
+    return cache->moduleHash;
+}
+
+static TZrUInt64 native_cb_type_hash(SZrNativeContractHashCache *cache, const ZrLibTypeDescriptor *type) {
+    if (cache == ZR_NULL) return native_registry_call_binding_type_hash(type);
+    if (cache->type != type) {
+        cache->typeHash = native_registry_call_binding_type_hash(type);
+        cache->type = type;
+    }
+    return cache->typeHash;
+}
+
 /* closure 注册时缓存标量身份，后续解析无需依赖导出名。 */
 TZrBool native_registry_assign_call_binding_identity(const ZrLibModuleDescriptor *moduleDescriptor,
         const ZrLibTypeDescriptor *typeDescriptor,
         EZrLibResolvedBindingKind bindingKind,
         const void *descriptor,
+        SZrNativeContractHashCache *cache,
         ZrLibBindingEntry *entry) {
     if (entry == ZR_NULL) return ZR_FALSE;
     entry->metadataToken = 0u;
     entry->signatureToken = 0u;
     entry->signatureHash = 0u;
-    entry->moduleSignatureHash = ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(moduleDescriptor);
+    entry->moduleSignatureHash = native_cb_module_hash(cache, moduleDescriptor);
     native_cb_assign_identity(moduleDescriptor, typeDescriptor, bindingKind, descriptor,
                               &entry->metadataToken, &entry->signatureToken, &entry->signatureHash);
     /* BUG: native_binding_make_callable_value 忽略此 false；签名分配失败时仍发布零身份 closure，
@@ -312,6 +331,17 @@ TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContract(
         const ZrLibTypeDescriptor *type,
         EZrNativeCallBindingDescriptorKind kind,
         const void *descriptor,
+        SZrCallBindingContract *outContract) {
+    return ZrLibrary_NativeCallBinding_GetDescriptorContractCached(module, type, kind, descriptor, ZR_NULL,
+                                                                   outContract);
+}
+
+TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContractCached(
+        const ZrLibModuleDescriptor *module,
+        const ZrLibTypeDescriptor *type,
+        EZrNativeCallBindingDescriptorKind kind,
+        const void *descriptor,
+        SZrNativeContractHashCache *cache,
         SZrCallBindingContract *outContract) {
     EZrLibResolvedBindingKind resolvedKind;
     TZrMetadataToken metadataToken = 0u;
@@ -341,7 +371,7 @@ TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContract(
     }
     native_cb_assign_identity(module, type, resolvedKind, descriptor,
                               &metadataToken, &signatureToken, &signatureHash);
-    moduleHash = ZrLibrary_NativeRegistry_ComputeModuleSignatureHash(module);
+    moduleHash = native_cb_module_hash(cache, module);
     if (metadataToken == 0u || signatureToken == 0u || signatureHash == 0u || moduleHash == 0u) {
         return ZR_FALSE;
     }
@@ -367,7 +397,7 @@ TZrBool ZrLibrary_NativeCallBinding_GetDescriptorContract(
             if (index >= ZR_METADATA_TOKEN_RID_MASK) return ZR_FALSE;
             outContract->ownerTypeToken = ZR_METADATA_TOKEN_MAKE(ZR_METADATA_TABLE_TYPE_DEF, index + 1u);
             outContract->layoutVersion = ZR_CALL_BINDING_SCHEMA_VERSION;
-            outContract->layoutHash = native_registry_call_binding_type_hash(type);
+            outContract->layoutHash = native_cb_type_hash(cache, type);
             if (outContract->layoutHash == 0u) return ZR_FALSE;
             break;
         }
