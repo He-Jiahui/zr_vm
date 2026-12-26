@@ -36,6 +36,9 @@ void backend_aot_write_c_result_locals(FILE *file,
                                        const SZrAotExecIrFunction *functionIr,
                                        const TZrInstruction *instruction);
 
+/** @brief Lists the slots that a fused instruction writes besides its result, and returns their count. */
+TZrUInt32 backend_aot_c_fused_load_slots(const TZrInstruction *instruction, TZrUInt32 outSlots[2]);
+
 /** @brief Stores what a fused instruction loads besides its result, for emitters that compute from C locals. */
 void backend_aot_write_c_fused_loads(FILE *file,
                                      const SZrAotExecIrFunction *functionIr,

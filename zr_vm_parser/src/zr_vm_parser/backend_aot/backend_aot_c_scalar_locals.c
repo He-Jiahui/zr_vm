@@ -6,6 +6,7 @@
 #include "backend_aot/backend_aot_c_emitter.h"
 #include "backend_aot/backend_aot_c_scalar_call_result.h"
 #include "backend_aot/backend_aot_c_scalar_stack_copy.h"
+#include "backend_aot/backend_aot_c_operand_slots.h"
 #include "backend_aot/backend_aot_internal.h"
 
 #include "zr_vm_core/closure.h"
@@ -3154,7 +3155,9 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_write(EZrAotScal
             declaredSlotKinds != ZR_NULL &&
             ((functionIr != ZR_NULL && sourceSlot < functionIr->frameLayout.parameterCount) ||
              sourceSlot < function->parameterCount)) {
-            sourceKind = declaredSlotKinds[sourceSlot];
+            /* A reused slot has several declared kinds. The copy writes the parameter's own. */
+            sourceKind = backend_aot_c_scalar_locals_kind_from_static_type(
+                    backend_aot_c_scalar_stack_copy_parameter_static_type(function, sourceSlot));
         }
         backend_aot_c_scalar_locals_set_slot(
                 slotKinds, slotCount, destinationSlot, sourceKind);
@@ -3332,6 +3335,25 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_bool_value_write
     }
 }
 
+/* A fused instruction also writes the slots that it loads. */
+static void backend_aot_c_scalar_locals_record_fused_loads(EZrAotScalarLocalKind *slotKinds,
+                                                           const EZrAotScalarLocalKind *declaredKinds,
+                                                           TZrUInt32 slotCount,
+                                                           const TZrInstruction *instruction) {
+    TZrUInt32 slots[2];
+    TZrUInt32 count = backend_aot_c_fused_load_slots(instruction, slots);
+
+    for (TZrUInt32 index = 0u; index < count; index++) {
+        if (slots[index] < slotCount && slots[index] != instruction->instruction.operandExtra) {
+            backend_aot_c_scalar_locals_set_slot(
+                    slotKinds, slotCount, slots[index],
+                    (EZrAotScalarLocalKind)(declaredKinds != ZR_NULL
+                                                    ? declaredKinds[slots[index]] & ZR_AOT_SCALAR_LOCAL_KIND_I64
+                                                    : ZR_AOT_SCALAR_LOCAL_KIND_NONE));
+        }
+    }
+}
+
 static void backend_aot_c_scalar_locals_record_range_state(
         EZrAotScalarLocalKind *slotKinds,
         const EZrAotScalarLocalKind *declaredKinds,
@@ -3358,6 +3380,8 @@ static void backend_aot_c_scalar_locals_record_range_state(
          instructionIndex++) {
         TZrUInt32 observedSlot = function->instructionsList[instructionIndex].instruction.operandExtra;
 
+        backend_aot_c_scalar_locals_record_fused_loads(
+                slotKinds, declaredKinds, slotCount, &function->instructionsList[instructionIndex]);
         if (boolValueOnly) {
             backend_aot_c_scalar_locals_record_exec_instruction_bool_value_write(
                     slotKinds,

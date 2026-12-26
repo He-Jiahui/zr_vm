@@ -73,6 +73,21 @@ static TZrBool operand_slots_decode_fused(const TZrInstruction *instruction, SZr
     }
 }
 
+TZrUInt32 backend_aot_c_fused_load_slots(const TZrInstruction *instruction, TZrUInt32 outSlots[2]) {
+    SZrAotCOperandSlots slots;
+    TZrUInt32 count = 0u;
+
+    if (operand_slots_decode_fused(instruction, &slots)) {
+        if (slots.stackCopySlot != NO_SLOT) {
+            outSlots[count++] = slots.stackCopySlot;
+        }
+        if (slots.constantSlot != NO_SLOT) {
+            outSlots[count++] = slots.constantSlot;
+        }
+    }
+    return count;
+}
+
 /*
  * Lists the instructions that may read a C local. Without a result kind the emitter keeps the
  * local of the result itself; with one it writes the value slot only.
