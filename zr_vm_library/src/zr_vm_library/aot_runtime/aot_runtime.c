@@ -10234,11 +10234,8 @@ static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, co
         aot_runtime_fail(state, aot_runtime_get_state_from_global(state->global), "%s", message);
         return ZR_FALSE;
     }
-    /* A finally block runs with its error still current, but at the position of the failing instruction. */
-    alreadyRaised = (TZrBool)(execution_error_is_unwinding(state) &&
-                              (state->callInfoList != callInfo ||
-                               (aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex) &&
-                                resumeIndex != frame->currentInstructionIndex)));
+    /* Neither a catch block nor a finally block runs with a current error, so a callee raised this one. */
+    alreadyRaised = (TZrBool)(state->hasCurrentException || state->callInfoList != callInfo);
     if (!alreadyRaised && !execution_raise_vm_runtime_error(state, &callInfo, "%s", message)) {
         return ZR_FALSE;
     }
