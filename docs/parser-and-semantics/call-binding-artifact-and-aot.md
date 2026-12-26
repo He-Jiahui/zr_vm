@@ -123,12 +123,13 @@ such a site to the loaded module, with the same checks. A site that an unload
 or a mismatch has invalidated is not linked this way.
 
 The body of a class is compiled before its members have dispatch slots and
-descriptors. A call of a virtual, override or abstract method inside that body
-therefore has no fixed target: it is looked up by name on the receiver. For a
-property accessor, the site is recorded with the accessor of the class and
-becomes a virtual site when the module is finished and the slots are known. An
-abstract accessor has an empty function, which supplies the signature. In all
-cases `this.member` runs the version of the receiver's class.
+descriptors. A call of another method of the class, and a use of a property,
+is recorded with the function as its fixed target. When the module is finished
+the descriptor is added to the site, and the site of a virtual accessor becomes
+a virtual site. A call of a virtual, override or abstract method inside the
+body has no fixed target: it is looked up by name on the receiver. An abstract
+accessor has an empty function, which supplies the signature. In all cases
+`this.member` runs the version of the receiver's class.
 
 A virtual or interface site keeps the implementations for up to three receiver
 classes in `picSlots[1..3]`; slot 0 stays the owner guard. An entry holds the

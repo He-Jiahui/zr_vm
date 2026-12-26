@@ -89,6 +89,57 @@ static void test_aot_projection_preserves_contract_and_resolves_index(void) {
     backend_aot_release_function_table(g_state, &table);
 }
 
+static const SZrFunctionCallSiteCacheEntry *find_site(const SZrFunction *function, TZrUInt32 kind) {
+    for (TZrUInt32 index = 0u; index < function->callSiteCacheLength; ++index) {
+        const SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[index];
+        if (entry->kind == kind && entry->binding.contract.bindingKind != ZR_CALL_BINDING_NONE) return entry;
+    }
+    return ZR_NULL;
+}
+
+/* A class body is compiled before the descriptors of its members exist; they are added to the sites later. */
+static void test_members_used_inside_their_own_class_are_bound(void) {
+    static const struct { const char *user; TZrUInt32 kind; } sites[] = {
+            {"calls", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET},
+            {"returns", ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET},
+            {"reads", ZR_FUNCTION_CALLSITE_CACHE_KIND_META_GET}};
+    const char *source =
+            "class Box {\n"
+            "    pub fn one(): int { return 1; }\n"
+            "    pub property two: int { get { return 2; } }\n"
+            "    pub fn calls(): int { var value = this.one(); return value + 1; }\n"
+            "    pub fn returns(): int { return this.one(); }\n"
+            "    pub fn reads(): int { var value = this.two; return value + 1; }\n"
+            "}\n"
+            "var box = new Box();\n"
+            "return box.calls() + box.returns() + box.reads();\n";
+    SZrFunction *function = ZrParser_Source_Compile(
+            g_state, source, strlen(source), ZrCore_String_CreateFromNative(g_state, "own_members.zr"));
+    SZrAotFunctionTable table;
+    TZrUInt32 found = 0u;
+
+    memset(&table, 0, sizeof(table));
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(backend_aot_build_function_table(g_state, function, &table));
+    for (TZrUInt32 index = 0u; index < table.count; ++index) {
+        const SZrFunction *user = table.entries[index].function;
+        for (TZrUInt32 row = 0u; user->functionName != ZR_NULL && row < sizeof(sites) / sizeof(sites[0]); ++row) {
+            const SZrFunctionCallSiteCacheEntry *entry;
+            if (strcmp(ZrCore_String_GetNativeString(user->functionName), sites[row].user) != 0) continue;
+            entry = find_site(user, sites[row].kind);
+            TEST_ASSERT_NOT_NULL_MESSAGE(entry, sites[row].user);
+            TEST_ASSERT_EQUAL_UINT32(ZR_CALL_BINDING_DIRECT, entry->binding.contract.bindingKind);
+            TEST_ASSERT_NOT_EQUAL_UINT32(0u, entry->binding.contract.ownerTypeToken);
+            TEST_ASSERT_LESS_THAN_UINT32(user->memberEntryLength, entry->memberEntryIndex);
+            TEST_ASSERT_EQUAL_UINT32(ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR,
+                                     user->memberEntries[entry->memberEntryIndex].entryKind);
+            ++found;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(3u, found);
+    backend_aot_release_function_table(g_state, &table);
+}
+
 /* 去掉目标函数表后，投影必须失败且不能留下看似有效的绑定行。 */
 static void test_aot_projection_rejects_missing_target_after_stripping(void) {
     SZrFunction *function = compile_source();
@@ -458,6 +509,7 @@ int main(void) {
     RUN_TEST(test_unused_parameters_have_complete_declaration_identity);
     RUN_TEST(test_erased_and_typed_parameters_project_together);
     RUN_TEST(test_aot_projection_preserves_contract_and_resolves_index);
+    RUN_TEST(test_members_used_inside_their_own_class_are_bound);
     RUN_TEST(test_aot_projection_rejects_missing_target_after_stripping);
     RUN_TEST(test_aot_runtime_links_pointer_free_rows_and_preserves_interpreter_callable);
     RUN_TEST(test_generated_c_registers_pointer_free_binding_bytes);
