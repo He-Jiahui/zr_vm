@@ -9,6 +9,7 @@
 #include "zr_vm_core/gc.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
+#include "module/module_internal.h"
 #include "object/object_internal.h"
 
 /* The link target identifies the method body, not its lexical environment.
@@ -64,6 +65,11 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
     if (state == ZR_NULL || function == ZR_NULL || callable == ZR_NULL ||
         function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
+    /* No import of this function has linked the site yet. An invalidated site has generation 0. */
+    if (ZR_UNLIKELY(entry->binding.target.targetKind == ZR_CALL_BINDING_TARGET_NONE) &&
+        entry->bindingLocation.kind == ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+        entry->binding.generation == function->callBindingGeneration &&
+        !zr_module_link_loaded_site(state, function, cacheIndex, diagnostic)) return ZR_FALSE;
     if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration, diagnostic) != ZR_CALL_BINDING_OK) {
         if (diagnostic != ZR_NULL) diagnostic->instructionIndex = entry->instructionIndex;
         return ZR_FALSE;

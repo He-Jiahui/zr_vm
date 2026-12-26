@@ -29,6 +29,11 @@
 TZrBool zr_module_link_imported_name(SZrState *state, SZrFunction *consumer,
         SZrObjectModule *module, SZrString *importName, SZrCallBindingDiagnostic *diagnostic);
 
+/* Link a call site whose module the consumer does not import itself, such as a method that an
+ * imported class inherits from a third module. Nothing happens when that module is not loaded. */
+TZrBool zr_module_link_loaded_site(SZrState *state, SZrFunction *consumer, TZrUInt32 cacheIndex,
+        SZrCallBindingDiagnostic *diagnostic);
+
 /* 与编译产物成员访问标记同宽，供原型可见性恢复。 */
 typedef TZrUInt8 EZrAccessModifier;
 
