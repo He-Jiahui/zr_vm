@@ -33,6 +33,15 @@ SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
                                                    TZrSize resultCount,
                                                    TZrStackValuePointer returnDestination);
 
+/* Replaces the packed frame of a tail call with the packed frame of its callee. The callable and its
+ * arguments are read from the packed slots that start at functionSlot. The caller has checked that
+ * the frame has no exception handler and nothing to close. Returns false, with nothing changed, when
+ * the call needs the general path. */
+TZrBool function_try_reuse_packed_tail_frame(struct SZrState *state,
+                                             SZrCallInfo *callInfo,
+                                             TZrUInt32 functionSlot,
+                                             TZrSize argumentsCount);
+
 static ZR_FORCE_INLINE TZrBool function_precall_values_are_identical(const SZrTypeValue *left,
                                                                      const SZrTypeValue *right) {
     return (TZrBool)(left->type == right->type &&

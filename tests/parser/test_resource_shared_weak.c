@@ -425,6 +425,57 @@ static void test_shared_and_plain_results_alternate_in_return_slots(void) {
     ZrCore_Function_Free(g_state, function);
 }
 
+static void test_tail_calls_replace_frames_of_other_sizes_and_release_owners(void) {
+    SZrFunction *function = compile_source(
+            "resource class Leaf {\n"
+            "  pub static var dropCount: int = 0;\n"
+            "  pub @destructor() { Leaf.dropCount = Leaf.dropCount + 1; }\n"
+            "}\n"
+            "struct Pair { pub var left: int; pub var right: int;\n"
+            "  pub @constructor(left: int, right: int) { this.left = left; this.right = right; } }\n"
+            "fn finish(items, label, total) { if (label == \"even\") { return items[0] + total; } return items[1] + total; }\n"
+            "fn even(n, items, total) {\n"
+            "  if (n == 0) { return finish(items, \"even\", total); }\n"
+            "  return odd(total + 1, n - 1, items);\n"
+            "}\n"
+            "fn odd(total, n, items) {\n"
+            "  var first = items[0]; var second = items[1]; var sum = first + second;\n"
+            "  if (n == 0) { return finish(items, \"odd\", total + sum - sum); }\n"
+            "  return even(n - 1, items, total + 1);\n"
+            "}\n"
+            "fn count(n, total) { if (n == 0) { return total; } return count(n - 1, total + 1); }\n"
+            "fn owning(n) {\n"
+            "  var unique: Unique<Leaf> = own Leaf();\n"
+            "  var shared: Shared<Leaf> = share(unique);\n"
+            "  return count(n, 0);\n"
+            "}\n"
+            "fn left(pair: Pair, extra) { return pair.left + extra; }\n"
+            "fn boxed(n: int) { var pair = init Pair(n, 1); return left(pair, 2); }\n"
+            "fn guarded(n) { try { return count(n, 1); } catch (e) { return 0; } }\n"
+            "fn run(): int {\n"
+            "  var items = [100, 200];\n"
+            "  var step = 3;\n"
+            "  var add = fn(value) { return count(value, step); };\n"
+            "  var score = 0;\n"
+            "  if (even(4, items, 0) == 104) { score = score + 1; }\n"
+            "  if (even(5, items, 0) == 205) { score = score + 2; }\n"
+            "  if (count(5000, 7) == 5007) { score = score + 4; }\n"
+            "  if (owning(3) == 3 && Leaf.dropCount == 1) { score = score + 8; }\n"
+            "  if (boxed(5) == 7) { score = score + 16; }\n"
+            "  if (guarded(6) == 7) { score = score + 32; }\n"
+            "  if (add(4) == 7) { score = score + 64; }\n"
+            "  return score;\n"
+            "}\n"
+            "return run();\n");
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(
+            g_state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(127, result);
+    ZrCore_Function_Free(g_state, function);
+}
+
 static void test_resource_nested_shared_and_weak_fields_release_in_order(void) {
     SZrFunction *function = compile_source(
             "resource class Leaf {\n"
@@ -621,6 +672,7 @@ int main(void) {
     RUN_TEST(test_shared_value_parameter_releases_its_copy);
     RUN_TEST(test_shared_and_plain_arguments_alternate_in_call_slots);
     RUN_TEST(test_shared_and_plain_results_alternate_in_return_slots);
+    RUN_TEST(test_tail_calls_replace_frames_of_other_sizes_and_release_owners);
     RUN_TEST(test_resource_nested_shared_and_weak_fields_release_in_order);
     RUN_TEST(test_resource_drop_body_cannot_wake_weak_self);
     RUN_TEST(test_resource_shared_field_cycles_publish_process_local_lints);
