@@ -1019,6 +1019,11 @@ static SZrString *function_constant_string(SZrState *state, const SZrFunction *f
     return ZR_CAST_STRING(state, constant->value.object);
 }
 
+/* The rows of the members use index zero for a name that is not present (see compiler.c). */
+static SZrString *member_row_string(SZrState *state, const SZrFunction *function, TZrUInt32 index) {
+    return index != 0u ? function_constant_string(state, function, index) : ZR_NULL;
+}
+
 static TZrBool import_append_decorator_names_from_constant_array(SZrState *state,
                                                                  SZrArray *decorators,
                                                                  const SZrTypeValue *decoratorArrayValue) {
@@ -1636,12 +1641,12 @@ static TZrBool register_runtime_prototypes(
                     memberInfo.setterAccessorSymbolId = ZR_SEMANTIC_ID_INVALID;
                     memberInfo.initAccessorSymbolId = ZR_SEMANTIC_ID_INVALID;
                     memberInfo.memberType = (EZrAstNodeType)compiledMember->memberType;
-                    memberInfo.name = function_constant_string(cs->state, function, compiledMember->nameStringIndex);
+                    memberInfo.name = member_row_string(cs->state, function, compiledMember->nameStringIndex);
                     memberInfo.accessModifier = (EZrAccessModifier)compiledMember->accessModifier;
                     memberInfo.isStatic = compiledMember->isStatic ? ZR_TRUE : ZR_FALSE;
                     memberInfo.isConst = compiledMember->isConst ? ZR_TRUE : ZR_FALSE;
                     memberInfo.fieldTypeName =
-                            function_constant_string(cs->state, function, compiledMember->fieldTypeNameStringIndex);
+                            member_row_string(cs->state, function, compiledMember->fieldTypeNameStringIndex);
                     memberInfo.fieldOffset = compiledMember->fieldOffset;
                     memberInfo.fieldSize = compiledMember->fieldSize;
                     memberInfo.isMetaMethod = compiledMember->isMetaMethod ? ZR_TRUE : ZR_FALSE;
@@ -1662,7 +1667,7 @@ static TZrBool register_runtime_prototypes(
                                                : ZR_CANONICAL_RECEIVER_MUTABLE);
                     memberInfo.functionConstantIndex = compiledMember->functionConstantIndex;
                     memberInfo.parameterCount = compiledMember->parameterCount;
-                    memberInfo.returnTypeName = function_constant_string(cs->state,
+                    memberInfo.returnTypeName = member_row_string(cs->state,
                                                                          function,
                                                                          compiledMember->returnTypeNameStringIndex);
                     memberInfo.reservedRemovedUsingManaged = ZR_FALSE;
@@ -1672,12 +1677,12 @@ static TZrBool register_runtime_prototypes(
                     memberInfo.declarationOrder = compiledMember->declarationOrder;
                     memberInfo.contractRole = compiledMember->contractRole;
                     memberInfo.modifierFlags = compiledMember->modifierFlags;
-                    memberInfo.ownerTypeName = function_constant_string(
+                    memberInfo.ownerTypeName = member_row_string(
                             cs->state,
                             function,
                             compiledMember->ownerTypeNameStringIndex);
                     memberInfo.baseDefinitionOwnerTypeName =
-                            function_constant_string(
+                            member_row_string(
                                     cs->state,
                                     function,
                                     compiledMember->baseDefinitionOwnerTypeNameStringIndex);
@@ -1688,7 +1693,7 @@ static TZrBool register_runtime_prototypes(
                             ZrCore_String_Equal(memberInfo.baseDefinitionOwnerTypeName, exportName))
                             memberInfo.baseDefinitionOwnerTypeName = prototypeName;
                     }
-                    memberInfo.baseDefinitionName = function_constant_string(
+                    memberInfo.baseDefinitionName = member_row_string(
                             cs->state,
                             function,
                             compiledMember->baseDefinitionNameStringIndex);
