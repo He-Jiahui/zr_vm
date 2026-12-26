@@ -659,7 +659,7 @@ static TZrBool resolve_member_segment_names(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
-static SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompilerState *cs,
+SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompilerState *cs,
                                                                              SZrString *moduleTypeName,
                                                                              SZrString *memberResolvedTypeName) {
     TZrNativeString moduleTypeText;
