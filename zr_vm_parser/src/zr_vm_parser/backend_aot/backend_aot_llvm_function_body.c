@@ -8,6 +8,7 @@
 void backend_aot_write_llvm_function_body(FILE *file,
                                           SZrState *state,
                                           const SZrAotFunctionTable *functionTable,
+                                          const struct SZrAotLlvmScalarFunctions *scalarFunctions,
                                           const SZrAotFunctionEntry *entry,
                                           TZrBool stripGeneratedSymbols, SZrAotUnsupportedReport *report) {
     TZrUInt32 tempCounter = 0;
@@ -46,6 +47,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
     loweringContext.file = file;
     loweringContext.state = state;
     loweringContext.functionTable = functionTable;
+    loweringContext.scalarFunctions = scalarFunctions;
     loweringContext.entry = entry;
     loweringContext.report = report;
     loweringContext.tempCounter = &tempCounter;
@@ -65,6 +67,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
     fprintf(file, "  %%resume_instruction = alloca i32, align 4\n");
     fprintf(file, "  %%truthy_value = alloca i8, align 1\n");
     backend_aot_llvm_write_safepoint_budget(file, &safepoints);
+    backend_aot_llvm_write_scalar_run(&loweringContext);
     {
         TZrUInt32 beginTemp = backend_aot_llvm_next_temp(&tempCounter);
         TZrChar readyLabel[96];

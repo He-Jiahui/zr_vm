@@ -43,7 +43,7 @@ typedef struct SZrAotLlvmReceiverAliasTestLoadedModule {
     SZrGcNativeCallPin *functionPins;
     TZrUInt32 functionCount;
     TZrUInt32 functionCapacity;
-    TZrUInt32 *generatedFrameSlotCounts;
+    ZrAotFunctionState *functionStates;
     struct SZrObjectModule *module;
     TZrBool moduleExecuted;
 } SZrAotLlvmReceiverAliasTestLoadedModule;
@@ -438,6 +438,7 @@ static void test_aot_llvm_static_direct_call_borrows_readonly_receiver_storage(v
     SZrTypeLayout receiverTypeLayout;
     const SZrTypeLayout *typeLayouts[1];
     TZrUInt32 frameSlotCounts[2];
+    ZrAotFunctionState functionStates[2] = {{0}};
     FZrAotEntryThunk functionPointers[2] = {
             aot_llvm_receiver_alias_test_thunk,
             aot_llvm_receiver_alias_test_thunk};
@@ -554,7 +555,9 @@ static void test_aot_llvm_static_direct_call_borrows_readonly_receiver_storage(v
     record.functionTable = functionTable;
     record.functionCount = 2u;
     record.functionCapacity = 2u;
-    record.generatedFrameSlotCounts = frameSlotCounts;
+    functionStates[0].frameSlotCount = frameSlotCounts[0];
+    functionStates[1].frameSlotCount = frameSlotCounts[1];
+    record.functionStates = functionStates;
 
     state->global->userData = &project;
     TEST_ASSERT_TRUE(ZrLibrary_AotRuntime_ConfigureGlobal(
@@ -689,6 +692,7 @@ static void test_aot_prepared_vm_call_preserves_native_caller_reserved_frame(voi
     SZrFunction *rootFunction;
     SZrFunction *functionTable[2];
     TZrUInt32 frameSlotCounts[2];
+    ZrAotFunctionState functionStates[2] = {{0}};
     FZrAotEntryThunk functionPointers[2] = {
             aot_llvm_receiver_alias_test_thunk,
             aot_llvm_receiver_alias_test_thunk};
@@ -731,7 +735,9 @@ static void test_aot_prepared_vm_call_preserves_native_caller_reserved_frame(voi
     record.functionTable = functionTable;
     record.functionCount = 2u;
     record.functionCapacity = 2u;
-    record.generatedFrameSlotCounts = frameSlotCounts;
+    functionStates[0].frameSlotCount = frameSlotCounts[0];
+    functionStates[1].frameSlotCount = frameSlotCounts[1];
+    record.functionStates = functionStates;
 
     state->global->userData = &project;
     TEST_ASSERT_TRUE(ZrLibrary_AotRuntime_ConfigureGlobal(

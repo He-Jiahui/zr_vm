@@ -80,7 +80,7 @@ transfer ownership.
 | --- | --- | --- | --- |
 | CallBinding / `ZR_CALL_BINDING_SCHEMA_VERSION` | 1, `TZrUInt32` | [`call_binding.h`](../../zr_vm_core/include/zr_vm_core/call_binding.h) | Its persistent binding contract and fixed-width encoding API; runtime targets are separate |
 | Artifact / `ZR_ARTIFACT_SCHEMA_VERSION` | 6, `TZrUInt16` | [`artifact_schema.h`](../../zr_vm_core/include/zr_vm_core/artifact_schema.h) | ZRS/ZRI/ZRO wire-format schema; not the C execution-contract record layout |
-| AOT / `ZR_VM_AOT_ABI_VERSION` | 22, unsigned integer literal | [`zr_aot_abi.h`](../../zr_vm_common/include/zr_vm_common/zr_aot_abi.h) | Common AOT registration ABI; not CallBinding's schema |
+| AOT / `ZR_VM_AOT_ABI_VERSION` | 23, unsigned integer literal | [`zr_aot_abi.h`](../../zr_vm_common/include/zr_vm_common/zr_aot_abi.h) | Common AOT registration ABI; not CallBinding's schema |
 | Execution / `ZR_EXECUTION_CONTRACT_SCHEMA_VERSION` | 6, `TZrUInt32` | `execution_contract.h` | ExecIR function construction writes `contract.schemaVersion` |
 | Execution / `ZR_EXECUTION_CONTRACT_ABI_VERSION` | 17, `TZrUInt32` | `execution_contract.h` | ExecIR function construction writes `contract.abiVersion` |
 | Execution / `ZR_EXECUTION_CONTRACT_LOGICAL_VERSION` | 1, `TZrUInt32` | `execution_contract.h` | ExecIR function construction writes `contract.logicalVersion` |

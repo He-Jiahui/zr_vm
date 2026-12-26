@@ -1,0 +1,58 @@
+// Functions that only use numbers run as machine-code functions. Whatever they cannot finish must end up the same.
+class Total { pub var value: int = 0; }
+fn fib(n: int): int { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+fn isEven(n: int): bool { if (n == 0) { return true; } return isOdd(n - 1); }
+fn isOdd(n: int): bool { if (n == 0) { return false; } return isEven(n - 1); }
+fn power(factor: int, count: int): int { var total = 1; for (var i = 0; i < count; i = i + 1) { total = total * factor; } return total; }
+fn depth(n: int): int { if (n <= 0) { return 0; } return depth(n - 1) + 1; }
+fn sumTo(n: int, total: int): int { if (n == 0) { return total; } return sumTo(n - 1, total + n); }
+fn quotient(a: int, b: int): int { return a / b; }
+fn remainder(a: int, b: int): int { return a % b; }
+fn scale(x: float, times: int): float { var total = x; for (var i = 0; i < times; i = i + 1) { total = total * 1.5 - 0.25; } return total; }
+fn below(a: float, b: float): bool { return a < b; }
+fn pick(flag: bool, a: int, b: int): int { if (flag) { return a; } return b; }
+fn many(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int { return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8; }
+fn negate(a: int): int { return -a; }
+fn collatz(n: int): int { var steps = 0; var v = n; while (v != 1) { if (v % 2 == 0) { v = v / 2; } else { v = v * 3 + 1; } steps = steps + 1; } return steps; }
+fn smallest(): int { return -9223372036854775807 - 1; }
+fn caught(which: int, total: Total): int {
+    try {
+        if (which == 0) { total.value = quotient(7, 0); }
+        if (which == 1) { total.value = remainder(7, 0); }
+        if (which == 2) { total.value = power(10, 19); }
+        if (which == 3) { total.value = power(-10, 19); }
+        if (which == 4) { total.value = negate(5) - power(7, 23); }
+        if (which == 5) { total.value = quotient(smallest(), -1); }
+        if (which == 6) { total.value = sumTo(2, 9223372036854775806); }
+        total.value = total.value + 1000;
+    } catch (e) { return 1; }
+    return 0;
+}
+fn signs(): int {
+    var total = quotient(-7, 2) * 1000 + remainder(-7, 2) * 100 + quotient(7, -2) * 10 + remainder(7, -2);
+    total = total + power(-1, 5) + power(0, 3) + power(-3, 5) + quotient(smallest() + 1, 3) % 1000;
+    return total;
+}
+fn run(): int {
+    var total = new Total();
+    var errors = 0;
+    for (var round = 0; round < 3; round = round + 1) { for (var which = 0; which < 7; which = which + 1) { errors = errors * 2 % 1000003 + caught(which, total); } }
+    var sum = fib(18) + depth(3000) + sumTo(500, 0) + power(3, 30) + collatz(27);
+    if (isEven(500)) { sum = sum + 1; }
+    if (isOdd(500)) { sum = sum + 2; }
+    if (below(scale(1.0, 5), scale(1.0, 6))) { sum = sum + 4; }
+    sum = sum + pick(below(2.0, 1.0), 100, 200) + pick(!isOdd(4), 1000, 2000);
+    sum = sum + many(1, 2, 3, 4, 5, 6, 7, 8) + <int>(scale(2.0, 4) * 16.0);
+    for (var i = 0; i < 300; i = i + 1) { sum = sum + power(2, 60 + i % 2) % 1009 + depth(i); }
+    return sum + signs() * 7 + errors * 31;
+}
+fn callsLate(k: int): int {
+    var t = 0;
+    try { t = late(k); } catch (e) { t = 1; } finally { t = t + 10; }
+    try { late(k); t = t + 100; } catch (e) { t = t + 1000; }
+    return t;
+}
+// Here late does not exist yet.
+var early = callsLate(2);
+fn late(n: int): int { return n + 5; }
+return run() + early * 10000 + callsLate(3);
