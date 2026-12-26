@@ -5086,7 +5086,8 @@ static ZR_FORCE_INLINE void function_copy_packed_direct_value_frame_parameters_e
         SZrState *state,
         const SZrFunction *function,
         TZrStackValuePointer functionBase,
-        TZrSize parameterCount) {
+        TZrSize parameterCount,
+        TZrBool argumentsArePlain) {
     SZrProfileRuntime *profileRuntime =
             state->global != ZR_NULL ? state->global->profileRuntime : ZR_NULL;
     TZrBool recordHelpers =
@@ -5100,6 +5101,14 @@ static ZR_FORCE_INLINE void function_copy_packed_direct_value_frame_parameters_e
         if (ZR_UNLIKELY(recordHelpers)) {
             profileRuntime->helperCounts[
                     ZR_PROFILE_HELPER_FRAME_VALUE_PARAMETER_COPY_EMPTY]++;
+        }
+        return;
+    }
+
+    if (ZR_LIKELY(argumentsArePlain && profileRuntime == ZR_NULL)) {
+        /* The packed slots were just cleared, so there is nothing to release. */
+        for (TZrSize index = 0u; index < parameterCount; index++) {
+            frameBase[function->stackSize + index].value = frameBase[index].value;
         }
         return;
     }
@@ -5127,7 +5136,8 @@ static ZR_FORCE_INLINE SZrCallInfo *function_try_pre_call_prepared_resolved_vm_p
         struct SZrFunction *function,
         TZrSize argumentsCount,
         TZrSize resultCount,
-        TZrStackValuePointer returnDestination) {
+        TZrStackValuePointer returnDestination,
+        TZrBool argumentsArePlain) {
     SZrCallInfo *callInfo;
     SZrCallInfo *previousCallInfo;
     TZrSize entryClearStackSize;
@@ -5185,10 +5195,20 @@ static ZR_FORCE_INLINE SZrCallInfo *function_try_pre_call_prepared_resolved_vm_p
                 stackPointer, stackSize, frameStorageSlotCount);
     }
     function_copy_packed_direct_value_frame_parameters_exact_args(
-            state, function, stackPointer, argumentsCount);
+            state, function, stackPointer, argumentsCount, argumentsArePlain);
 
     ZR_ASSERT(callInfo->functionTop.valuePointer <= state->stackTail.valuePointer);
     return callInfo;
+}
+
+SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
+                                                   TZrStackValuePointer stackPointer,
+                                                   struct SZrFunction *function,
+                                                   TZrSize argumentsCount,
+                                                   TZrSize resultCount,
+                                                   TZrStackValuePointer returnDestination) {
+    return function_try_pre_call_prepared_resolved_vm_packed_direct_exact_args(
+            state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
 }
 
 SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunction(struct SZrState *state,
@@ -5206,7 +5226,8 @@ SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunction(struct SZrState *
                 function,
                 argumentsCount,
                 resultCount,
-                returnDestination);
+                returnDestination,
+                ZR_FALSE);
         if (ZR_LIKELY(callInfo != ZR_NULL)) {
             return callInfo;
         }
@@ -5262,32 +5283,25 @@ SZrCallInfo *ZrCore_Function_PreCallPreparedResolvedVmFunctionWithArgumentSource
         TZrStackValuePointer source = argumentSourceFrameBase + callerFunction->stackSize +
                                      argumentSourceStartSlot;
         TZrSize index = 0u;
+        TZrBool argumentsArePlain = ZR_TRUE;
         for (; index < argumentsCount; ++index) {
             const SZrTypeValue *argument = &source[index].value;
-            const SZrTypeValue *staged = &stackPointer[1u + index].value;
+
+            if (!function_precall_values_are_identical(argument, &stackPointer[1u + index].value)) break;
+            if (function_precall_value_is_plain_scalar(argument)) continue;
             /* The checked path also releases an owner left in the dense slot. */
-            TZrBool reference = (TZrBool)(function_precall_value_is_plain_reference(argument) &&
-                    function_precall_value_is_plain_reference(staged) &&
-                    argument->isNative == staged->isNative &&
-                    argumentSourceFrameBase[argumentSourceStartSlot + index].value.ownershipKind ==
-                            ZR_OWNERSHIP_VALUE_KIND_NONE);
-            TZrBool receiver = (TZrBool)(index == 0u &&
-                    argument->type == ZR_VALUE_TYPE_OBJECT && staged->type == ZR_VALUE_TYPE_OBJECT &&
-                    argument->isGarbageCollectable && staged->isGarbageCollectable &&
-                    !argument->isNative && !staged->isNative &&
-                    argument->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
-                    staged->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
-                    argument->ownershipControl == ZR_NULL && staged->ownershipControl == ZR_NULL &&
-                    argument->ownershipWeakRef == ZR_NULL && staged->ownershipWeakRef == ZR_NULL);
-            if ((!reference && !receiver && (!function_precall_value_is_plain_scalar(argument) ||
-                                             !function_precall_value_is_plain_scalar(staged))) ||
-                source[index].value.type != stackPointer[1u + index].value.type ||
-                source[index].value.value.nativeObject.nativeUInt64 !=
-                        stackPointer[1u + index].value.value.nativeObject.nativeUInt64) break;
+            if (function_precall_value_is_plain_reference(argument) &&
+                argumentSourceFrameBase[argumentSourceStartSlot + index].value.ownershipKind ==
+                        ZR_OWNERSHIP_VALUE_KIND_NONE) continue;
+            /* A receiver can also be a struct object, which copying may clone. */
+            if (index != 0u || argument->type != ZR_VALUE_TYPE_OBJECT || !argument->isGarbageCollectable ||
+                argument->isNative || argument->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
+                argument->ownershipControl != ZR_NULL || argument->ownershipWeakRef != ZR_NULL) break;
+            argumentsArePlain = ZR_FALSE;
         }
         if (index == argumentsCount) {
             SZrCallInfo *prepared = function_try_pre_call_prepared_resolved_vm_packed_direct_exact_args(
-                    state, stackPointer, function, argumentsCount, resultCount, returnDestination);
+                    state, stackPointer, function, argumentsCount, resultCount, returnDestination, argumentsArePlain);
             if (prepared != ZR_NULL) return prepared;
         }
     }
