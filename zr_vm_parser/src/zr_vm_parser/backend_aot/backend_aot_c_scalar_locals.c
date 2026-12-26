@@ -2507,6 +2507,25 @@ static void backend_aot_c_scalar_locals_clear_captured_slots(
     }
 }
 
+/* A callee writes a slot through a reference to it, so a C copy of that slot would go stale. */
+static void backend_aot_c_scalar_locals_clear_referenced_slots(EZrAotScalarLocalKind *slotKinds,
+                                                               TZrUInt32 slotCount,
+                                                               const SZrFunction *function) {
+    if (slotKinds == ZR_NULL || function == ZR_NULL || function->instructionsList == ZR_NULL) {
+        return;
+    }
+    for (TZrUInt32 index = 0u; index < function->instructionsLength; index++) {
+        const TZrInstruction *instruction = &function->instructionsList[index];
+
+        if (instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(PROPERTY_REF_CREATE_LOCAL)) {
+            backend_aot_c_scalar_locals_set_slot(slotKinds,
+                                                 slotCount,
+                                                 (TZrUInt32)instruction->instruction.operand.operand2[0],
+                                                 ZR_AOT_SCALAR_LOCAL_KIND_NONE);
+        }
+    }
+}
+
 static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
                                                    TZrUInt32 slotCount,
                                                    const SZrAotExecIrFunction *functionIr) {
@@ -2529,6 +2548,7 @@ static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKi
     backend_aot_c_scalar_locals_record_generic_logical_not_destinations(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_record_generic_bool_compare_destinations(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_clear_captured_slots(slotKinds, slotCount, function);
+    backend_aot_c_scalar_locals_clear_referenced_slots(slotKinds, slotCount, function);
 }
 
 static const SZrTypeValue *backend_aot_c_scalar_locals_get_constant_value(const SZrFunction *function,
@@ -3423,6 +3443,11 @@ static void backend_aot_c_scalar_locals_record_range_state(
                     observedSlot);
         }
         backend_aot_c_scalar_locals_clear_captured_slots(slotKinds, slotCount, function);
+        /* Without a declared local there is nothing that could be current. */
+        if (declaredKinds != ZR_NULL && observedSlot < slotCount &&
+            declaredKinds[observedSlot] == ZR_AOT_SCALAR_LOCAL_KIND_NONE) {
+            slotKinds[observedSlot] = ZR_AOT_SCALAR_LOCAL_KIND_NONE;
+        }
     }
 }
 

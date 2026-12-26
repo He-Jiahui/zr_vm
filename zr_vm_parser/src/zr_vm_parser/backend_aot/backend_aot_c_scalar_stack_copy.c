@@ -913,6 +913,22 @@ TZrBool backend_aot_c_scalar_stack_copy_can_use_local_only(const SZrAotExecIrFun
     return ZR_FALSE;
 }
 
+/* A local that every path sets proves that the slot holds a number, even when another block set it. */
+static TZrBool backend_aot_c_scalar_stack_copy_has_current_source_local(const SZrAotExecIrFunction *functionIr,
+                                                                         TZrUInt32 sourceSlot,
+                                                                         TZrUInt32 execInstructionIndex) {
+    static const EZrStaticCType types[] = {
+            ZR_STATIC_C_TYPE_I64, ZR_STATIC_C_TYPE_U64, ZR_STATIC_C_TYPE_F64, ZR_STATIC_C_TYPE_BOOL};
+
+    for (TZrUInt32 index = 0u; index < sizeof(types) / sizeof(types[0]); index++) {
+        if (backend_aot_c_scalar_stack_copy_source_local_is_available(
+                    functionIr, sourceSlot, execInstructionIndex, types[index])) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
                                                   const SZrAotExecIrFunction *functionIr,
                                                   TZrUInt32 destinationSlot,
@@ -933,6 +949,8 @@ TZrBool backend_aot_try_write_c_scalar_stack_copy(FILE *file,
             functionIr, sourceSlot);
     if (!sourceIsParameter &&
         !backend_aot_c_scalar_stack_copy_has_scalar_provenance_before(
+                functionIr, sourceSlot, execInstructionIndex) &&
+        !backend_aot_c_scalar_stack_copy_has_current_source_local(
                 functionIr, sourceSlot, execInstructionIndex)) {
         return ZR_FALSE;
     }
