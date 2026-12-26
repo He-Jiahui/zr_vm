@@ -5242,14 +5242,102 @@ static ZR_FORCE_INLINE SZrCallInfo *function_try_pre_call_prepared_resolved_vm_p
     return callInfo;
 }
 
-SZrCallInfo *function_try_pre_call_plain_arguments(struct SZrState *state,
-                                                   TZrStackValuePointer stackPointer,
-                                                   struct SZrFunction *function,
-                                                   TZrSize argumentsCount,
-                                                   TZrSize resultCount,
-                                                   TZrStackValuePointer returnDestination) {
-    return function_try_pre_call_prepared_resolved_vm_packed_direct_exact_args(
-            state, stackPointer, function, argumentsCount, resultCount, returnDestination, ZR_TRUE);
+SZrCallInfo *function_try_enter_packed_frame(struct SZrState *state,
+                                             SZrCallInfo *callInfo,
+                                             TZrUInt32 functionSlot,
+                                             TZrSize argumentsCount,
+                                             TZrStackValuePointer returnDestination) {
+    const SZrFunction *caller = callInfo->metadataFunction;
+    TZrStackValuePointer callerBase = callInfo->functionBase.valuePointer + 1u;
+    TZrStackValuePointer source;
+    TZrStackValuePointer functionBase;
+    TZrStackValuePointer frameBase;
+    TZrUInt32 callerStorageSlotCountPlusOne = ZrCore_CallInfo_GetFrameStorageSlotCountPlusOne(callInfo);
+    SZrTypeValue callable;
+    SZrFunction *function;
+    SZrCallInfo *nextCallInfo = callInfo->next;
+    TZrSize frameStorageSlotCount;
+    TZrBool ownersMayExist;
+
+    if (state->debugHookSignal != 0u || state->callInfoList != callInfo || nextCallInfo == ZR_NULL ||
+        callerStorageSlotCountPlusOne == 0u || !ZrCore_Function_HasDirectValueFrameSlotSummary(caller) ||
+        functionSlot >= caller->frameSlotLayoutLength ||
+        argumentsCount >= caller->frameSlotLayoutLength - functionSlot) {
+        return ZR_NULL;
+    }
+
+    source = callerBase + caller->stackSize + functionSlot;
+    callable = source->value;
+    if (callable.isNative || !function_precall_value_is_plain_reference(&callable)) {
+        return ZR_NULL;
+    }
+    if (callable.type == ZR_VALUE_TYPE_CLOSURE) {
+        callable.value.object = function_refresh_forwarded_raw_object(callable.value.object);
+        function = ZR_CAST_VM_CLOSURE(state, callable.value.object)->function;
+        if (function == ZR_NULL) {
+            return ZR_NULL;
+        }
+        function = (SZrFunction *)function_refresh_forwarded_raw_object(ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+    } else if (callable.type == ZR_VALUE_TYPE_FUNCTION) {
+        function = function_refresh_forwarded_vm_function_value(state, &callable);
+    } else {
+        return ZR_NULL;
+    }
+    if (!ZrCore_Function_HasDirectValueFrameSlotSummary(function) || function->hasVariableArguments ||
+        function->parameterCount != argumentsCount ||
+        function_resolve_vm_entry_clear_stack_size(function) != function->stackSize) {
+        return ZR_NULL;
+    }
+
+    /* The new frame starts above everything the caller has reserved. */
+    functionBase = callerBase + callerStorageSlotCountPlusOne - 1u;
+    if (functionBase < state->stackTop.valuePointer) {
+        functionBase = state->stackTop.valuePointer;
+    }
+    frameBase = functionBase + 1u;
+    frameStorageSlotCount = ZrCore_Function_GetFrameStorageSlotCount(function);
+    if (frameStorageSlotCount < (TZrSize)function->stackSize + function->frameSlotLayoutLength ||
+        argumentsCount > function->stackSize ||
+        state->stackTail.valuePointer - functionBase < (TZrMemoryOffset)(frameStorageSlotCount + 1u)) {
+        return ZR_NULL;
+    }
+
+    /* Nothing reads the slots above the stack top, so a value that stops the loop leaves no trace.
+     * An owner in the dense copy of an argument has to be released after the call. */
+    ownersMayExist = ownership_owned_value_may_exist();
+    for (TZrSize index = 0u; index < argumentsCount; index++) {
+        const SZrTypeValue *argument = &source[index + 1u].value;
+
+        if ((!function_precall_value_is_plain_scalar(argument) &&
+             !function_precall_value_is_plain_reference(argument)) ||
+            (ownersMayExist && callerBase[functionSlot + index + 1u].value.ownershipKind !=
+                                       ZR_OWNERSHIP_VALUE_KIND_NONE)) {
+            return ZR_NULL;
+        }
+        frameBase[index].value = *argument;
+    }
+    functionBase->value = callable;
+
+    function_init_vm_call_info_exact_args_steady_state_inline(
+            nextCallInfo,
+            callInfo,
+            functionBase,
+            frameBase + frameStorageSlotCount,
+            1u,
+            returnDestination,
+            frameStorageSlotCount,
+            function->instructionsList);
+    nextCallInfo->metadataFunction = function;
+    /* The packed copy starts where the slots end, so one run covers both. */
+    function_reset_stack_slots_to_null(frameBase + argumentsCount, frameBase + frameStorageSlotCount);
+    for (TZrSize index = 0u; index < argumentsCount; index++) {
+        frameBase[function->stackSize + index].value = frameBase[index].value;
+    }
+    state->stackTop.valuePointer = frameBase + argumentsCount;
+    state->callInfoList = nextCallInfo;
+
+    ZR_ASSERT(nextCallInfo->functionTop.valuePointer <= state->stackTail.valuePointer);
+    return nextCallInfo;
 }
 
 SZrCallInfo *ZrCore_Function_TryPreCallPlainArguments(struct SZrState *state,

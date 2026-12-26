@@ -1195,8 +1195,6 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_staged_call_window(
     return callWindow;
 }
 
-/* outArgumentsArePlain, when given, becomes true if every argument was staged as a plain value and
- * the caller holds no owner of it in either copy of its frame. */
 static ZR_FORCE_INLINE TZrStackValuePointer execution_stage_frame_layout_call_window(
         SZrState *state,
         SZrCallInfo *callInfo,
@@ -1204,8 +1202,7 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_stage_frame_layout_call_wi
         TZrStackValuePointer *ioFrameBase,
         TZrUInt32 functionSlot,
         TZrSize parametersCount,
-        TZrSize extraSlotCount,
-        TZrBool *outArgumentsArePlain) {
+        TZrSize extraSlotCount) {
     SZrFunctionStackAnchor frameBaseAnchor;
     TZrStackValuePointer frameBase;
     TZrStackValuePointer callWindowBase;
@@ -1229,14 +1226,12 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_stage_frame_layout_call_wi
         valueCount <= function->frameSlotLayoutLength - functionSlot) {
         TZrStackValuePointer source = frameBase + function->stackSize + functionSlot;
         TZrSize offset = 0u;
-        TZrUInt32 denseOwnershipKinds = (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE;
         if (execution_call_window_value_is_callable(&source[0].value) &&
             source[0].value.ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
             source[0].value.ownershipControl == ZR_NULL && source[0].value.ownershipWeakRef == ZR_NULL) {
             for (offset = 1u; offset < valueCount; ++offset) {
                 if (!function_precall_value_is_plain_scalar(&source[offset].value) &&
                     !function_precall_value_is_plain_reference(&source[offset].value)) break;
-                denseOwnershipKinds |= (TZrUInt32)frameBase[functionSlot + offset].value.ownershipKind;
             }
         }
         if (offset == valueCount) {
@@ -1255,10 +1250,6 @@ static ZR_FORCE_INLINE TZrStackValuePointer execution_stage_frame_layout_call_wi
                 callWindow[offset].value = source[offset].value;
             for (; offset < allocationCount; ++offset)
                 ZrCore_Value_ResetAsNullNoProfile(&callWindow[offset].value);
-            if (outArgumentsArePlain != ZR_NULL) {
-                *outArgumentsArePlain =
-                        (TZrBool)(denseOwnershipKinds == (TZrUInt32)ZR_OWNERSHIP_VALUE_KIND_NONE);
-            }
             return callWindow;
         }
     }
@@ -1275,7 +1266,7 @@ static ZR_NO_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_win
         TZrSize parametersCount,
         TZrSize extraSlotCount) {
     return execution_stage_frame_layout_call_window(
-            state, callInfo, function, ioFrameBase, functionSlot, parametersCount, extraSlotCount, ZR_NULL);
+            state, callInfo, function, ioFrameBase, functionSlot, parametersCount, extraSlotCount);
 }
 
 static ZR_FORCE_INLINE TZrStackValuePointer execution_prepare_frame_layout_call_window(
@@ -1392,7 +1383,6 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
     SZrFunctionStackAnchor frameBaseAnchor;
     SZrCallInfo *nextCallInfo;
     SZrFunction *resolvedFunction;
-    TZrBool argumentsArePlain = ZR_FALSE;
 
     if (outCallWindow != ZR_NULL) {
         *outCallWindow = ZR_NULL;
@@ -1404,8 +1394,7 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
             ioFrameBase,
             functionSlot,
             parametersCount,
-            0u,
-            &argumentsArePlain);
+            0u);
     if (callWindow == ZR_NULL) {
         return ZR_NULL;
     }
@@ -1414,17 +1403,6 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
     state->stackTop.valuePointer = callWindow + parametersCount + 1u;
     resolvedFunction = execution_try_resolve_vm_metadata_function_fast(
             state, &callWindow->value, ZR_NULL);
-    if (resolvedFunction != ZR_NULL && argumentsArePlain && !recordHelpers) {
-        /* Staging proved what the general entry checks again, and left no owner to release. */
-        nextCallInfo = function_try_pre_call_plain_arguments(
-                state, callWindow, resolvedFunction, parametersCount, 1u, effectiveReturnDestination);
-        if (ZR_LIKELY(nextCallInfo != ZR_NULL)) {
-            if (outCallWindow != ZR_NULL) {
-                *outCallWindow = callWindow;
-            }
-            return nextCallInfo;
-        }
-    }
     ZrCore_Function_StackAnchorInit(state, callWindow, &callWindowAnchor);
     ZrCore_Function_StackAnchorInit(state, *ioFrameBase, &frameBaseAnchor);
     if (resolvedFunction != ZR_NULL) {
@@ -1483,6 +1461,34 @@ static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_generic_single_
                                                      recordHelpers);
     }
     return nextCallInfo;
+}
+
+/* callable is the value in functionSlot. A call that stays between packed frames skips the staging. */
+static ZR_FORCE_INLINE SZrCallInfo *execution_pre_call_frame_layout_single_result(
+        SZrState *state,
+        SZrCallInfo *callInfo,
+        SZrFunction *function,
+        const SZrTypeValue *callable,
+        TZrStackValuePointer *ioFrameBase,
+        TZrUInt32 functionSlot,
+        TZrSize parametersCount,
+        TZrUInt32 resultSlot,
+        TZrStackValuePointer *outCallWindow,
+        SZrProfileRuntime *profileRuntime,
+        TZrBool recordHelpers) {
+    if (!recordHelpers && !callable->isNative) {
+        SZrCallInfo *nextCallInfo = function_try_enter_packed_frame(
+                state, callInfo, functionSlot, parametersCount,
+                resultSlot != ZR_INSTRUCTION_USE_RET_FLAG ? *ioFrameBase + resultSlot : ZR_NULL);
+
+        if (ZR_LIKELY(nextCallInfo != ZR_NULL)) {
+            *outCallWindow = nextCallInfo->functionBase.valuePointer;
+            return nextCallInfo;
+        }
+    }
+    return execution_pre_call_frame_layout_generic_single_result(
+            state, callInfo, function, ioFrameBase, functionSlot, parametersCount, resultSlot, outCallWindow,
+            profileRuntime, recordHelpers);
 }
 
 static ZR_NO_INLINE SZrCallInfo *execution_pre_call_frame_layout_spread_single_result(
@@ -4166,10 +4172,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
-        nextCallInfo__ = execution_pre_call_frame_layout_generic_single_result(                                        \
+        nextCallInfo__ = execution_pre_call_frame_layout_single_result(                                                \
                 state,                                                                                                 \
                 callInfo,                                                                                              \
                 currentFunction,                                                                                       \
+                opA,                                                                                                   \
                 &base,                                                                                                 \
                 (TZrUInt32)functionSlot__,                                                                             \
                 0u,                                                                                                    \
@@ -4278,10 +4285,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                 (TZrUInt32)(programCounter - currentFunction->instructionsList), opA);                               \
                                                                                                                        \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
-        nextCallInfo__ = execution_pre_call_frame_layout_generic_single_result(                                        \
+        nextCallInfo__ = execution_pre_call_frame_layout_single_result(                                                \
                 state,                                                                                                 \
                 callInfo,                                                                                              \
                 currentFunction,                                                                                       \
+                opA,                                                                                                   \
                 &base,                                                                                                 \
                 (TZrUInt32)functionSlot__,                                                                             \
                 parametersCount__,                                                                                     \
@@ -4343,10 +4351,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         REQUIRE_DYNAMIC_CALLABLE(opA);                                                                                \
                                                                                                                        \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
-        nextCallInfo__ = execution_pre_call_frame_layout_generic_single_result(                                        \
+        nextCallInfo__ = execution_pre_call_frame_layout_single_result(                                                \
                 state,                                                                                                 \
                 callInfo,                                                                                              \
                 currentFunction,                                                                                       \
+                opA,                                                                                                   \
                 &base,                                                                                                 \
                 (TZrUInt32)functionSlot__,                                                                             \
                 0u,                                                                                                    \
@@ -4449,10 +4458,11 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         REQUIRE_DYNAMIC_CALLABLE(opA);                                                                                \
                                                                                                                         \
         callInfo->context.context.programCounter = programCounter + 1;                                                 \
-        nextCallInfo__ = execution_pre_call_frame_layout_generic_single_result(                                        \
+        nextCallInfo__ = execution_pre_call_frame_layout_single_result(                                                \
                 state,                                                                                                 \
                 callInfo,                                                                                              \
                 currentFunction,                                                                                       \
+                opA,                                                                                                   \
                 &base,                                                                                                 \
                 (TZrUInt32)functionSlot__,                                                                             \
                 parametersCount__,                                                                                     \
