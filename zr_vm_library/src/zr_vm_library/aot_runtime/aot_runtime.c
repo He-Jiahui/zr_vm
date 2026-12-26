@@ -8746,7 +8746,7 @@ TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
         const SZrTypeValue *receiver = ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot);
         SZrTypeValue *destination = ZrCore_Stack_GetValueNoProfile(frame->slotBase + destinationSlot);
 
-        if (ZrCore_Execution_TryReadRepeatedField(state, frame->function, cacheIndex, receiver, destination) ||
+        if (ZrCore_Execution_TryReadCachedField(state, frame->function, cacheIndex, receiver, destination) ||
             aot_runtime_try_repeat_method_lookup(state, frame->function, cacheIndex, receiver, destination)) {
             return ZR_TRUE;
         }
@@ -8805,11 +8805,11 @@ TZrBool ZrLibrary_AotRuntime_SetMemberSlot(SZrState *state,
     if (ZR_LIKELY(state != ZR_NULL && frame != ZR_NULL && frame->function != ZR_NULL && frame->slotBase != ZR_NULL &&
                   sourceSlot < frame->generatedFrameSlotCount && receiverSlot < frame->generatedFrameSlotCount &&
                   ZrCore_Function_HasDirectValueFrameSlotSummary(frame->function)) &&
-        ZrCore_Execution_TryWriteRepeatedField(state,
-                                               frame->function,
-                                               cacheIndex,
-                                               ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot),
-                                               ZrCore_Stack_GetValueNoProfile(frame->slotBase + sourceSlot))) {
+        ZrCore_Execution_TryWriteCachedField(state,
+                                             frame->function,
+                                             cacheIndex,
+                                             ZrCore_Stack_GetValueNoProfile(frame->slotBase + receiverSlot),
+                                             ZrCore_Stack_GetValueNoProfile(frame->slotBase + sourceSlot))) {
         return ZR_TRUE;
     }
     return aot_runtime_set_member_slot(state, frame, sourceSlot, receiverSlot, cacheIndex);

@@ -2678,59 +2678,98 @@ static ZR_FORCE_INLINE TZrBool execution_member_field_is_writable_site(const SZr
                       ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) == 0u);
 }
 
-/* The one cache slot of a site whose receiver is the object it saw last, or null. The full path
- * handles everything that has to be recorded or checked. */
-static ZR_FORCE_INLINE SZrFunctionCallSitePicSlot *execution_member_repeated_field_slot(
-        const SZrState *state,
-        SZrFunctionCallSiteCacheEntry *entry,
-        EZrFunctionCallSiteCacheKind kind,
-        const SZrTypeValue *receiver) {
-    if ((EZrFunctionCallSiteCacheKind)entry->kind != kind || entry->picSlotCount != 1u ||
-        entry->binding.contract.bindingKind != ZR_CALL_BINDING_NONE || state->global->profileRuntime != ZR_NULL ||
-        execution_member_try_exact_cached_receiver_object_fast(receiver, &entry->picSlots[0]) == ZR_NULL ||
-        entry->picSlots[0].cachedReceiverPair == ZR_NULL || execution_member_callsite_sanitize_enabled()) {
+/* The field of an object of a class that this slot saw before, or null. A lookup by the interned name
+ * leaves the cache as it is, so a site that sees many objects does not write to it each time. */
+static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_slot_field_of_class(
+        const SZrFunctionCallSitePicSlot *slot,
+        const SZrObject *object) {
+    const SZrRawObject *name = ZR_CAST_RAW_OBJECT_AS_SUPER(slot->cachedMemberName);
+    SZrHashKeyValuePair *pair;
+
+    if ((EZrFunctionCallSitePicAccessKind)slot->cachedAccessKind !=
+                ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD ||
+        object->internalType != ZR_OBJECT_INTERNAL_TYPE_OBJECT || name == ZR_NULL ||
+        name->garbageCollectMark.forwardingAddress != ZR_NULL || !object_node_map_is_ready(object) ||
+        !execution_member_cached_slot_versions_match(slot)) {
         return ZR_NULL;
     }
-    return &entry->picSlots[0];
+    pair = object->nodeMap.buckets[ZR_HASH_MOD(name->hash, object->nodeMap.capacity)];
+    while (pair != ZR_NULL && (pair->key.value.object != name || pair->key.type != ZR_VALUE_TYPE_STRING)) {
+        pair = pair->next;
+    }
+    return pair;
 }
 
-TZrBool ZrCore_Execution_TryReadRepeatedField(SZrState *state,
-                                              SZrFunction *function,
-                                              TZrUInt32 cacheIndex,
-                                              const SZrTypeValue *receiver,
-                                              SZrTypeValue *result) {
+/* The field that a site reads or writes when its cache knows the receiver or its class, or null. The
+ * full path handles everything that has to be recorded or checked. */
+static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_cached_field(
+        const SZrState *state,
+        const SZrFunctionCallSiteCacheEntry *entry,
+        EZrFunctionCallSiteCacheKind kind,
+        const SZrTypeValue *receiver,
+        const SZrFunctionCallSitePicSlot **outSlot) {
+    const SZrObject *object;
+
+    if ((EZrFunctionCallSiteCacheKind)entry->kind != kind || entry->picSlotCount == 0u ||
+        entry->binding.contract.bindingKind != ZR_CALL_BINDING_NONE || state->global->profileRuntime != ZR_NULL ||
+        execution_member_callsite_sanitize_enabled()) {
+        return ZR_NULL;
+    }
+    *outSlot = &entry->picSlots[0];
+    if (entry->picSlotCount == 1u &&
+        execution_member_try_exact_cached_receiver_object_fast(receiver, &entry->picSlots[0]) != ZR_NULL) {
+        return entry->picSlots[0].cachedReceiverPair;
+    }
+    if (receiver->type != ZR_VALUE_TYPE_OBJECT || receiver->value.object == ZR_NULL) return ZR_NULL;
+    object = ZR_CAST(const SZrObject *, receiver->value.object);
+    if (object->prototype == ZR_NULL) return ZR_NULL;
+    for (TZrUInt32 index = 0u; index < entry->picSlotCount; index++) {
+        if (entry->picSlots[index].cachedReceiverPrototype == object->prototype) {
+            *outSlot = &entry->picSlots[index];
+            return execution_member_slot_field_of_class(&entry->picSlots[index], object);
+        }
+    }
+    return ZR_NULL;
+}
+
+TZrBool ZrCore_Execution_TryReadCachedField(SZrState *state,
+                                            SZrFunction *function,
+                                            TZrUInt32 cacheIndex,
+                                            const SZrTypeValue *receiver,
+                                            SZrTypeValue *result) {
     SZrFunctionCallSiteCacheEntry *entry;
-    const SZrFunctionCallSitePicSlot *slot;
-    const SZrTypeValue *source;
+    const SZrFunctionCallSitePicSlot *slot = ZR_NULL;
+    const SZrHashKeyValuePair *field;
 
     if (function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
-    slot = execution_member_repeated_field_slot(
-            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, receiver);
-    if (slot == ZR_NULL) return ZR_FALSE;
-    source = &slot->cachedReceiverPair->value;
-    if (!execution_member_can_copy_transient_result_by_bits(state, result, source)) return ZR_FALSE;
-    *result = *source;
+    field = execution_member_cached_field(
+            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET, receiver, &slot);
+    if (field == ZR_NULL || !execution_member_can_copy_transient_result_by_bits(state, result, &field->value)) {
+        return ZR_FALSE;
+    }
+    *result = field->value;
     entry->runtimeHitCount++;
     return ZR_TRUE;
 }
 
-TZrBool ZrCore_Execution_TryWriteRepeatedField(SZrState *state,
-                                               SZrFunction *function,
-                                               TZrUInt32 cacheIndex,
-                                               const SZrTypeValue *receiver,
-                                               const SZrTypeValue *value) {
+TZrBool ZrCore_Execution_TryWriteCachedField(SZrState *state,
+                                             SZrFunction *function,
+                                             TZrUInt32 cacheIndex,
+                                             const SZrTypeValue *receiver,
+                                             const SZrTypeValue *value) {
     SZrFunctionCallSiteCacheEntry *entry;
-    const SZrFunctionCallSitePicSlot *slot;
+    const SZrFunctionCallSitePicSlot *slot = ZR_NULL;
+    SZrHashKeyValuePair *field;
 
     if (function->callSiteCaches == ZR_NULL || cacheIndex >= function->callSiteCacheLength) return ZR_FALSE;
     entry = &function->callSiteCaches[cacheIndex];
-    slot = execution_member_repeated_field_slot(
-            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, receiver);
-    if (slot == ZR_NULL || !execution_member_field_is_writable_site(function, entry) ||
+    field = execution_member_cached_field(
+            state, entry, ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET, receiver, &slot);
+    if (field == ZR_NULL || !execution_member_field_is_writable_site(function, entry) ||
         (slot->cachedIsStatic & ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET) == 0u ||
         !object_try_set_existing_string_pair_plain_value_assume_non_hidden_unchecked(
-                state, slot->cachedReceiverObject, slot->cachedReceiverPair, value)) {
+                state, ZR_CAST(SZrObject *, receiver->value.object), field, value)) {
         return ZR_FALSE;
     }
     entry->runtimeHitCount++;

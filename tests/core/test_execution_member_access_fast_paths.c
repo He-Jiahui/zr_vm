@@ -2942,7 +2942,7 @@ static void test_execution_cached_member_entries_read_and_write_through_the_call
     for (TZrUInt32 round = 0u; round < 2u; round++) {
         ZrCore_Value_ResetAsNull(value);
         TEST_ASSERT_FALSE(round == 0u &&
-                          ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 0u, receiver, value));
+                          ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, receiver, value));
         TEST_ASSERT_TRUE(ZrCore_Execution_GetCachedMember(state, &fixture.function, 0u, 0u, receiver, value));
         TEST_ASSERT_EQUAL_INT64(73, value->value.nativeObject.nativeInt64);
         TEST_ASSERT_EQUAL_UINT32(1u, fixture.cacheEntry.runtimeMissCount);
@@ -2995,34 +2995,108 @@ static void test_execution_repeated_field_paths_only_serve_the_cached_object(voi
     *receiver = fixture.receiverValue;
     ZrCore_Value_ResetAsNull(value);
 
-    TEST_ASSERT_TRUE(ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, receiver, value));
     TEST_ASSERT_EQUAL_INT64(73, value->value.nativeObject.nativeInt64);
     TEST_ASSERT_EQUAL_UINT32(1u, fixture.cacheEntry.runtimeHitCount);
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteRepeatedField(state, &fixture.function, 0u, receiver, value));
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 1u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 1u, receiver, value));
 
     fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
     ZrCore_Value_InitAsInt(state, value, 90);
     slot->cachedIsStatic = 0u;
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
     slot->cachedIsStatic = ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET;
     fixture.memberEntry.reserved0 = ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE;
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
     fixture.memberEntry.reserved0 = 0u;
-    TEST_ASSERT_TRUE(ZrCore_Execution_TryWriteRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
     TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, receiver, fixture.memberName, &stored));
     TEST_ASSERT_EQUAL_INT64(90, stored.value.nativeObject.nativeInt64);
 
     /* Another receiver, a bound site and a full cache belong to the general path. */
     fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
     ZrCore_Value_InitAsInt(state, value, 5);
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 0u, value, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, value, value));
     fixture.cacheEntry.binding.contract.bindingKind = ZR_CALL_BINDING_VIRTUAL;
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, receiver, value));
     fixture.cacheEntry.binding.contract.bindingKind = ZR_CALL_BINDING_NONE;
     fixture.cacheEntry.picSlotCount = 2u;
-    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadRepeatedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, receiver, value));
     TEST_ASSERT_EQUAL_INT64(5, value->value.nativeObject.nativeInt64);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+/* One site can see many objects of the classes in its cache. It must read and write the object at hand
+ * and leave the cache alone. */
+static void test_execution_cached_field_paths_serve_other_objects_of_a_known_class(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture first;
+    SZrMemberAccessFixture other;
+    SZrFunctionCallSitePicSlot before;
+    SZrObject *second;
+    SZrTypeValue key;
+    SZrTypeValue stored;
+    SZrTypeValue *receiver;
+    SZrTypeValue *value;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &first, 73);
+    init_member_access_fixture(state, &other, 40);
+    receiver = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 1);
+    value = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 2);
+    second = ZrCore_Object_New(state, first.prototype);
+    TEST_ASSERT_NOT_NULL(second);
+    ZrCore_Object_Init(state, second);
+
+    /* The cache holds the first object of each class. */
+    first.cacheEntry.picSlots[0].cachedReceiverObject = first.instance;
+    first.cacheEntry.picSlots[1] = other.cacheEntry.picSlots[0];
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        first.cacheEntry.picSlots[index].cachedAccessKind = ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD;
+        first.cacheEntry.picSlots[index].cachedMemberName = first.memberName;
+        first.cacheEntry.picSlots[index].cachedIsStatic =
+                ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET;
+    }
+    before = first.cacheEntry.picSlots[0];
+
+    /* An object without the field yet is left to the general path. */
+    ZrCore_Value_InitAsRawObject(state, receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(second));
+    receiver->type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Value_InitAsInt(state, value, 5);
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryReadCachedField(state, &first.function, 0u, receiver, value));
+    init_string_key(state, first.memberName, &key);
+    ZrCore_Value_InitAsInt(state, &stored, 21);
+    ZrCore_Object_SetValue(state, second, &key, &stored);
+
+    for (TZrInt64 slotCount = 1; slotCount <= 2; slotCount++) {
+        first.cacheEntry.picSlotCount = (TZrUInt32)slotCount;
+        first.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
+        TEST_ASSERT_TRUE(ZrCore_Execution_TryReadCachedField(state, &first.function, 0u, receiver, value));
+        TEST_ASSERT_EQUAL_INT64(20 + slotCount, value->value.nativeObject.nativeInt64);
+        ZrCore_Value_InitAsInt(state, value, 5);
+        TEST_ASSERT_EQUAL_INT(slotCount == 2, ZrCore_Execution_TryReadCachedField(
+                                                     state, &first.function, 0u, &other.receiverValue, value));
+        TEST_ASSERT_EQUAL_INT64(slotCount == 2 ? 40 : 5, value->value.nativeObject.nativeInt64);
+
+        first.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+        ZrCore_Value_InitAsInt(state, value, 21 + slotCount);
+        TEST_ASSERT_TRUE(ZrCore_Execution_TryWriteCachedField(state, &first.function, 0u, receiver, value));
+        TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, receiver, first.memberName, &stored));
+        TEST_ASSERT_EQUAL_INT64(21 + slotCount, stored.value.nativeObject.nativeInt64);
+    }
+    TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, &first.receiverValue, first.memberName, &stored));
+    TEST_ASSERT_EQUAL_INT64(73, stored.value.nativeObject.nativeInt64);
+    TEST_ASSERT_EQUAL_MEMORY(&before, &first.cacheEntry.picSlots[0], sizeof(before));
+
+    /* A site that writes a constant field, and a class that changed, belong to the general path. */
+    first.memberEntry.reserved0 = ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &first.function, 0u, receiver, value));
+    first.memberEntry.reserved0 = 0u;
+    first.prototype->super.memberVersion++;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &first.function, 0u, receiver, value));
+    first.prototype->super.memberVersion--;
+    first.cacheEntry.picSlots[0].cachedAccessKind = ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_NONE;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &first.function, 0u, receiver, value));
     ZrTests_Runtime_State_Destroy(state);
 }
 
@@ -5331,6 +5405,7 @@ int main(void) {
     RUN_TEST(test_member_get_cached_refresh_replaces_oldest_pic_slot_when_capacity_is_full);
     RUN_TEST(test_execution_cached_member_entries_read_and_write_through_the_call_site);
     RUN_TEST(test_execution_repeated_field_paths_only_serve_the_cached_object);
+    RUN_TEST(test_execution_cached_field_paths_serve_other_objects_of_a_known_class);
     RUN_TEST(test_execution_cached_member_entries_leave_other_sites_to_the_caller);
 
     return UNITY_END();

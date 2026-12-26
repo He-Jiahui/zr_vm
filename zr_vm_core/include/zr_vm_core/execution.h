@@ -73,24 +73,24 @@ ZR_CORE_API TZrBool ZrCore_Execution_SetCachedMember(struct SZrState *state,
                                                      struct SZrTypeValue *receiver,
                                                      const struct SZrTypeValue *value);
 
-/** @brief Read a field of the object that this call site saw last. Never allocates or calls script code.
+/** @brief Read a field when this call site knows the object or its class. Never allocates or calls script code.
  * @pre All pointers are valid; receiver and result are slots of the current thread's stack.
  * @return False when anything else is needed; the caller then uses ZrCore_Execution_GetCachedMember.
  */
-ZR_CORE_API TZrBool ZrCore_Execution_TryReadRepeatedField(struct SZrState *state,
-                                                          struct SZrFunction *function,
-                                                          TZrUInt32 cacheIndex,
-                                                          const struct SZrTypeValue *receiver,
-                                                          struct SZrTypeValue *result);
-/** @brief Write a field of the object that this call site saw last. Never allocates or calls script code.
+ZR_CORE_API TZrBool ZrCore_Execution_TryReadCachedField(struct SZrState *state,
+                                                        struct SZrFunction *function,
+                                                        TZrUInt32 cacheIndex,
+                                                        const struct SZrTypeValue *receiver,
+                                                        struct SZrTypeValue *result);
+/** @brief Write a field when this call site knows the object or its class. Never allocates or calls script code.
  * @pre All pointers are valid; receiver and value are slots of the current thread's stack.
  * @return False when anything else is needed; the caller then uses ZrCore_Execution_SetCachedMember.
  */
-ZR_CORE_API TZrBool ZrCore_Execution_TryWriteRepeatedField(struct SZrState *state,
-                                                           struct SZrFunction *function,
-                                                           TZrUInt32 cacheIndex,
-                                                           const struct SZrTypeValue *receiver,
-                                                           const struct SZrTypeValue *value);
+ZR_CORE_API TZrBool ZrCore_Execution_TryWriteCachedField(struct SZrState *state,
+                                                         struct SZrFunction *function,
+                                                         TZrUInt32 cacheIndex,
+                                                         const struct SZrTypeValue *receiver,
+                                                         const struct SZrTypeValue *value);
 /** @brief Write an object member by name, as the interpreter does for a site without a cache.
  * @pre receiver and value are slots of the current thread's stack. Not for constant-field initialization.
  * @return False when the receiver is not an object or the member is not writable.

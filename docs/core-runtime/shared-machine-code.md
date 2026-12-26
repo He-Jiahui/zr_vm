@@ -264,11 +264,13 @@ The core resolves the fields of a struct once for each prototype and keeps them 
 
 ## Fields
 
-A field instruction shares the interpreter's member cache at its call site. If the site saw the same object
-last time, `ZrCore_Execution_TryReadRepeatedField` and `ZrCore_Execution_TryWriteRepeatedField` copy the
-value without entering the general lookup. They refuse everything else: another receiver, a bound method, an
-owned value, a constant field or an active profiler. The caller then takes the general path.
-`tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers at a site.
+A field instruction shares the interpreter's member cache at its call site. If the cache knows the object or
+its class, `ZrCore_Execution_TryReadCachedField` and `ZrCore_Execution_TryWriteCachedField` copy the value
+without entering the general lookup. For another object of a known class they look the field up by name and
+leave the cache unchanged, because each cache write needs a write barrier. They refuse everything else: an
+unknown or changed class, a bound method, an owned value, a constant field or an active profiler. The caller
+then takes the general path. `tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers
+at a site, and `manyobjects.zr` covers objects of one and two classes and new objects.
 
 ## Async functions
 

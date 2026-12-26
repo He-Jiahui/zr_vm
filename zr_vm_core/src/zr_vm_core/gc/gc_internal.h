@@ -341,8 +341,8 @@ void garbage_collector_ignore_registry_remove_object(SZrGarbageCollector *collec
 TZrBool garbage_collector_try_pin_object_locked(SZrState *state, SZrRawObject *object,
                                                 EZrGarbageCollectPinKind pinKind);
 TZrBool garbage_collector_ensure_ignore_registry_capacity(SZrGlobalState *global, TZrSize minCapacity);
-static ZR_FORCE_INLINE TZrBool garbage_collector_remembered_registry_contains(SZrGarbageCollector *collector,
-                                                                              SZrRawObject *object) {
+static ZR_FORCE_INLINE TZrBool garbage_collector_remembered_registry_contains(const SZrGarbageCollector *collector,
+                                                                              const SZrRawObject *object) {
     TZrSize index;
 
     if (collector == ZR_NULL || object == ZR_NULL || collector->rememberedObjects == ZR_NULL) {

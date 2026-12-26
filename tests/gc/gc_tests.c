@@ -1924,6 +1924,27 @@ static void test_gc_barrier_records_old_to_young_remembered_escape(void) {
         TEST_ASSERT_TRUE((child->garbageCollectMark.escapeFlags & ZR_GARBAGE_COLLECT_ESCAPE_KIND_OLD_REFERENCE) != 0u);
         TEST_ASSERT_EQUAL_UINT32(ZR_GARBAGE_COLLECT_PROMOTION_REASON_OLD_REFERENCE,
                                  child->garbageCollectMark.promotionReason);
+
+        /* A repeated write changes nothing. Another child, and a parent that left the set, are recorded. */
+        SZrRawObject *secondChild = createTestObject(state, ZR_VALUE_TYPE_OBJECT, sizeof(SZrRawObject));
+        const SZrRawObject parentBefore = *parent;
+        const SZrRawObject childBefore = *child;
+        TEST_ASSERT_NOT_NULL(secondChild);
+        ZrCore_RawObject_MarkAsInit(state, secondChild);
+        ZrCore_RawObject_SetStorageKind(secondChild, ZR_GARBAGE_COLLECT_STORAGE_KIND_YOUNG_MOVABLE);
+        ZrCore_RawObject_SetRegionKind(secondChild, ZR_GARBAGE_COLLECT_REGION_KIND_EDEN);
+        ZrCore_GarbageCollector_Barrier(state, parent, child);
+        TEST_ASSERT_EQUAL_UINT32(1u, gc->rememberedObjectCount);
+        TEST_ASSERT_EQUAL_MEMORY(&parentBefore, parent, sizeof(parentBefore));
+        TEST_ASSERT_EQUAL_MEMORY(&childBefore, child, sizeof(childBefore));
+        ZrCore_GarbageCollector_Barrier(state, parent, secondChild);
+        TEST_ASSERT_EQUAL_UINT32(1u, gc->rememberedObjectCount);
+        TEST_ASSERT_TRUE((secondChild->garbageCollectMark.escapeFlags &
+                          ZR_GARBAGE_COLLECT_ESCAPE_KIND_OLD_REFERENCE) != 0u);
+        gc->rememberedObjectCount = 0u;
+        parent->garbageCollectMark.rememberedRegistryIndex = ZR_MAX_SIZE;
+        ZrCore_GarbageCollector_Barrier(state, parent, child);
+        TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(state->global, parent));
     }
 
     destroyTestState(state);
