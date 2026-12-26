@@ -358,6 +358,29 @@ static void test_deep_recursion_raises_an_error(void) {
                  ZR_TRUE, 1500500);
 }
 
+static void test_errors_from_dynamic_calls_are_caught(void) {
+    unsigned n = 9100;
+
+    /* An interface call and a call through a variable reach the callee without a known target. */
+    check_source(n++,
+                 "let exc = import(\"zr.system.exception\"); "
+                 "interface I { fn s(n: int): int; } "
+                 "class A : I { pub fn s(n: int): int { if (n > 2) { throw new exc.RuntimeError(\"deep\"); } return 1 + go(this, n + 1); } } "
+                 "fn go(i: I, n: int): int { return 1 + i.s(n); } "
+                 "fn f(): int { var r = 0; try { r = go(new A(), 0); } catch (e) { r = r + 7; } return r * 10 + go(new A(), 2) ; } "
+                 "fn g(): int { try { return f(); } catch (e) { return 5; } } "
+                 "return g(); ",
+                 ZR_TRUE, 5);
+    check_source(n++,
+                 "let exc = import(\"zr.system.exception\"); "
+                 "interface I { fn s(n: int): int; } "
+                 "class A : I { pub fn s(n: int): int { return 1 + go(this, n + 1); } } "
+                 "fn go(i: I, n: int): int { return 1 + i.s(n); } "
+                 "fn f(): int { try { return go(new A(), 0); } catch (e) { return 6; } } "
+                 "return f() * 10 + f(); ",
+                 ZR_TRUE, 66);
+}
+
 static void test_compile_time_integer_boundaries(void) {
     const char *sources[] = {
         "comptime { var x: int = 9223372036854775807; var y: int = x + 1; } return 0;",
@@ -382,6 +405,7 @@ int main(void) {
     RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_generated_object_operations);
     RUN_TEST(test_deep_recursion_raises_an_error);
+    RUN_TEST(test_errors_from_dynamic_calls_are_caught);
     RUN_TEST(test_compile_time_integer_boundaries);
     return UNITY_END();
 }

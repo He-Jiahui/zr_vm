@@ -9737,6 +9737,14 @@ TZrBool ZrLibrary_AotRuntime_CallPreparedOrGeneric(SZrState *state,
     }
 
     if (!directCall->nativeFunction(state)) {
+        TZrUInt32 resumeIndex;
+
+        /* A handler in this frame is left for the generated failure edge. */
+        if (ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(
+                    state, frame, directCall, ZR_FALSE, resultCount, &resumeIndex) &&
+            resumeIndex != ZR_AOT_RUNTIME_RESUME_FALLTHROUGH) {
+            frame->arithmeticResume = resumeIndex + 1u;
+        }
         return ZR_FALSE;
     }
 
