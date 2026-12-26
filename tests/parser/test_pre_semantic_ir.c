@@ -1494,6 +1494,7 @@ int main(void) {
     RUN_TEST(test_source_foreach_break_targets_iterator_join);
     RUN_TEST(test_destructuring_foreach_keeps_legacy_cfg);
     RUN_TEST(test_foreach_nested_unmodeled_condition_keeps_legacy_cfg);
+    RUN_TEST(test_dropped_cfg_stays_off_inside_an_open_statement);
     RUN_TEST(test_foreach_cleanup_exit_rolls_back_iterator_cfg);
     RUN_TEST(test_foreach_inferred_body_declaration_keeps_legacy_cfg);
     RUN_TEST(test_foreach_close_contract_keeps_legacy_cfg);
