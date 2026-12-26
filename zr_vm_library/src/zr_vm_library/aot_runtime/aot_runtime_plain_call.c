@@ -127,6 +127,16 @@ SZrCallInfo *aot_runtime_try_enter_plain_call(SZrState *state,
                             calleeSlotCount, ZR_FALSE);
 }
 
+/* The function behind a linked method: a method without captures is linked as the function itself. */
+static ZR_FORCE_INLINE SZrFunction *linked_method_function(SZrRawObject *object) {
+    if (object->type == ZR_RAW_OBJECT_TYPE_FUNCTION && !object->isNative) return (SZrFunction *)object;
+    if (object->type == ZR_RAW_OBJECT_TYPE_CLOSURE && object->isNative &&
+        ((const SZrClosureNative *)object)->nativeFunction != ZR_NULL) {
+        return ((const SZrClosureNative *)object)->aotShimFunction;
+    }
+    return ZR_NULL;
+}
+
 /* The method that the running call instruction was linked to, when the callable is the one that the member
  * lookup before it stored. */
 static ZR_FORCE_INLINE const SZrCallBindingTarget *linked_method_target(const ZrAotGeneratedFrame *frame,
@@ -145,9 +155,8 @@ static ZR_FORCE_INLINE const SZrCallBindingTarget *linked_method_target(const Zr
     if (entry->kind != (TZrUInt32)ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET ||
         entry->binding.target.targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT ||
         entry->binding.generation == 0u || entry->binding.generation != function->callBindingGeneration ||
-        entry->binding.target.aot.methodInfo == ZR_NULL || callable->type != ZR_VALUE_TYPE_CLOSURE ||
-        !callable->isNative || callable->value.object == ZR_NULL ||
-        callable->value.object != entry->binding.target.callableObject) {
+        entry->binding.target.aot.methodInfo == ZR_NULL || !callable->isGarbageCollectable ||
+        callable->value.object == ZR_NULL || callable->value.object != entry->binding.target.callableObject) {
         return ZR_NULL;
     }
     return &entry->binding.target;
@@ -161,7 +170,6 @@ SZrCallInfo *aot_runtime_try_enter_linked_method(SZrState *state,
                                                  TZrUInt32 *outFunctionIndex) {
     const SZrAotCodeRegistration *registration = frame->codeRegistration;
     const SZrCallBindingTarget *target;
-    const SZrClosureNative *closure;
     SZrFunction *callee;
     TZrUInt32 index;
 
@@ -181,10 +189,8 @@ SZrCallInfo *aot_runtime_try_enter_linked_method(SZrState *state,
         registration->functionPointers[index] != target->aot.thunk) {
         return ZR_NULL;
     }
-    closure = ZR_CAST_NATIVE_CLOSURE(state, target->callableObject);
-    callee = closure->aotShimFunction;
-    if (callee == ZR_NULL || callee != frame->functionTable[index] || closure->nativeFunction == ZR_NULL ||
-        aot_runtime_native_stack_is_low()) {
+    callee = linked_method_function(target->callableObject);
+    if (callee == ZR_NULL || callee != frame->functionTable[index] || aot_runtime_native_stack_is_low()) {
         return ZR_NULL;
     }
     *outFunctionIndex = index;
@@ -218,11 +224,10 @@ TZrBool aot_runtime_try_repeat_method_lookup(SZrState *state,
         binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_VIRTUAL ||
         binding->contract.bindingKind == (TZrUInt32)ZR_CALL_BINDING_INTERFACE ||
         target->targetKind != (TZrUInt32)ZR_CALL_BINDING_TARGET_AOT || target->aot.thunk == ZR_NULL ||
-        target->aot.methodInfo == ZR_NULL || target->aot.invoker == ZR_NULL || target->callableObject == ZR_NULL ||
-        target->callableObject->type != ZR_RAW_OBJECT_TYPE_CLOSURE || !target->callableObject->isNative) {
+        target->aot.methodInfo == ZR_NULL || target->aot.invoker == ZR_NULL || target->callableObject == ZR_NULL) {
         return ZR_FALSE;
     }
-    method = ((const SZrClosureNative *)target->callableObject)->aotShimFunction;
+    method = linked_method_function(target->callableObject);
     if (method == ZR_NULL ||
         (target->targetGeneration != 0u && method->callBindingGeneration != target->targetGeneration)) {
         return ZR_FALSE;

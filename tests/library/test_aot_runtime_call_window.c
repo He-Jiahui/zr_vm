@@ -373,6 +373,18 @@ static void put_object(SZrState *state, TZrStackValuePointer slot, SZrObjectProt
     ZrCore_Value_InitAsRawObject(state, ZrCore_Stack_GetValue(slot), ZR_CAST_RAW_OBJECT_AS_SUPER(object));
 }
 
+/* A method without captures is linked as its function, and others as a closure. */
+static void link_function_itself(LinkedCall *call) {
+    SZrTypeValue *callable = ZrCore_Stack_GetValue(call->plain->base + 1);
+
+    call->site.binding.target.callableObject = ZR_CAST_RAW_OBJECT_AS_SUPER(&call->plain->callee);
+    ZrCore_Value_ResetAsNull(callable);
+    callable->type = ZR_VALUE_TYPE_FUNCTION;
+    callable->isGarbageCollectable = ZR_TRUE;
+    callable->isNative = ZR_FALSE;
+    callable->value.object = call->site.binding.target.callableObject;
+}
+
 static LinkedCall *linked_call_begin(void) {
     LinkedCall *call = &gLinked;
     PlainCall *plain = plain_call_begin();
@@ -470,6 +482,28 @@ static void test_repeated_method_call_uses_the_linked_method(void) {
     TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
     TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1));
     TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1 + DENSE_SLOTS));
+    linked_call_end(call);
+
+    call = linked_call_begin();
+    state = call->plain->state;
+    link_function_itself(call);
+    callInfo = aot_runtime_try_enter_linked_method(state, &call->plain->frame, 3u, 1u, 1u, &index);
+    TEST_ASSERT_NOT_NULL(callInfo);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer)->value.object);
+    TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1));
+    /* The stack must not keep a function that belongs to this test. */
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer));
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(call->plain->base + 1));
+    linked_call_end(call);
+
+    /* The lookup reads the object's own header, so the function must look like a live one. */
+    call = linked_call_begin();
+    link_function_itself(call);
+    TEST_ASSERT_TRUE(linked_lookup(call));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_FUNCTION, ZrCore_Stack_GetValue(call->plain->base + 1)->type);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, ZrCore_Stack_GetValue(call->plain->base + 1)->value.object);
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(call->plain->base + 1));
     linked_call_end(call);
 }
 
