@@ -163,13 +163,15 @@ static void test_case(SZrGlobalState *global, const char *name) {
         failOld = set->buckets;
         if (strcmp(name, "cache_rehash") == 0) call.mode = 2;
     } else {
-        failFlag = ZR_MEMORY_NATIVE_TYPE_STRING;
         failOld = NULL;
-        if (strcmp(name, "number_buffer") == 0) {
+        if (strcmp(name, "number_text") == 0) {
+            /* The digits are written on the C stack; only the string that holds them is allocated. */
             call.mode = 1;
-            failSize = ZR_NUMBER_TO_STRING_LENGTH_MAX;
+            failFlag = ZR_MEMORY_NATIVE_TYPE_HASH_PAIR;
+            failSize = sizeof(SZrHashKeyValuePair);
         } else {
             call.text = longText;
+            failFlag = ZR_MEMORY_NATIVE_TYPE_STRING;
             failSize = sizeof(longText);
         }
     }
@@ -229,7 +231,7 @@ int main(int argc, char **argv) {
     _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
 #endif
     if (argc != 2 || (strcmp(argv[1], "long_payload") != 0 &&
-                      strcmp(argv[1], "number_buffer") != 0 &&
+                      strcmp(argv[1], "number_text") != 0 &&
                       strcmp(argv[1], "short_rehash") != 0 &&
                       strcmp(argv[1], "cache_rehash") != 0)) return 2;
     global = ZrCore_GlobalState_New(tracked_allocator, NULL, 1, NULL);

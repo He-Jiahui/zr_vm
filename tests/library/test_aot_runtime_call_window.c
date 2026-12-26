@@ -3,11 +3,13 @@
 #include "unity.h"
 
 #include "tests/harness/runtime_support.h"
+#include "zr_vm_core/call_binding.h"
 #include "zr_vm_core/call_info.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/debug.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/object.h"
 #include "zr_vm_core/stack.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
@@ -326,11 +328,253 @@ static void test_plain_return_declines_without_side_effects(void) {
     }
 }
 
+/* The same call as a method call: instruction 0 looks the method up and calls it through one call site, and
+ * the receiver is in caller slot 0. The callee is function 1 of the caller's module. */
+typedef struct LinkedCall {
+    PlainCall *plain;
+    SZrFunctionCallSiteCacheEntry site;
+    TZrUInt32 instructionMap[1];
+    SZrObjectPrototype *owner;
+    SZrFunction *functions[2];
+    FZrAotEntryThunk thunks[2];
+    ZrAotFunctionState states[2];
+    SZrAotMethodInfo method;
+    SZrAotMethodInfo otherMethod;
+    const SZrAotMethodInfo *methods[2];
+    SZrAotCodeRegistration registration;
+} LinkedCall;
+
+static LinkedCall gLinked;
+
+static void never_invoked(SZrState *state, FZrAotEntryThunk target, const struct SZrAotMethodInfo *method,
+                          SZrTypeValue *self, SZrTypeValue *args, SZrTypeValue *outReturn) {
+    (void)state;
+    (void)target;
+    (void)method;
+    (void)self;
+    (void)args;
+    (void)outReturn;
+    TEST_FAIL_MESSAGE("a linked call does not use the reflection invoker");
+}
+
+static SZrObjectPrototype *make_class(SZrState *state, const char *name) {
+    SZrObjectPrototype *prototype = ZrCore_ObjectPrototype_New(
+            state, ZrCore_String_CreateFromNative(state, (TZrNativeString)name), ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+
+    TEST_ASSERT_NOT_NULL(prototype);
+    ZrCore_RawObject_MarkAsPermanent(state, ZR_CAST_RAW_OBJECT_AS_SUPER(prototype));
+    return prototype;
+}
+
+static void put_object(SZrState *state, TZrStackValuePointer slot, SZrObjectPrototype *prototype) {
+    SZrObject *object = ZrCore_Object_New(state, prototype);
+
+    TEST_ASSERT_NOT_NULL(object);
+    ZrCore_Value_InitAsRawObject(state, ZrCore_Stack_GetValue(slot), ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+}
+
+/* A method without captures is linked as its function, and others as a closure. */
+static void link_function_itself(LinkedCall *call) {
+    SZrTypeValue *callable = ZrCore_Stack_GetValue(call->plain->base + 1);
+
+    call->site.binding.target.callableObject = ZR_CAST_RAW_OBJECT_AS_SUPER(&call->plain->callee);
+    ZrCore_Value_ResetAsNull(callable);
+    callable->type = ZR_VALUE_TYPE_FUNCTION;
+    callable->isGarbageCollectable = ZR_TRUE;
+    callable->isNative = ZR_FALSE;
+    callable->value.object = call->site.binding.target.callableObject;
+}
+
+static LinkedCall *linked_call_begin(void) {
+    LinkedCall *call = &gLinked;
+    PlainCall *plain = plain_call_begin();
+    SZrCallBindingTarget *target;
+
+    memset(call, 0, sizeof(*call));
+    call->plain = plain;
+    call->owner = make_class(plain->state, "Owner");
+    call->owner->shapeId = 7u;
+    call->owner->layoutGeneration = 3u;
+    put_object(plain->state, plain->base, call->owner);
+
+    plain->caller.callBindingGeneration = 5u;
+    plain->callee.callBindingGeneration = 6u;
+    call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET;
+    call->site.runtimeHitCount = 1u;
+    call->site.picSlotCount = 1u;
+    call->site.picSlots[0].cachedOwnerPrototype = call->owner;
+    call->site.picSlots[0].cachedOwnerShapeId = 7u;
+    call->site.binding.contract.bindingKind = ZR_CALL_BINDING_DIRECT;
+    call->site.binding.contract.ownerTypeToken = 1u;
+    call->site.binding.generation = 5u;
+    call->method.functionIndex = 1u;
+    target = &call->site.binding.target;
+    target->targetKind = ZR_CALL_BINDING_TARGET_AOT;
+    target->ownerLayoutGeneration = 3u;
+    target->targetGeneration = 6u;
+    target->aot.thunk = add_one;
+    target->aot.methodInfo = &call->method;
+    target->aot.invoker = never_invoked;
+    target->callableObject = ZR_CAST_RAW_OBJECT_AS_SUPER(plain->closure);
+    call->instructionMap[0] = 1u;
+    plain->caller.callSiteCaches = &call->site;
+    plain->caller.callSiteCacheLength = 1u;
+    plain->caller.callBindingInstructionMap = call->instructionMap;
+    plain->caller.callBindingInstructionMapLength = 1u;
+
+    call->functions[0] = &plain->caller;
+    call->functions[1] = &plain->callee;
+    call->thunks[0] = call->thunks[1] = add_one;
+    call->states[0].frameSlotCount = call->states[1].frameSlotCount = DENSE_SLOTS;
+    call->methods[0] = &call->otherMethod;
+    call->methods[1] = &call->method;
+    call->registration.functionCount = 2u;
+    call->registration.functionPointers = call->thunks;
+    call->registration.methodInfos = call->methods;
+    call->registration.methodInfoCount = 2u;
+    plain->frame.functionTable = call->functions;
+    plain->frame.functionCount = 2u;
+    plain->frame.functionStates = call->states;
+    plain->frame.codeRegistration = &call->registration;
+    return call;
+}
+
+static void linked_call_end(LinkedCall *call) {
+    SZrFunction *caller = &call->plain->caller;
+
+    caller->callSiteCaches = ZR_NULL;
+    caller->callSiteCacheLength = 0u;
+    caller->callBindingInstructionMap = ZR_NULL;
+    caller->callBindingInstructionMapLength = 0u;
+    plain_call_end(call->plain);
+}
+
+static TZrBool linked_lookup(LinkedCall *call) {
+    TZrStackValuePointer base = call->plain->base;
+
+    return aot_runtime_try_repeat_method_lookup(call->plain->state, &call->plain->caller, 0u,
+                                                ZrCore_Stack_GetValue(base), ZrCore_Stack_GetValue(base + 1));
+}
+
+static void test_repeated_method_call_uses_the_linked_method(void) {
+    LinkedCall *call = linked_call_begin();
+    SZrState *state = call->plain->state;
+    SZrObjectPrototype *derived = make_class(state, "Derived");
+    TZrUInt32 index = 0u;
+    SZrCallInfo *callInfo;
+
+    /* The same class, and then a class that inherits the method. */
+    for (TZrUInt32 inherited = 0u; inherited < 2u; inherited++) {
+        derived->superPrototype = call->owner;
+        if (inherited) put_object(state, call->plain->base, derived);
+        ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(call->plain->base + 1), 0);
+        TEST_ASSERT_TRUE(linked_lookup(call));
+        TEST_ASSERT_EQUAL_UINT32(2u + inherited, call->site.runtimeHitCount);
+        TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_CLOSURE, ZrCore_Stack_GetValue(call->plain->base + 1)->type);
+        TEST_ASSERT_EQUAL_PTR(call->plain->closure, ZrCore_Stack_GetValue(call->plain->base + 1)->value.object);
+    }
+
+    callInfo = aot_runtime_try_enter_linked_method(state, &call->plain->frame, 3u, 1u, 1u, &index);
+    TEST_ASSERT_NOT_NULL(callInfo);
+    TEST_ASSERT_EQUAL_UINT32(1u, index);
+    TEST_ASSERT_EQUAL_PTR(callInfo, state->callInfoList);
+    TEST_ASSERT_EQUAL_PTR(&state->baseCallInfo, callInfo->previous);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
+    TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1));
+    TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1 + DENSE_SLOTS));
+    linked_call_end(call);
+
+    call = linked_call_begin();
+    state = call->plain->state;
+    link_function_itself(call);
+    callInfo = aot_runtime_try_enter_linked_method(state, &call->plain->frame, 3u, 1u, 1u, &index);
+    TEST_ASSERT_NOT_NULL(callInfo);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, callInfo->metadataFunction);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer)->value.object);
+    TEST_ASSERT_EQUAL_INT64(41, int_at(callInfo->functionBase.valuePointer + 1));
+    /* The stack must not keep a function that belongs to this test. */
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer));
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(call->plain->base + 1));
+    linked_call_end(call);
+
+    /* The lookup reads the object's own header, so the function must look like a live one. */
+    call = linked_call_begin();
+    link_function_itself(call);
+    TEST_ASSERT_TRUE(linked_lookup(call));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_FUNCTION, ZrCore_Stack_GetValue(call->plain->base + 1)->type);
+    TEST_ASSERT_EQUAL_PTR(&call->plain->callee, ZrCore_Stack_GetValue(call->plain->base + 1)->value.object);
+    ZrCore_Value_ResetAsNull(ZrCore_Stack_GetValue(call->plain->base + 1));
+    linked_call_end(call);
+}
+
+static void test_method_lookup_leaves_changes_to_the_full_lookup(void) {
+    for (TZrUInt32 reason = 0u; reason < 13u; reason++) {
+        LinkedCall *call = linked_call_begin();
+        SZrCallBinding *binding = &call->site.binding;
+        SZrTypeValue *receiver = ZrCore_Stack_GetValue(call->plain->base);
+
+        switch (reason) {
+            case 0u: call->site.runtimeHitCount = 0u; break;
+            case 1u: call->plain->caller.callBindingGeneration++; break;
+            case 2u: call->plain->callee.callBindingGeneration++; break;
+            case 3u: call->owner->layoutGeneration++; break;
+            case 4u: call->owner->shapeId++; break;
+            case 5u: put_object(call->plain->state, call->plain->base, make_class(call->plain->state, "Other")); break;
+            case 6u: ZrCore_Value_ResetAsNull(receiver); break;
+            case 7u: binding->contract.bindingKind = ZR_CALL_BINDING_VIRTUAL; break;
+            case 8u: binding->contract.bindingKind = ZR_CALL_BINDING_INTERFACE; break;
+            case 9u: binding->contract.bindingKind = ZR_CALL_BINDING_NONE; break;
+            case 10u: binding->target.targetKind = ZR_CALL_BINDING_TARGET_NONE; break;
+            case 11u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET; break;
+            default: call->plain->caller.callSiteCacheLength = 0u; break;
+        }
+        plain_call_snapshot(call->plain);
+        TEST_ASSERT_FALSE_MESSAGE(linked_lookup(call), "the full lookup has to decide");
+        plain_call_assert_unchanged(call->plain, &call->plain->state->baseCallInfo);
+        TEST_ASSERT_EQUAL_UINT32(reason == 0u ? 0u : 1u, call->site.runtimeHitCount);
+        linked_call_end(call);
+    }
+}
+
+static void test_linked_call_declines_without_side_effects(void) {
+    for (TZrUInt32 reason = 0u; reason < 11u; reason++) {
+        LinkedCall *call = linked_call_begin();
+        PlainCall *plain = call->plain;
+        SZrState *state = plain->state;
+        SZrFunction other = {0};
+        TZrUInt32 index = 0u;
+
+        switch (reason) {
+            case 0u: call->instructionMap[0] = 0u; break;
+            case 1u: call->site.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_KNOWN_CALL; break;
+            case 2u: plain->caller.callBindingGeneration++; break;
+            case 3u: ZrCore_Value_InitAsInt(state, ZrCore_Stack_GetValue(plain->base + 1), 1); break;
+            case 4u: call->methods[1] = &call->otherMethod; break;
+            case 5u: call->thunks[1] = ZR_NULL; break;
+            case 6u: call->functions[1] = &other; break;
+            case 7u: plain->frame.functionStates = ZR_NULL; break;
+            case 8u: call->method.functionIndex = 2u; break;
+            case 9u: ZrCore_Stack_GetValue(plain->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE; break;
+            default: state->debugHookSignal = ZR_DEBUG_HOOK_MASK_LINE; break;
+        }
+        plain_call_snapshot(plain);
+        TEST_ASSERT_NULL_MESSAGE(aot_runtime_try_enter_linked_method(state, &plain->frame, 3u, 1u, 1u, &index),
+                                 "the call needs the general path");
+        plain_call_assert_unchanged(plain, &state->baseCallInfo);
+        state->debugHookSignal = 0u;
+        ZrCore_Stack_GetValue(plain->base + 2)->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        linked_call_end(call);
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_call_keeps_the_callers_frame_storage);
     RUN_TEST(test_plain_call_passes_arguments_and_result);
     RUN_TEST(test_plain_call_declines_without_side_effects);
     RUN_TEST(test_plain_return_declines_without_side_effects);
+    RUN_TEST(test_repeated_method_call_uses_the_linked_method);
+    RUN_TEST(test_method_lookup_leaves_changes_to_the_full_lookup);
+    RUN_TEST(test_linked_call_declines_without_side_effects);
     return UNITY_END();
 }

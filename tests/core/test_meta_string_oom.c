@@ -119,8 +119,10 @@ static void run_case(SZrGlobalState *global, const char *name) {
         set_input(state, &call, name);
         call.result = sentinel;
         if (strcmp(name, "number") == 0) {
-            failOld = NULL; failFlag = ZR_MEMORY_NATIVE_TYPE_STRING;
-            failSize = ZR_NUMBER_TO_STRING_LENGTH_MAX;
+            /* The digits are written on the C stack, so the first allocation is for the new string. */
+            CHECK(!intern_contains(global, expected_text(name)));
+            failOld = NULL; failFlag = ZR_MEMORY_NATIVE_TYPE_HASH_PAIR;
+            failSize = sizeof(SZrHashKeyValuePair);
         } else {
             CHECK(!intern_contains(global, expected_text(name)));
             if (intern_contains(global, expected_text(name))) goto cleanup;
