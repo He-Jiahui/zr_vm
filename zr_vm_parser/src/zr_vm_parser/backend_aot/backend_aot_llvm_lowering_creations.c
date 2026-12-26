@@ -6,7 +6,8 @@ static TZrBool backend_aot_llvm_lower_single_slot_creation_call(const SZrAotLlvm
                                                                 const TZrChar *helperName) {
     TZrChar argsBuffer[256];
 
-    if (instruction->opcode == ZR_INSTRUCTION_ENUM(CREATE_ARRAY)) {
+    /* The operand of CREATE_ARRAY is its length, that of CREATE_OBJECT the expected number of entries. */
+    if (instruction->opcode == ZR_INSTRUCTION_ENUM(CREATE_ARRAY) || instruction->operandA2 > 1) {
         snprintf(argsBuffer, sizeof(argsBuffer),
                  "ptr %%state, ptr %%frame, i32 %u, i32 %u",
                  (unsigned)instruction->destinationSlot, (unsigned)instruction->operandA2);
@@ -105,7 +106,9 @@ TZrBool backend_aot_llvm_lower_creation_value_family(const SZrAotLlvmLoweringCon
             return backend_aot_llvm_try_lower_instance_creation(context, instruction) ||
                    backend_aot_llvm_lower_single_slot_creation_call(context,
                                                                     instruction,
-                                                                    "ZrLibrary_AotRuntime_CreateObject");
+                                                                    instruction->operandA2 > 1
+                                                                            ? "ZrLibrary_AotRuntime_CreateObjectWithCapacity"
+                                                                            : "ZrLibrary_AotRuntime_CreateObject");
         case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
             return backend_aot_llvm_lower_single_slot_creation_call(context,
                                                                     instruction,

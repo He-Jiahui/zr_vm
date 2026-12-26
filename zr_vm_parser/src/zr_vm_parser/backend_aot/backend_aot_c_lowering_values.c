@@ -1418,16 +1418,22 @@ void backend_aot_write_c_direct_get_global(FILE *file, TZrUInt32 destinationSlot
 }
 
 /* 对象/数组分配族在 runtime 成功写入值槽后设置 GC 安全点。 */
-void backend_aot_write_c_direct_create_object(FILE *file, TZrUInt32 destinationSlot) {
+void backend_aot_write_c_direct_create_object(FILE *file, TZrUInt32 destinationSlot, TZrInt32 entryCount) {
     if (file == ZR_NULL) {
         return;
     }
 
-    fprintf(file,
-            "    do {\n"
-            "        /* zr_aot_value_exec_create_object */\n"
-            "        ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CreateObject(state, &frame, %u));\n",
-            (unsigned)destinationSlot);
+    fprintf(file, "    do {\n        /* zr_aot_value_exec_create_object */\n");
+    if (entryCount > 1) {
+        fprintf(file,
+                "        ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CreateObjectWithCapacity(state, &frame, %u, %u));\n",
+                (unsigned)destinationSlot,
+                (unsigned)entryCount);
+    } else {
+        fprintf(file,
+                "        ZR_AOT_C_GUARD(ZrLibrary_AotRuntime_CreateObject(state, &frame, %u));\n",
+                (unsigned)destinationSlot);
+    }
     backend_aot_write_c_gc_safepoint(file, "        ", "zr_aot_gc_safepoint_allocation");
     fprintf(file, "    } while (0);\n");
 }

@@ -770,7 +770,7 @@ void backend_aot_write_c_function_body(FILE *output,
                 break;
             }
             case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):
-                backend_aot_write_c_direct_create_object(file, destinationSlot);
+                backend_aot_write_c_direct_create_object(file, destinationSlot, operandA2);
                 break;
             case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):
                 backend_aot_write_c_direct_create_array(file, destinationSlot, (TZrUInt32)operandA2);

@@ -184,7 +184,7 @@ static void test_aot_c_source_lowers_get_global_to_runtime_boundary(void) {
 /* 验证对象和数组创建仍由运行时管理分配与根。 */
 static void test_aot_c_source_lowers_object_array_creation_to_runtime_boundary(void) {
     static const char *const headerNeedles[] = {
-            "backend_aot_write_c_direct_create_object(FILE *file, TZrUInt32 destinationSlot);",
+            "backend_aot_write_c_direct_create_object(FILE *file, TZrUInt32 destinationSlot, TZrInt32 entryCount);",
             "backend_aot_write_c_direct_create_array(FILE *file, TZrUInt32 destinationSlot, TZrUInt32 length);",
     };
     static const char *const emitterNeedles[] = {
@@ -214,7 +214,7 @@ static void test_aot_c_source_lowers_object_array_creation_to_runtime_boundary(v
     };
     static const char *const functionBodyNeedles[] = {
             "case ZR_INSTRUCTION_ENUM(CREATE_OBJECT):",
-            "backend_aot_write_c_direct_create_object(file, destinationSlot);",
+            "backend_aot_write_c_direct_create_object(file, destinationSlot, operandA2);",
             "case ZR_INSTRUCTION_ENUM(CREATE_ARRAY):",
             "backend_aot_write_c_direct_create_array(file, destinationSlot, (TZrUInt32)operandA2);",
     };

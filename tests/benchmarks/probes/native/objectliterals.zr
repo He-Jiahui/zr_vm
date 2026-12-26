@@ -1,0 +1,68 @@
+// Object literals and classes with different numbers of fields: repeated and computed keys, fields added or replaced
+// later, nested objects, and objects that stay alive while others are collected.
+class Wide {
+    pub var a: int = 1;
+    pub var b: int = 2;
+    pub var c: int = 3;
+    pub var d: int = 4;
+    pub var e: int;
+    pub @constructor(a: int, e: int) { this.a = a; this.e = e; }
+    pub fn sum(): int { return this.a + this.b * 2 + this.c * 3 + this.d * 5 + this.e * 7; }
+}
+class Wider: Wide {
+    pub var f: int = 6;
+    pub var note: string = "";
+    pub @constructor(a: int, note: string) super(a, a + 1) { this.note = note; }
+}
+class Node {
+    pub var item: Wide;
+    pub var next: Node;
+    pub @constructor(item: Wide, next: Node) { this.item = item; this.next = next; }
+}
+fn literals(n: int): int {
+    var total = 0;
+    var kept = { a: 0, b: 0, c: 0 };
+    for (var i = 0; i < n; i = i + 1) {
+        var one = { a: i };
+        var two = { a: i, b: i + 1 };
+        var six = { a: i, b: 2, c: 3, d: 4, e: two, f: "text" };
+        two.b = two.b + 1;
+        two.extra = i;
+        two.more = i + 2;
+        var again = { a: 1, a: i + 3 };
+        six.c = one.a + six.b;
+        if (i % 500 == 0) { kept = { a: i, b: six.c, c: two.more }; }
+        var sum = <int>(one.a + two.b + two.extra + two.more + six.c + six.e.b + again.a + kept.b + kept.c);
+        total = (total + sum) % 1000003;
+    }
+    return total;
+}
+fn computed(n: int): int {
+    var total = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var o = { "x": i, ["y"]: i * 2, z: 3 };
+        o["w"] = 4;
+        total = (total + <int>(o.x + o["y"] + o.z * o.w)) % 1000003;
+    }
+    return total;
+}
+fn classes(n: int): int {
+    var total = 0;
+    var head: Node = null;
+    for (var i = 0; i < n; i = i + 1) {
+        var w = new Wide(i, i + 2);
+        var x = new Wider(i, "n");
+        x.f = x.f + 1;
+        if (i % 10 == 0) { head = new Node(x, head); }
+        total = (total + w.sum() + x.sum() + x.f) % 1000003;
+    }
+    while (head != null) {
+        total = (total * 3 + head.item.sum()) % 1000003;
+        head = head.next;
+    }
+    return total;
+}
+var r = literals(20000);
+r = (r * 31 + computed(5000)) % 1000003;
+r = (r * 31 + classes(20000)) % 1000003;
+return r;

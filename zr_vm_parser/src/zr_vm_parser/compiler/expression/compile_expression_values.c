@@ -637,7 +637,10 @@ void compile_object_literal(SZrCompilerState *cs, SZrAstNode *node) {
     
     // 1. 创建空对象
     TZrUInt32 destSlot = allocate_stack_slot(cs);
-    TZrInstruction createObjectInst = create_instruction_0(ZR_INSTRUCTION_ENUM(CREATE_OBJECT), (TZrUInt16)destSlot);
+    TZrInstruction createObjectInst = create_instruction_1(
+            ZR_INSTRUCTION_ENUM(CREATE_OBJECT),
+            (TZrUInt16)destSlot,
+            objectLiteral->properties != ZR_NULL ? (TZrInt32)objectLiteral->properties->count : 0);
     emit_instruction(cs, createObjectInst);
     
     // Keys and values still have a pending store, even when the literal is returned.

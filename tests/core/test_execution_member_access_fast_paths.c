@@ -4088,6 +4088,91 @@ static void test_object_try_add_plain_string_entry_matches_complete_write(void) 
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* An object can reserve its first entries in one block. Later entries are allocated one by one. */
+static void test_reserved_object_entries_come_from_one_block(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrGarbageCollector *collector;
+    SZrObject *object = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    SZrHashSet *map = &object->nodeMap;
+    SZrTypeValue value;
+    SZrTypeValue key;
+    char name[16];
+
+    TEST_ASSERT_NOT_NULL(state);
+    collector = state->global->garbageCollector;
+    ZrCore_HashSet_Deconstruct(state, map);
+    ZrCore_HashSet_Construct(map);
+    ZrCore_Object_InitWithCapacity(state, object, 1u);
+    TEST_ASSERT_EQUAL_UINT64(0u, map->pairPoolCapacity);
+    ZrCore_HashSet_Deconstruct(state, map);
+    ZrCore_HashSet_Construct(map);
+    ZrCore_Object_InitWithCapacity(state, object, ZR_OBJECT_MAX_RESERVED_ENTRIES + 1u);
+    TEST_ASSERT_EQUAL_UINT64(0u, map->pairPoolCapacity);
+    ZrCore_HashSet_Deconstruct(state, map);
+    ZrCore_HashSet_Construct(map);
+    ZrCore_Object_InitWithCapacity(state, object, 3u);
+    TEST_ASSERT_EQUAL_UINT64(3u, map->pairPoolCapacity);
+
+    for (int index = 0; index < 5; index++) {
+        const SZrHashKeyValuePair *pair;
+        TZrInt64 debt;
+
+        snprintf(name, sizeof(name), "entry%d", index);
+        init_interned_key(state, &key, name);
+        ZrCore_Value_InitAsInt(state, &value, index * 3);
+        debt = (TZrInt64)collector->gcDebtSize;
+        TEST_ASSERT_TRUE(ZrCore_Object_TryAddPlainStringEntry(state, object, &key, &value));
+        TEST_ASSERT_EQUAL_INT64(index < 3 ? 0 : (TZrInt64)sizeof(SZrHashKeyValuePair),
+                                (TZrInt64)collector->gcDebtSize - debt);
+        pair = ZrCore_HashSet_Find(state, map, &key);
+        TEST_ASSERT_NOT_NULL(pair);
+        TEST_ASSERT_EQUAL_INT(index < 3, zr_hash_pair_pool_contains(map, pair));
+        TEST_ASSERT_EQUAL_INT64(index * 3, pair->value.value.nativeObject.nativeInt64);
+    }
+    TEST_ASSERT_EQUAL_UINT64(5u, map->elementCount);
+    TEST_ASSERT_EQUAL_UINT64(3u, map->pairPoolUsed);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+/* A plain object gets new members directly, unless the shared base prototype declares something. */
+static void test_plain_object_member_write_respects_base_prototype(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrObjectPrototype *base;
+    SZrObject *object;
+    SZrMemberDescriptor descriptor;
+    SZrTypeValue receiver;
+    SZrTypeValue value;
+    SZrTypeValue key;
+    TZrBool handled = ZR_FALSE;
+
+    TEST_ASSERT_NOT_NULL(state);
+    base = state->global->basicTypeObjectPrototype[ZR_VALUE_TYPE_OBJECT];
+    TEST_ASSERT_NOT_NULL(base);
+    object = create_rooted_object(state, ZR_OBJECT_INTERNAL_TYPE_OBJECT);
+    TEST_ASSERT_NULL(object->prototype);
+    ZrCore_Value_InitAsRawObject(state, &receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+    ZrCore_Value_InitAsInt(state, &value, 11);
+
+    init_interned_key(state, &key, "free");
+    TEST_ASSERT_TRUE(ZrCore_Object_TrySetMemberWithKeyFastUnchecked(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &key, &value, &handled));
+    TEST_ASSERT_TRUE(handled);
+    TEST_ASSERT_EQUAL_UINT64(1u, object->nodeMap.elementCount);
+
+    init_interned_key(state, &key, "fixed");
+    memset(&descriptor, 0, sizeof(descriptor));
+    descriptor.name = ZR_CAST_STRING(state, key.value.object);
+    descriptor.kind = ZR_MEMBER_DESCRIPTOR_KIND_FIELD;
+    descriptor.isWritable = ZR_FALSE;
+    TEST_ASSERT_TRUE(ZrCore_ObjectPrototype_AddMemberDescriptor(state, base, &descriptor));
+    handled = ZR_FALSE;
+    TEST_ASSERT_FALSE(ZrCore_Object_TrySetMemberWithKeyFastUnchecked(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &key, &value, &handled));
+    TEST_ASSERT_TRUE(handled);
+    TEST_ASSERT_EQUAL_UINT64(1u, object->nodeMap.elementCount);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* New array elements are added this way first, for example when a call packs its rest arguments. */
 static void test_object_try_add_plain_index_entry_matches_complete_write(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -5377,6 +5462,8 @@ int main(void) {
     RUN_TEST(test_object_try_read_array_length_matches_complete_lookup);
     RUN_TEST(test_object_try_replace_entry_by_index_matches_complete_write);
     RUN_TEST(test_object_try_add_plain_string_entry_matches_complete_write);
+    RUN_TEST(test_reserved_object_entries_come_from_one_block);
+    RUN_TEST(test_plain_object_member_write_respects_base_prototype);
     RUN_TEST(test_object_try_add_plain_index_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);

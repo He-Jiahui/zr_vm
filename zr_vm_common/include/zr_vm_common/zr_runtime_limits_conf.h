@@ -15,6 +15,8 @@
 
 #define ZR_STRING_TABLE_INITIAL_SIZE_LOG2 12U
 #define ZR_OBJECT_TABLE_INITIAL_SIZE_LOG2 2U
+/* The most entries that CREATE_OBJECT reserves memory for. */
+#define ZR_OBJECT_MAX_RESERVED_ENTRIES 64U
 
 /* native 调用进入 VM 前需预留栈和错误处理空间，防止失败报告自身再次耗尽栈。 */
 #define ZR_STACK_NATIVE_CALL_RESERVED_MIN 20U
