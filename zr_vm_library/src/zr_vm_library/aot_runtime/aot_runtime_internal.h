@@ -104,6 +104,12 @@ TZrBool aot_runtime_try_return_plain(struct SZrState *state,
                                      const ZrAotGeneratedFrame *frame,
                                      TZrUInt32 sourceSlot);
 
+/* Finish a prepared call that left one plain result: hand it over, drop the callee's frame and refresh the caller's.
+ * Returns false with nothing changed when the call needs the general path. */
+TZrBool aot_runtime_try_finish_plain(struct SZrState *state,
+                                     ZrAotGeneratedFrame *frame,
+                                     const ZrAotGeneratedDirectCall *call);
+
 /* Whether an open capture or a value waiting to be closed lies at or above frameBase. */
 TZrBool aot_runtime_frame_has_open_values(const struct SZrState *state, TZrStackValuePointer frameBase);
 
