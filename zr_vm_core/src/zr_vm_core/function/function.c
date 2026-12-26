@@ -1830,7 +1830,7 @@ static ZR_FORCE_INLINE void function_call_internal_to_destination(struct SZrStat
     }
     state->nestedNativeCalls += callIncremental;
     state->nestedNativeCallYieldFlag += isYield ? 1 : 0;
-    if (ZR_UNLIKELY(state->nestedNativeCalls > ZR_VM_MAX_NATIVE_CALL_STACK)) {
+    if (ZR_UNLIKELY(state->nestedNativeCalls >= ZR_VM_MAX_NATIVE_CALL_STACK)) {
         ZrCore_Function_CheckStack(state, 0, stackPointer);
         ZrCore_Function_CheckNativeStack(state);
     }
@@ -1916,7 +1916,7 @@ static ZR_FORCE_INLINE void function_call_internal_known(
     }
     state->nestedNativeCalls += callIncremental;
     state->nestedNativeCallYieldFlag += isYield ? 1 : 0;
-    if (ZR_UNLIKELY(state->nestedNativeCalls > ZR_VM_MAX_NATIVE_CALL_STACK)) {
+    if (ZR_UNLIKELY(state->nestedNativeCalls >= ZR_VM_MAX_NATIVE_CALL_STACK)) {
         ZrCore_Function_CheckStack(state, 0, stackPointer);
         ZrCore_Function_CheckNativeStack(state);
     }
@@ -2106,7 +2106,7 @@ ZrCore_Function_CallWithoutYieldKnownVmValueAndRestoreWithReceiverSource(
     ZrCore_Function_StackAnchorInit(state, receiverSourceFrameBase, &receiverSourceFrameAnchor);
     state->nestedNativeCalls++;
     state->nestedNativeCallYieldFlag++;
-    if (ZR_UNLIKELY(state->nestedNativeCalls > ZR_VM_MAX_NATIVE_CALL_STACK)) {
+    if (ZR_UNLIKELY(state->nestedNativeCalls >= ZR_VM_MAX_NATIVE_CALL_STACK)) {
         ZrCore_Function_CheckStack(state, 0, stackPointer);
         ZrCore_Function_CheckNativeStack(state);
     }
