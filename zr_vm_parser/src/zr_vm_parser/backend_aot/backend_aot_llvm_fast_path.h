@@ -51,6 +51,13 @@ void backend_aot_llvm_write_direct_step(const SZrAotLlvmLoweringContext *context
                                         const SZrAotLlvmInstructionContext *instruction, TZrUInt32 stepFlags,
                                         const TZrChar *bodyLabel);
 
+/** @brief Copies one slot to another as part of a longer instruction and continues in a new block.
+ *
+ * Plain values are copied in place; the runtime copies all others. */
+void backend_aot_llvm_write_slot_copy(const SZrAotLlvmLoweringContext *context,
+                                      const SZrAotLlvmInstructionContext *instruction, TZrUInt32 destinationSlot,
+                                      TZrUInt32 sourceSlot);
+
 /** @brief In the entry block, reserves what calls to scalar functions share, when the function makes any. */
 void backend_aot_llvm_write_scalar_run(const SZrAotLlvmLoweringContext *context);
 

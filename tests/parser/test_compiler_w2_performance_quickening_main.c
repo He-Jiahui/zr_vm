@@ -34,6 +34,7 @@ void test_w2_public_array_add_live_result_preserves_using_cleanup(void);
 void test_w2_result_moves_respect_owners_and_live_temps(void);
 void test_w2_result_moves_preserve_struct_copies_and_conditions(void);
 void test_w2_index_reads_keep_lookup_results_and_errors(void);
+void test_w2_array_loop_slots_get_their_own_storage(void);
 
 /* TODO: 该独立目标由 tests/CMakeLists 构建但当前未见 CTest suite 注册；需核实其余用例的自动回归要求。 */
 int main(void) {
@@ -72,6 +73,7 @@ int main(void) {
     RUN_TEST(test_w2_result_moves_respect_owners_and_live_temps);
     RUN_TEST(test_w2_result_moves_preserve_struct_copies_and_conditions);
     RUN_TEST(test_w2_index_reads_keep_lookup_results_and_errors);
+    RUN_TEST(test_w2_array_loop_slots_get_their_own_storage);
 
     return UNITY_END();
 }

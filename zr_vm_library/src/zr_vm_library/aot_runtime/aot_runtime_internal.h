@@ -59,13 +59,24 @@ struct SZrCallInfo *aot_runtime_try_enter_plain_call(struct SZrState *state,
                                                      FZrAotEntryThunk calleeThunk,
                                                      TZrSize calleeSlotCount);
 
-/* The same for a call that is linked to a method of the caller's own module. Checks the native stack too. */
-struct SZrCallInfo *aot_runtime_try_enter_linked_method(struct SZrState *state,
-                                                        const ZrAotGeneratedFrame *frame,
-                                                        TZrUInt32 destinationSlot,
-                                                        TZrUInt32 functionSlot,
-                                                        TZrUInt32 argumentCount,
-                                                        TZrUInt32 *outFunctionIndex);
+/* The same for a function, closure or linked method of the caller's own module. Checks the native stack too. */
+struct SZrCallInfo *aot_runtime_try_enter_module_call(struct SZrState *state,
+                                                      const ZrAotGeneratedFrame *frame,
+                                                      TZrUInt32 destinationSlot,
+                                                      TZrUInt32 functionSlot,
+                                                      TZrUInt32 argumentCount,
+                                                      TZrUInt32 *outFunctionIndex);
+
+/* Copy a plain value between a slot and a capture of the running function. The write takes only values that
+ * need no barrier. Both return false with nothing changed when the general path has to do it. */
+TZrBool aot_runtime_try_read_capture(struct SZrState *state,
+                                     const ZrAotGeneratedFrame *frame,
+                                     TZrUInt32 destinationSlot,
+                                     TZrUInt32 captureIndex);
+TZrBool aot_runtime_try_write_capture(struct SZrState *state,
+                                      const ZrAotGeneratedFrame *frame,
+                                      TZrUInt32 sourceSlot,
+                                      TZrUInt32 captureIndex);
 
 /* Look up a method again at a site where ZrCore_CallBinding_PrepareMember has found it before. Checks what can
  * change since then: the module, the method, the owner's layout and the receiver. Returns false with nothing
