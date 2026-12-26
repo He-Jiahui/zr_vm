@@ -3294,6 +3294,21 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
     EXECUTION_STORE_PLAIN_REUSE(REGION, (opA->value.nativeObject.REGION) OP(opB->value.nativeObject.REGION), TYPE);
 #define ALGORITHM_CVT_2(CVT, REGION, OP, TYPE)                                                                         \
     EXECUTION_STORE_PLAIN_REUSE(CVT, (opA->value.nativeObject.REGION) OP(opB->value.nativeObject.REGION), TYPE);
+/* Two floats or two signed integers compare in place. Mixed operands need a conversion, and other values
+ * raise, so both go to the shared helper. */
+#define EXECUTE_NUMERIC_COMPARE_BODY(OPERATOR, OPERATION, INSTRUCTION_NAME)                                            \
+    do {                                                                                                               \
+        opA = FRAME_VALUE_SLOT(A1(instruction));                                                                       \
+        opB = FRAME_VALUE_SLOT(B1(instruction));                                                                       \
+        if (ZR_VALUE_IS_TYPE_FLOAT(opA->type) && ZR_VALUE_IS_TYPE_FLOAT(opB->type)) {                                  \
+            ALGORITHM_CVT_2(nativeBool, nativeDouble, OPERATOR, ZR_VALUE_TYPE_BOOL);                                   \
+        } else if (ZR_VALUE_IS_TYPE_SIGNED_INT(opA->type) && ZR_VALUE_IS_TYPE_SIGNED_INT(opB->type)) {                 \
+            ALGORITHM_CVT_2(nativeBool, nativeInt64, OPERATOR, ZR_VALUE_TYPE_BOOL);                                    \
+        } else {                                                                                                       \
+            execution_apply_binary_numeric_compare_or_raise(                                                           \
+                    state, (OPERATION), destination, opA, opB, (INSTRUCTION_NAME));                                    \
+        }                                                                                                              \
+    } while (0)
 #define ALGORITHM_CONST_2(REGION, OP, TYPE, RIGHT)                                                                     \
     EXECUTION_STORE_PLAIN_REUSE(REGION, (opA->value.nativeObject.REGION) OP(RIGHT), TYPE);
 #define ALGORITHM_FUNC_2(REGION, OP_FUNC, TYPE)                                                                        \
@@ -8461,10 +8476,7 @@ LZrFastInstruction_LOGICAL_GREATER_FLOAT:
                 FAST_PREPARE_DESTINATION();
 #endif
             ZR_INSTRUCTION_LABEL(LOGICAL_GREATER_FLOAT) {
-                opA = FRAME_VALUE_SLOT(A1(instruction));
-                opB = FRAME_VALUE_SLOT(B1(instruction));
-                execution_apply_binary_numeric_compare_or_raise(
-                        state, ZR_EXEC_NUMERIC_COMPARE_GREATER, destination, opA, opB, "LOGICAL_GREATER_FLOAT");
+                EXECUTE_NUMERIC_COMPARE_BODY(>, ZR_EXEC_NUMERIC_COMPARE_GREATER, "LOGICAL_GREATER_FLOAT");
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
@@ -8494,10 +8506,7 @@ LZrFastInstruction_LOGICAL_LESS_FLOAT:
                 FAST_PREPARE_DESTINATION();
 #endif
             ZR_INSTRUCTION_LABEL(LOGICAL_LESS_FLOAT) {
-                opA = FRAME_VALUE_SLOT(A1(instruction));
-                opB = FRAME_VALUE_SLOT(B1(instruction));
-                execution_apply_binary_numeric_compare_or_raise(
-                        state, ZR_EXEC_NUMERIC_COMPARE_LESS, destination, opA, opB, "LOGICAL_LESS_FLOAT");
+                EXECUTE_NUMERIC_COMPARE_BODY(<, ZR_EXEC_NUMERIC_COMPARE_LESS, "LOGICAL_LESS_FLOAT");
             }
             DONE(1);
             ZR_INSTRUCTION_LABEL(LOGICAL_EQUAL) {
@@ -8662,15 +8671,7 @@ LZrFastInstruction_LOGICAL_GREATER_EQUAL_FLOAT:
                 FAST_PREPARE_DESTINATION();
 #endif
             ZR_INSTRUCTION_LABEL(LOGICAL_GREATER_EQUAL_FLOAT) {
-                opA = FRAME_VALUE_SLOT(A1(instruction));
-                opB = FRAME_VALUE_SLOT(B1(instruction));
-                execution_apply_binary_numeric_compare_or_raise(
-                        state,
-                        ZR_EXEC_NUMERIC_COMPARE_GREATER_EQUAL,
-                        destination,
-                        opA,
-                        opB,
-                        "LOGICAL_GREATER_EQUAL_FLOAT");
+                EXECUTE_NUMERIC_COMPARE_BODY(>=, ZR_EXEC_NUMERIC_COMPARE_GREATER_EQUAL, "LOGICAL_GREATER_EQUAL_FLOAT");
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED
@@ -8700,15 +8701,7 @@ LZrFastInstruction_LOGICAL_LESS_EQUAL_FLOAT:
                 FAST_PREPARE_DESTINATION();
 #endif
             ZR_INSTRUCTION_LABEL(LOGICAL_LESS_EQUAL_FLOAT) {
-                opA = FRAME_VALUE_SLOT(A1(instruction));
-                opB = FRAME_VALUE_SLOT(B1(instruction));
-                execution_apply_binary_numeric_compare_or_raise(
-                        state,
-                        ZR_EXEC_NUMERIC_COMPARE_LESS_EQUAL,
-                        destination,
-                        opA,
-                        opB,
-                        "LOGICAL_LESS_EQUAL_FLOAT");
+                EXECUTE_NUMERIC_COMPARE_BODY(<=, ZR_EXEC_NUMERIC_COMPARE_LESS_EQUAL, "LOGICAL_LESS_EQUAL_FLOAT");
             }
             DONE(1);
 #if defined(ZR_INSTRUCTION_USE_DISPATCH_TABLE) && ZR_INSTRUCTION_DISPATCH_TABLE_SUPPORTED

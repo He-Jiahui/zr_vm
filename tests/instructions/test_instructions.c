@@ -1,5 +1,7 @@
 /* 手工构造字节码执行指令级回归，并以 GC/PIC 场景验证缓存中的年轻代引用。 */
 
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7752,6 +7754,80 @@ static void test_logical_less_equal_signed(void) {
     TEST_DIVIDER();
 }
 
+/* Compares the first two constants and writes the result over the slot of the left operand. */
+static TZrBool run_float_comparison(EZrInstructionCode opcode, SZrTypeValue left, SZrTypeValue right) {
+    SZrState *state = create_test_state();
+    SZrTypeValue constants[2] = {left, right};
+    TZrInstruction instructions[3];
+    SZrFunction *function;
+    SZrTypeValue *result;
+    TZrBool isTrue;
+
+    TEST_ASSERT_NOT_NULL(state);
+    instructions[0] = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), 0, 0);
+    instructions[1] = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), 1, 1);
+    instructions[2] = create_instruction_2(opcode, 0, 0, 1);
+    function = create_test_function(state, instructions, 3, constants, 2, 4);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(execute_test_function(state, function));
+    result = ZrCore_Stack_GetValue(state->callInfoList->functionBase.valuePointer + 1);
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_BOOL, result->type);
+    TEST_ASSERT_FALSE(result->isGarbageCollectable);
+    isTrue = result->value.nativeObject.nativeBool ? ZR_TRUE : ZR_FALSE;
+    ZrCore_Function_Free(state, function);
+    destroy_test_state(state);
+    return isTrue;
+}
+
+/* order: -1 left is less, 0 equal, 1 left is greater, 2 unordered. */
+static void check_float_comparisons(SZrTypeValue left, SZrTypeValue right, int order) {
+    TEST_ASSERT_EQUAL_INT(order == 1, run_float_comparison(ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_FLOAT), left, right));
+    TEST_ASSERT_EQUAL_INT(order == -1, run_float_comparison(ZR_INSTRUCTION_ENUM(LOGICAL_LESS_FLOAT), left, right));
+    TEST_ASSERT_EQUAL_INT(order == 1 || order == 0,
+                          run_float_comparison(ZR_INSTRUCTION_ENUM(LOGICAL_GREATER_EQUAL_FLOAT), left, right));
+    TEST_ASSERT_EQUAL_INT(order == -1 || order == 0,
+                          run_float_comparison(ZR_INSTRUCTION_ENUM(LOGICAL_LESS_EQUAL_FLOAT), left, right));
+}
+
+static void test_float_comparisons_order_all_numeric_operands(void) {
+    SZrTypeValue left;
+    SZrTypeValue right;
+
+    TEST_START("Float comparison instructions");
+    ZrCore_Value_InitAsFloat(ZR_NULL, &left, 1.25);
+    ZrCore_Value_InitAsFloat(ZR_NULL, &right, 1.75);
+    check_float_comparisons(left, right, -1);
+    check_float_comparisons(right, left, 1);
+    check_float_comparisons(left, left, 0);
+    ZrCore_Value_InitAsFloat(ZR_NULL, &left, -0.0);
+    ZrCore_Value_InitAsFloat(ZR_NULL, &right, 0.0);
+    check_float_comparisons(left, right, 0);
+    ZrCore_Value_InitAsFloat(ZR_NULL, &left, NAN);
+    check_float_comparisons(left, right, 2);
+    check_float_comparisons(right, left, 2);
+    check_float_comparisons(left, left, 2);
+
+    /* These two differ by one and are the same number as doubles. */
+    ZrCore_Value_InitAsInt(ZR_NULL, &left, INT64_C(9007199254740992));
+    ZrCore_Value_InitAsInt(ZR_NULL, &right, INT64_C(9007199254740993));
+    check_float_comparisons(left, right, -1);
+    check_float_comparisons(right, left, 1);
+    check_float_comparisons(right, right, 0);
+    ZrCore_Value_InitAsInt(ZR_NULL, &left, -3);
+    check_float_comparisons(left, right, -1);
+    check_float_comparisons(right, left, 1);
+
+    /* A signed integer and an unsigned one with the bits of a smaller signed integer, then an integer and a
+     * float. */
+    ZrCore_Value_InitAsUInt(ZR_NULL, &right, UINT64_C(1) << 63);
+    check_float_comparisons(left, right, -1);
+    check_float_comparisons(right, left, 1);
+    ZrCore_Value_InitAsFloat(ZR_NULL, &right, -2.5);
+    check_float_comparisons(left, right, -1);
+    check_float_comparisons(right, left, 1);
+    TEST_DIVIDER();
+}
+
 static void test_logical_not_equal(void) {
     TEST_START("LOGICAL_NOT_EQUAL Instruction");
     SZrTestTimer timer;
@@ -8131,6 +8207,7 @@ int main(void) {
     RUN_TEST(test_logical_less_signed);
     RUN_TEST(test_logical_greater_equal_signed);
     RUN_TEST(test_logical_less_equal_signed);
+    RUN_TEST(test_float_comparisons_order_all_numeric_operands);
     RUN_TEST(test_logical_not_equal);
 
     // 控制流指令测试
