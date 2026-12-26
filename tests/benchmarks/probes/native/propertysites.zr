@@ -1,0 +1,120 @@
+// Getters and setters in loops: plain, virtual and object values, an assignment used as a value, errors that
+// leave an accessor, collections during an accessor, and deep recursion through one.
+let ex = import("zr.system.exception");
+class Node {
+    pub var label: string = "";
+    pub @constructor(label: string) { this.label = label; }
+}
+class Cell {
+    pri var _value: int = 0;
+    pri var _node: Node = null;
+    pub var writes: int = 0;
+    pub @constructor(value: int) { this._value = value; }
+    pub property value: int {
+        get { return this._value; }
+        set {
+            if (value < 0) { throw new ex.RuntimeError("negative"); }
+            this._value = value;
+            this.writes = this.writes + 1;
+        }
+    }
+    pub property node: Node {
+        get { return this._node; }
+        set { this._node = value; }
+    }
+    pub property fresh: Node { get { return new Node("n" + this._value); } }
+}
+class Link {
+    pub virtual property depth: int { get { return 0; } }
+}
+class Chain: Link {
+    pub var next: Link = null;
+    pub @constructor(next: Link) { this.next = next; }
+    pub override property depth: int { get { return this.next.depth + 1; } }
+}
+class Shape {
+    pub var size: int = 1;
+    pub @constructor(size: int) { this.size = size; }
+    pub virtual property area: int { get { return this.size; } set { this.size = value; } }
+}
+class Square: Shape {
+    pub @constructor(size: int) super(size) {}
+    pub override property area: int { get { return this.size * this.size; } set { this.size = value + 1; } }
+}
+fn plain(cell: Cell, rounds: int): int {
+    var sum = 0;
+    var i = 0;
+    while (i < rounds) {
+        cell.value = cell.value + 3;
+        sum = (sum + cell.value * 7) % 1000003;
+        i = i + 1;
+    }
+    return sum;
+}
+fn chained(cell: Cell, other: Cell, rounds: int): int {
+    var sum = 0;
+    var i = 0;
+    while (i < rounds) {
+        var last = (cell.value = i % 11);
+        other.value = last + 1;
+        sum = sum + last * 100 + other.value;
+        i = i + 1;
+    }
+    return sum;
+}
+fn objects(rounds: int): int {
+    var sum = 0;
+    var i = 0;
+    var kept = new Cell(1);
+    while (i < rounds) {
+        var cell = new Cell(i % 1000);
+        var node = cell.fresh;
+        kept.node = node;
+        if (kept.node.label == "n" + (i % 1000)) { sum = sum + 1; }
+        kept.node = new Node("m");
+        if (kept.node.label == "m") { sum = sum + 1; }
+        if (cell.fresh.label == "n" + (i % 1000)) { sum = sum + 1; }
+        i = i + 1;
+    }
+    return sum;
+}
+fn shapes(first: Shape, second: Shape, rounds: int): int {
+    var sum = 0;
+    var i = 0;
+    while (i < rounds) {
+        var shape = first;
+        if (i % 3 == 0) { shape = second; }
+        shape.area = i % 17;
+        sum = sum + shape.area;
+        i = i + 1;
+    }
+    return sum;
+}
+fn failing(cell: Cell, rounds: int): int {
+    var caught = 0;
+    var i = 0;
+    while (i < rounds) {
+        try { cell.value = 5 - i % 10; }
+        catch (e) { caught = caught + 1; }
+        caught = caught + cell.value;
+        i = i + 1;
+    }
+    return caught;
+}
+fn run(): int {
+    var cell = new Cell(4);
+    var total = plain(cell, 20000);
+    total = total + cell.writes;
+    total = total + chained(cell, new Cell(0), 20000);
+    total = total + objects(3000);
+    total = total + shapes(new Shape(1), new Square(1), 20000);
+    total = total + failing(cell, 100);
+    var link: Link = new Link();
+    var i = 0;
+    while (i < 20) {
+        link = new Chain(link);
+        i = i + 1;
+    }
+    return total + link.depth;
+}
+return run();

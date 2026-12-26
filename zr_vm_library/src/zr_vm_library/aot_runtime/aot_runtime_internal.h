@@ -84,8 +84,19 @@ TZrBool aot_runtime_try_write_capture(struct SZrState *state,
 TZrBool aot_runtime_try_repeat_method_lookup(struct SZrState *state,
                                              const struct SZrFunction *function,
                                              TZrUInt32 cacheIndex,
+                                             TZrUInt32 siteKind,
                                              const SZrTypeValue *receiver,
                                              SZrTypeValue *callable);
+
+/* Enter the getter, or with an assigned slot the setter, of an instance property at a site that the general
+ * path has used before. Returns null with nothing changed when that path has to do it again. */
+struct SZrCallInfo *aot_runtime_try_enter_accessor(struct SZrState *state,
+                                                   const ZrAotGeneratedFrame *frame,
+                                                   TZrUInt32 destinationSlot,
+                                                   TZrUInt32 receiverSlot,
+                                                   const TZrUInt32 *assignedSlot,
+                                                   TZrUInt32 cacheIndex,
+                                                   TZrUInt32 *outFunctionIndex);
 
 /* Store a plain return value for the caller when the frame has nothing to close, publish or unwind.
  * Returns false with nothing changed when the return needs the general path. */
