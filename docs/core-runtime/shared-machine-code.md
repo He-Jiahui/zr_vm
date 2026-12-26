@@ -12,6 +12,7 @@ tests:
   - tests/core/test_machine_code.c
   - tests/core/test_aot_ir_machine_code.c
   - tests/parser/test_aot_native_module.c
+  - tests/parser/test_aot_llvm_scalar_function.c
   - tests/benchmarks/run_native_aot_probes.py
   - tests/core/test_execution_member_access_fast_paths.c
   - tests/parser/test_aot_receiver_guard_shared_library.c
@@ -107,6 +108,9 @@ Windows. "Before" is the same measurement without call-site caches for members:
 | `loop_lt` | 295 ms | 81 ms | 3.67 | 3.60 | 13.36 | 13.08 |
 | geometric mean | | | 1.36 | 1.23 | 2.20 | 2.02 |
 
+`calls` and `fib` have since moved to [scalar functions](#functions-that-only-use-numbers): one WSL run on
+2026-12-25 gave 9.5 and 35, and a mean of 2.58 over all probes.
+
 The MSVC interpreter is slower in these loops, so its ratios are higher. Only `fields` and
 `methods` changed by more than the runs normally vary; `objauto`, `strdrop` and `calls` vary most.
 
@@ -154,7 +158,7 @@ therefore creates its references with `ZrCore_PropertyReference_CreateStackSlot`
 A generated direct call names its callee at compile time and does not look at the called variable again.
 `backend_aot_callable_provenance.c` allows it only when every path to the call, exception handlers
 included, leaves the same function in the variable. A captured variable must hold one function for its
-whole life. Any other call reads the variable at run time. The C and LLVM text writers share this rule.
+whole life, from before anything can call the closure that captured it. Any other call reads the variable at run time. The C and LLVM text writers share this rule.
 
 A direct call between generated functions takes a shorter path, in `aot_runtime_plain_call.c`, when
 both frames hold only value slots and the callable and arguments are plain: no owner and no struct
@@ -173,6 +177,27 @@ current error. The `caughterrors` probe covers this.
 `ZrLibrary_AotRuntime_CallSpread` expands its array in a window above the frame too, so a long array
 does not overwrite the caller's structs. The core binds the array of a rest parameter (`...xs`) in frame
 storage, and function entry copies it to the dense slot. Structs in a rest array are objects.
+
+## Functions that only use numbers
+
+A function that computes with `int`, `float` and `bool` values, and calls only such functions, also gets a scalar
+version: `zr_aot_scalar_fn_N`, written by `backend_aot_llvm_scalar_function.c`. It takes its arguments as
+machine values, keeps them in local variables and has no VM frame, so a call costs a few machine instructions.
+`backend_aot_llvm_scalar_functions_init` decides which functions qualify. It follows the type of every slot and
+drops a function that reads anything else, has an exception handler, or never returns.
+
+A scalar version has no effects, so it can give up at any point. The caller then runs the ordinary version from
+the start, which raises errors as usual. It gives up on:
+
+- overflow, and a divisor that is not positive
+- recursion that would use more than its share of the native stack
+- a debug hook, which it checks for when it polls
+
+It polls on entry when it makes calls, and at the head of a loop, on every 1024th pass. A function that gives up is
+paused: its next 64 calls use the ordinary version, and twice as many each further time, up to 65536. The module's
+`ZrAotFunctionState` table holds these counts.
+
+An ordinary function calls the scalar version when the callee is certain and every argument has the declared type.
 
 ## Collection
 

@@ -129,6 +129,18 @@ static void test_aot_callee_is_named_only_when_every_path_agrees(void) {
              "  return go(); }\n"
              "return outer(true);\n",
              "go", "?"},
+            {"called before it exists",
+             "fn go(n: int): int { return late(n); }\n"
+             "var first = 0; try { first = go(1); } catch (e) { first = 2; }\n"
+             "fn late(n: int): int { return n; }\n"
+             "return first + go(1);\n",
+             "go", "?"},
+            {"exists before anything runs",
+             "var start = 3;\n"
+             "fn go(n: int): int { return late(n) + add(n, 1); }\n"
+             "fn late(n: int): int { return n + start; }\n" CALLEE_CHOICE_FUNCTIONS
+             "return go(1);\n",
+             "go", "late add"},
     };
     for (TZrSize i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); ++i) aot_callee_choice_check(&CASES[i]);
 }

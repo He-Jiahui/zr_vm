@@ -12,12 +12,15 @@
 #include "zr_vm_core/value.h"
 #include "zr_vm_library/aot_runtime.h"
 
+struct SZrAotLlvmScalarFunctions;
+
 /** @brief 单函数发射期间借用 writer 状态；临时编号和失败标签在各 lowering 间共享。 */
 typedef struct SZrAotLlvmLoweringContext {
     FILE *file;
     SZrAotUnsupportedReport *report;
     SZrState *state;
     const SZrAotFunctionTable *functionTable;
+    const struct SZrAotLlvmScalarFunctions *scalarFunctions;
     const SZrAotFunctionEntry *entry;
     TZrUInt32 *tempCounter;
     const TZrChar *failLabel;

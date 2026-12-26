@@ -408,9 +408,70 @@ static TZrUInt32 backend_aot_callable_search_run(SZrAotCallableSearch *search) {
     return search->failed ? ZR_AOT_INVALID_FUNCTION_INDEX : search->result;
 }
 
+/* Instructions that cannot start other code of the program. Any other may. */
+static TZrBool backend_aot_callable_runs_nothing(const TZrInstruction *instruction) {
+    switch (instruction->instruction.operationCode) {
+        case ZR_INSTRUCTION_ENUM(GET_STACK):
+        case ZR_INSTRUCTION_ENUM(SET_STACK):
+        case ZR_INSTRUCTION_ENUM(GET_CONSTANT):
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL):
+        case ZR_INSTRUCTION_ENUM(RESET_STACK_NULL2):
+        case ZR_INSTRUCTION_ENUM(GET_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(GETUPVAL):
+        case ZR_INSTRUCTION_ENUM(GET_SUB_FUNCTION):
+        case ZR_INSTRUCTION_ENUM(CREATE_CLOSURE):
+        case ZR_INSTRUCTION_ENUM(JUMP):
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
+/* First instruction that can run while a closure over the slot exists. */
+static TZrUInt32 backend_aot_callable_first_shared_instruction(const SZrAotCallableSearch *search, TZrUInt32 slot) {
+    const SZrFunction *owner = search->function;
+    TZrUInt32 first = search->length;
+    TZrBool changed = ZR_TRUE;
+
+    for (TZrUInt32 i = 0u; i < search->length && first == search->length; ++i) {
+        const TZrInstruction *instruction = &owner->instructionsList[i];
+        TZrUInt32 created;
+        if (instruction->instruction.operationCode != ZR_INSTRUCTION_ENUM(GET_SUB_FUNCTION) &&
+            instruction->instruction.operationCode != ZR_INSTRUCTION_ENUM(CREATE_CLOSURE)) {
+            continue;
+        }
+        created = backend_aot_callable_written_function(search, instruction);
+        if (created == ZR_AOT_INVALID_FUNCTION_INDEX) first = i;
+        for (TZrUInt32 childIndex = 0u; owner->childFunctionList != ZR_NULL && childIndex < owner->childFunctionLength &&
+                                        first == search->length; ++childIndex) {
+            const SZrFunction *child = &owner->childFunctionList[childIndex];
+            if (child->closureValueList == ZR_NULL ||
+                backend_aot_find_function_table_index(search->table, child) != created) {
+                continue;
+            }
+            for (TZrUInt32 c = 0u; c < child->closureValueLength; ++c) {
+                if (child->closureValueList[c].inStack && child->closureValueList[c].index == slot) first = i;
+            }
+        }
+    }
+    /* Some other instruction creates it. */
+    if (first == search->length) return 0u;
+    while (changed) {
+        changed = ZR_FALSE;
+        for (TZrUInt32 i = first; i < search->length; ++i) {
+            TZrUInt32 target = backend_aot_callable_jump_target(owner, i);
+            if (target < first) {
+                first = target;
+                changed = ZR_TRUE;
+            }
+        }
+    }
+    return first;
+}
+
 /* A captured variable can be read at any time after the closure exists, so all
- * writes of its slot must agree. Its slot starts as null, which is harmless as
- * long as the function never ends with the variable still unset. */
+ * writes of its slot must agree. Its slot starts as null. That is harmless only
+ * if the variable is set before anything can call the closure. */
 static TZrUInt32 backend_aot_resolve_captured_slot_function_index(const SZrAotFunctionTable *table,
                                                                   SZrState *state,
                                                                   const SZrFunction *owner,
@@ -439,8 +500,9 @@ static TZrUInt32 backend_aot_resolve_captured_slot_function_index(const SZrAotFu
     if (result == ZR_AOT_INVALID_FUNCTION_INDEX) return result;
 
     if (backend_aot_callable_search_begin(&search, table, state, owner, depth)) {
-        for (TZrUInt32 i = 0u; i < search.length && !search.failed; ++i) {
-            if (owner->instructionsList[i].instruction.operationCode == ZR_INSTRUCTION_ENUM(FUNCTION_RETURN)) {
+        for (TZrUInt32 i = backend_aot_callable_first_shared_instruction(&search, slot);
+             i < search.length && !search.failed; ++i) {
+            if (!backend_aot_callable_runs_nothing(&owner->instructionsList[i])) {
                 backend_aot_callable_visit_before(&search, i, slot);
             }
         }
