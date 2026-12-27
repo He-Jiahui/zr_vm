@@ -3,6 +3,7 @@
 #include "compiler_internal.h"
 #include "type_inference_generic_prototype.h"
 #include "type_inference_internal.h"
+#include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/string.h"
 
