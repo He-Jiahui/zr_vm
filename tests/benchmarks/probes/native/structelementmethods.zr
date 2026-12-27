@@ -1,0 +1,32 @@
+let c = import("zr.container");
+struct P { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn put(k: int): int { this.x = k; return k; } pub fn plain(): int { return this.x + this.s.length; } pub fn put2(k: int): int { return this.put(k) + 1; } pub const fn sum(): int { return this.x + this.s.length; } }
+struct N { pub var p: P; pub var f: float; pub var q: P; pub @constructor(k: int) { this.p = init P(k, "n" + <string> k); this.f = 0.5; this.q = init P(k + 1, "q"); } }
+struct D<T, U> { pub var a: T; pub var k: int; pub var b: U; pub @constructor(a: T, b: U) { this.a = a; this.k = 1; this.b = b; } pub const fn left(): T { return this.a; } }
+class C { pub var l: P[]; pub @constructor(l: P[]) { this.l = l; } pub fn at(i: int): int { return this.l[i].sum(); } pub fn put(i: int, p: P): int { this.l[i] = p; return this.l.length; } }
+fn churn(n: int): int { var t = 0; for (var i = 0; i < n; i = i + 1) { var s = "x" + <string> i; t = t + s.length; } return t; }
+struct Z { pub var p: P; pub var n: int; pub @constructor() { this.p = init P(1, "a"); this.n = 0; } pub fn sw(p: ref P): int { p.x = 77; return 1; } pub fn t(): int { return this.sw(ref this.p); } pub fn t2(): int { var q = this.p; this.sw(ref q); this.p = q; return 1; } pub fn u(): int { this.n += 5; return this.n; } }
+class H { pub var a: P[]; pub @constructor() { this.a = [init P(1, "a"), init P(2, "b")]; } pub fn t(k: int): int { return this.a[k].put(k + 7); } }
+struct W { pub var n: int; pub var s: string; pub @constructor(n: int) { this.n = n; this.s = "w"; } pub fn name(k: string): int { this.s = this.s + k; return this.s.length; } }
+fn t1(): int { var l = [init P(1, "a"), init P(2, "bc")]; l[1].put(9); return l[1].x * 10 + l[0].x; }
+fn t2(): int { var l: P[2]; l[1] = init P(2, "bc"); var r = l[1].put(9); return l[1].x * 10 + r; }
+fn h3(l: P[]): int { return l[0].put2(5); }
+fn t3(): int { var l = [init P(1, "a")]; return h3(l) * 10 + l[0].x; }
+fn t4(): int { var o = [init N(3), init N(4)]; o[1].p.put(8); o[0].q.put2(6); return o[1].p.x * 1000 + o[1].q.x * 100 + o[0].q.x * 10 + o[0].p.x; }
+fn t5(): int { var h = new H(); h.t(1); h.a[0].put(5); return h.a[1].x * 10 + h.a[0].x; }
+fn t6(): int { var l = [init P(1, "a"), init P(2, "bc")]; var i = 0; l[i].put(l[1].x + 3); i = 1; l[i].put(l[0].put(6) + 1); return l[0].x * 10 + l[1].x; }
+fn t7(): int { var l = [init P(1, "a"), init P(2, "bc")]; var f = fn(k: int): int => { return l[k].put(4); }; f(1); return l[1].x; }
+fn t8(): int { var l = [init D<int, string>(3, "ab")]; var t = 0; for (var i = 0; i < 100; i = i + 1) { t = t + l[0].left(); } return t; }
+fn t9(): int { var l = [[init P(1, "a")], [init P(2, "b")]]; l[1][0].put(7); return l[1][0].x * 10 + l[0][0].x; }
+fn h10(l: in P[]): int { return l[0].plain() + l[0].put(3) + l[0].x; }
+fn t10(): int { var l = [init P(1, "a")]; return h10(l); }
+fn t11(): int { let l = [init P(1, "a")]; l[0].x = 4; l[0].put(l[0].x + 1); return l[0].x; }
+fn t12(): int { var l = [init P(1, "a"), init P(2, "b")]; var t = 0; for (var i = 0; i < 2000; i = i + 1) { t = t + l[i % 2].put(l[(i + 1) % 2].x + 1); if (t > 100000) { t = t % 1000; } } return t + churn(500) + l[0].x; }
+fn t13(): int { var l = [init Z()]; l[0].t2(); return l[0].p.x; }
+fn h14(l: ref P[1]): int { l[0].put(3); return l[0].x; }
+fn t14(): int { var l = [init P(1, "a")]; return h14(ref l) * 10 + l[0].x; }
+fn names(): int { var l: W[2]; l[0] = init W(1); l[1] = init W(2); for (var i = 0; i < 5; i = i + 1) { l[i % 2].name(<string> i); } return l[0].s == "w024" && l[1].s == "w13" ? 1 : 0; }
+fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
+fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, names()); return r; }
+fn m1(): int { var l = new c.Array<P>(); l.add(init P(2, "bc")); l[0].put(9); return l[0].x; }
+fn m2(): int { var m = new c.Map<string, P>(); m["k"] = init P(2, "bc"); m["j"] = init P(3, "d"); var t = 0; for (var e in m) { t = t + m[e.first].put(m[e.first].x + 5); } return t; }
+return mix(mix(run(), m1()), m2());
