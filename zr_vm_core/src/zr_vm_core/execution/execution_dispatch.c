@@ -9267,9 +9267,11 @@ LZrFastInstruction_GET_MEMBER:
                     ZrCore_Debug_RunError(state, "GET_MEMBER: invalid member id");
                 } else if (packedDirectValueBase != ZR_NULL && !recordHelpers &&
                            (object_try_read_array_length(state, opA, memberName, destination) ||
-                            /* The global object holds the types of every file. */
-                            (opA->value.object != state->global->zrObject.value.object &&
-                             object_try_copy_own_member_by_interned_name(opA, memberName, destination)))) {
+                            /* The global object holds the types of every file, so look in this one first. */
+                            (opA->value.object == state->global->zrObject.value.object &&
+                             ZrCore_Execution_TryGetDeclaredType(
+                                     state, currentFunction, opA, memberName, destination)) ||
+                            object_try_copy_own_member_by_interned_name(opA, memberName, destination))) {
                     /* A packed frame has no inline struct slot to read from or store to. */
                 } else if (packedDirectValueBase == ZR_NULL && execution_inline_frame_try_get_member_by_name(
                                    state, currentFunction, base, A1(instruction), memberName, destination)) {
