@@ -3,6 +3,7 @@
 //
 
 #include "compiler/compiler_internal.h"
+#include "compiler/compiler_call_binding.h"
 #include "compiler/metadata/compiler_parameter_metadata.h"
 
 #include <stddef.h>
@@ -275,6 +276,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                                              &memberInfo.parameterPassingModes,
                                                              method->params);
                     memberInfo.parameterCount = (TZrUInt32)memberInfo.parameterTypes.length;
+                    memberInfo.signatureHash = compiler_declared_method_signature_hash(cs, &memberInfo);
                     cs->currentFunctionNode = previousFunctionNode;
                     if (memberInfo.name != ZR_NULL) {
                         if (!compiler_type_member_register_function_symbol(cs, &memberInfo)) {

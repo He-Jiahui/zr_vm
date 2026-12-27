@@ -671,8 +671,7 @@ static TZrBool compiler_class_validate_required_members_recursive(SZrCompilerSta
         if (requirementFromInterface) {
             if (requiredMember != ZR_NULL && implementation != ZR_NULL && implementation->compiledFunction != ZR_NULL && !implementation->isMetaMethod) { /*DBG*/
                 TZrUInt64 real = ZrCore_CallBinding_FunctionSignatureHash(implementation->compiledFunction);
-                int hit = -1;
-                for (int role = 1; role < 256 && hit < 0; role++) if (compiler_declared_method_signature_hash(cs, requiredMember, (TZrUInt32)role) == real) hit = role;
+                int hit = compiler_declared_method_signature_hash(cs, requiredMember) == real;
                 fprintf(stderr, "HASHDBG %s.%s role=%d params=%d kind=%d acc=%d structured=%d\n", ZrCore_String_GetNativeString(requiredMember->ownerTypeName), ZrCore_String_GetNativeString(requiredMember->name), hit, (int)requiredMember->parameterTypes.length, (int)requiredMember->memberType, (int)requiredMember->accessorRole, (int)requiredMember->hasStructuredReturnType);
             }
             compiler_class_bind_interface_contract_slot(requiredMember, implementation, declaredInCurrentClass);

@@ -65,8 +65,8 @@ static void typed_call_normalize_signature_type_ref(SZrFunctionTypedTypeRef *typ
 static TZrUInt64 signature_hash_with_receiver(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature,
-        TZrUInt32 receiverRole) {
-    const TZrSize receiverCount = receiverRole != 0u ? 1u : 0u;
+        TZrBool hasReceiver) {
+    const TZrSize receiverCount = hasReceiver ? 1u : 0u;
     SZrFunction temporary;
     SZrFunctionMetadataParameter *parameters;
     SZrFunctionTypedLocalBinding *locals;
@@ -89,7 +89,7 @@ static TZrUInt64 signature_hash_with_receiver(
     if (count != 0u) {
         memset(parameters, 0, sizeof(*parameters) * count);
         memset(locals, 0, sizeof(*locals) * (count + 1u));
-        locals[count].roleFlags = receiverRole;
+        if (hasReceiver) locals[count].roleFlags = ZR_FUNCTION_TYPED_LOCAL_ROLE_RECEIVER;
         locals[count].stackSlot = 0u;
     }
     temporary.parameterCount = (TZrUInt16)(count + receiverCount);
@@ -133,18 +133,24 @@ cleanup:
 TZrUInt64 compiler_typed_call_signature_hash(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature) {
-    return signature_hash_with_receiver(compiler, signature, 0u);
+    return signature_hash_with_receiver(compiler, signature, ZR_FALSE);
 }
 
-/* The hash that ZrCore_CallBinding_FunctionSignatureHash gives for a method with this declaration. */
-TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member, TZrUInt32 role) {
+TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
     SZrResolvedCallSignature signature;
+    TZrUInt64 hash;
 
-    if (member == ZR_NULL || !member->hasStructuredReturnType) return 0u;
-    signature.returnType = member->structuredReturnType;
+    if (compiler == ZR_NULL || member == ZR_NULL) return 0u;
     signature.parameterTypes = member->parameterTypes;
     signature.parameterPassingModes = member->parameterPassingModes;
-    return signature_hash_with_receiver(compiler, &signature, role);
+    if (member->hasStructuredReturnType) {
+        signature.returnType = member->structuredReturnType;
+        return signature_hash_with_receiver(compiler, &signature, ZR_TRUE);
+    }
+    ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_OBJECT);
+    hash = signature_hash_with_receiver(compiler, &signature, ZR_TRUE);
+    ZrParser_InferredType_Free(compiler->state, &signature.returnType);
+    return hash;
 }
 
 /** @brief 为 typed-call cache 发布可由后续运行时校验的签名 token。

@@ -1,4 +1,5 @@
 #include "compiler/compiler_internal.h"
+#include "compiler/compiler_call_binding.h"
 #include "compiler/declaration/compiler_property.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 
@@ -512,6 +513,9 @@ static TZrBool compiler_property_emit_accessor(
         return ZR_FALSE;
     }
 
+    if (containerKind == ZR_COMPILER_PROPERTY_CONTAINER_INTERFACE) {
+        member.signatureHash = compiler_declared_method_signature_hash(cs, &member);
+    }
     callableTypeId = compiler_property_callable_type_id(
             cs, &member, propertyValueTypeId);
     member.symbolId = ZrParser_Semantic_RegisterSymbol(
