@@ -503,6 +503,47 @@ static void test_assignment_values(void) {
             "return run();\n", 0u));
 }
 
+/* The slot of a value loaded through a reference can be used again. */
+static void test_reference_parameters_in_ordinary_code(void) {
+    TEST_ASSERT_EQUAL_INT64(307793, run_int64(
+            "struct S { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
+            "class K { pub var n: int; pub @constructor() { this.n = 4; } }\n"
+            "fn h_a4(p: ref int): int { var x = p; x = x + 3; return x + 1; }\n"
+            "fn t_a4(): int { var a = 1; return h_a4(ref a); }\n"
+            "fn h_b1(p: ref int): int { var x = p * 2; for (var i = 0; i < 3; i = i + 1) { x = x + p; } return x; }\n"
+            "fn t_b1(): int { var a = 1; return h_b1(ref a); }\n"
+            "fn h_c1(p: ref S): int { var x = p; var y = 1; var z = y + 2; return x.x + z; }\n"
+            "fn t_c1(): int { var a = init S(4); return h_c1(ref a); }\n"
+            "fn h_c2(p: ref S): int { var t = p.x + 1; t = t + p.x; p.x = t; return t + 2; }\n"
+            "fn t_c2(): int { var a = init S(4); return h_c2(ref a) * 100 + a.x; }\n"
+            "fn h_c3(p: ref int, q: ref int): int { var t = p; p = q; q = t; t = t + 1; return t * 100 + p * 10 + q; }\n"
+            "fn t_c3(): int { var a = 1; var b = 2; return h_c3(ref a, ref b) * 100 + a * 10 + b; }\n"
+            "fn h_c4(p: ref bool): int { var t = p; p = !t; t = !p; return (t ? 10 : 20) + (p ? 1 : 2); }\n"
+            "fn t_c4(): int { var a = true; return h_c4(ref a) * 10 + (a ? 1 : 0); }\n"
+            "fn h_c6(p: ref int): int { var n = 0; while (p > 0) { n = n + p; p = p - 1; } return n; }\n"
+            "fn t_c6(): int { var a = 4; return h_c6(ref a) * 10 + a; }\n"
+            "fn h_c7(p: ref int): int { p += 2; p -= 1; var x = (p *= 3); x += p; return x; }\n"
+            "fn t_c7(): int { var a = 4; return h_c7(ref a) * 100 + a; }\n"
+            "fn swap_d1(a: ref int, b: ref int): void { var t = a; a = b; b = t; }\n"
+            "fn t_d1(): int { var l = [5, 2, 9, 1]; for (var i = 0; i < 4; i = i + 1) { for (var j = 0; j < 3; j = j + 1) { if (l[j] > l[j + 1]) { swap_d1(ref l[j], ref l[j + 1]); } } } return l[0] * 1000 + l[1] * 100 + l[2] * 10 + l[3]; }\n"
+            "fn fib_d2(n: int, a: ref int, b: ref int): void { for (var i = 0; i < n; i = i + 1) { var t = a + b; a = b; b = t; } }\n"
+            "fn t_d2(): int { var a = 0; var b = 1; fib_d2(20, ref a, ref b); return a * 100000 + b; }\n"
+            "fn h_d3(p: ref int): int { for (p = 0; p < 10; p = p + 1) { if (p == 5) { break; } } return p; }\n"
+            "fn t_d3(): int { var a = 7; return h_d3(ref a) * 10 + a; }\n"
+            "fn g_d4(p: ref int): int { p = p * 2; return p; }\n"
+            "fn h_d4(p: ref int): int { var t = g_d4(ref p) + p; t = t + g_d4(ref p); return t; }\n"
+            "fn t_d4(): int { var a = 3; return h_d4(ref a) * 100 + a; }\n"
+            "fn h_d5(p: ref int): int { var g = fn(k: int): int => { return k * 2; }; var t = g(p); t = t + p; p = t; return t; }\n"
+            "fn t_d5(): int { var a = 3; return h_d5(ref a) * 100 + a; }\n"
+            "fn h_d6(p: ref int): int { var s = 0; try { s = s + p; p = p + 1; s = s + p; } finally { p = p * 10; } return s; }\n"
+            "fn t_d6(): int { var a = 3; return h_d6(ref a) * 1000 + a; }\n"
+            "fn h_d7(p: ref int): int { var x = p; x = x + 1; p = x; x = x * p; return x; }\n"
+            "fn t_d7(): int { var k = new K(); return h_d7(ref k.n) * 100 + k.n; }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn run(): int { var r = 0; r = mix(r, t_a4()); r = mix(r, t_b1()); r = mix(r, t_c1()); r = mix(r, t_c2()); r = mix(r, t_c3()); r = mix(r, t_c4()); r = mix(r, t_c6()); r = mix(r, t_c7()); r = mix(r, t_d1()); r = mix(r, t_d2()); r = mix(r, t_d3()); r = mix(r, t_d4()); r = mix(r, t_d5()); r = mix(r, t_d6()); r = mix(r, t_d7()); return r; }\n"
+            "return run();\n", 0u));
+}
+
 /* The struct_slots program must not compile. */
 static void expect_rejected(const char *source) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -580,6 +621,7 @@ int main(void) {
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
+    RUN_TEST(test_reference_parameters_in_ordinary_code);
     RUN_TEST(test_assigned_variables_keep_their_declared_type);
     return UNITY_END();
 }
