@@ -1012,6 +1012,7 @@ TZrBool compiler_is_compile_tool_import_declaration(const SZrState *state,
                                                      const SZrAstNode *node) ;
 
 TZrUInt32 emit_load_global_identifier(SZrCompilerState *cs, SZrString *name) ;
+TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberInfo *member);
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,
                                                          SZrString *fieldName,
@@ -1298,6 +1299,7 @@ SZrString *extract_type_name_string(SZrCompilerState *cs, SZrType *type) ;
 void compiler_collect_generic_parameter_info(SZrCompilerState *cs,
                                              SZrArray *genericParameters,
                                              SZrGenericDeclaration *genericDeclaration) ;
+TZrBool compiler_member_body_returns_value(const SZrAstNode *node);
 void compiler_collect_member_parameter_types(SZrCompilerState *cs, SZrArray *parameterTypes, SZrAstNodeArray *params,
                                              SZrAstNode *functionNode);
 void compiler_struct_collect_parameter_metadata(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,

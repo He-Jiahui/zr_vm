@@ -1699,7 +1699,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     info.layoutByteSize = maxAlign > 0u ? align_offset(currentOffset, maxAlign) : 1u;
     
     // 将 prototype 信息添加到数组
-    ZrCore_Array_Push(cs->state, &cs->typePrototypes, &info);
+    compiler_type_complete(cs, &info);
     if (!compiler_struct_register_canonical_definition(cs, typeName, &info)) {
         ZrParser_Compiler_Error(
                 cs, "Failed to register canonical struct definition", node->location);

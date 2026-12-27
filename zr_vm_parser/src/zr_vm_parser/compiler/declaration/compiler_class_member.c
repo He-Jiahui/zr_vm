@@ -206,6 +206,47 @@ static void compiler_member_collect_function_like_return_type(SZrCompilerState *
     }
 }
 
+TZrBool compiler_member_body_returns_value(const SZrAstNode *node) {
+    if (node == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    switch (node->type) {
+        case ZR_AST_RETURN_STATEMENT:
+            return (TZrBool)(node->data.returnStatement.expr != ZR_NULL);
+        case ZR_AST_BLOCK:
+            for (TZrSize index = 0u; node->data.block.body != ZR_NULL && index < node->data.block.body->count; index++) {
+                if (compiler_member_body_returns_value(node->data.block.body->nodes[index])) {
+                    return ZR_TRUE;
+                }
+            }
+            return ZR_FALSE;
+        case ZR_AST_IF_EXPRESSION:
+            return (TZrBool)(compiler_member_body_returns_value(node->data.ifExpression.thenExpr) ||
+                             compiler_member_body_returns_value(node->data.ifExpression.elseExpr));
+        case ZR_AST_WHILE_LOOP:
+            return compiler_member_body_returns_value(node->data.whileLoop.block);
+        case ZR_AST_FOR_LOOP:
+            return compiler_member_body_returns_value(node->data.forLoop.block);
+        case ZR_AST_FOREACH_LOOP:
+            return compiler_member_body_returns_value(node->data.foreachLoop.block);
+        case ZR_AST_TRY_CATCH_FINALLY_STATEMENT: {
+            const SZrTryCatchFinallyStatement *statement = &node->data.tryCatchFinallyStatement;
+            for (TZrSize index = 0u; statement->catchClauses != ZR_NULL && index < statement->catchClauses->count;
+                 index++) {
+                const SZrAstNode *clause = statement->catchClauses->nodes[index];
+                if (clause != ZR_NULL && clause->type == ZR_AST_CATCH_CLAUSE &&
+                    compiler_member_body_returns_value(clause->data.catchClause.block)) {
+                    return ZR_TRUE;
+                }
+            }
+            return (TZrBool)(compiler_member_body_returns_value(statement->block) ||
+                             compiler_member_body_returns_value(statement->finallyBlock));
+        }
+        default:
+            return ZR_FALSE;
+    }
+}
+
 static TZrBool compiler_member_infer_return_type_name(SZrCompilerState *cs,
                                                       SZrAstNode *body,
                                                       SZrString **outReturnTypeName) {

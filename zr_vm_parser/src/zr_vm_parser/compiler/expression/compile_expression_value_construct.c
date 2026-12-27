@@ -298,21 +298,17 @@ static TZrBool value_construct_emit_explicit_constructor(
     }
 
     if (member->isAnnounced) {
-        /* The constructor is still to be compiled. The complete type has it under its hidden name. */
-        const TZrUInt32 typeSlot = emit_load_global_identifier(cs, typeName);
-        SZrString *constructorName = ZrCore_String_CreateFromNative(cs->state, "__constructor");
+        const TZrUInt32 callableSlot = emit_load_announced_member(cs, member);
 
-        constructorMemberId = compiler_get_or_add_member_entry(cs, constructorName);
-        if (typeSlot == ZR_PARSER_SLOT_NONE || constructorMemberId == ZR_PARSER_MEMBER_ID_NONE) {
+        if (callableSlot == ZR_PARSER_SLOT_NONE) {
             goto cleanup;
         }
         emit_instruction(
                 cs,
-                create_instruction_2(
-                        ZR_INSTRUCTION_ENUM(GET_MEMBER),
+                create_instruction_1(
+                        ZR_INSTRUCTION_ENUM(SET_STACK),
                         (TZrUInt16)functionSlot,
-                        (TZrUInt16)typeSlot,
-                        (TZrUInt16)constructorMemberId));
+                        (TZrInt32)callableSlot));
     } else if (!nativeConstructor) {
         if (!emit_member_function_constant_to_slot(
                     cs, functionSlot, member, node->location)) {

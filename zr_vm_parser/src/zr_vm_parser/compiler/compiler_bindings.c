@@ -1044,6 +1044,22 @@ TZrUInt32 emit_load_global_identifier(SZrCompilerState *cs, SZrString *name) {
     return globalSlot;
 }
 
+/* The callable goes to a new slot. The complete type has its methods under their names. */
+TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberInfo *member) {
+    const TZrBool isConstructor = (TZrBool)(member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR);
+    const TZrUInt32 slot = emit_load_global_identifier(cs, cs->currentTypeName);
+    SZrString *name = isConstructor ? ZrCore_String_CreateFromNative(cs->state, "__constructor") : member->name;
+    const TZrUInt32 memberId = slot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, name)
+                                                           : ZR_PARSER_MEMBER_ID_NONE;
+
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(GET_MEMBER), (TZrUInt16)slot, (TZrUInt16)slot,
+                                              (TZrUInt16)memberId));
+    return slot;
+}
+
 static TZrUInt32 compiler_emit_import_module_expression_with_helper(SZrCompilerState *cs,
                                                                     SZrString *moduleName,
                                                                     FZrNativeFunction nativeFunction,

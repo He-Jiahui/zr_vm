@@ -12,6 +12,9 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
 /* The symbol of the announced member, so that its declaration is registered only once. */
 TZrSymbolId compiler_type_announced_symbol(const SZrTypePrototypeInfo *info, const SZrAstNode *declaration);
 
+/* Adds the type to the known types when all its members are complete. */
+void compiler_type_complete(SZrCompilerState *cs, const SZrTypePrototypeInfo *info);
+
 /* Adds a complete member. It takes the place of its announcement. */
 void compiler_type_publish_member(SZrCompilerState *cs, SZrTypePrototypeInfo *info, const SZrTypeMemberInfo *member);
 
