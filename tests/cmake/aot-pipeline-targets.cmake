@@ -344,6 +344,7 @@
             ${CMAKE_SOURCE_DIR}/zr_vm_core/include
     )
     zr_vm_link_parser_core_plus_library(zr_vm_cfg_typed_catch_branch_flow_test)
+    add_test(NAME cfg_typed_catch_branch_flow COMMAND zr_vm_cfg_typed_catch_branch_flow_test)
 
     zr_vm_add_unity_test_target(
             zr_vm_cfg_typed_catch_loop_flow_test

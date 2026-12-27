@@ -96,6 +96,7 @@
             ${CMAKE_SOURCE_DIR}/zr_vm_core/include
     )
     zr_vm_link_parser_core(zr_vm_closure_capture_runtime_test)
+    add_test(NAME closure_capture_runtime COMMAND zr_vm_closure_capture_runtime_test)
 
     zr_vm_add_unity_test_target(
             zr_vm_repl_submission_bindings_test
