@@ -30,8 +30,10 @@ fn cut(s: string): string { return s; }
 class Q { pub var a: int; pub @constructor(a: int, s: string) { this.a = a % 7 + s.length; } }
 fn t21(): int { var l = [init P(1, "a"), init P(2, "b")]; var t = 0; for (var q in l) { t = t + q.x; } var c = new Q(l[idx(1, l.length)].x, cut("bc" + "a")); for (var q in l) { t = t + q.sum(); } return t * 10 + new Q(l[0].x, l[1].s).a + c.a; }
 fn t22(): int { var l: D<int, string>[2]; var f = fn(k: int): int => { return l[k].left() + l.length; }; l[1] = init D<int, string>(3, "ab"); return f(1); }
+fn t23(c: bool): int { var l: P[2]; l[0] = init P(1, "a"); if (c) { l = [init P(8, "z"), init P(9, "z")]; } return l[0].x; }
+fn t24(): int { var f = fn(k: int): int => { var l: P[2]; l[0] = init P(1, "a"); while (l[0].x < k) { l = [init P(l[0].x + 1, "z"), init P(9, "z")]; } return l[0].x + l[1].x; }; return f(5); }
 fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
-fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); return r; }
+fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); r = mix(r, t23(true) * 10 + t23(false)); r = mix(r, t24()); return r; }
 var kept: D<int, string>[2];
 kept[0] = init D<int, string>(3, "ab");
 return mix(run(), kept[0].k + kept.length);
