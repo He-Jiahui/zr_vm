@@ -3007,6 +3007,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     TZrBool pendingInlineCompiledMemberCall = ZR_FALSE;
     TZrBool pendingContiguousViewCall = ZR_FALSE;
     TZrBool currentSlotIsArrayElementAlias = ZR_FALSE;
+    TZrSize structElementMethodIndex = 0u; /* the member after an index that gave a struct, or 0 */
     SZrMemberChainStoreBack storeBacks[ZR_MEMBER_CHAIN_STORE_BACK_MAX];
     TZrUInt32 storeBackCount = 0u;
     SZrString *rootTypeName = ioRootTypeName != ZR_NULL ? *ioRootTypeName : ZR_NULL;
@@ -3306,6 +3307,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 rootOwnershipQualifier,
                                 typeMember,
                                 (TZrBool)(memberUsesSuperLookup || storeBackCount != 0u ||
+                                          (structElementMethodIndex != 0u && structElementMethodIndex == i) ||
                                           primary_member_chain_direct_local_slot(
                                                   cs, propertyNode) !=
                                                   ZR_PARSER_SLOT_NONE),
@@ -3980,6 +3982,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                 (TZrUInt16)keySlot));
                                 if (structTypeName != ZR_NULL) {
                                     recoveredIndexElementTypeName = structTypeName;
+                                    structElementMethodIndex = i + 1u;
                                 } else if (i + 1u < members->count && !currentSegmentGuarded &&
                                     memberExpr->accessMode != ZR_POSTFIX_ACCESS_OPTIONAL) {
                                     recoveredIndexElementTypeName =

@@ -1821,7 +1821,9 @@ static TZrBool compiler_find_inline_type_layout(SZrCompilerState *cs,
                                                 TZrUInt32 *outFieldCount) {
     SZrTypePrototypeInfo *currentPrototypeInfo;
 
-    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL) {
+    /* The type name of an array of structs can match its element type. */
+    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL || typeRef->isArray ||
+        typeRef->baseType == ZR_VALUE_TYPE_ARRAY) {
         return ZR_FALSE;
     }
 
