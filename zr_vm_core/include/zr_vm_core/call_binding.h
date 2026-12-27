@@ -6,6 +6,7 @@
 #include "zr_vm_common/zr_aot_abi.h"
 
 struct SZrFunction;
+struct SZrCallInfo;
 
 /** 持久化契约与重定位节的版本、空槽及定长编码尺寸；写入端和读取端必须使用同一组值。 */
 #define ZR_CALL_BINDING_SCHEMA_VERSION ((TZrUInt32)1u)
