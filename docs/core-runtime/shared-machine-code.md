@@ -219,6 +219,8 @@ paused: its next 64 calls use the ordinary version, and twice as many each furth
 `ZrAotFunctionState` table holds these counts.
 
 An ordinary function calls the scalar version when the callee is certain and every argument has the declared type.
+That needs results of the declared type too. `return` in a function or closure that declares `float` converts an
+integer result, and a closure's declared return type is part of its metadata like that of a function.
 
 ## Collection
 

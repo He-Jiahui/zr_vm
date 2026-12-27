@@ -6,6 +6,7 @@
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
+#include "zr_vm_parser.h"
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/cfg.h"
 #include "zr_vm_parser/parser.h"
@@ -531,10 +532,35 @@ test_cfg_prunes_terminating_symbolic_branch_assignment_for_typed_catch_matching(
 }
 
 /* 目标齐备时此 Unity target 纳入 language_pipeline；两个用例只验 CFG 事实层的 catch 剪枝。 */
+/* The types known before a nested statement are a chain through the array that the statement extends.
+ * Two assignments in one nested block once linked that chain to itself, and compiling did not end. */
+static void test_nested_assignments_in_try_compile_and_run(void) {
+    static const char *const kSources[] = {
+            "fn m(p: int, q: int): int { try { if (p == 1) { var a: int = 5; p = q; } } catch (e) { } return p; }\n"
+            "return m(1, 2);",
+            "fn m(p: int, q: int): int { try { while (p == 1) { var a: int = 5; p = q; } } catch (e) { } return p; }\n"
+            "return m(1, 2);",
+            "fn m(p: int, q: int): int { try { if (p == 1) { var a: int = 5; if (q == 2) { a = 1; p = q; } } }\n"
+            "  finally { q = 0; } return p; }\n"
+            "return m(1, 2);"};
+    TZrSize index;
+
+    for (index = 0; index < sizeof(kSources) / sizeof(kSources[0]); index++) {
+        SZrString *name = ZrCore_String_Create(g_state, "nested_assignments.zr", 21);
+        SZrFunction *function = ZrParser_Source_Compile(g_state, kSources[index], strlen(kSources[index]), name);
+        TZrInt64 result = 0;
+
+        TEST_ASSERT_NOT_NULL_MESSAGE(function, kSources[index]);
+        TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(g_state, function, &result));
+        TEST_ASSERT_EQUAL_INT64(2, result);
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_cfg_uses_constant_true_branch_assignment_for_typed_catch_matching);
     RUN_TEST(
             test_cfg_prunes_terminating_symbolic_branch_assignment_for_typed_catch_matching);
+    RUN_TEST(test_nested_assignments_in_try_compile_and_run);
     return UNITY_END();
 }

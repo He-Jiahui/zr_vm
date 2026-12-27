@@ -2135,6 +2135,22 @@ static TZrBool infer_lambda_callable_signature(SZrCompilerState *cs,
         if (!foundReturn) {
             ZrParser_InferredType_Init(cs->state, returnType, ZR_VALUE_TYPE_NULL);
         }
+        if (lambda->returnType != ZR_NULL && !cs->hasError) {
+            /* The declared type is the type of the closure, as it is for a function. A body that cannot
+             * have this type keeps its own type, so that a typed binding still reports the mismatch. */
+            SZrInferredType declaredType;
+
+            ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
+            if (ZrParser_AstTypeToInferredType_Convert(cs, lambda->returnType, &declaredType) &&
+                (!foundReturn ||
+                 (returnType->baseType == ZR_VALUE_TYPE_OBJECT && returnType->typeName == ZR_NULL) ||
+                 ZrParser_InferredType_IsCompatible(returnType, &declaredType))) {
+                ZrParser_InferredType_Free(cs->state, returnType);
+                ZrParser_InferredType_Init(cs->state, returnType, ZR_VALUE_TYPE_OBJECT);
+                ZrParser_InferredType_Copy(cs->state, returnType, &declaredType);
+            }
+            ZrParser_InferredType_Free(cs->state, &declaredType);
+        }
     }
 
     return ZR_TRUE;

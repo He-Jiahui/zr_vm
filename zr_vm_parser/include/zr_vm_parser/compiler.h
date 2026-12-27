@@ -358,6 +358,7 @@ typedef struct SZrCompilerCatchClauseInfo {
 } SZrCompilerCatchClauseInfo;
 
 typedef struct SZrCompilerExceptionHandlerInfo {
+    SZrFunction *function;              // the function that contains the try statement
     TZrMemoryOffset protectedStartInstructionOffset;
     TZrSize finallyLabelId;
     TZrSize afterFinallyLabelId;
@@ -367,6 +368,7 @@ typedef struct SZrCompilerExceptionHandlerInfo {
 } SZrCompilerExceptionHandlerInfo;
 
 typedef struct SZrCompilerTryContext {
+    SZrFunction *function;              // the function that contains the try statement
     TZrUInt32 handlerIndex;
     TZrSize finallyLabelId;
     TZrSize scopeStackDepth;

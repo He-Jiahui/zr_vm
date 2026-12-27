@@ -137,6 +137,22 @@ static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
     }
 }
 
+/* A closure in a try block adds its handlers after those of the functions around it, but its own table starts at 0. */
+static TZrUInt32 next_exception_handler_index(SZrCompilerState *cs) {
+    TZrUInt32 count = 0u;
+
+    for (TZrSize index = cs->exceptionHandlerInfos.length; index > 0u; index--) {
+        const SZrCompilerExceptionHandlerInfo *info = (const SZrCompilerExceptionHandlerInfo *)ZrCore_Array_Get(
+                &cs->exceptionHandlerInfos, index - 1u);
+
+        if (info == ZR_NULL || info->function != cs->currentFunction) {
+            break;
+        }
+        count++;
+    }
+    return count;
+}
+
 void compile_try_catch_finally_statement(
         SZrCompilerState *cs,
         SZrAstNode *node) {
@@ -221,7 +237,8 @@ void compile_try_catch_finally_statement(
     handlerInfo.catchClauseCount = (TZrUInt32)(
             cs->catchClauseInfos.length - catchClauseStartIndex);
     handlerInfo.hasFinally = hasFinally;
-    handlerIndex = (TZrUInt32)cs->exceptionHandlerInfos.length;
+    handlerInfo.function = cs->currentFunction;
+    handlerIndex = next_exception_handler_index(cs);
     ZrCore_Array_Push(
             cs->state, &cs->exceptionHandlerInfos, &handlerInfo);
 
@@ -233,6 +250,7 @@ void compile_try_catch_finally_statement(
     if (hasFinally) {
         SZrCompilerTryContext tryContext;
 
+        tryContext.function = cs->currentFunction;
         tryContext.handlerIndex = handlerIndex;
         tryContext.finallyLabelId = finallyLabelId;
         tryContext.scopeStackDepth = cs->scopeStack.length;

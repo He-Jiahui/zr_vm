@@ -72,10 +72,82 @@ static void test_comptime_if_captures_only_the_selected_arm(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static TZrInt64 run_int64(const char *source) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function = compile_source(state, source, "closure_return_runtime.zr");
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    ZrTests_Runtime_State_Destroy(state);
+    return result;
+}
+
+/* The arguments of init and the parts of a template string are expressions like any other. */
+static void test_lambda_captures_names_in_init_arguments_and_template_strings(void) {
+    TEST_ASSERT_EQUAL_INT64(
+            304,
+            run_int64("struct P { pub var x: int; pub var y: int;\n"
+                      "  pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
+                      "fn f(): int { var a = 3; var g = fn(k: int): int => { var p = init P(a, k); return p.x * 100 + p.y; };\n"
+                      "  return g(4); }\n"
+                      "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            6,
+            run_int64("fn f(): int { var name = \"item\"; var g = fn(k: int): string => { return `${name}-${k}`; };\n"
+                      "  return g(4).length; }\n"
+                      "return f();"));
+}
+
+/* An integer result of a callable that is declared to return a float is a float, so 3 / 2 is 1.5. */
+static void test_integer_results_convert_to_the_declared_float(void) {
+    TEST_ASSERT_EQUAL_INT64(
+            15, run_int64("fn g(k: int): float { return k; }\n"
+                          "return <int> (g(3) / 2 * 10);"));
+    TEST_ASSERT_EQUAL_INT64(
+            15, run_int64("fn h(k: int): int { return k; }\nfn g(k: int): float { return h(k); }\n"
+                          "return <int> (g(3) / 2 * 10);"));
+    TEST_ASSERT_EQUAL_INT64(
+            15, run_int64("class C { pub fn g(k: int): float { return k; } }\n"
+                          "return <int> (new C().g(3) / 2 * 10);"));
+    TEST_ASSERT_EQUAL_INT64(
+            15, run_int64("fn f(): int { var g: fn(int) -> float = fn(k: int): float => { return k; };\n"
+                          "  return <int> (g(3) / 2 * 10); }\n"
+                          "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            153, run_int64("var seen = 0;\n"
+                           "fn g(k: int): float { var v = k; try { return v; } finally { seen = v; } }\n"
+                           "var r = <int> (g(3) / 2 * 10); return r * 10 + seen;"));
+}
+
+/* Returning from a closure does not leave the try statement that the closure is written in, and a closure's own
+ * try statements are numbered from 0 again. */
+static void test_lambda_in_try_finally_returns_to_its_caller(void) {
+    TEST_ASSERT_EQUAL_INT64(
+            53, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { return k + 1; }; x = g(4); } finally { x = x * 10 + 3; }\n"
+                          "  return x; }\n"
+                          "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            47, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { try { return k; } finally { x = x + 7; } }; x = g(4) * 10 + x; }\n"
+                          "  finally { x = x + 0; } return x; }\n"
+                          "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            36, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { try { return k; } catch (e) { } return 0; };\n"
+                          "        try { x = g(4); } finally { x = x * 8; } } catch (e) { x = 1; } finally { x = x + 4; }\n"
+                          "  return x; }\n"
+                          "return f();"));
+}
+
 // 独立 Unity 入口，确保该跨调用帧捕获场景在构建系统中执行。
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_returned_lambda_preserves_captured_local_value);
     RUN_TEST(test_comptime_if_captures_only_the_selected_arm);
+    RUN_TEST(test_lambda_captures_names_in_init_arguments_and_template_strings);
+    RUN_TEST(test_integer_results_convert_to_the_declared_float);
+    RUN_TEST(test_lambda_in_try_finally_returns_to_its_caller);
     return UNITY_END();
 }
