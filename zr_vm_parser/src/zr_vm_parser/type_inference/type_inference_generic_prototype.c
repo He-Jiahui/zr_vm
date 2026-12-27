@@ -1,5 +1,6 @@
 #include "type_inference_generic_prototype.h"
 
+#include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler_internal.h"
 #include "type_inference_generic_substitution.h"
 #include "type_inference_internal.h"
@@ -593,10 +594,12 @@ invalid:
     return ZR_FALSE;
 }
 
+/* With replaceIndex, the instance at that index of the prototypes is built again. */
 static TZrBool ensure_generic_instance_type_prototype_internal(
         SZrCompilerState *cs,
         SZrString *typeName,
-        const SZrInferredType *structuredType) {
+        const SZrInferredType *structuredType,
+        TZrSize replaceIndex) {
     SZrString *baseName = ZR_NULL;
     SZrArray argumentTypeNames;
     SZrArray argumentTypes;
@@ -685,10 +688,18 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
         ZrCore_Array_Free(cs->state, &argumentTypeNames);
         return ZR_FALSE;
     }
-    if (find_generic_prototype_by_key(cs, instanceTypeId) != ZR_NULL) {
-        free_inferred_type_array(cs->state, &argumentTypes);
-        ZrCore_Array_Free(cs->state, &argumentTypeNames);
-        return ZR_TRUE;
+    {
+        const SZrTypePrototypeInfo *existing = find_generic_prototype_by_key(cs, instanceTypeId);
+        const SZrTypePrototypeInfo *replaced =
+                replaceIndex < cs->typePrototypes.length
+                        ? (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, replaceIndex)
+                        : ZR_NULL;
+
+        if (existing != replaced) {
+            free_inferred_type_array(cs->state, &argumentTypes);
+            ZrCore_Array_Free(cs->state, &argumentTypeNames);
+            return ZR_TRUE;
+        }
     }
 
     {
@@ -917,7 +928,13 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
             type_inference_generic_prototype_is_root_visible(cs, &closedPrototype)) {
             ZrParser_TypeEnvironment_RegisterType(cs->state, cs->typeEnv, materializedTypeName);
         }
-        ZrCore_Array_Push(cs->state, &cs->typePrototypes, &closedPrototype);
+        if (replaceIndex < cs->typePrototypes.length) {
+            registeredPrototype = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, replaceIndex);
+            compiler_type_prototype_free_owned_metadata(cs->state, registeredPrototype);
+            *registeredPrototype = closedPrototype;
+        } else {
+            ZrCore_Array_Push(cs->state, &cs->typePrototypes, &closedPrototype);
+        }
     }
 
     free_inferred_type_array(cs->state, &argumentTypes);
@@ -925,11 +942,26 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
     return ZR_TRUE;
 }
 
+/* An instance copies the members that its definition has at that moment. While the definition is compiled, its own
+ * fields and signatures can already name instances, such as Node<T> in Node<T>. They get the later members here. */
+void type_inference_refresh_generic_instances(SZrCompilerState *cs, const SZrAstNode *definition) {
+    const TZrSize count = cs->typePrototypes.length;
+
+    for (TZrSize index = 0u; index < count && !cs->hasError; index++) {
+        const SZrTypePrototypeInfo *instance =
+                (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+
+        if (instance->genericInstanceTypeId != ZR_SEMANTIC_ID_INVALID && instance->declarationNode == definition) {
+            ensure_generic_instance_type_prototype_internal(cs, instance->name, ZR_NULL, index);
+        }
+    }
+}
+
 TZrBool ensure_generic_instance_type_prototype(SZrCompilerState *cs, SZrString *typeName) {
     if (find_compiler_type_prototype_inference_exact(cs, typeName) != ZR_NULL) {
         return ZR_TRUE;
     }
-    return ensure_generic_instance_type_prototype_internal(cs, typeName, ZR_NULL);
+    return ensure_generic_instance_type_prototype_internal(cs, typeName, ZR_NULL, ZR_MAX_SIZE);
 }
 
 TZrBool ensure_generic_instance_type_prototype_from_inferred(
@@ -938,5 +970,5 @@ TZrBool ensure_generic_instance_type_prototype_from_inferred(
     if (type == ZR_NULL || type->typeName == ZR_NULL) {
         return ZR_FALSE;
     }
-    return ensure_generic_instance_type_prototype_internal(cs, type->typeName, type);
+    return ensure_generic_instance_type_prototype_internal(cs, type->typeName, type, ZR_MAX_SIZE);
 }

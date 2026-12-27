@@ -13,6 +13,7 @@ related_code:
   - docs/parser-and-semantics/macro-base-relation-publication.md
   - docs/parser-and-semantics/macro-field-result-identity.md
   - docs/parser-and-semantics/function-type-conversion-ownership.md
+  - docs/parser-and-semantics/open-class-members.md
   - docs/parser-and-semantics/type-prototype-metadata-ownership.md
   - docs/parser-and-semantics/open-array-annotation.md
   - docs/parser-and-semantics/ssa-source-module-contract.md
@@ -742,6 +743,8 @@ projector。analyzer rule 源文件不得直接构造 LSP diagnostic、调用 pa
   signature conversion, return failure cleanup and isolated allocator checks.
 - [Open array annotations](open-array-annotation.md): const-parameter extent
   conversion, concrete-value precedence and field capture compatibility.
+- [Members of an open class](open-class-members.md): announced methods and constructors,
+  calls by name and the refresh of generic instances.
 - [Prototype metadata ownership](type-prototype-metadata-ownership.md): pending,
   unpublished and published member buffers, source rejection and recovery.
 - [Validation ledger](../testing-and-validation/macro-foundation-validation.md):

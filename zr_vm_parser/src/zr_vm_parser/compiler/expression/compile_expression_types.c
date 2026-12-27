@@ -590,7 +590,7 @@ static TZrBool type_is_struct_constructor_member(SZrCompilerState *cs,
         !memberInfo->isMetaMethod || memberInfo->metaType != ZR_META_CONSTRUCTOR) {
         return ZR_FALSE;
     }
-    if (memberInfo->compiledFunction == ZR_NULL) {
+    if (memberInfo->compiledFunction == ZR_NULL && !memberInfo->isAnnounced) {
         return ZR_FALSE;
     }
 
@@ -3269,8 +3269,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     pendingReceiverRequiresBinding &&
                                     !memberUsesSuperLookup &&
                                     typeMember != ZR_NULL &&
-                                    typeMember->compiledFunction != ZR_NULL &&
-                                    typeMember->compiledFunction->closureValueLength == 0 &&
+                                    !typeMember->isStatic &&
+                                    (typeMember->isAnnounced ||
+                                     (typeMember->compiledFunction != ZR_NULL &&
+                                      typeMember->compiledFunction->closureValueLength == 0)) &&
                                     type_name_is_inline_struct_or_union_prototype(cs, rootTypeName);
                             /* Retain callable staging outside the direct readonly alias window. */
                             if (canUseInlineCompiledMemberCall &&
@@ -3364,7 +3366,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 TZrBool receiverBound;
                                 /* The current slot can alias a projected receiver field.
                                  * Give the callable its own slot before storing its value. */
-                                currentSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
+                                currentSlot = typeMember->isAnnounced
+                                                      ? emit_load_announced_member(cs, typeMember)
+                                                      : allocate_fresh_stack_slot_after(cs, currentSlot);
                                 if (currentSlot == ZR_PARSER_SLOT_NONE) {
                                     goto cleanup;
                                 }
@@ -3388,8 +3392,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                           member->location,
                                                           &pendingReceiverSlot);
                                 if (!receiverBound ||
-                                    !emit_member_function_constant_to_slot(
-                                            cs, currentSlot, typeMember, member->location)) {
+                                    (!typeMember->isAnnounced &&
+                                     !emit_member_function_constant_to_slot(
+                                             cs, currentSlot, typeMember, member->location))) {
                                     goto cleanup;
                                 }
                                 pendingInlineCompiledMemberCall = ZR_TRUE;

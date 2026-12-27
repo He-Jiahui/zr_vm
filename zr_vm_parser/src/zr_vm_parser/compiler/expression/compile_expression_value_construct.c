@@ -170,14 +170,14 @@ static TZrBool value_construct_emit_explicit_constructor(
     prototype = find_compiler_type_prototype(cs, typeName);
     if (prototype == ZR_NULL ||
         prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
-        (member->compiledFunction == ZR_NULL && !prototype->isNativeRuntime)) {
+        (member->compiledFunction == ZR_NULL && !member->isAnnounced && !prototype->isNativeRuntime)) {
         ZrParser_Compiler_Error(
                 cs, "Resolved struct constructor target is unavailable", node->location);
         return ZR_FALSE;
     }
     /* Compiling arguments can import modules and reallocate typePrototypes.
      * Keep the decision by value; prototype is borrowed only until that point. */
-    nativeConstructor = (TZrBool)(member->compiledFunction == ZR_NULL);
+    nativeConstructor = (TZrBool)(member->compiledFunction == ZR_NULL && !member->isAnnounced);
     if (nativeConstructor) {
         ZrCore_Value_InitAsRawObject(
                 cs->state, &typeNameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(typeName));
@@ -297,7 +297,19 @@ static TZrBool value_construct_emit_explicit_constructor(
         }
     }
 
-    if (!nativeConstructor) {
+    if (member->isAnnounced) {
+        const TZrUInt32 callableSlot = emit_load_announced_member(cs, member);
+
+        if (callableSlot == ZR_PARSER_SLOT_NONE) {
+            goto cleanup;
+        }
+        emit_instruction(
+                cs,
+                create_instruction_1(
+                        ZR_INSTRUCTION_ENUM(SET_STACK),
+                        (TZrUInt16)functionSlot,
+                        (TZrInt32)callableSlot));
+    } else if (!nativeConstructor) {
         if (!emit_member_function_constant_to_slot(
                     cs, functionSlot, member, node->location)) {
             goto cleanup;

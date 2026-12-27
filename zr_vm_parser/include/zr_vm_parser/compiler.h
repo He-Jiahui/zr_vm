@@ -514,6 +514,7 @@ typedef struct SZrTypeMemberInfo {
     TZrBool exportsWritableRef;           // 后续 ref-return property 合同；M1 默认 false
     SZrCallBindingContract callBindingFact;
     TZrUInt32 callBindingLocationKind;
+    TZrBool isAnnounced;                  // only the signature is known, the body has not been compiled yet
 } SZrTypeMemberInfo;
 
 typedef enum EZrPropertyAccessorMask {

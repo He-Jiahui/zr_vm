@@ -15,12 +15,13 @@ typedef char ZrCompilerRefFieldModifierMustMatchCore[
                 ? 1
                 : -1];
 #include "compiler/compile_time/compile_time_executor_internal.h"
+#include "compiler/declaration/compiler_announced_members.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 
 SZrTypePrototypeInfo *find_compiler_type_prototype(SZrCompilerState *cs, SZrString *typeName);
 TZrBool type_name_is_explicitly_available_in_context_inference(SZrCompilerState *cs, SZrString *typeName);
 
-static void compiler_struct_append_parameter_type(SZrCompilerState *cs,
+static void append_member_parameter_type(SZrCompilerState *cs,
                                                   SZrArray *parameterTypes,
                                                   SZrType *typeInfo) {
     SZrInferredType paramType;
@@ -38,7 +39,7 @@ static void compiler_struct_append_parameter_type(SZrCompilerState *cs,
     ZrCore_Array_Push(cs->state, parameterTypes, &paramType);
 }
 
-static void compiler_struct_collect_parameter_types(SZrCompilerState *cs,
+void compiler_collect_member_parameter_types(SZrCompilerState *cs,
                                                     SZrArray *parameterTypes,
                                                     SZrAstNodeArray *params,
                                                     SZrAstNode *functionNode) {
@@ -65,13 +66,13 @@ static void compiler_struct_collect_parameter_types(SZrCompilerState *cs,
             continue;
         }
 
-        compiler_struct_append_parameter_type(cs, parameterTypes, paramNode->data.parameter.typeInfo);
+        append_member_parameter_type(cs, parameterTypes, paramNode->data.parameter.typeInfo);
     }
 
     cs->currentFunctionNode = previousFunctionNode;
 }
 
-static void compiler_struct_collect_parameter_metadata(
+void compiler_struct_collect_parameter_metadata(
         SZrCompilerState *cs,
         SZrTypeMemberInfo *memberInfo,
         SZrAstNodeArray *params) {
@@ -1224,6 +1225,18 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     // 处理成员信息
     if (structDecl->members != ZR_NULL && structDecl->members->count > 0) {
         for (TZrUInt32 memberPhase = 0U; memberPhase < 3U; memberPhase++) {
+            /* The fields are known now, and no body has been compiled yet. */
+            if (memberPhase == 1U && (!compiler_type_announce_members(cs, &info, structDecl->members) ||
+                                      !compiler_struct_register_canonical_definition(cs, typeName, &info))) {
+                if (!cs->hasError) {
+                    ZrParser_Compiler_Error(cs, "Failed to register canonical struct members", node->location);
+                }
+                compiler_type_prototype_free_owned_metadata(cs->state, &info);
+                cs->currentTypeName = oldTypeName;
+                cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
+                cs->currentTypeNode = oldTypeNode;
+                return;
+            }
             for (TZrSize i = 0; i < structDecl->members->count; i++) {
                 SZrAstNode *member = structDecl->members->nodes[i];
                 TZrUInt32 actualPhase;
@@ -1235,6 +1248,9 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                       : (member->type == ZR_AST_STRUCT_META_FUNCTION ? 2U : 1U);
                 if (actualPhase != memberPhase) {
                     continue;
+                }
+                if (memberPhase != 0U) {
+                    type_inference_refresh_generic_instances(cs, info.declarationNode);
                 }
 
             if (!compiler_test_validate_non_module_roles(cs, member)) {
@@ -1300,6 +1316,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
             memberInfo.hasDecoratorMetadata = ZR_FALSE;
             ZrCore_Value_ResetAsNull(&memberInfo.decoratorMetadataValue);
             memberInfo.declarationNode = member;
+            memberInfo.symbolId = compiler_type_announced_symbol(&info, member);
             memberInfo.metaType = ZR_META_ENUM_MAX;
             memberInfo.isMetaMethod = ZR_FALSE;
             memberInfo.returnTypeName = ZR_NULL;
@@ -1429,7 +1446,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                     // 实际的函数编译和引用索引设置需要在方法编译完成后进行
                     if (method->params != ZR_NULL) {
                         memberInfo.parameterCount = (TZrUInt32)method->params->count;
-                        compiler_struct_collect_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
+                        compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
                         compiler_collect_parameter_passing_modes(cs->state,
                                                                  &memberInfo.parameterPassingModes,
                                                                  method->params);
@@ -1489,7 +1506,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                     // TODO: 需要将元方法编译为函数并存储函数引用索引
                     if (metaFunc->params != ZR_NULL) {
                         memberInfo.parameterCount = (TZrUInt32)metaFunc->params->count;
-                        compiler_struct_collect_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
+                        compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
                         compiler_collect_parameter_passing_modes(cs->state,
                                                                  &memberInfo.parameterPassingModes,
                                                                  metaFunc->params);
@@ -1604,7 +1621,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                     cs->currentTypeNode = oldTypeNode;
                     return;
                 }
-                ZrCore_Array_Push(cs->state, &info.members, &memberInfo);
+                compiler_type_publish_member(cs, &info, &memberInfo);
                 if (memberInfo.isMetaMethod &&
                     memberInfo.metaType == ZR_META_CONSTRUCTOR &&
                     !compiler_struct_register_canonical_definition(
@@ -1685,7 +1702,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     info.layoutByteSize = maxAlign > 0u ? align_offset(currentOffset, maxAlign) : 1u;
     
     // 将 prototype 信息添加到数组
-    ZrCore_Array_Push(cs->state, &cs->typePrototypes, &info);
+    compiler_type_complete(cs, &info);
     if (!compiler_struct_register_canonical_definition(cs, typeName, &info)) {
         ZrParser_Compiler_Error(
                 cs, "Failed to register canonical struct definition", node->location);

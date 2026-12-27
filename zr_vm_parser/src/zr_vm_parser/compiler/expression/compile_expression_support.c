@@ -213,6 +213,7 @@ TZrBool reserve_member_slot_get_cache(SZrCompilerState *cs,
                                                 argumentCount,
                                                 outCacheIndex,
                                                 location)) return ZR_FALSE;
+    if (memberInfo != ZR_NULL && memberInfo->isAnnounced) return ZR_TRUE;
     if (memberInfo != ZR_NULL && !memberInfo->isStatic &&
         compiler_native_call_binding_is_provider_contract(&memberInfo->callBindingFact)) {
         SZrTypePrototypeInfo *owner = find_compiler_type_prototype(cs, memberInfo->ownerTypeName);
@@ -630,7 +631,8 @@ TZrUInt32 compiler_get_or_add_member_entry_for_type_member(SZrCompilerState *cs,
         effectiveFlags |= ZR_FUNCTION_MEMBER_ENTRY_FLAG_STATIC_ACCESSOR;
     }
 
-    if (memberInfo != ZR_NULL &&
+    /* An announced member has no function yet, so its site finds it by name. */
+    if (memberInfo != ZR_NULL && !memberInfo->isAnnounced &&
         compiler_resolve_type_member_runtime_descriptor_binding(cs,
                                                                 memberInfo,
                                                                 &prototypeIndex,

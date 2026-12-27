@@ -96,6 +96,7 @@ ZR_PARSER_API TZrBool try_parse_generic_instance_type_name(SZrState *state,
                                                            SZrString **outBaseName,
                                                            SZrArray *outArgumentTypeNames);
 ZR_PARSER_API TZrBool ensure_generic_instance_type_prototype(SZrCompilerState *cs, SZrString *typeName);
+void type_inference_refresh_generic_instances(SZrCompilerState *cs, const SZrAstNode *definition);
 TZrBool ensure_generic_instance_type_prototype_from_inferred(
         SZrCompilerState *cs,
         const SZrInferredType *type);
