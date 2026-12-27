@@ -243,29 +243,6 @@ TZrBool compiler_publish_type_hierarchy_relation(
             targetPrototype->declarationNode);
 }
 
-TZrBool compiler_publish_member_override_relation(
-        SZrCompilerState *cs,
-        const SZrTypeMemberInfo *sourceMember,
-        const SZrTypeMemberInfo *targetMember) {
-    if (cs == ZR_NULL || cs->semanticContext == ZR_NULL ||
-        sourceMember == ZR_NULL || targetMember == ZR_NULL) {
-        return ZR_TRUE;
-    }
-    /* Imported members have metadata identities, without source symbol ranges.
-     * A use such as super.name() gives them a symbol, still without a range.
-     * Only the accessors of an imported property have a token, not the property. */
-    if (targetMember->declarationNode == ZR_NULL &&
-        (targetMember->metadataToken != 0u ||
-         targetMember->memberType == ZR_AST_PROPERTY_DECLARATION)) {
-        return ZR_TRUE;
-    }
-    return ZrParser_SemanticRelations_PublishSymbolRelation(
-            cs->semanticContext,
-            ZR_SEMANTIC_RELATION_OVERRIDE,
-            sourceMember->symbolId,
-            targetMember->symbolId);
-}
-
 /* The accessors and properties of a generic instance have symbols of their own, without a source range.
  * The relation belongs to the declaration, whose symbol the methods of an instance keep. */
 static TZrSymbolId compiler_semantic_relations_declared_symbol(SZrCompilerState *cs, const SZrTypeMemberInfo *member) {
@@ -285,6 +262,29 @@ static TZrSymbolId compiler_semantic_relations_declared_symbol(SZrCompilerState 
         }
     }
     return member->symbolId;
+}
+
+TZrBool compiler_publish_member_override_relation(
+        SZrCompilerState *cs,
+        const SZrTypeMemberInfo *sourceMember,
+        const SZrTypeMemberInfo *targetMember) {
+    if (cs == ZR_NULL || cs->semanticContext == ZR_NULL ||
+        sourceMember == ZR_NULL || targetMember == ZR_NULL) {
+        return ZR_TRUE;
+    }
+    /* Imported members have metadata identities, without source symbol ranges.
+     * A use such as super.name() gives them a symbol, still without a range.
+     * Only the accessors of an imported property have a token, not the property. */
+    if (targetMember->declarationNode == ZR_NULL &&
+        (targetMember->metadataToken != 0u ||
+         targetMember->memberType == ZR_AST_PROPERTY_DECLARATION)) {
+        return ZR_TRUE;
+    }
+    return ZrParser_SemanticRelations_PublishSymbolRelation(
+            cs->semanticContext,
+            ZR_SEMANTIC_RELATION_OVERRIDE,
+            compiler_semantic_relations_declared_symbol(cs, sourceMember),
+            compiler_semantic_relations_declared_symbol(cs, targetMember));
 }
 
 TZrBool compiler_publish_member_implementation_relation(
