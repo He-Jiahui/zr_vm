@@ -278,6 +278,10 @@ A static field read or written through the class that declares it (`Counter.coun
 site remembers which members a class has and the functions among them, but never the value of a static field. Writing one
 therefore leaves the caches of the class valid, unless a function is stored or replaced.
 
+Static fields of classes and structs get their values when their declaration runs. They take no space in struct values.
+The compiler marks the write to a constant one, and only that write passes. `tests/benchmarks/probes/native/staticconstants.zr`
+covers it.
+
 ## Creating objects
 
 `ZrLibrary_AotRuntime_CreateInstance` finds the class by its name, starting from the file of the running function.
