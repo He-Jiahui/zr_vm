@@ -274,6 +274,10 @@ then takes the general path. The first write of a field to a new object of a kno
 `tests/benchmarks/probes/native/fieldsites.zr` covers one, two and many receivers
 at a site, and `manyobjects.zr` covers objects of one and two classes and new objects.
 
+A static field read or written through the class that declares it (`Counter.count`) takes the same direct path. A call
+site remembers which members a class has and the functions among them, but never the value of a static field. Writing one
+therefore leaves the caches of the class valid, unless a function is stored or replaced.
+
 ## Creating objects
 
 `ZrLibrary_AotRuntime_CreateInstance` finds the class by its name, starting from the file of the running function.
