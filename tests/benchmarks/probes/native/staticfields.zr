@@ -1,7 +1,7 @@
 class Counter {
     pub static var count: int = 0;
     pub static var label: string = "a";
-    pub static var step: fn(int): int = fn(v: int): int { return v + 1; };
+    pub static var step: fn(int) -> int = fn(v: int): int { return v + 1; };
     pub var own: int;
     pub @constructor(own: int) { this.own = own; Counter.count = Counter.count + 1; }
     pub static fn bump(n: int): int { return n + Counter.count % 5; }

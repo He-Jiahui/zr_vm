@@ -8621,6 +8621,16 @@ void aot_runtime_store_struct_result_inline(SZrState *state,
     }
 }
 
+/* Whether the slot's value is the one in the dense slot, and not an inline struct in frame storage. */
+static TZrBool aot_runtime_slot_holds_value(const SZrFunction *function, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout;
+
+    if (function == ZR_NULL) return ZR_FALSE;
+    if (ZrCore_Function_HasDirectValueFrameSlotSummary(function)) return ZR_TRUE;
+    layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+    return (TZrBool)(layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 /** @brief 按成员表符号读取对象成员。
  * @note 局部接收者副本防止目的槽与接收者同槽覆盖；副本不是新增持有凭据。生成调用须符合编译与已绑定访问上下文；core 负责模块 pending 等实际运行限制、属性回调和目的值所有权，不补全 private/protected 访问范围检查。
  */
@@ -8634,12 +8644,24 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
     SZrString *memberSymbol = ZR_NULL;
     SZrTypeValue stableReceiver;
+    TZrBool holdsValues;
 
     runtimeState = state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || destinationPointer == ZR_NULL || receiverPointer == ZR_NULL ||
         !aot_runtime_resolve_member_symbol(aot_runtime_frame_function(frame), memberId, &memberSymbol)) {
         aot_runtime_fail(state, runtimeState, "GET_MEMBER: invalid member id");
         return ZR_FALSE;
+    }
+
+    /* The name of a class or struct. */
+    holdsValues = (TZrBool)(aot_runtime_slot_holds_value(frame->function, receiverSlot) &&
+                            aot_runtime_slot_holds_value(frame->function, destinationSlot));
+    if (holdsValues && ZrCore_Execution_TryGetDeclaredType(state,
+                                                           frame->function,
+                                                           ZrCore_Stack_GetValue(receiverPointer),
+                                                           memberSymbol,
+                                                           ZrCore_Stack_GetValue(destinationPointer))) {
+        return ZR_TRUE;
     }
 
     if (ZrCore_Function_GetFrameSlotInlineMember(state,
@@ -8652,11 +8674,11 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     }
 
     stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
-    if (ZrCore_Execution_TryGetDeclaredType(state,
-                                            frame->function,
-                                            &stableReceiver,
-                                            memberSymbol,
-                                            ZrCore_Stack_GetValue(destinationPointer))) {
+    if (!holdsValues && ZrCore_Execution_TryGetDeclaredType(state,
+                                                            frame->function,
+                                                            &stableReceiver,
+                                                            memberSymbol,
+                                                            ZrCore_Stack_GetValue(destinationPointer))) {
         return ZR_TRUE;
     }
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
@@ -8665,16 +8687,6 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     aot_runtime_store_struct_result_inline(
             state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
     return ZR_TRUE;
-}
-
-/* Whether the slot's value is the one in the dense slot, and not an inline struct in frame storage. */
-static TZrBool aot_runtime_slot_holds_value(const SZrFunction *function, TZrUInt32 slot) {
-    const SZrFunctionFrameSlotLayout *layout;
-
-    if (function == ZR_NULL) return ZR_FALSE;
-    if (ZrCore_Function_HasDirectValueFrameSlotSummary(function)) return ZR_TRUE;
-    layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
-    return (TZrBool)(layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
 }
 
 /* Store a slot in a member of an inline struct or an object. The compiler marks the one write that a

@@ -2756,6 +2756,47 @@ static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_slot_field_of_class
 
 /* The field that a site reads or writes when its cache knows the receiver or its class, or null. The
  * full path handles everything that has to be recorded or checked. */
+/* The field of a class itself, when the receiver is the class that declares it. */
+static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_slot_static_field(const SZrFunctionCallSitePicSlot *slot,
+                                                                               const SZrObject *object) {
+    const SZrObjectPrototype *owner = slot->cachedOwnerPrototype;
+    const SZrMemberDescriptor *descriptor;
+    const SZrRawObject *name;
+    SZrHashKeyValuePair *pair;
+
+    if (owner == ZR_NULL || &owner->super != object || slot->cachedReceiverPrototype != owner ||
+        slot->cachedFunction != ZR_NULL || owner->memberDescriptors == ZR_NULL ||
+        slot->cachedDescriptorIndex >= owner->memberDescriptorCount || !object_node_map_is_ready(object) ||
+        !execution_member_cached_slot_versions_match(slot)) {
+        return ZR_NULL;
+    }
+    descriptor = &owner->memberDescriptors[slot->cachedDescriptorIndex];
+    name = ZR_CAST_RAW_OBJECT_AS_SUPER(descriptor->name);
+    if (!descriptor->isStatic || name == ZR_NULL || name->garbageCollectMark.forwardingAddress != ZR_NULL ||
+        (descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_FIELD &&
+         descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_STATIC_MEMBER)) {
+        return ZR_NULL;
+    }
+    pair = object->nodeMap.buckets[ZR_HASH_MOD(name->hash, object->nodeMap.capacity)];
+    while (pair != ZR_NULL && (pair->key.value.object != name || pair->key.type != ZR_VALUE_TYPE_STRING)) {
+        pair = pair->next;
+    }
+    return pair;
+}
+
+/* Call sites cache functions, so storing or replacing one takes the complete write. */
+static ZR_FORCE_INLINE TZrBool execution_member_try_write_static_field(SZrState *state,
+                                                                       const SZrFunctionCallSitePicSlot *slot,
+                                                                       SZrHashKeyValuePair *field,
+                                                                       const SZrTypeValue *value) {
+    return (TZrBool)(slot->cachedOwnerPrototype->memberDescriptors[slot->cachedDescriptorIndex].isWritable &&
+                     field->value.type != ZR_VALUE_TYPE_FUNCTION && field->value.type != ZR_VALUE_TYPE_CLOSURE &&
+                     value->type != ZR_VALUE_TYPE_FUNCTION && value->type != ZR_VALUE_TYPE_CLOSURE &&
+                     execution_member_can_copy_transient_result_by_bits(state, &field->value, value) &&
+                     object_try_set_existing_string_pair_plain_value_assume_non_hidden_unchecked(
+                             state, &slot->cachedOwnerPrototype->super, field, value));
+}
+
 static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_cached_field(
         const SZrState *state,
         const SZrFunctionCallSiteCacheEntry *entry,
@@ -2776,6 +2817,9 @@ static ZR_FORCE_INLINE SZrHashKeyValuePair *execution_member_cached_field(
     }
     if (receiver->type != ZR_VALUE_TYPE_OBJECT || receiver->value.object == ZR_NULL) return ZR_NULL;
     object = ZR_CAST(const SZrObject *, receiver->value.object);
+    if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE) {
+        return entry->picSlotCount == 1u ? execution_member_slot_static_field(&entry->picSlots[0], object) : ZR_NULL;
+    }
     if (object->prototype == ZR_NULL) return ZR_NULL;
     for (TZrUInt32 index = 0u; index < entry->picSlotCount; index++) {
         if (entry->picSlots[index].cachedReceiverPrototype == object->prototype) {
@@ -2845,6 +2889,9 @@ TZrBool ZrCore_Execution_TryWriteCachedField(SZrState *state,
     }
     if (field == ZR_NULL) {
         if (!execution_member_try_add_field_of_class(state, slot, receiver, value)) return ZR_FALSE;
+    } else if ((EZrFunctionCallSitePicAccessKind)slot->cachedAccessKind !=
+               ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD) {
+        if (!execution_member_try_write_static_field(state, slot, field, value)) return ZR_FALSE;
     } else if ((slot->cachedIsStatic & ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET) == 0u ||
                !object_try_set_existing_string_pair_plain_value_assume_non_hidden_unchecked(
                        state, ZR_CAST(SZrObject *, receiver->value.object), field, value)) {
