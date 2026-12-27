@@ -1125,6 +1125,12 @@ TZrBool ZrCore_Execution_ToObject(SZrState *state,
     prototype = find_type_prototype(state, typeName, ZR_OBJECT_PROTOTYPE_TYPE_INVALID);
     if (prototype != ZR_NULL) {
         if (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+            if (stableSource.type == ZR_VALUE_TYPE_OBJECT && stableSource.value.object != ZR_NULL &&
+                ZrCore_Object_IsInstanceOfPrototype(ZR_CAST_OBJECT(state, stableSource.value.object), prototype)) {
+                /* The cast of an instance is the same object, not a copy of it. */
+                ZrCore_Value_Copy(state, destination, &stableSource);
+                return ZR_TRUE;
+            }
             converted = convert_to_class(state, &stableSource, prototype, destination);
         } else if (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_ENUM) {
             converted = convert_to_enum(state, &stableSource, prototype, destination);
