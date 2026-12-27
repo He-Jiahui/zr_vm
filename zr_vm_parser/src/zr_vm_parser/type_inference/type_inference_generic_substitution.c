@@ -3,6 +3,7 @@
 #include "compiler_internal.h"
 #include "type_inference_generic_prototype.h"
 #include "type_inference_internal.h"
+#include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/string.h"
 
@@ -401,7 +402,11 @@ void finalize_generic_instance_inline_layout(SZrCompilerState *cs,
 
         fieldSize = memberInfo->fieldSize;
         align = 0u;
-        if (!generic_instance_type_name_layout(cs, memberInfo->fieldTypeName, &fieldSize, &align)) {
+        if ((memberInfo->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u) {
+            /* The shared methods expect the layout of the open struct. */
+            fieldSize = (TZrUInt32)sizeof(SZrTypeValue);
+            align = (TZrUInt32)_Alignof(SZrTypeValue);
+        } else if (!generic_instance_type_name_layout(cs, memberInfo->fieldTypeName, &fieldSize, &align)) {
             fieldSize = fieldSize != 0u ? fieldSize : ZR_ALIGN_SIZE;
             align = compiler_struct_field_alignment(cs, memberInfo);
         }

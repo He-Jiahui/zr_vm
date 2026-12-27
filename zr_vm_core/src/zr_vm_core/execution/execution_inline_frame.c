@@ -1735,6 +1735,70 @@ static TZrBool execution_inline_frame_copy_nested_field_to_slot(SZrState *state,
             state, function, destinationLayout->typeLayoutId, typeLayout, destinationPlace.address, fieldAddress);
 }
 
+/* A field of a type parameter keeps a struct as an object, the slot of a known struct type keeps it inline. */
+static TZrBool execution_inline_frame_unpack_value_field_to_slot(SZrState *state,
+                                                                 const SZrFunction *function,
+                                                                 TZrStackValuePointer frameBase,
+                                                                 TZrUInt32 destinationSlot,
+                                                                 const SZrFunctionFrameFieldLayout *fieldLayout,
+                                                                 const TZrByte *fieldAddress) {
+    const SZrFunctionFrameSlotLayout *destinationLayout;
+    const SZrTypeValue *fieldValue = (const SZrTypeValue *)fieldAddress;
+    SZrStackFramePlace destinationPlace;
+
+    if (destinationSlot == ZR_EXECUTION_INLINE_FRAME_STACK_SLOT_NONE || !fieldLayout->isValueSlot ||
+        fieldLayout->byteSize < sizeof(SZrTypeValue)) {
+        return ZR_FALSE;
+    }
+    destinationLayout = ZrCore_Function_FindFrameSlotLayout(function, destinationSlot);
+    if (!execution_inline_frame_make_place(state, function, frameBase, destinationLayout, &destinationPlace)) {
+        return ZR_FALSE;
+    }
+    if (ZR_VALUE_IS_TYPE_NULL(fieldValue->type)) {
+        return ZrCore_Function_InitInlineStorage(state,
+                                                 function,
+                                                 destinationLayout->typeLayoutId,
+                                                 destinationPlace.address,
+                                                 destinationPlace.byteSize);
+    }
+    return (TZrBool)(execution_inline_frame_value_is_object_struct(fieldValue, ZR_NULL) &&
+                     ZrCore_Function_CopyObjectValueToInlineStorage(state,
+                                                                    function,
+                                                                    destinationLayout->typeLayoutId,
+                                                                    destinationPlace.address,
+                                                                    destinationPlace.byteSize,
+                                                                    fieldValue));
+}
+
+static TZrBool execution_inline_frame_pack_slot_to_value_field(SZrState *state,
+                                                               const SZrFunction *function,
+                                                               TZrStackValuePointer frameBase,
+                                                               TZrUInt32 sourceSlot,
+                                                               const SZrFunctionFrameFieldLayout *fieldLayout,
+                                                               TZrByte *fieldAddress) {
+    const SZrFunctionFrameSlotLayout *sourceLayout;
+    const SZrTypeValue *denseSource;
+    SZrStackFramePlace sourcePlace;
+
+    if (sourceSlot == ZR_EXECUTION_INLINE_FRAME_STACK_SLOT_NONE || !fieldLayout->isValueSlot ||
+        fieldLayout->byteSize < sizeof(SZrTypeValue)) {
+        return ZR_FALSE;
+    }
+    /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
+    denseSource = &frameBase[sourceSlot].value;
+    if (!ZR_VALUE_IS_TYPE_NULL(denseSource->type)) {
+        return ZR_FALSE;
+    }
+    sourceLayout = ZrCore_Function_FindFrameSlotLayout(function, sourceSlot);
+    return (TZrBool)(execution_inline_frame_make_place(state, function, frameBase, sourceLayout, &sourcePlace) &&
+                     ZrCore_Function_CopyInlineStorageToObjectValue(state,
+                                                                    function,
+                                                                    sourceLayout->typeLayoutId,
+                                                                    sourcePlace.address,
+                                                                    sourcePlace.byteSize,
+                                                                    (SZrTypeValue *)fieldAddress));
+}
+
 static TZrBool execution_inline_frame_copy_slot_to_nested_field(SZrState *state,
                                                                const SZrFunction *function,
                                                                TZrStackValuePointer frameBase,
@@ -2020,7 +2084,9 @@ TZrBool execution_inline_frame_try_get_member_by_name_to_slot(SZrState *state,
                                                          frameBase,
                                                          destinationSlot,
                                                          &fieldLayout,
-                                                         fieldAddress)) {
+                                                         fieldAddress) ||
+        execution_inline_frame_unpack_value_field_to_slot(
+                state, function, frameBase, destinationSlot, &fieldLayout, fieldAddress)) {
         return ZR_TRUE;
     }
 
@@ -2168,7 +2234,9 @@ static TZrBool execution_inline_frame_try_set_member_by_name_from_slot_core(
                                                          frameBase,
                                                          sourceSlot,
                                                          &fieldLayout,
-                                                         fieldAddress)) {
+                                                         fieldAddress) ||
+        execution_inline_frame_pack_slot_to_value_field(
+                state, function, frameBase, sourceSlot, &fieldLayout, fieldAddress)) {
         execution_inline_frame_sync_physical_struct_field(state, frameBase, receiverSlot, memberName, assignedValue);
         (void)ZrCore_Function_MarkInlineConstructorFieldInitialized(
                 state, function, frameBase, receiverSlot, memberName);

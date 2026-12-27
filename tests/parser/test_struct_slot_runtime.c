@@ -162,6 +162,52 @@ static void test_constants_are_loaded_again_after_a_paired_reset(void) {
             "return total();\n", 0u));
 }
 
+/* The methods of a generic struct are compiled once, so all its instances share one layout. */
+static void test_generic_structs_hold_any_type(void) {
+    TEST_ASSERT_EQUAL_INT64(7297080791, run_int64(
+            "struct Pair<A, B> {\n"
+            "    pub var a: A; pub var b: B; pub @constructor(a: A, b: B) { this.a = a; this.b = b; }\n"
+            "    pub fn first(): A { return this.a; }\n"
+            "    pub fn second(): B { return this.b; }\n"
+            "    pub fn change(a: A): int { this.a = a; return 1; }\n"
+            "}\n"
+            "struct Counted<T> {\n"
+            "    pub var v: T; pub var n: int; pub @constructor(v: T, n: int) { this.v = v; this.n = n; }\n"
+            "    pub fn take(): T { return this.v; }\n"
+            "    pub fn put(v: T): int { this.v = v; this.n = this.n + 1; return this.n; }\n"
+            "    pub fn again(v: T): int { this.put(v); return this.put(this.take()); }\n"
+            "}\n"
+            "struct Point { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } pub fn sum(): int { return this.x * 10 + this.y; } }\n"
+            "struct Nest<T> {\n"
+            "    pub var p: Pair<T, T>; pub var q: Pair<int, int>; pub @constructor(p: Pair<T, T>, x: T) { this.p = p; this.p = init Pair<T, T>(x, p.b); var k = init Pair<int, int>(3, 4); this.q = k; }\n"
+            "    pub fn far(): T { return this.p.a; }\n"
+            "}\n"
+            "fn wrap<T>(x: T): Counted<T> { return init Counted<T>(x, 3); }\n"
+            "fn types(): int {\n"
+            "    var p = init Pair<int, string>(4, \"ab\"); var q = init Pair<string, int>(\"abc\", 6); var f = init Pair<float, bool>(1.5, true);\n"
+            "    f.change(2.5); var t = 0; if (f.second()) { t = <int> (f.first() * 2.0); }\n"
+            "    return p.first() * 10000 + p.second().length * 1000 + q.first().length * 100 + q.second() * 10 + t;\n"
+            "}\n"
+            "fn copies(): int {\n"
+            "    var a = init Counted<int>(5, 1); a.put(7); var b = a; b.again(9); var w = wrap<int>(8);\n"
+            "    return a.v * 10000 + a.n * 1000 + b.v * 100 + b.n * 10 + w.take() - w.n;\n"
+            "}\n"
+            "fn structs(): int {\n"
+            "    var a = init Counted<Point>(init Point(3, 4), 1); var p = a.take(); p.x = 9; var b = a; b.v.x = 6; b.v = init Point(b.v.x, 5);\n"
+            "    return a.take().sum() * 10000 + p.sum() * 100 + b.take().sum();\n"
+            "}\n"
+            "fn nested(): int {\n"
+            "    var n = init Nest<string>(init Pair<string, string>(\"a\", \"bcd\"), \"xy\"); var m = init Nest<int>(init Pair<int, int>(1, 2), 7);\n"
+            "    return n.far().length * 10000 + n.p.b.length * 1000 + m.far() * 100 + m.p.b * 10 + m.q.a + m.q.b;\n"
+            "}\n"
+            "fn loop(): int {\n"
+            "    var total = 0;\n"
+            "    for (var i = 0; i < 200; i = i + 1) { var s = init Counted<string>(\"s\" + i, i); s.again(\"t\" + i); total = total + s.take().length + s.n; }\n"
+            "    return total;\n"
+            "}\n"
+            "return types() + copies() * 100000 + structs() * 7 + nested() * 3 + loop();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -171,5 +217,6 @@ int main(void) {
     RUN_TEST(test_native_method_calls_when_the_stack_moves);
     RUN_TEST(test_script_accessors_when_the_stack_moves);
     RUN_TEST(test_constants_are_loaded_again_after_a_paired_reset);
+    RUN_TEST(test_generic_structs_hold_any_type);
     return UNITY_END();
 }
