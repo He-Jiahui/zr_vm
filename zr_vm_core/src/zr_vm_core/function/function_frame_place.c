@@ -1421,11 +1421,11 @@ TZrBool ZrCore_Function_CopyFrameSlotInline(struct SZrState *state,
         return ZR_FALSE;
     }
 
-    hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-            destinationFunction, &registry);
+    hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+            state, destinationFunction, destinationLayout->typeLayoutId, layout, &registry);
     if (!hasRegistry) {
-        hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-                sourceFunction, &registry);
+        hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+                state, sourceFunction, sourceLayout->typeLayoutId, layout, &registry);
     }
     if (hasRegistry) {
         return ZrCore_TypeLayout_CopyInlineWithRegistry(
@@ -1939,8 +1939,6 @@ static TZrBool function_visit_frame_gc_values(struct SZrState *state,
     if (function == ZR_NULL || frameBase == ZR_NULL || visitor == ZR_NULL) {
         return ZR_FALSE;
     }
-    hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-            function, &registry);
 
     for (TZrUInt32 index = 0u; index < function->frameSlotLayoutLength; index++) {
         const SZrFunctionFrameSlotLayout *slotLayout = &function->frameSlotLayouts[index];
@@ -1977,6 +1975,8 @@ static TZrBool function_visit_frame_gc_values(struct SZrState *state,
             return ZR_FALSE;
         }
 
+        hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+                state, function, slotLayout->typeLayoutId, typeLayout, &registry);
         if (hasRegistry) {
             if (!ZrCore_TypeLayout_VisitGcValuesWithRegistry(
                         state,
@@ -2363,8 +2363,6 @@ static TZrBool function_drop_inline_frame_values(
 
     ZrCore_Profile_RecordHelperCurrent(
             ZR_PROFILE_HELPER_FRAME_VALUE_DROP_CHECKED);
-    hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-            function, &registry);
     if (unwind) {
         for (TZrUInt32 index = 0u; index < function->frameSlotLayoutLength; index++) {
             if ((function->frameSlotLayouts[index].reserved0 &
@@ -2424,6 +2422,8 @@ static TZrBool function_drop_inline_frame_values(
             return ZR_FALSE;
         }
 
+        hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+                state, function, slotLayout->typeLayoutId, typeLayout, &registry);
         if (hasConstructorBitmap && slotLayout->stackSlot == 0u) {
             if (!ZrCore_TypeLayout_DropPartialInlineWithRegistry(
                         state,

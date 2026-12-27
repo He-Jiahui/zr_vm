@@ -1687,6 +1687,19 @@ TZrBool execution_inline_frame_try_materialize_stack_slot_value(SZrState *state,
                                                                             outValue);
 }
 
+static TZrBool execution_inline_frame_copy_struct(SZrState *state,
+                                                  const SZrFunction *function,
+                                                  TZrUInt32 typeLayoutId,
+                                                  const SZrTypeLayout *typeLayout,
+                                                  TZrPtr destination,
+                                                  const void *source) {
+    SZrTypeLayoutRegistryView registry;
+
+    return ZrCore_Function_GetNestedTypeLayoutRegistry(state, function, typeLayoutId, typeLayout, &registry)
+                   ? ZrCore_TypeLayout_CopyInlineWithRegistry(state, typeLayout, &registry, destination, source)
+                   : ZrCore_TypeLayout_CopyInline(state, typeLayout, destination, source);
+}
+
 static TZrBool execution_inline_frame_copy_nested_field_to_slot(SZrState *state,
                                                                const SZrFunction *function,
                                                                TZrStackValuePointer frameBase,
@@ -1718,7 +1731,8 @@ static TZrBool execution_inline_frame_copy_nested_field_to_slot(SZrState *state,
         return ZR_FALSE;
     }
 
-    return ZrCore_TypeLayout_CopyInline(state, typeLayout, destinationPlace.address, fieldAddress);
+    return execution_inline_frame_copy_struct(
+            state, function, destinationLayout->typeLayoutId, typeLayout, destinationPlace.address, fieldAddress);
 }
 
 static TZrBool execution_inline_frame_copy_slot_to_nested_field(SZrState *state,
@@ -1752,7 +1766,8 @@ static TZrBool execution_inline_frame_copy_slot_to_nested_field(SZrState *state,
         return ZR_FALSE;
     }
 
-    return ZrCore_TypeLayout_CopyInline(state, typeLayout, fieldAddress, sourcePlace.address);
+    return execution_inline_frame_copy_struct(
+            state, function, sourceLayout->typeLayoutId, typeLayout, fieldAddress, sourcePlace.address);
 }
 
 static TZrBool execution_inline_frame_copy_inline_to_inline(SZrState *state,

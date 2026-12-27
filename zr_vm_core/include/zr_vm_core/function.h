@@ -1041,6 +1041,13 @@ ZR_CORE_API TZrBool ZrCore_Function_GetPrototypeFrameTypeLayoutRegistry(
         const SZrFunction *function,
         TZrUInt32 requiredTypeLayoutId,
         struct SZrTypeLayoutRegistryView *outRegistry);
+/* The layouts of the struct fields of typeLayout. False when no field needs one, or when none can be found. */
+ZR_CORE_API TZrBool ZrCore_Function_GetNestedTypeLayoutRegistry(
+        struct SZrState *state,
+        const SZrFunction *function,
+        TZrUInt32 typeLayoutId,
+        const SZrTypeLayout *typeLayout,
+        struct SZrTypeLayoutRegistryView *outRegistry);
 ZR_CORE_API struct SZrObjectPrototype *ZrCore_Function_ResolvePrototypeFrameStructPrototype(
         struct SZrState *state,
         const SZrFunction *function,
