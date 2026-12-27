@@ -3487,6 +3487,48 @@ static TZrBool function_bind_inline_frame_parameters_with_receiver_source(
     return ZR_TRUE;
 }
 
+static TZrBool function_prepare_inline_frame_parameters(
+        SZrState *state,
+        const SZrFunction *function,
+        TZrStackValuePointer functionBase,
+        SZrCallInfo *callInfo,
+        TZrBool hasReceiverSourceFrame,
+        TZrStackValuePointer receiverSourceFrameBase,
+        TZrUInt32 receiverSourceSlot) {
+    if (!function_precall_has_inline_frame_parameters(function)) {
+        return ZR_TRUE;
+    }
+    if (!(hasReceiverSourceFrame
+                  ? function_bind_inline_frame_parameters_with_receiver_source(state,
+                                                                               function,
+                                                                               functionBase,
+                                                                               functionBase,
+                                                                               callInfo,
+                                                                               receiverSourceFrameBase,
+                                                                               receiverSourceSlot)
+                  : ZrCore_Function_BindAndCopyInlineFrameParametersFromCaller(
+                            state, function, functionBase, functionBase, callInfo))) {
+        return ZR_FALSE;
+    }
+
+    /* The frame has its own copy of each struct now. An argument object left in the dense slot would keep the old
+     * values once the function changes its parameter. */
+    for (TZrUInt32 index = 0u; index < function->frameSlotLayoutLength; index++) {
+        const SZrFunctionFrameSlotLayout *layout = &function->frameSlotLayouts[index];
+        SZrTypeValue *argument;
+
+        if (!layout->isParameter || (layout->reserved0 & ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS) != 0u ||
+            layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
+            continue;
+        }
+        argument = ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer + 1 + layout->stackSlot);
+        if (argument->type == ZR_VALUE_TYPE_OBJECT && argument->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE) {
+            ZrCore_Value_ResetAsNullNoProfile(argument);
+        }
+    }
+    return ZR_TRUE;
+}
+
 static ZR_FORCE_INLINE void function_release_value_frame_argument_source_owners(
         SZrState *state,
         const SZrFunction *calleeFunction,
@@ -4765,17 +4807,14 @@ static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_resolved_vm_internal(struc
         function_call_info_stack_anchors_restore_and_reanchor(state, callInfo, &callInfoAnchors, &stackPointer);
         ZrCore_Function_InitializeFrameLayoutStorage(state, stackPointer, function, argumentsCount);
         function_call_info_stack_anchors_restore_and_reanchor(state, callInfo, &callInfoAnchors, &stackPointer);
-        if (!(hasReceiverSourceFrame
-                      ? function_bind_inline_frame_parameters_with_receiver_source(
-                                state,
-                                function,
-                                stackPointer,
-                                stackPointer,
-                                callInfo,
-                                receiverSourceFrameBase,
-                                receiverSourceSlot)
-                      : ZrCore_Function_BindAndCopyInlineFrameParametersFromCaller(
-                                state, function, stackPointer, stackPointer, callInfo))) {
+        if (!function_prepare_inline_frame_parameters(
+                    state,
+                    function,
+                    stackPointer,
+                    callInfo,
+                    hasReceiverSourceFrame,
+                    receiverSourceFrameBase,
+                    receiverSourceSlot)) {
             function_call_info_stack_anchors_restore_and_reanchor(
                     state, callInfo, &callInfoAnchors, &stackPointer);
             (void)ZrCore_Function_DropInlineFrameValues(
@@ -4893,17 +4932,14 @@ static ZR_FORCE_INLINE SZrCallInfo *function_pre_call_resolved_vm_internal(struc
         state->stackTop.valuePointer = stackPointer + 2u + parametersCount;
         ZrCore_Gc_TemporaryRootsRestore(state, restRootDepth);
     }
-    if (!(hasReceiverSourceFrame
-                  ? function_bind_inline_frame_parameters_with_receiver_source(
-                            state,
-                            function,
-                            stackPointer,
-                            stackPointer,
-                            callInfo,
-                            receiverSourceFrameBase,
-                            receiverSourceSlot)
-                  : ZrCore_Function_BindAndCopyInlineFrameParametersFromCaller(
-                            state, function, stackPointer, stackPointer, callInfo))) {
+    if (!function_prepare_inline_frame_parameters(
+                    state,
+                    function,
+                    stackPointer,
+                    callInfo,
+                    hasReceiverSourceFrame,
+                    receiverSourceFrameBase,
+                    receiverSourceSlot)) {
         function_call_info_stack_anchors_restore_and_reanchor(
                 state, callInfo, &callInfoAnchors, &stackPointer);
         (void)ZrCore_Function_DropInlineFrameValues(
