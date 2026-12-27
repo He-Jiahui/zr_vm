@@ -319,8 +319,12 @@ static SZrString *compiler_runtime_inherited_type_name(SZrCompilerState *cs, SZr
 static void compiler_register_inherited_types(SZrCompilerState *cs) {
     for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
         const SZrTypePrototypeInfo *info = (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
-        for (TZrSize row = 0u; info != ZR_NULL && row < info->inherits.length; row++) {
-            SZrString **typeName = (SZrString **)ZrCore_Array_Get((SZrArray *)&info->inherits, row);
+        const TZrSize inheritCount = info != ZR_NULL ? info->inherits.length : 0u;
+        const TZrSize nameCount = info != ZR_NULL ? inheritCount + info->implements.length : 0u;
+        for (TZrSize row = 0u; row < nameCount; row++) {
+            SZrString **typeName = (SZrString **)(row < inheritCount
+                    ? ZrCore_Array_Get((SZrArray *)&info->inherits, row)
+                    : ZrCore_Array_Get((SZrArray *)&info->implements, row - inheritCount));
             if (typeName != ZR_NULL && *typeName != ZR_NULL) {
                 (void)compiler_runtime_inherited_type_name(cs, *typeName);
                 info = (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
