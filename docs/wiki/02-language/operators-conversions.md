@@ -178,6 +178,15 @@ COMPARE 或自己的 comparer。ZrCore_Value_GetHash 与 equality 的 key 规则
 | TO_FLOAT | signed/unsigned integer | 转换为 TZrFloat64。 |
 | 任一目标 | 其它对象 | 先查对应 TO_* meta；没有或返回类型错误时使用 lane 零值回退。 |
 
+其它 cast 目标：
+
+- `i8`/`u8`/`i16`/`u16`/`i32`/`u32`：先按 TO_INT 转换，再保留低位（有符号类型做符号扩展），
+  与写入同类型 struct 字段的结果一致，例如 `<i8> 300` 为 44，`<u8> -1` 为 255。
+  `i64`/`u64`/`f64` 与 `int`/`uint`/`float` 相同。
+- class：值已是该 class 或其子类的实例时返回同一个对象；其它对象按字段构造新实例。
+- enum：底层值对应已声明成员时返回该成员。
+- object、interface、数组、泛型和导入类型：只改变静态类型，值不变，也不做运行时检查。
+
 因此“语法上可写 cast”不等于“任意对象都能安全转换”。范围、精度、负数转无符号和
 provider 自定义错误应由类型系统或 callback 明确处理；表格中的 T? 不是 ZR 源码类型
 后缀。布尔条件会查 TO_BOOL，基础测试验证了 null、零、空字符串为 false，非零、非空
