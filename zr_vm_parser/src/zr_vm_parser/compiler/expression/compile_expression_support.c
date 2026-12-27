@@ -2224,6 +2224,66 @@ static TZrUInt32 compile_expression_into_slot_impl(SZrCompilerState *cs, SZrAstN
     return normalize_top_result_to_slot(cs, targetSlot);
 }
 
+static TZrBool finish_property_getter_call(SZrCompilerState *cs,
+                                           TZrUInt32 resultSlot,
+                                           TZrUInt32 semanticReceiverSlot,
+                                           const SZrTypeMemberInfo *propertyMember,
+                                           const SZrTypeMemberInfo *getterAccessor,
+                                           SZrFileRange location) {
+    if (!compiler_semantic_ir_record_property_ref_get(
+                cs,
+                semanticReceiverSlot,
+                resultSlot,
+                propertyMember,
+                getterAccessor,
+                location)) {
+        ZrParser_Compiler_Error(
+                cs,
+                "Failed to record property reference getter in pre-SemIR",
+                location);
+        return ZR_FALSE;
+    }
+    collapse_stack_to_slot(cs, resultSlot);
+    return ZR_TRUE;
+}
+
+/* Whether the accessor can be called with the frame storage of its struct as the receiver, like a method. */
+static TZrBool struct_accessor_is_direct_call(const SZrTypeMemberInfo *accessor) {
+    return (TZrBool)(accessor != ZR_NULL && accessor->memberType == ZR_AST_STRUCT_METHOD && !accessor->isStatic &&
+                     accessor->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                     accessor->compiledFunction != ZR_NULL && accessor->compiledFunction->closureValueLength == 0u);
+}
+
+/* Calls a struct accessor with a copy of the receiver. The result is in outCallSlot, and the copy, which a setter
+ * changes, in outReceiverSlot. */
+static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
+                                         const SZrTypeMemberInfo *accessor,
+                                         TZrUInt32 receiverSlot,
+                                         TZrUInt32 assignedValueSlot,
+                                         TZrUInt32 *outCallSlot,
+                                         TZrUInt32 *outReceiverSlot,
+                                         SZrFileRange location) {
+    const TZrBool hasAssignedValue = (TZrBool)(assignedValueSlot != ZR_PARSER_SLOT_NONE);
+    const TZrUInt32 callSlot = allocate_fresh_stack_slot_after(cs, receiverSlot);
+    const TZrUInt32 receiverArgumentSlot = allocate_stack_slot(cs);
+    const TZrUInt32 valueArgumentSlot = hasAssignedValue ? allocate_stack_slot(cs) : ZR_PARSER_SLOT_NONE;
+
+    if (cs->hasError || !emit_member_function_constant_to_slot(cs, callSlot, accessor, location)) {
+        return ZR_FALSE;
+    }
+    emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)receiverArgumentSlot,
+                                              (TZrInt32)receiverSlot));
+    if (hasAssignedValue) {
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)valueArgumentSlot,
+                                                  (TZrInt32)assignedValueSlot));
+    }
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL), (TZrUInt16)callSlot,
+                                              (TZrUInt16)callSlot, (TZrUInt16)(hasAssignedValue ? 2u : 1u)));
+    *outCallSlot = callSlot;
+    *outReceiverSlot = receiverArgumentSlot;
+    return (TZrBool)!cs->hasError;
+}
+
 TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                   TZrUInt32 resultSlot,
                                   TZrUInt32 receiverSlot,
@@ -2244,6 +2304,23 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
         receiverSlot == ZR_PARSER_SLOT_NONE || propertyName == ZR_NULL ||
         cs->hasError) {
         return ZR_FALSE;
+    }
+
+    if (struct_accessor_is_direct_call(getterAccessor) &&
+        (propertyMember == ZR_NULL ||
+         propertyMember->structuredReturnType.referenceAccess == ZR_REFERENCE_ACCESS_NONE)) {
+        TZrUInt32 callSlot;
+        TZrUInt32 receiverArgumentSlot;
+
+        if (!emit_struct_accessor_call(cs, getterAccessor, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot,
+                                       &receiverArgumentSlot, location) ||
+            !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName)) {
+            return ZR_FALSE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
+                                                  (TZrInt32)callSlot));
+        return finish_property_getter_call(
+                cs, resultSlot, semanticReceiverSlot, propertyMember, getterAccessor, location);
     }
 
     memberId = compiler_get_or_add_member_entry_for_type_member(cs, propertyName, getterAccessor, memberFlags);
@@ -2271,28 +2348,27 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                        (TZrUInt16)receiverSlot,
                                        (TZrUInt16)(useCachedBinding ? cacheIndex : memberId));
     emit_instruction(cs, metaGetInst);
-    if (!compiler_semantic_ir_record_property_ref_get(
-                cs,
-                semanticReceiverSlot,
-                resultSlot,
-                propertyMember,
-                getterAccessor,
-                location)) {
-        ZrParser_Compiler_Error(
-                cs,
-                "Failed to record property reference getter in pre-SemIR",
-                location);
-        return ZR_FALSE;
-    }
-    collapse_stack_to_slot(cs, resultSlot);
-    return ZR_TRUE;
+    return finish_property_getter_call(
+            cs, resultSlot, semanticReceiverSlot, propertyMember, getterAccessor, location);
+}
+
+/* The value of the assignment expression is the assigned value. */
+static TZrUInt32 finish_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, TZrUInt32 assignedValueSlot) {
+    TZrUInt32 resultSlot;
+
+    collapse_stack_to_slot(cs, objectSlot);
+    resultSlot = allocate_stack_slot(cs);
+    emit_instruction(cs,
+                     create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                          (TZrUInt16)resultSlot,
+                                          (TZrInt32)assignedValueSlot));
+    return resultSlot;
 }
 
 TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, SZrString *propertyName,
                                     const SZrTypeMemberInfo *setterAccessor,
                                     TZrUInt32 assignedValueSlot, SZrFileRange location) {
     TZrUInt32 memberId;
-    TZrUInt32 resultSlot;
     TZrInstruction metaSetInst;
     TZrUInt16 cacheIndex = 0u;
     TZrBool useCachedBinding = ZR_FALSE;
@@ -2305,6 +2381,19 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
 
     if (cs == ZR_NULL || propertyName == ZR_NULL || cs->hasError) {
         return ZR_PARSER_SLOT_NONE;
+    }
+
+    if (struct_accessor_is_direct_call(setterAccessor)) {
+        TZrUInt32 callSlot;
+        TZrUInt32 receiverArgumentSlot;
+
+        if (!emit_struct_accessor_call(cs, setterAccessor, objectSlot, assignedValueSlot, &callSlot,
+                                       &receiverArgumentSlot, location)) {
+            return ZR_PARSER_SLOT_NONE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)objectSlot,
+                                                  (TZrInt32)receiverArgumentSlot));
+        return finish_property_setter_call(cs, objectSlot, assignedValueSlot);
     }
 
     memberId = compiler_get_or_add_member_entry_for_type_member(cs, propertyName, setterAccessor, memberFlags);
@@ -2332,13 +2421,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
                                        (TZrUInt16)assignedValueSlot,
                                        (TZrUInt16)(useCachedBinding ? cacheIndex : memberId));
     emit_instruction(cs, metaSetInst);
-    collapse_stack_to_slot(cs, objectSlot);
-    resultSlot = allocate_stack_slot(cs);
-    emit_instruction(cs,
-                     create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
-                                          (TZrUInt16)resultSlot,
-                                          (TZrInt32)assignedValueSlot));
-    return resultSlot;
+    return finish_property_setter_call(cs, objectSlot, assignedValueSlot);
 }
 
 TZrUInt32 compile_member_key_into_slot(SZrCompilerState *cs, SZrMemberExpression *memberExpr, TZrUInt32 targetSlot) {
