@@ -7583,6 +7583,12 @@ static TZrBool compiler_quickening_try_forward_get_stack_copy_reads(SZrFunction 
         TZrBool writesTemp = compiler_quickening_instruction_writes_slot(instruction, tempSlot);
         TZrBool replacedThis = ZR_FALSE;
 
+        /* The conversion needs an object. The copy of a struct into a plain slot is one, the struct storage is not. */
+        if (readsTemp &&
+            (EZrInstructionCode)instruction->instruction.operationCode == ZR_INSTRUCTION_ENUM(TO_STRUCT) &&
+            compiler_quickening_slot_has_inline_struct_layout(function, sourceSlot)) {
+            return ZR_FALSE;
+        }
         if (!compiler_quickening_try_replace_inline_struct_set_stack_source(function,
                                                                             instruction,
                                                                             tempSlot,

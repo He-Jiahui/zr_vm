@@ -3421,6 +3421,21 @@ TZrBool type_name_is_module_prototype_inference(SZrCompilerState *cs, SZrString 
     return info != ZR_NULL && info->type == ZR_OBJECT_PROTOTYPE_TYPE_MODULE;
 }
 
+static TZrBool prototype_target_is_computed_value(const SZrAstNode *node) {
+    switch (node->type) {
+        case ZR_AST_CONSTRUCT_EXPRESSION:
+        case ZR_AST_STRUCT_INIT_EXPRESSION:
+        case ZR_AST_TYPE_CAST_EXPRESSION:
+        case ZR_AST_CONDITIONAL_EXPRESSION:
+        case ZR_AST_ASSIGNMENT_EXPRESSION:
+        case ZR_AST_BINARY_EXPRESSION:
+        case ZR_AST_AWAIT_EXPRESSION:
+            return ZR_TRUE;
+        default:
+            return ZR_FALSE;
+    }
+}
+
 ZR_PARSER_API TZrBool resolve_prototype_target_inference(SZrCompilerState *cs,
                                                          SZrAstNode *node,
                                                          SZrTypePrototypeInfo **outPrototype,
@@ -3495,8 +3510,8 @@ ZR_PARSER_API TZrBool resolve_prototype_target_inference(SZrCompilerState *cs,
     if (prototype == ZR_NULL &&
         targetNode->type != ZR_AST_IDENTIFIER_LITERAL &&
         targetNode->type != ZR_AST_PRIMARY_EXPRESSION &&
-        targetNode->type != ZR_AST_CONSTRUCT_EXPRESSION) {
-        /* A constructed object is a value receiver, even when its closed
+        !prototype_target_is_computed_value(targetNode)) {
+        /* A computed value is a value receiver, even when its closed
          * inferred type name resolves to a registered prototype. */
         ZrParser_InferredType_Init(cs->state, &inferredType, ZR_VALUE_TYPE_OBJECT);
         if (!ZrParser_ExpressionType_Infer(cs, targetNode, &inferredType)) {

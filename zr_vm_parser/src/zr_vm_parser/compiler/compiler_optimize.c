@@ -1129,7 +1129,6 @@ static TZrBool optimizer_opcode_supports_adjacent_get_stack_forwarding(EZrInstru
         case ZR_INSTRUCTION_ENUM(TO_UINT_FLOAT):
         case ZR_INSTRUCTION_ENUM(TO_UINT_SIGNED):
         case ZR_INSTRUCTION_ENUM(TO_STRING):
-        case ZR_INSTRUCTION_ENUM(TO_STRUCT):
         case ZR_INSTRUCTION_ENUM(TO_OBJECT):
         case ZR_INSTRUCTION_ENUM(NEG):
         case ZR_INSTRUCTION_ENUM(NEG_SIGNED):
