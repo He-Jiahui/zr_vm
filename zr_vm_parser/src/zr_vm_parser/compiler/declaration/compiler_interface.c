@@ -72,6 +72,7 @@ static void compiler_interface_init_member_defaults(SZrTypeMemberInfo *memberInf
     memberInfo->receiverQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
     memberInfo->receiverEffect = ZR_CANONICAL_RECEIVER_NONE;
     memberInfo->metaType = ZR_META_ENUM_MAX;
+    memberInfo->functionConstantIndex = (TZrUInt32)-1;
     memberInfo->virtualSlotIndex = (TZrUInt32)-1;
     memberInfo->interfaceContractSlot = (TZrUInt32)-1;
     memberInfo->propertyIdentity = (TZrUInt32)-1;
@@ -90,6 +91,14 @@ static void compiler_interface_init_member_defaults(SZrTypeMemberInfo *memberInf
 static SZrTypePrototypeInfo *compiler_interface_find_prototype(
         SZrCompilerState *cs,
         SZrString *name);
+
+void compiler_interface_add_signature_function(SZrCompilerState *cs, SZrTypeMemberInfo *member, SZrFunction *function) {
+    SZrTypeValue value;
+
+    if (cs->hasError || function == ZR_NULL) return;
+    ZrCore_Value_InitAsRawObject(cs->state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+    member->functionConstantIndex = add_constant(cs, &value);
+}
 
 void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     SZrInterfaceDeclaration *interfaceDecl;
@@ -278,6 +287,9 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                     memberInfo.parameterCount = (TZrUInt32)memberInfo.parameterTypes.length;
                     memberInfo.signatureHash = compiler_declared_method_signature_hash(cs, &memberInfo);
                     cs->currentFunctionNode = previousFunctionNode;
+                    compiler_interface_add_signature_function(
+                            cs, &memberInfo,
+                            compile_class_member_function(cs, member, ZR_NULL, ZR_TRUE, ZR_NULL, ZR_NULL));
                     if (memberInfo.name != ZR_NULL) {
                         if (!compiler_type_member_register_function_symbol(cs, &memberInfo)) {
                             ZrParser_Compiler_Error(
