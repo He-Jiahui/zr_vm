@@ -36,8 +36,20 @@ TZrValueId compiler_semantic_scalar_result_initializer_value(
     return value->id;
 }
 
+static TZrBool slot_holds_live_local(const SZrCompilerState *cs, TZrUInt32 stackSlot) {
+    for (TZrSize index = cs->localVars.isValid ? cs->localVars.length : 0U; index > 0U; --index) {
+        const SZrFunctionLocalVariable *local =
+                (const SZrFunctionLocalVariable *)ZrCore_Array_Get((SZrArray *)&cs->localVars, index - 1U);
+        if (local != ZR_NULL && local->stackSlot == stackSlot && local->name != ZR_NULL && local->offsetDead == 0)
+            return ZR_TRUE;
+    }
+    return ZR_FALSE;
+}
+
 /* Callers prove the type and definition and consume all source pointers first.
- * The destination must be absent or TEMPORARY; no local identity is replaced. */
+ * The destination must be absent, TEMPORARY or the result of a load through a
+ * reference, which is recorded with the place it was loaded from. No local
+ * identity is replaced. */
 static EZrCompilerSemanticScalarResult bind_fresh_temporary(
         SZrCompilerState *cs, TZrUInt32 resultStackSlot, TZrTypeId typeId,
         TZrValueId resultValueId, SZrFileRange sourceRange) {
@@ -50,7 +62,8 @@ static EZrCompilerSemanticScalarResult bind_fresh_temporary(
     if (existing != ZR_NULL) {
         const SZrParserPlace *place = ZrParser_PlaceGraph_Get(
                 &cs->preSemanticIr.places, existing->placeId);
-        if (place == ZR_NULL || place->base.kind != ZR_PARSER_PLACE_BASE_TEMPORARY)
+        if (place == ZR_NULL || (place->base.kind != ZR_PARSER_PLACE_BASE_TEMPORARY &&
+                                 slot_holds_live_local(cs, resultStackSlot)))
             return ZR_COMPILER_SEMANTIC_SCALAR_RESULT_FAILED;
     } else if (cs->localVars.isValid) {
         /* Neither entry point may hide an unregistered named local. A reserved
@@ -163,7 +176,8 @@ EZrCompilerSemanticScalarResult compiler_semantic_scalar_result_bind_load(
     if (existing != ZR_NULL) {
         place = ZrParser_PlaceGraph_Get(&cs->preSemanticIr.places, existing->placeId);
         if (place == ZR_NULL) return ZR_COMPILER_SEMANTIC_SCALAR_RESULT_FAILED;
-        if (place->base.kind != ZR_PARSER_PLACE_BASE_TEMPORARY) {
+        if (place->base.kind != ZR_PARSER_PLACE_BASE_TEMPORARY &&
+            slot_holds_live_local(cs, resultStackSlot)) {
             if (place->base.kind != ZR_PARSER_PLACE_BASE_LOCAL ||
                 sourceStackSlot != resultStackSlot ||
                 existing->placeId != sourcePlaceId || existing->typeId != typeId)
