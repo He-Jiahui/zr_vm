@@ -3471,7 +3471,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                               (TZrInt32)pendingReceiverSourceSlot));
                                         pendingReceiverSourceSlot = temporarySlot;
                                     }
-                                    if (pendingReceiverSourceSlot >= readonlyResultSlot) {
+                                    /* The frame layout of the view holds for the whole function, so nothing
+                                     * may have used its slot before. Later code steps over it. */
+                                    if (pendingReceiverSourceSlot >= readonlyResultSlot ||
+                                        (TZrSize)readonlyResultSlot + 1u < cs->maxStackSlotCount) {
                                         readonlyResultSlot = allocate_fresh_stack_slot_after(
                                                 cs, pendingReceiverSourceSlot);
                                         if (readonlyResultSlot == ZR_PARSER_SLOT_NONE) {
