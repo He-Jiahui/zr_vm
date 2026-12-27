@@ -274,19 +274,20 @@ An `init` expression builds its struct in slots above the highest one in use. Wh
 A plain struct inside a struct keeps a layout of its own. Code that copies, marks or drops the outer struct gets
 the registry with that layout from `ZrCore_Function_GetNestedTypeLayoutRegistry`.
 
-## When the stack moves
-
-The value stack is one block, and growing it can move it. A call can grow it, and so can a property accessor.
-Addresses of slots taken before are then stale. Generated code refreshes its frame from the call info; the
-interpreter reloads `base` and the destination (`RELOAD_FRAME_IF_STACK_MOVED`); the member caches find their slots
-again through a `SZrFunctionStackAnchor`. `tests/parser/test_struct_slot_runtime.c` runs with an allocator that always
-moves the stack and overwrites the old block, at many call depths.
-
 A function that returns a struct copies it straight into the caller's variable, as the interpreter does. The
 struct only becomes an object when the caller needs one, for example in an array or for a library function.
 
 The core resolves the fields of a struct once for each prototype and keeps them next to its type layouts
 (`prototypeFrameFieldCaches`).
+
+## When the stack moves
+
+The value stack is one block, and growing it can move it. A call can grow it, and so can a property accessor.
+Addresses of slots taken before are then stale. Generated code refreshes its frame from the call info; the
+interpreter reloads `base` and the destination (`RELOAD_FRAME_IF_STACK_MOVED`); the member caches find their slots
+again through a `SZrFunctionStackAnchor`. `tests/parser/test_struct_slot_runtime.c` runs programs with the end of the
+stack at many places and overwrites the old block. It only moves the stack where a program really runs out of room. To
+find stale addresses elsewhere, let `ZrCore_Function_CheckStackAndGc` move the stack on every call in a local build.
 
 ## Fields
 
