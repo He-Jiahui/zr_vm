@@ -58,16 +58,17 @@ fn captured(rounds: int): int {
     }
     return sum;
 }
-// A closure in a try block with a finally block returns to its own caller.
+// A closure in a try block with a finally block returns to its own caller, and runs its own finally block.
 fn guarded(rounds: int): int {
     var sum = 0;
+    var hits = 0;
     for (var i = 0; i < rounds; i = i + 1) {
         try {
-            var next = fn(k: int): int => { return k + sum; };
+            var next = fn(k: int): int => { try { return k + sum; } finally { hits = hits + k; } };
             if (i > 3) { var more: int = next(i); sum = more; } else { sum = sum + 1; }
         } finally { sum = sum + 2; }
     }
-    return sum;
+    return sum + hits;
 }
 var items = new container.Array<int>();
 items.add(4); items.add(7); items.add(9);

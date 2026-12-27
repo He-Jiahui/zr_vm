@@ -120,7 +120,8 @@ static void test_integer_results_convert_to_the_declared_float(void) {
                            "var r = <int> (g(3) / 2 * 10); return r * 10 + seen;"));
 }
 
-/* Returning from a closure does not leave the try statement that the closure is written in. */
+/* Returning from a closure does not leave the try statement that the closure is written in, and a closure's own
+ * try statements are numbered from 0 again. */
 static void test_lambda_in_try_finally_returns_to_its_caller(void) {
     TEST_ASSERT_EQUAL_INT64(
             53, run_int64("fn f(): int { var x = 0;\n"
@@ -131,6 +132,12 @@ static void test_lambda_in_try_finally_returns_to_its_caller(void) {
             47, run_int64("fn f(): int { var x = 0;\n"
                           "  try { var g = fn(k: int): int => { try { return k; } finally { x = x + 7; } }; x = g(4) * 10 + x; }\n"
                           "  finally { x = x + 0; } return x; }\n"
+                          "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            36, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { try { return k; } catch (e) { } return 0; };\n"
+                          "        try { x = g(4); } finally { x = x * 8; } } catch (e) { x = 1; } finally { x = x + 4; }\n"
+                          "  return x; }\n"
                           "return f();"));
 }
 
