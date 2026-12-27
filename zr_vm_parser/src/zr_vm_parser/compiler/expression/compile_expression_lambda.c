@@ -428,7 +428,7 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
 
     if (!cs->hasError &&
         !compiler_build_callable_return_type_metadata(cs,
-                                                      ZR_NULL,
+                                                      lambda->returnType,
                                                       lambda->block,
                                                       &cs->currentFunction->callableReturnType,
                                                       &cs->currentFunction->hasCallableReturnType)) {

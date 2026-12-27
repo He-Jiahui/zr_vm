@@ -340,6 +340,15 @@ void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrAr
             collect_identifiers_from_array(cs, construct->args, identifierNames);
             break;
         }
+        case ZR_AST_STRUCT_INIT_EXPRESSION:
+            collect_identifiers_from_array(cs, node->data.structInitExpression.args, identifierNames);
+            break;
+        case ZR_AST_TEMPLATE_STRING_LITERAL:
+            collect_identifiers_from_array(cs, node->data.templateStringLiteral.segments, identifierNames);
+            break;
+        case ZR_AST_INTERPOLATED_SEGMENT:
+            collect_identifiers_from_node(cs, node->data.interpolatedSegment.expression, identifierNames);
+            break;
         case ZR_AST_ARRAY_LITERAL: {
             SZrArrayLiteral *arrayLit = &node->data.arrayLiteral;
             collect_identifiers_from_array(cs, arrayLit->elements, identifierNames);
@@ -534,7 +543,6 @@ void collect_identifiers_from_node(SZrCompilerState *cs, SZrAstNode *node, SZrAr
             break;
         }
         default:
-            /* BUG: ZR_AST_TEMPLATE_STRING_LITERAL 及其 ZR_AST_INTERPOLATED_SEGMENT.expression 不会进入 visitor；lambda 只在插值中引用父级局部变量时不会登记捕获。lambda 先清空子级 localVars/closureVars 再调用本分析（zr_vm_parser/src/zr_vm_parser/compiler/expression/compile_expression_lambda.c:222-224,310），随后插值编译 identifier 时只查子级 local/closure 并报告未解析名字（zr_vm_parser/src/zr_vm_parser/compiler/expression/compile_expression_values.c:425,444,531；表达式入口见 zr_vm_parser/src/zr_vm_parser/compiler/expression/compile_expression_values.c:261-264）。AST 子字段和构造路径见 zr_vm_parser/include/zr_vm_parser/ast.h:403-409、zr_vm_parser/src/zr_vm_parser/parser/parser_literals.c:135,348。 */
             /* TODO: 还需对照 ast.h 的完整表达式 AST/子字段表，补齐类型转换、await、spread、解包和生成器等当前未递归的包装节点，并逐类补捕获测试。 */
             break;
     }

@@ -1,0 +1,69 @@
+// Return types: closures that say what they return, and integers that are returned as a declared float.
+let container = import("zr.container");
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+class Scale {
+    pub var by: int;
+    pub @constructor(by: int) { this.by = by; }
+    pub fn ratio(n: int): float { return n * this.by; }
+    pub virtual fn half(n: int): float { if (n > 5) { return this.by; } return 0.5; }
+}
+class Double: Scale {
+    pub @constructor(by: int) super(by) { }
+    pub override fn half(n: int): float { return n; }
+}
+fn widen(n: int): float { return n; }
+fn widenCall(n: int): float { return count(n); }
+fn count(n: int): int { return n + 1; }
+fn mixed(n: int): float { if (n % 2 == 0) { return n; } return 0.5; }
+fn withFinally(n: int): float {
+    var kept = n;
+    var log = new container.Array<int>();
+    try { return kept; } finally { log.add(kept); if (log[0] != n) { kept = -1000; } }
+}
+fn apply(f: fn(int) -> int, n: int): int { return f(n) + f(n + 1); }
+// The body reads a captured container, so only the declared type says that the result is an integer.
+fn overItems(items: container.Array<int>, rounds: int): int {
+    var at: fn(int) -> int = fn(k: int): int => { return items[k % items.length]; };
+    var size = fn(k: int): int => { return items.length + k; };
+    var sum = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        items[i % items.length] = at(i) + 1;
+        sum = sum + at(i) + size(i) + apply(at, i) + apply(fn(k: int): int => { return items[0] + k; }, i);
+    }
+    return sum;
+}
+fn halves(rounds: int): int {
+    var asFloat = fn(k: int): float => { return k; };
+    var fixedFloat: fn(int) -> float = fn(k: int): float => { return k + 1; };
+    var sum = 0.0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        sum = sum + asFloat(i) / 2 + fixedFloat(i) / 4;
+    }
+    return <int> (sum * 4.0);
+}
+// Names that a closure uses only in the arguments of init or inside a template string are captured too.
+fn captured(rounds: int): int {
+    var left = 3;
+    var name = "item";
+    var make = fn(k: int): int => { var p = init Point(left, k); return p.x * 100 + p.y; };
+    var label = fn(k: int): string => { return `${name}-${k}`; };
+    var sum = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        left = left + 1;
+        sum = sum + make(i) + label(i).length;
+    }
+    return sum;
+}
+var items = new container.Array<int>();
+items.add(4); items.add(7); items.add(9);
+var small = new Scale(3); var large: Scale = new Double(5);
+var total = overItems(items, 40) + halves(30) + captured(20);
+for (var i = 0; i < 12; i = i + 1) {
+    var f = widen(i) / 2 + widenCall(i) / 4 + mixed(i) + withFinally(i) / 8 + small.ratio(i) / 2 + small.half(i) / 2 + large.half(i) / 2;
+    total = total + <int> (f * 8.0);
+}
+return total;

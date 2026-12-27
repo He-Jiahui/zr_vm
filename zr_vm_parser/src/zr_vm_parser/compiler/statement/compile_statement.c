@@ -3193,7 +3193,51 @@ TZrUInt32 compile_property_reference_place(
     return referenceSlot;
 }
 
+static SZrType *compile_statement_declared_return_type(const SZrAstNode *callable) {
+    switch (callable != ZR_NULL ? callable->type : ZR_AST_SCRIPT) {
+        case ZR_AST_FUNCTION_DECLARATION:
+            return callable->data.functionDeclaration.isAsync ? ZR_NULL : callable->data.functionDeclaration.returnType;
+        case ZR_AST_LAMBDA_EXPRESSION:
+            return callable->data.lambdaExpression.isAsync ? ZR_NULL : callable->data.lambdaExpression.returnType;
+        case ZR_AST_CLASS_METHOD:
+            return callable->data.classMethod.isAsync ? ZR_NULL : callable->data.classMethod.returnType;
+        case ZR_AST_STRUCT_METHOD:
+            return callable->data.structMethod.isAsync ? ZR_NULL : callable->data.structMethod.returnType;
+        case ZR_AST_CLASS_META_FUNCTION:
+            return callable->data.classMetaFunction.returnType;
+        case ZR_AST_STRUCT_META_FUNCTION:
+            return callable->data.structMetaFunction.returnType;
+        default:
+            return ZR_NULL;
+    }
+}
+
+/* An integer that is returned as a float becomes a float, as it does when it is assigned or passed.
+ * Callers rely on the declared type: compiled code reads the result as a float. */
+static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs, SZrAstNode *expression) {
+    SZrType *declared = compile_statement_declared_return_type(cs->currentFunctionNode);
+    EZrInstructionCode opcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    SZrInferredType actualType;
+    SZrInferredType declaredType;
+
+    if (declared == ZR_NULL) {
+        return opcode;
+    }
+    ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
+    ZrParser_InferredType_Init(cs->state, &actualType, ZR_VALUE_TYPE_OBJECT);
+    if (ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType) &&
+        ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable &&
+        ZrParser_ExpressionType_Infer(cs, expression, &actualType) &&
+        ZR_VALUE_IS_TYPE_INT(actualType.baseType) && !actualType.isNullable) {
+        opcode = ZrParser_InferredType_GetConversionOpcode(&actualType, &declaredType);
+    }
+    ZrParser_InferredType_Free(cs->state, &actualType);
+    ZrParser_InferredType_Free(cs->state, &declaredType);
+    return opcode;
+}
+
 static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
+    EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrCompilerTryContext finallyContext;
     TZrBool hasFinallyContext = ZR_FALSE;
     SZrReturnStatement *stmt;
@@ -3228,6 +3272,12 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         !validate_return_ownership_escape(cs, stmt->expr)) {
         return;
     }
+    if (stmt->expr != ZR_NULL && !stmt->isReferenceReturn) {
+        conversionOpcode = compile_return_conversion_opcode(cs, stmt->expr);
+        if (cs->hasError) {
+            return;
+        }
+    }
 
     hasFinallyContext = try_context_find_innermost_finally(cs, &finallyContext);
     hasOwnershipCleanupContext = compiler_has_active_scope_ownership_cleanups(cs);
@@ -3249,7 +3299,9 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     oldTailCallContext = cs->isInTailCallContext;
-    cs->isInTailCallContext = (hasFinallyContext || hasOwnershipCleanupContext) ? ZR_FALSE : ZR_TRUE;
+    /* A tail call would return the callee's result without the conversion. */
+    cs->isInTailCallContext = (TZrBool)(!hasFinallyContext && !hasOwnershipCleanupContext &&
+                                        conversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX));
 
     if (stmt->expr != ZR_NULL) {
         TZrSize exprInstBefore = cs->instructions.length;
@@ -3302,6 +3354,13 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         if (!cs->hasError && resultSlot == ZR_PARSER_SLOT_NONE) {
             ZrParser_Compiler_Error(cs, "Return expression did not produce a value", stmt->expr->location);
             return;
+        }
+        if (!cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+            /* The expression can be a variable that a finally block still reads. */
+            const TZrUInt32 convertedSlot = allocate_stack_slot(cs);
+
+            emit_type_conversion(cs, convertedSlot, resultSlot, conversionOpcode);
+            resultSlot = convertedSlot;
         }
         resultCount = 1;
     } else {
