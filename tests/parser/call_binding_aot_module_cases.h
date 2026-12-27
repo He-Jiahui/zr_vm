@@ -279,9 +279,8 @@ static void test_aot_imported_virtual_uses_override_capture(void) {
 }
 
 static void test_aot_imported_interface_uses_implementation_capture(void) {
-    /* This consumer uses a dynamic member lookup, not a VM_MODULE relocation. */
     assert_aot_module_binding_backend("aot_binding_typed_interface", AOT_TEST_INTERFACE,
-            typedRead, ZR_AOT_BACKEND_KIND_C, 17, 0u);
+            typedRead, ZR_AOT_BACKEND_KIND_C, 17, 1u);
 }
 
 static const char importedReads[] =
