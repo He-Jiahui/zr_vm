@@ -35,7 +35,8 @@ static TZrPtr moving_stack_allocator(TZrPtr userData, TZrPtr pointer, TZrSize or
     return moved;
 }
 
-static TZrInt64 run_int64(const char *source, TZrBool moveStack) {
+/* With freeSlots, the stack ends that many slots above its top, so it grows and moves while the program runs. */
+static TZrInt64 run_int64(const char *source, TZrSize freeSlots) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrFunction *function;
     TZrInt64 result = 0;
@@ -45,8 +46,10 @@ static TZrInt64 run_int64(const char *source, TZrBool moveStack) {
     function = ZrParser_Source_Compile(
             state, source, strlen(source), ZrCore_String_Create(state, "struct_slots.zr", strlen("struct_slots.zr")));
     TEST_ASSERT_NOT_NULL(function);
-    if (moveStack) {
+    if (freeSlots != 0u) {
         state->global->upstreamAllocator = moving_stack_allocator;
+        TEST_ASSERT_TRUE(state->stackTail.valuePointer - state->stackTop.valuePointer > (TZrMemoryOffset)freeSlots);
+        state->stackTail.valuePointer = state->stackTop.valuePointer + freeSlots;
     }
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
     ZrTests_Runtime_State_Destroy(state);
@@ -68,7 +71,7 @@ static void test_struct_arguments_keep_their_values(void) {
             "           mixed(m.times(1), b, one, b2);\n"
             "}\n"
             "return arguments();\n",
-            ZR_FALSE));
+            0u));
 }
 
 /* The struct in the first field has no type layout of its own. The string after it is still copied and marked. */
@@ -79,7 +82,7 @@ static void test_nested_plain_struct_before_a_string(void) {
             "fn fill(k: int): int { var n = 0; for (var i = 0; i < 20000; i = i + 1) { var s = \"x\" + <string> (i + k); n = n + s.length; } return n; }\n"
             "fn f(k: int): int { var item = init Item(init Tag(k, true), \"item\" + <string> k); var copy = item; fill(k); return copy.name == \"item\" + <string> k && item.name == copy.name ? copy.tag.at : -100; }\n"
             "return f(7) * 10 + f(8);\n",
-            ZR_FALSE));
+            0u));
 }
 
 /* The constant with the class name keeps its index when slots are renumbered. */
@@ -90,53 +93,50 @@ static void test_new_after_an_early_return_makes_its_own_class(void) {
             "fn no(): bool { return false; }\n"
             "fn make(v: int): Base { if (no()) { return new Base(1, \"a\"); } v = 5; return new Derived((true ? v : v), \"\"); }\n"
             "return make(3).v;\n",
-            ZR_FALSE));
+            0u));
 }
 
-/* A stack grows when a few more slots are needed. Adding locals one by one moves that point through the body. */
-static void expect_with_any_free_stack(TZrInt64 expected, const char *declarations, const char *body) {
-    char locals[2048];
-    char source[8192];
-    size_t used = 0u;
-
-    locals[0] = '\0';
-    for (int count = 0; count < 72; count++) {
-        used += (size_t)snprintf(locals + used, sizeof(locals) - used, "var x%d = %d; ", count, count);
-        snprintf(source, sizeof(source), "%s\nfn body(): int { %s%s }\nreturn body();", declarations, locals, body);
-        TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, ZR_TRUE), locals);
+static void expect_with_any_free_stack(TZrInt64 expected, const char *source) {
+    for (TZrSize freeSlots = 1u; freeSlots < 160u; freeSlots++) {
+        char message[64];
+        snprintf(message, sizeof(message), "free slots: %u", (unsigned)freeSlots);
+        TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, freeSlots), message);
     }
 }
 
-static const char *const kBox =
-        "let container = import(\"zr.container\");\n"
-        "class Box { pub var list: container.Array<int>;\n"
-        "  pub @constructor() { this.list = new container.Array<int>(); this.list.add(4); this.list.add(3); } }\n";
-
 /* The receiver and the result of the accessor share a slot. */
 static void test_member_results_when_the_stack_moves(void) {
-    expect_with_any_free_stack(9002, kBox, "var a = 9; var box = new Box(); return a * 1000 + box.list.length;");
+    expect_with_any_free_stack(
+            9002,
+            "let container = import(\"zr.container\");\n"
+            "class Box { pub var list: container.Array<int>;\n"
+            "  pub @constructor() { this.list = new container.Array<int>(); this.list.add(4); this.list.add(3); } }\n"
+            "fn body(): int { var a = 9; var box = new Box(); return a * 1000 + box.list.length; }\n"
+            "return body();\n");
 }
 
 static void test_native_method_calls_when_the_stack_moves(void) {
     expect_with_any_free_stack(
-            9035, kBox,
-            "var a = 9; var list = new container.Array<int>(); list.add(5); a = a * 1000; list.add(3);\n"
-            "return a + list[1] * 10 + list[0];");
+            9035,
+            "let container = import(\"zr.container\");\n"
+            "fn body(): int { var a = 9; var list = new container.Array<int>(); list.add(5); a = a * 1000; list.add(3);\n"
+            "  return a + list[1] * 10 + list[0]; }\n"
+            "return body();\n");
 }
 
 static void test_script_accessors_when_the_stack_moves(void) {
-    const char *node =
+    expect_with_any_free_stack(
+            1409016044,
             "fn dive(k: int): int { if (k == 0) { return 0; } return dive(k - 1) + 1; }\n"
             "class Node {\n"
             "    pub var v: int = 0; pub var go: fn(int) -> int;\n"
             "    pub @constructor(v: int, go: fn(int) -> int) { this.v = v; this.go = go; }\n"
             "    pub property depth: int { get { var go: fn(int) -> int = this.go; return <int> go(this.v); } set { var go: fn(int) -> int = this.go; this.v = <int> go(value); } }\n"
             "    pub property self: Node { get { var go: fn(int) -> int = this.go; go(this.v); return this; } }\n"
-            "}\n";
-
-    expect_with_any_free_stack(14090, node, "var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth;");
-    expect_with_any_free_stack(
-            16044, node, "var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v;");
+            "}\n"
+            "fn read(): int { var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth; }\n"
+            "fn write(): int { var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v; }\n"
+            "return read() * 100000 + write();\n");
 }
 
 int main(void) {
