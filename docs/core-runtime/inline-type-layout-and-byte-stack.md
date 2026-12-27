@@ -346,6 +346,19 @@ such an argument is compiled, the compiler steps over the slots of the struct ar
 the outer call still has to fill. This applies to functions, methods, `new`, `super(...)` and
 `init`; for `init` it concerns the temporary slots in which the arguments are evaluated.
 
+### Views as receivers
+
+A `const fn` method of a struct, and every method of a `readonly struct`, gets a view of the receiver
+instead of a copy. The argument slot has the layout of the source slot with the flags `ALIAS` and
+`INLINE_RECEIVER_ARGUMENT`; its dense slot holds no value. `ZrCore_CallBinding_PrepareFrameReceiver`
+checks the method of such a call against the slot layout. The interpreter and generated code use the
+same check, for methods that run in the interpreter and for compiled ones.
+
+- A `const fn` that calls another one on `this` passes its own view on.
+- A receiver that is only a temporary value, such as `make().peek()`, first gets a struct slot.
+- The compiler can use the slot of a view for a plain argument of another call. That argument is in the
+  dense slot, so a call only skips a view slot whose dense slot is empty.
+
 ### Methods called on a struct field
 
 `w.p.add(4)` calls a struct method on a field. How the receiver is passed depends on the method:
