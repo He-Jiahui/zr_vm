@@ -208,4 +208,5 @@ void compiler_type_publish_member(SZrCompilerState *cs, SZrTypePrototypeInfo *in
     } else {
         ZrCore_Array_Push(cs->state, &info->members, (TZrPtr)member);
     }
+    type_inference_refresh_generic_instances(cs, info->declarationNode);
 }

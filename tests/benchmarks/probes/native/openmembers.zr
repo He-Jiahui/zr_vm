@@ -1,0 +1,55 @@
+// Methods that use members of their own class or struct which come later in it: recursion, new and init of the same type.
+let container = import("zr.container");
+class Tree {
+    pub var v: int;
+    pub var kids: container.Array<Tree>;
+    pub fn grow(depth: int): Tree {
+        for (var i = 0; i < 2 && depth > 0; i = i + 1) { this.kids.add(new Tree(this.v * 2 + i).grow(depth - 1)); }
+        return this;
+    }
+    pub fn sum(): int {
+        var t = this.v;
+        for (var i = 0; i < this.kids.length; i = i + 1) { t = t + this.kids[i].sum(); }
+        return t;
+    }
+    pub @constructor(v: int) { this.v = v; this.kids = new container.Array<Tree>(); }
+}
+class Steps {
+    pub var made: int = 3;
+    pub fn even(n: int): bool { if (n == 0) { return true; } return this.odd(n - 1); }
+    pub fn odd(n: int): bool { if (n == 0) { return false; } return this.even(n - 1); }
+    pub fn other(): Steps { return new Steps(); }
+}
+class Shape {
+    pub virtual fn area(n: int): int { if (n < 1) { return 0; } return this.area(n - 1) + this.unit(); }
+    pub virtual fn unit(): int { return 1; }
+}
+class Wide: Shape { pub override fn unit(): int { return 10; } }
+struct Name {
+    pub var v: int;
+    pub var text: string;
+    pub fn count(n: int): int {
+        if (n == 0) { return this.v; }
+        var next = init Name(this.v + n, this.text + "x");
+        return next.count(n - 1) + next.size();
+    }
+    pub fn size(): int { return this.text.length; }
+    pub @constructor(v: int, text: string) { this.v = v; this.text = text; }
+}
+class Box<T> {
+    pub var v: T;
+    pub fn copy(n: int): Box<T> { if (n == 0) { return this; } return new Box<T>(this.v).copy(n - 1); }
+    pub fn read(): T { return this.v; }
+    pub @constructor(v: T) { this.v = v; }
+}
+fn boxes(): int {
+    var number = new Box<int>(5);
+    var text = new Box<string>("abc");
+    return number.copy(3).read() * 10 + text.copy(4).read().length;
+}
+fn steps(): int {
+    var s = new Steps();
+    return (s.even(101) ? 1 : 2) * 10 + s.other().made;
+}
+fn names(): int { var n = init Name(1, "a"); return n.count(4); }
+return new Tree(1).grow(10).sum() * 10000000 + boxes() * 100000 + steps() * 1000 + (new Shape().area(5) + new Wide().area(6)) * 10 + names();
