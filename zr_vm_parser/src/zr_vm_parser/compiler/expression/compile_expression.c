@@ -2105,6 +2105,11 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                             return;
                                         }
                                     }
+                                    if (!setterAccessor->isStatic &&
+                                        assignment_field_type_is_inline_struct(cs, rootTypeName)) {
+                                        /* The object slot still holds the struct here, not the assigned value. */
+                                        cs->lastExpressionSlot = rightSlot;
+                                    }
                                     if (!emit_assignment_inline_struct_writebacks(cs, inlineWritebacks, inlineWritebackCount)) {
                                         return;
                                     }

@@ -777,7 +777,9 @@ static TZrBool resolve_primary_expression_root_type(SZrCompilerState *cs,
 
             currentTypeName = nextTypeName;
             nextTypeInfo = find_compiler_type_prototype(cs, currentTypeName);
+            /* Only a module has members that are types. A field of an object holds a value. */
             currentIsTypeReference =
+                    currentTypeInfo != ZR_NULL && currentTypeInfo->type == ZR_OBJECT_PROTOTYPE_TYPE_MODULE &&
                     nextTypeInfo != ZR_NULL && nextTypeInfo->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE;
         }
     }
