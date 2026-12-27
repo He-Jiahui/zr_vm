@@ -1796,6 +1796,43 @@ static TZrBool inferred_type_resolves_to_same_exact_prototype(SZrCompilerState *
            ZrCore_String_Equal(leftPrototype->name, rightPrototype->name);
 }
 
+/* Inside a generic class, "this" has the name of the class alone. It is an A<T> with the parameters of the class. */
+static TZrBool inferred_type_is_own_generic_type(const SZrCompilerState *cs,
+                                                 const SZrInferredType *fromType,
+                                                 const SZrInferredType *toType) {
+    TZrChar expected[ZR_PARSER_TEXT_BUFFER_LENGTH];
+    TZrSize length = 0u;
+    const SZrArray *parameters;
+
+    if (cs == ZR_NULL || cs->currentTypePrototypeInfo == ZR_NULL || cs->currentTypeName == ZR_NULL ||
+        fromType->typeName == ZR_NULL || toType->typeName == ZR_NULL || fromType->baseType != ZR_VALUE_TYPE_OBJECT ||
+        toType->baseType != ZR_VALUE_TYPE_OBJECT || (fromType->isNullable && !toType->isNullable) ||
+        fromType->ownershipQualifier != toType->ownershipQualifier ||
+        fromType->referenceAccess != toType->referenceAccess ||
+        !ZrCore_String_Equal(fromType->typeName, cs->currentTypeName)) {
+        return ZR_FALSE;
+    }
+    parameters = &cs->currentTypePrototypeInfo->genericParameters;
+    expected[0] = '\0';
+    if (parameters->length == 0u ||
+        !type_inference_append_type_text(expected, sizeof(expected), &length,
+                                         ZrCore_String_GetNativeString(cs->currentTypeName))) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < parameters->length; index++) {
+        const SZrTypeGenericParameterInfo *parameter =
+                (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get((SZrArray *)parameters, index);
+        if (parameter == ZR_NULL || parameter->name == ZR_NULL ||
+            !type_inference_append_type_text(expected, sizeof(expected), &length, index == 0u ? "<" : ", ") ||
+            !type_inference_append_type_text(expected, sizeof(expected), &length,
+                                             ZrCore_String_GetNativeString(parameter->name))) {
+            return ZR_FALSE;
+        }
+    }
+    return (TZrBool)(type_inference_append_type_text(expected, sizeof(expected), &length, ">") &&
+                     strcmp(expected, ZrCore_String_GetNativeString(toType->typeName)) == 0);
+}
+
 TZrBool inferred_type_can_use_named_constraint_fallback(SZrCompilerState *cs,
                                                         const SZrInferredType *actualType,
                                                         const SZrInferredType *expectedType) {
@@ -1808,7 +1845,8 @@ TZrBool inferred_type_can_use_named_constraint_fallback(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    if (inferred_type_resolves_to_same_exact_prototype(cs, actualType, expectedType)) {
+    if (inferred_type_resolves_to_same_exact_prototype(cs, actualType, expectedType) ||
+        inferred_type_is_own_generic_type(cs, actualType, expectedType)) {
         return ZR_TRUE;
     }
 

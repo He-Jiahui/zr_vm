@@ -94,6 +94,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     SZrInterfaceDeclaration *interfaceDecl;
     SZrString *typeName;
     SZrString *oldTypeName;
+    SZrAstNode *oldTypeNode;
     SZrTypePrototypeInfo *oldTypePrototypeInfo;
     SZrTypePrototypeInfo info;
 
@@ -115,7 +116,10 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     typeName = interfaceDecl->name->name;
     oldTypeName = cs->currentTypeName;
     oldTypePrototypeInfo = cs->currentTypePrototypeInfo;
+    oldTypeNode = cs->currentTypeNode;
     cs->currentTypeName = typeName;
+    /* Puts the type parameters of the interface in scope. */
+    cs->currentTypeNode = node;
 
     memset(&info, 0, sizeof(info));
     info.name = typeName;
@@ -184,6 +188,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                             (TZrUInt32)index,
                             ZR_TRUE)) {
                     cs->currentTypeName = oldTypeName;
+                    cs->currentTypeNode = oldTypeNode;
                     cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
                     return;
                 }
@@ -195,6 +200,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                         "legacy property accessor syntax is not a semantic source",
                         member->location);
                 cs->currentTypeName = oldTypeName;
+                cs->currentTypeNode = oldTypeNode;
                 cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
                 return;
             }
@@ -228,6 +234,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                     "Failed to register canonical interface field symbol",
                                     member->location);
                             cs->currentTypeName = oldTypeName;
+                            cs->currentTypeNode = oldTypeNode;
                             cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
                             return;
                         }
@@ -276,6 +283,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                     "Failed to register canonical interface method symbol",
                                     member->location);
                             cs->currentTypeName = oldTypeName;
+                            cs->currentTypeNode = oldTypeNode;
                             cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
                             return;
                         }
@@ -342,6 +350,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
             ZrParser_Compiler_Error(
                     cs, "Failed to publish resolved interface type relation", node->location);
             cs->currentTypeName = oldTypeName;
+            cs->currentTypeNode = oldTypeNode;
             cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
             return;
         }
@@ -351,6 +360,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     cs->currentTypeName = oldTypeName;
+    cs->currentTypeNode = oldTypeNode;
     cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
 }
 
