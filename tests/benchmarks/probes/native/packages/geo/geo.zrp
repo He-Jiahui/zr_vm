@@ -1,0 +1,8 @@
+{
+  "name": "geo",
+  "version": "1.0.0",
+  "source": "src",
+  "binary": "bin",
+  "entry": "index",
+  "dependencies": { "$util": { "version": "2.0.0", "path": "util/util.zrp" } }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "packages",
+  "source": "src",
+  "binary": "bin",
+  "entry": "main",
+  "dependencies": { "$geo": { "version": "1.0.0", "path": "geo/geo.zrp" } }
+}

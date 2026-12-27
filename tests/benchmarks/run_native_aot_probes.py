@@ -9,6 +9,7 @@ program. Results must match the known checksum. Use a Release build for timings.
 import argparse
 import json
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from run_interpreter_probes import expected_checksum
 
 CASES = "calls,fib,methods,loop_lt,floatloop,closure,fields,arrays,strcat,intloop,objauto,strdrop"
 # Language features that no timed probe uses, with their results. They run with --smoke.
-CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "importedbase": 97718, "inheritedimport": 61421, "objectliterals": 957077, "staticconstants": 14240702, "staticfields": 8461511, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "samenames": 914211, "structreturn": 909048477, "structs": 916657, "superargs": 262220, "ownmethods": 504794848, "ownvirtuals": 115650810, "propertysites": 11712130, "virtualcalls": 246921916, "virtualsites": 418809761}
+CHECKS = {"asynctasks": 121560, "arraycalls": 931329, "autogc": 1352500, "calleechoice": 10, "caughterrors": 1111113977, "classprops": 1503500, "closuresites": 9724913, "constfield": 115, "defaultargs": 752236057, "fieldsites": 61352303, "libcalls": 1461501, "manyobjects": 1188138, "methodsites": 27712156, "nestedifs": 24024, "newinstances": 293843, "numbercalls": 205891145376570, "firstfieldwrites": 786507, "importedbase": 97718, "inheritedimport": 61421, "objectliterals": 957077, "staticconstants": 14240702, "staticfields": 8461511, "packages": 428588, "operatorerrors": 15300111, "refargs": 125042736, "restspread": 1217900174, "samenames": 914211, "structreturn": 909048477, "structs": 916657, "superargs": 262220, "ownmethods": 504794848, "ownvirtuals": 115650810, "propertysites": 11712130, "virtualcalls": 246921916, "virtualsites": 418809761}
 # The interpreter does not resume correctly after an error inside an operator.
 NATIVE_ONLY = {"operatorerrors"}
 LOOP_TRIPS = (20000000, 10000000, 5000000, 3000000, 2000000, 300000, 200000)
@@ -46,36 +47,44 @@ def llvm_command(compiler):
 def prepare(args, name):
     directory = "native" if name in CHECKS else "interpreter"
     probe = Path(__file__).parent / "probes" / directory / name
-    # A directory holds a program of several modules; the first one is main.zr.
-    files = sorted(probe.rglob("*.zr")) if probe.is_dir() else []
-    modules = {path.relative_to(probe).with_suffix(""): path.read_text() for path in files}
-    source = modules.pop(Path("main")) if modules else probe.with_suffix(".zr").read_text()
-    if args.smoke and name not in CHECKS:
-        for trips in LOOP_TRIPS:
-            source = source.replace(str(trips), "20000" if name == "objauto" else "2000")
     project = args.work_dir.resolve() / name
-    for module, text in {Path("main"): source, **modules}.items():
-        path = project / "src" / module.with_suffix(".zr")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
     manifest = project / f"{name}.zrp"
-    manifest.write_text(json.dumps(dict(name=name, source="src", binary="bin", entry="main")))
-    extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
-    output = project / "bin" / args.mode
-    (output / "lib").mkdir(parents=True, exist_ok=True)
-    steps = {"compile": [*args.emulator, args.cli.resolve(), "--compile", manifest,
-                         "--emit-aot-llvm" if args.llvm_compiler else "--emit-aot-object"]}
-    for module in (Path("main"), *modules):
-        library = output / "lib" / f"zrvm_aot_{'_'.join(module.parts)}{extension}"
-        runtime = [path.resolve() for path in args.runtime_library]
-        text = (output / "src" / module).with_suffix(".ll")
-        steps[f"link {module}"] = (
-            [*args.llvm_command, *link_command("", text, library, runtime)[1:]] if args.llvm_compiler
-            else link_command(args.linker, text.with_suffix(".o"), library, runtime))
-    for step, command in steps.items():
+    if (probe / manifest.name).is_file():
+        # A complete project, with the packages it depends on.
+        files = {path.relative_to(probe): path.read_text() for path in probe.rglob("*.zr*")}
+    else:
+        # A directory holds a program of several modules; the first one is main.zr.
+        modules = {path.relative_to(probe): path.read_text() for path in probe.rglob("*.zr")}
+        if not modules:
+            source = probe.with_suffix(".zr").read_text()
+            if args.smoke and name not in CHECKS:
+                for trips in LOOP_TRIPS:
+                    source = source.replace(str(trips), "20000" if name == "objauto" else "2000")
+            modules = {Path("main.zr"): source}
+        files = {Path("src") / path: text for path, text in modules.items()}
+        files[Path(manifest.name)] = json.dumps(dict(name=name, source="src", binary="bin", entry="main"))
+    shutil.rmtree(project / "bin", ignore_errors=True)
+    for path, text in files.items():
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_text(text)
+
+    def step(title, command):
         done = run(command)
         if done.returncode:
-            raise RuntimeError(f"{step} failed: {(done.stderr + done.stdout).strip()[-600:]}")
+            raise RuntimeError(f"{title} failed: {(done.stderr + done.stdout).strip()[-600:]}")
+
+    step("compile", [*args.emulator, args.cli.resolve(), "--compile", manifest,
+                     "--emit-aot-llvm" if args.llvm_compiler else "--emit-aot-object"])
+    extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+    runtime = [path.resolve() for path in args.runtime_library]
+    # Every package keeps its compiled modules in its own directory.
+    for sources in project.rglob(f"{args.mode}/src"):
+        (sources.parent / "lib").mkdir(exist_ok=True)
+        for item in sources.rglob("*.ll" if args.llvm_compiler else "*.o"):
+            module = "_".join(item.relative_to(sources).with_suffix("").parts)
+            library = sources.parent / "lib" / f"zrvm_aot_{module}{extension}"
+            step(f"link {module}", [*args.llvm_command, *link_command("", item, library, runtime)[1:]]
+                 if args.llvm_compiler else link_command(args.linker, item, library, runtime))
     return manifest
 
 

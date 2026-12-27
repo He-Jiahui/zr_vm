@@ -229,6 +229,56 @@ static TZrBool project_import_provider_build_library_path(const TZrChar *binaryP
                     project_import_provider_dynamic_library_extension()) < (int)bufferSize;
 }
 
+/* Finds the files or the archive entry of a module whose key is already resolved. */
+static TZrBool project_import_provider_locate_module(const SZrLibrary_Project *project,
+                                                     const TZrChar *moduleKey,
+                                                     SZrLibrary_ProjectImportProviderLocation *outLocation,
+                                                     TZrChar *errorBuffer,
+                                                     TZrSize errorBufferSize) {
+    if (ZrLibrary_Project_ResolveZrmModuleEntry(project,
+                                               moduleKey,
+                                               &outLocation->archive,
+                                               &outLocation->entry)) {
+        outLocation->artifactKind = ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_ZRM;
+        outLocation->providerPhase = outLocation->archive->providerPhase;
+        snprintf(outLocation->artifactEntry,
+                 sizeof(outLocation->artifactEntry),
+                 "%s",
+                 outLocation->entry->entryName);
+        snprintf(outLocation->publicContractHash,
+                 sizeof(outLocation->publicContractHash),
+                 "%s",
+                 outLocation->archive->publicContractHash);
+        return ZR_TRUE;
+    }
+
+    {
+        TZrBool hasSourcePath = ZrLibrary_Project_ResolveSourcePath(project,
+                                                                    moduleKey,
+                                                                    outLocation->sourcePath,
+                                                                    sizeof(outLocation->sourcePath));
+        TZrBool hasBinaryPath = ZrLibrary_Project_ResolveBinaryPath(project,
+                                                                    moduleKey,
+                                                                    outLocation->binaryPath,
+                                                                    sizeof(outLocation->binaryPath));
+        TZrBool hasIntermediatePath = ZrLibrary_Project_ResolveIntermediatePath(project,
+                                                                               moduleKey,
+                                                                               outLocation->intermediatePath,
+                                                                               sizeof(outLocation->intermediatePath));
+        if (hasSourcePath || hasBinaryPath || hasIntermediatePath) {
+            outLocation->artifactKind = ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_PROJECT;
+            outLocation->providerPhase = ZR_LIBRARY_PROVIDER_PHASE_RUNTIME;
+            return ZR_TRUE;
+        }
+    }
+
+    project_import_provider_location_set_error(errorBuffer,
+                                               errorBufferSize,
+                                               "dependency provider module '%s' could not be located",
+                                               moduleKey);
+    return ZR_FALSE;
+}
+
 /* 先固定模块身份与 owner 版本约束，再定位 ZRM 条目或项目文件候选；结果指针借用项目。 */
 ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportProviderLocation(
         const SZrLibrary_Project *project,
@@ -294,48 +344,62 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportProviderLocation(
         return ZR_FALSE;
     }
 
-    if (ZrLibrary_Project_ResolveZrmModuleEntry(project,
-                                               moduleKeyBuffer,
-                                               &outLocation->archive,
-                                               &outLocation->entry)) {
-        outLocation->artifactKind = ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_ZRM;
-        outLocation->providerPhase = outLocation->archive->providerPhase;
-        snprintf(outLocation->artifactEntry,
-                 sizeof(outLocation->artifactEntry),
-                 "%s",
-                 outLocation->entry->entryName);
-        snprintf(outLocation->publicContractHash,
-                 sizeof(outLocation->publicContractHash),
-                 "%s",
-                 outLocation->archive->publicContractHash);
-        return ZR_TRUE;
+    return project_import_provider_locate_module(project, moduleKeyBuffer, outLocation, errorBuffer, errorBufferSize);
+}
+
+/* Fills in the load request of a located module; outRequest already holds the module key and the backend. */
+static TZrBool project_import_provider_complete_aot_load_request(
+        const SZrLibrary_ProjectImportProviderLocation *location,
+        EZrAotBackendKind backendKind,
+        SZrLibrary_ProjectImportProviderAotLoadRequest *outRequest,
+        TZrChar *errorBuffer,
+        TZrSize errorBufferSize) {
+    outRequest->artifactKind = location->artifactKind;
+    outRequest->providerPhase = location->providerPhase;
+    outRequest->assemblyName = location->assemblyName;
+    outRequest->requestedVersion = location->requestedVersion;
+    outRequest->minVersionInclusive = location->minVersionInclusive;
+    outRequest->maxVersionExclusive = location->maxVersionExclusive;
+    outRequest->archive = location->archive;
+    outRequest->entry = location->entry;
+    snprintf(outRequest->artifactEntry, sizeof(outRequest->artifactEntry), "%s", location->artifactEntry);
+    snprintf(outRequest->publicContractHash, sizeof(outRequest->publicContractHash), "%s", location->publicContractHash);
+    snprintf(outRequest->sourcePath, sizeof(outRequest->sourcePath), "%s", location->sourcePath);
+    snprintf(outRequest->binaryPath, sizeof(outRequest->binaryPath), "%s", location->binaryPath);
+    snprintf(outRequest->intermediatePath, sizeof(outRequest->intermediatePath), "%s", location->intermediatePath);
+
+    if (outRequest->providerPhase != ZR_LIBRARY_PROVIDER_PHASE_RUNTIME) {
+        project_import_provider_location_set_error(errorBuffer,
+                                                   errorBufferSize,
+                                                   "provider phase mismatch: runtime cannot consume phase %u",
+                                                   (unsigned)outRequest->providerPhase);
+        return ZR_FALSE;
     }
 
-    {
-        TZrBool hasSourcePath = ZrLibrary_Project_ResolveSourcePath(project,
-                                                                    moduleKeyBuffer,
-                                                                    outLocation->sourcePath,
-                                                                    sizeof(outLocation->sourcePath));
-        TZrBool hasBinaryPath = ZrLibrary_Project_ResolveBinaryPath(project,
-                                                                    moduleKeyBuffer,
-                                                                    outLocation->binaryPath,
-                                                                    sizeof(outLocation->binaryPath));
-        TZrBool hasIntermediatePath = ZrLibrary_Project_ResolveIntermediatePath(project,
-                                                                               moduleKeyBuffer,
-                                                                               outLocation->intermediatePath,
-                                                                               sizeof(outLocation->intermediatePath));
-        if (hasSourcePath || hasBinaryPath || hasIntermediatePath) {
-            outLocation->artifactKind = ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_PROJECT;
-            outLocation->providerPhase = ZR_LIBRARY_PROVIDER_PHASE_RUNTIME;
-            return ZR_TRUE;
-        }
+    if (!project_import_provider_copy_descriptor_module_name(outRequest->resolvedModuleKey,
+                                                            outRequest->descriptorModuleName,
+                                                            sizeof(outRequest->descriptorModuleName))) {
+        project_import_provider_location_set_error(errorBuffer,
+                                                   errorBufferSize,
+                                                   "provider module key '%s' does not contain a descriptor module name",
+                                                   outRequest->resolvedModuleKey);
+        return ZR_FALSE;
     }
 
-    project_import_provider_location_set_error(errorBuffer,
-                                               errorBufferSize,
-                                               "dependency provider module '%s' could not be located",
-                                               moduleKeyBuffer);
-    return ZR_FALSE;
+    if (outRequest->artifactKind == ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_PROJECT &&
+        !project_import_provider_build_library_path(outRequest->binaryPath,
+                                                   outRequest->descriptorModuleName,
+                                                   backendKind,
+                                                   outRequest->libraryPath,
+                                                   sizeof(outRequest->libraryPath))) {
+        project_import_provider_location_set_error(errorBuffer,
+                                                   errorBufferSize,
+                                                   "provider AOT library path could not be derived for module '%s'",
+                                                   outRequest->resolvedModuleKey);
+        return ZR_FALSE;
+    }
+
+    return ZR_TRUE;
 }
 
 /* 运行时 provider 定位还需 runtime phase 与后端库路径；ZRM 的库路径留空，AOT 装载层会拒绝归档条目。 */
@@ -377,50 +441,42 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportProviderAotLoadRequest(
         return ZR_FALSE;
     }
 
-    outRequest->artifactKind = location.artifactKind;
-    outRequest->providerPhase = location.providerPhase;
-    outRequest->assemblyName = location.assemblyName;
-    outRequest->requestedVersion = location.requestedVersion;
-    outRequest->minVersionInclusive = location.minVersionInclusive;
-    outRequest->maxVersionExclusive = location.maxVersionExclusive;
-    outRequest->archive = location.archive;
-    outRequest->entry = location.entry;
-    snprintf(outRequest->artifactEntry, sizeof(outRequest->artifactEntry), "%s", location.artifactEntry);
-    snprintf(outRequest->publicContractHash, sizeof(outRequest->publicContractHash), "%s", location.publicContractHash);
-    snprintf(outRequest->sourcePath, sizeof(outRequest->sourcePath), "%s", location.sourcePath);
-    snprintf(outRequest->binaryPath, sizeof(outRequest->binaryPath), "%s", location.binaryPath);
-    snprintf(outRequest->intermediatePath, sizeof(outRequest->intermediatePath), "%s", location.intermediatePath);
+    return project_import_provider_complete_aot_load_request(&location,
+                                                             backendKind,
+                                                             outRequest,
+                                                             errorBuffer,
+                                                             errorBufferSize);
+}
 
-    if (outRequest->providerPhase != ZR_LIBRARY_PROVIDER_PHASE_RUNTIME) {
+ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveModuleAotLoadRequest(
+        const SZrLibrary_Project *project,
+        const TZrChar *moduleKey,
+        EZrAotBackendKind backendKind,
+        SZrLibrary_ProjectImportProviderAotLoadRequest *outRequest,
+        TZrChar *errorBuffer,
+        TZrSize errorBufferSize) {
+    SZrLibrary_ProjectImportProviderLocation location;
+
+    if (outRequest == ZR_NULL || project == ZR_NULL || moduleKey == ZR_NULL || moduleKey[0] != '$') {
         project_import_provider_location_set_error(errorBuffer,
                                                    errorBufferSize,
-                                                   "provider phase mismatch: runtime cannot consume phase %u",
-                                                   (unsigned)outRequest->providerPhase);
+                                                   "a provider AOT load request needs the resolved key of a package module");
         return ZR_FALSE;
     }
 
-    if (!project_import_provider_copy_descriptor_module_name(outRequest->resolvedModuleKey,
-                                                            outRequest->descriptorModuleName,
-                                                            sizeof(outRequest->descriptorModuleName))) {
-        project_import_provider_location_set_error(errorBuffer,
-                                                   errorBufferSize,
-                                                   "provider module key '%s' does not contain a descriptor module name",
-                                                   outRequest->resolvedModuleKey);
+    memset(&location, 0, sizeof(location));
+    memset(outRequest, 0, sizeof(*outRequest));
+    outRequest->backendKind = backendKind;
+    if (snprintf(outRequest->resolvedModuleKey, sizeof(outRequest->resolvedModuleKey), "%s", moduleKey) >=
+        (int)sizeof(outRequest->resolvedModuleKey)) {
+        project_import_provider_location_set_error(errorBuffer, errorBufferSize, "provider module key is too long");
         return ZR_FALSE;
     }
 
-    if (outRequest->artifactKind == ZR_LIBRARY_PROJECT_DEPENDENCY_PACKAGE_PROJECT &&
-        !project_import_provider_build_library_path(outRequest->binaryPath,
-                                                   outRequest->descriptorModuleName,
-                                                   backendKind,
-                                                   outRequest->libraryPath,
-                                                   sizeof(outRequest->libraryPath))) {
-        project_import_provider_location_set_error(errorBuffer,
-                                                   errorBufferSize,
-                                                   "provider AOT library path could not be derived for module '%s'",
-                                                   outRequest->resolvedModuleKey);
-        return ZR_FALSE;
-    }
-
-    return ZR_TRUE;
+    return project_import_provider_locate_module(project, moduleKey, &location, errorBuffer, errorBufferSize) &&
+           project_import_provider_complete_aot_load_request(&location,
+                                                             backendKind,
+                                                             outRequest,
+                                                             errorBuffer,
+                                                             errorBufferSize);
 }

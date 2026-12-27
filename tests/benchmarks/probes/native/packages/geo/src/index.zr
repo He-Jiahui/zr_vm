@@ -1,0 +1,2 @@
+let util = import("&util");
+pub fn dist(a: int, b: int): int { return util.abs(a - b) + util.count(); }

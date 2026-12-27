@@ -3236,16 +3236,13 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
 
     descriptorModuleName = normalizedModule;
     memset(&providerLoadRequest, 0, sizeof(providerLoadRequest));
-    /* TODO: 核查合法嵌套包导入的依赖 owner：此请求使用根 entry，需对照编译后的 $包@版本/module 名、provider 依赖图及产物目录回退，验证私有依赖能否在实际构建和 loader 链中错误解析；尚无完整合法触发证明。 */
-
     if (normalizedModule[0] == '$' && strchr(normalizedModule, '@') != ZR_NULL &&
-        ZrLibrary_Project_ResolveImportProviderAotLoadRequest(project,
-                                                              ZrCore_String_GetNativeString(project->entry),
-                                                              normalizedModule,
-                                                              backendKind,
-                                                              &providerLoadRequest,
-                                                              providerError,
-                                                              sizeof(providerError))) {
+        ZrLibrary_Project_ResolveModuleAotLoadRequest(project,
+                                                      normalizedModule,
+                                                      backendKind,
+                                                      &providerLoadRequest,
+                                                      providerError,
+                                                      sizeof(providerError))) {
         providerRequest = ZR_TRUE;
         snprintf(sourcePath, sizeof(sourcePath), "%s", providerLoadRequest.sourcePath);
         snprintf(zroPath, sizeof(zroPath), "%s", providerLoadRequest.binaryPath);
@@ -9889,6 +9886,7 @@ TZrBool ZrLibrary_AotRuntime_Call(SZrState *state,
     SZrTypeValue *callableValue;
     TZrUInt32 callableType;
     TZrBool callableIsNative;
+    const TZrChar *loadFailure;
 
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
@@ -9921,13 +9919,17 @@ TZrBool ZrLibrary_AotRuntime_Call(SZrState *state,
     callableIsNative = callableValue->isNative;
 
     if (!aot_runtime_call_above_frame(state, frame, destinationSlot, functionSlot, argumentCount, ZR_NULL)) {
+        /* An import is a call as well: name the module that could not be loaded. */
+        loadFailure = ZrCore_GlobalState_GetModuleLoadDiagnostic(state->global);
         aot_runtime_fail(state,
                          runtimeState,
-                         "CALL: generic invoke failed (threadStatus=%u callInfo=%p callableType=%u isNative=%u)",
+                         "CALL: generic invoke failed (threadStatus=%u callInfo=%p callableType=%u isNative=%u)%s%s",
                          (unsigned)state->threadStatus,
                          (void *)state->callInfoList,
                          (unsigned)callableType,
-                         (unsigned)callableIsNative);
+                         (unsigned)callableIsNative,
+                         loadFailure != ZR_NULL ? ": " : "",
+                         loadFailure != ZR_NULL ? loadFailure : "");
         return ZR_FALSE;
     }
     return ZR_TRUE;

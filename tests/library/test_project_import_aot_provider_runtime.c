@@ -149,11 +149,54 @@ static void test_aot_runtime_reports_provider_library_path_for_canonical_import(
     ZrLibrary_CommonState_CommonGlobalState_Free(global);
 }
 
-/* BUG: 顶层 CMake 未为此可执行目标 add_test，普通 CTest 不会验证 AOT 错误路径。 */
+static void write_generated_file(const TZrChar *name, const TZrChar *extension, const TZrChar *content, TZrChar *path) {
+    TEST_ASSERT_TRUE(ZrTests_Path_GetGeneratedArtifact("library", "project_aot_nested_package", name, extension, path,
+                                                       ZR_TESTS_PATH_MAX));
+    TEST_ASSERT_TRUE(write_text_file(path, content));
+}
+
+/* A package that only another package uses keeps its machine code in its own directory. */
+static void test_aot_runtime_looks_for_nested_package_library_in_its_directory(void) {
+    TZrChar projectPath[ZR_TESTS_PATH_MAX];
+    TZrChar packagePath[ZR_TESTS_PATH_MAX];
+    TZrChar normalizedError[ZR_LIBRARY_MAX_PATH_LENGTH];
+    SZrGlobalState *global;
+    SZrString *moduleName;
+
+    write_generated_file("util/util", ".zrp",
+                         "{ \"name\": \"util\", \"version\": \"2.0.0\", \"source\": \"src\", \"binary\": \"bin\", "
+                         "\"entry\": \"index\" }\n",
+                         packagePath);
+    write_generated_file("geo/geo", ".zrp",
+                         "{ \"name\": \"geo\", \"version\": \"1.0.0\", \"source\": \"src\", \"binary\": \"bin\", "
+                         "\"entry\": \"index\", \"dependencies\": { \"$util\": { \"version\": \"2.0.0\", "
+                         "\"path\": \"../util/util.zrp\" } } }\n",
+                         packagePath);
+    write_generated_file("root", ".zrp",
+                         "{ \"name\": \"root\", \"source\": \"src\", \"binary\": \"bin\", \"entry\": \"main\", "
+                         "\"dependencies\": { \"$geo\": { \"version\": \"1.0.0\", \"path\": \"geo/geo.zrp\" } } }\n",
+                         projectPath);
+
+    global = ZrLibrary_CommonState_CommonGlobalState_New(projectPath);
+    TEST_ASSERT_NOT_NULL(global);
+    TEST_ASSERT_TRUE(
+            ZrLibrary_AotRuntime_ConfigureGlobal(global, ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE, ZR_TRUE));
+    moduleName = ZrCore_String_CreateFromNative(global->mainThreadState, "$util@2.0.0/index");
+    TEST_ASSERT_NULL(ZrCore_Module_ImportByPath(global->mainThreadState, moduleName));
+    TEST_ASSERT_NOT_NULL(ZrLibrary_AotRuntime_GetLastError(global));
+    snprintf(normalizedError, sizeof(normalizedError), "%s", ZrLibrary_AotRuntime_GetLastError(global));
+    normalize_path_text(normalizedError);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(normalizedError, "missing AOT provider library"), normalizedError);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(normalizedError, "/util/bin/aot_native/lib/zrvm_aot_index."), normalizedError);
+
+    ZrLibrary_CommonState_CommonGlobalState_Free(global);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
     RUN_TEST(test_aot_runtime_reports_provider_library_path_for_canonical_import);
+    RUN_TEST(test_aot_runtime_looks_for_nested_package_library_in_its_directory);
 
     return UNITY_END();
 }
