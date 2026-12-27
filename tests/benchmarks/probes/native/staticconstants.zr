@@ -1,0 +1,29 @@
+struct Point {
+    pub static const zero: int = 7;
+    pub var x: int;
+    pub static var made: int = 0;
+    pub var y: float;
+    pub static const tag: string = "v";
+    pub @constructor(x: int, y: float) { this.x = x; this.y = y; Point.made = Point.made + 1; }
+    pub fn sum(): int { return this.x + <int>this.y + Point.zero; }
+    pub static fn count(): int { return Point.made; }
+}
+class Limits {
+    pub static const step: int = 3;
+    pub static let name: string = "li" + "mits";
+    pub static var next: int = Limits.step + 1;
+    pub static const start: Point = new Point(5, 2.0);
+    pub static fn twice(): int { return Limits.step * 2; }
+}
+class Tight: Limits { pub static const more: int = Limits.step + 4; }
+class Box { pub var point: Point; pub @constructor(point: Point) { this.point = point; } }
+fn make(i: int): Point { return new Point(i, 1.5); }
+var total = 0;
+for (var i = 0; i < 200; i = i + 1) {
+    var a = make(i);
+    var b = a;
+    b.x = b.x + 1;
+    var box = new Box(b);
+    total = (total * 3 + a.sum() * 2 + b.sum() + box.point.x + Limits.twice() + Limits.next + Tight.more) % 1000003;
+}
+return total * 1000 + Point.count() + Limits.start.x * 100 + (Point.tag == "v" && Limits.name == "limits" ? 1 : 0);
