@@ -560,6 +560,29 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
 
 // 编译一元表达式
 
+/* Reading a member of a struct can leave the struct in the slot after the array. A plain value must not be moved into
+ * that struct storage, so it is stored from the slot where it was computed. */
+static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot) {
+    SZrInferredType type;
+    TZrBool isPlainValue;
+
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    isPlainValue = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &type) &&
+                             type.referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
+                             type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
+                             (ZR_VALUE_IS_TYPE_NUMBER(type.baseType) || type.baseType == ZR_VALUE_TYPE_BOOL ||
+                              type.baseType == ZR_VALUE_TYPE_STRING));
+    ZrParser_InferredType_Free(cs->state, &type);
+    if (cs->hasError) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    if (!isPlainValue) {
+        return compile_expression_into_slot(cs, node, targetSlot);
+    }
+    compile_expression_non_tail(cs, node);
+    return cs->hasError ? ZR_PARSER_SLOT_NONE : cs->lastExpressionSlot;
+}
+
 void compile_array_literal(SZrCompilerState *cs, SZrAstNode *node) {
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -591,9 +614,8 @@ void compile_array_literal(SZrCompilerState *cs, SZrAstNode *node) {
                 continue;
             }
             
-            // 编译元素值到数组对象后面的固定临时槽，避免覆盖数组接收者。
-            TZrUInt32 valueSlot = compile_expression_into_slot(cs, elemNode, destSlot + 1u);
-            if (valueSlot == ZR_PARSER_SLOT_NONE) {
+            TZrUInt32 valueSlot = compile_array_element(cs, elemNode, destSlot + 1u);
+            if (valueSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 return;
             }
             
