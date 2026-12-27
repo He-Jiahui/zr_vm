@@ -2361,16 +2361,9 @@ static TZrUInt32 finish_property_setter_call(SZrCompilerState *cs, TZrUInt32 obj
     TZrUInt32 resultSlot;
 
     if (assignedValueSlot > objectSlot) {
-        /* Collapsing the stack clears the assigned value, so it is copied first. */
-        resultSlot = objectSlot + 1u;
-        if (assignedValueSlot != resultSlot) {
-            emit_instruction(cs,
-                             create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
-                                                  (TZrUInt16)resultSlot,
-                                                  (TZrInt32)assignedValueSlot));
-        }
-        collapse_stack_to_slot(cs, resultSlot);
-        return resultSlot;
+        /* The object can be a local variable, and then the slots after it belong to other variables. */
+        collapse_stack_to_slot(cs, assignedValueSlot);
+        return assignedValueSlot;
     }
 
     collapse_stack_to_slot(cs, objectSlot);
