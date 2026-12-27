@@ -8,6 +8,7 @@
 #include "type_inference/type_inference_semantic_facts.h"
 #include "type_inference/type_inference_internal.h"
 #include "zr_vm_parser/const_assignment.h"
+#include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_core/integer.h"
 #include <math.h>
 
@@ -1283,6 +1284,7 @@ static EZrDirectFieldConstructResult compile_assignment_try_direct_field_constru
                          : ZR_NULL;
     if (memberInfo == ZR_NULL ||
         memberInfo->memberType != ZR_AST_STRUCT_FIELD ||
+        (memberInfo->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0U ||
         !compiler_stack_slot_has_direct_inline_frame_storage(cs, parentSlot) ||
         find_type_member_is_const(cs, parentTypeName, memberSymbol)) {
         goto cleanup;
