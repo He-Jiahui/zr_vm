@@ -1998,6 +1998,20 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* A receiver view needs the struct layout of its source, even when a call uses the same slot for a plain value. Such
+ * a value is kept in the dense slot. */
+static TZrBool compiler_stack_slot_is_receiver_source(SZrCompilerState *cs, TZrUInt32 slot) {
+    for (TZrSize index = cs->stackSlotTypeHintScopeStart; index < cs->stackSlotTypeHints.length; index++) {
+        const SZrCompilerStackSlotTypeHint *hint =
+                (const SZrCompilerStackSlotTypeHint *)ZrCore_Array_Get(&cs->stackSlotTypeHints, index);
+
+        if (hint != ZR_NULL && hint->isInlineReceiverArgument && hint->aliasParentStackSlot == slot) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {
     if (cs == ZR_NULL || !cs->stackSlotTypeHints.isValid) {
         return;
@@ -2012,7 +2026,8 @@ void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32
             continue;
         }
         if (hint->isInlineReceiverArgument || hint->isReadonlyAggregateArgument ||
-            hint->isReadonlyAggregateCallWindowSlot || hint->isArrayElementAlias || hint->isFieldAlias) {
+            hint->isReadonlyAggregateCallWindowSlot || hint->isArrayElementAlias || hint->isFieldAlias ||
+            compiler_stack_slot_is_receiver_source(cs, stackSlot)) {
             return;
         }
 
@@ -2058,6 +2073,16 @@ TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
     }
     hint->isInlineReceiverArgument = ZR_TRUE;
     hint->aliasParentStackSlot = receiverStackSlot;
+    /* The scope of a local can end before the frame is laid out. Keep the type for its slot. */
+    if (find_stack_slot_type_hint_for_slot(cs, receiverStackSlot) == ZR_NULL) {
+        SZrInferredType receiverType;
+        TZrBool registered;
+
+        ZrParser_InferredType_Copy(cs->state, &receiverType, &hint->type);
+        registered = compiler_register_stack_slot_type_hint(cs, receiverStackSlot, &receiverType);
+        ZrParser_InferredType_Free(cs->state, &receiverType);
+        return registered;
+    }
     return ZR_TRUE;
 }
 
@@ -2455,20 +2480,6 @@ static TZrBool compiler_find_struct_field_frame_layout(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
-/* A receiver view needs the struct layout of its source, even when a call uses the same slot for a plain value. Such
- * a value is kept in the dense slot. */
-static TZrBool compiler_stack_slot_is_receiver_source(SZrCompilerState *cs, TZrUInt32 slot) {
-    for (TZrSize index = cs->stackSlotTypeHintScopeStart; index < cs->stackSlotTypeHints.length; index++) {
-        const SZrCompilerStackSlotTypeHint *hint =
-                (const SZrCompilerStackSlotTypeHint *)ZrCore_Array_Get(&cs->stackSlotTypeHints, index);
-
-        if (hint != ZR_NULL && hint->isInlineReceiverArgument && hint->aliasParentStackSlot == slot) {
-            return ZR_TRUE;
-        }
-    }
-    return ZR_FALSE;
-}
-
 TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrFunction *function) {
     SZrFunctionFrameSlotLayout *layouts;
     TZrUInt32 slotCount;
@@ -2640,6 +2651,11 @@ TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrF
             continue;
         }
 
+        if (binding != ZR_NULL && !slotIsParameter && rawHint != ZR_NULL &&
+            compiler_stack_slot_is_receiver_source(cs, slot) &&
+            !compiler_find_inline_type_layout(cs, slotTypeRef, ZR_NULL, ZR_NULL, ZR_NULL, ZR_NULL)) {
+            hint = rawHint;
+        }
         if (hint != ZR_NULL) {
             typed_type_ref_from_inferred(&hintTypeRef, &hint->type);
             slotTypeRef = &hintTypeRef;
