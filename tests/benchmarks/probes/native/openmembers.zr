@@ -38,14 +38,14 @@ struct Name {
 }
 class Box<T> {
     pub var v: T;
-    pub fn copy(n: int): Box<T> { if (n == 0) { return this; } return new Box<T>(this.v).copy(n - 1); }
+    pub fn copy(n: int): Box<T> { if (n == 0) { return new Box<T>(this.read()); } return this.copy(n - 1); }
     pub fn read(): T { return this.v; }
     pub @constructor(v: T) { this.v = v; }
 }
 fn boxes(): int {
     var number = new Box<int>(5);
     var text = new Box<string>("abc");
-    return number.copy(3).read() * 10 + text.copy(4).read().length;
+    return number.copy(3).v * 10 + text.copy(4).v.length;
 }
 fn steps(): int {
     var s = new Steps();
