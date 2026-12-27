@@ -266,6 +266,27 @@ TZrBool compiler_publish_member_override_relation(
             targetMember->symbolId);
 }
 
+/* The accessors and properties of a generic instance have symbols of their own, without a source range.
+ * The relation belongs to the declaration, whose symbol the methods of an instance keep. */
+static TZrSymbolId compiler_semantic_relations_declared_symbol(SZrCompilerState *cs, const SZrTypeMemberInfo *member) {
+    if (member->declarationNode == ZR_NULL || member->propertyIdentity == UINT32_MAX) return member->symbolId;
+    for (TZrSize index = 0U; index < cs->typePrototypes.length; index++) {
+        const SZrTypePrototypeInfo *prototype = ZrCore_Array_Get(&cs->typePrototypes, index);
+
+        if (prototype->genericInstanceTypeId != ZR_SEMANTIC_ID_INVALID) continue;
+        for (TZrSize memberIndex = 0U; memberIndex < prototype->members.length; memberIndex++) {
+            const SZrTypeMemberInfo *candidate =
+                    ZrCore_Array_Get((SZrArray *)&prototype->members, memberIndex);
+
+            if (candidate->declarationNode == member->declarationNode &&
+                candidate->memberType == member->memberType && candidate->accessorRole == member->accessorRole) {
+                return candidate->symbolId;
+            }
+        }
+    }
+    return member->symbolId;
+}
+
 TZrBool compiler_publish_member_implementation_relation(
         SZrCompilerState *cs,
         const SZrTypeMemberInfo *sourceMember,
@@ -283,8 +304,8 @@ TZrBool compiler_publish_member_implementation_relation(
     return ZrParser_SemanticRelations_PublishSymbolRelation(
             cs->semanticContext,
             ZR_SEMANTIC_RELATION_IMPLEMENTATION,
-            sourceMember->symbolId,
-            targetMember->symbolId);
+            compiler_semantic_relations_declared_symbol(cs, sourceMember),
+            compiler_semantic_relations_declared_symbol(cs, targetMember));
 }
 
 TZrBool compiler_publish_type_constructor_relation(

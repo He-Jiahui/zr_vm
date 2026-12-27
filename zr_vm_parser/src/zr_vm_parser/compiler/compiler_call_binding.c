@@ -147,7 +147,8 @@ TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, co
         signature.returnType = member->structuredReturnType;
         return signature_hash_with_receiver(compiler, &signature, ZR_TRUE);
     }
-    ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_OBJECT);
+    /* A function without a declared or returned type returns null. */
+    ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_NULL);
     hash = signature_hash_with_receiver(compiler, &signature, ZR_TRUE);
     ZrParser_InferredType_Free(compiler->state, &signature.returnType);
     return hash;

@@ -2,8 +2,6 @@
 // Created by Auto on 2025/01/XX.
 //
 
-#include <stdio.h>
-#include "compiler/compiler_call_binding.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler/compiler_type_prototype_lookup.h"
@@ -669,11 +667,6 @@ static TZrBool compiler_class_validate_required_members_recursive(SZrCompilerSta
         requirementFromInterface =
                 compiler_class_requirement_owner_is_interface(cs, requiredMember);
         if (requirementFromInterface) {
-            if (requiredMember != ZR_NULL && implementation != ZR_NULL && implementation->compiledFunction != ZR_NULL && !implementation->isMetaMethod) { /*DBG*/
-                TZrUInt64 real = ZrCore_CallBinding_FunctionSignatureHash(implementation->compiledFunction);
-                int hit = compiler_declared_method_signature_hash(cs, requiredMember) == real;
-                fprintf(stderr, "HASHDBG %s.%s role=%d params=%d kind=%d acc=%d structured=%d\n", ZrCore_String_GetNativeString(requiredMember->ownerTypeName), ZrCore_String_GetNativeString(requiredMember->name), hit, (int)requiredMember->parameterTypes.length, (int)requiredMember->memberType, (int)requiredMember->accessorRole, (int)requiredMember->hasStructuredReturnType);
-            }
             compiler_class_bind_interface_contract_slot(requiredMember, implementation, declaredInCurrentClass);
         }
         satisfiesRequirement = compiler_class_member_satisfies_requirement(cs,
