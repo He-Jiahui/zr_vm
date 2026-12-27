@@ -2,6 +2,7 @@
 #include "exception_roots_internal.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/debug.h"
+#include "zr_vm_core/execution.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/object.h"
@@ -677,6 +678,7 @@ TZrBool ZrCore_Exception_NormalizeStatus(struct SZrState *state, EZrThreadStatus
 /* 类型化 catch 使用原型继承关系；未知类型当前退回基础 Error。 */
 /* 只匹配 Error 继承；TODO: 未找到非空类型名时仍回退基础 Error，沿 parser catchClause.typeName 生成与校验核查未知类型准入。 */
 TZrBool ZrCore_Exception_CatchMatchesTypeName(struct SZrState *state,
+                                              struct SZrFunction *function,
                                               const SZrTypeValue *errorValue,
                                               struct SZrString *typeName) {
     SZrObjectPrototype *expectedPrototype;
@@ -692,7 +694,11 @@ TZrBool ZrCore_Exception_CatchMatchesTypeName(struct SZrState *state,
     }
 
 /* TODO: 沿parser catch类型生成/诊断核对未解析名称是否可进入此分支 */
-    expectedPrototype = typeName != ZR_NULL ? exception_lookup_prototype(state, typeName) : state->global->errorPrototype;
+    expectedPrototype = typeName != ZR_NULL ? ZrCore_Execution_FindDeclaredType(state, function, typeName)
+                                            : state->global->errorPrototype;
+    if (expectedPrototype == ZR_NULL) {
+        expectedPrototype = exception_lookup_prototype(state, typeName);
+    }
     /* TODO: 有注解但原型未找到时会匹配所有 Error；需验证编译阶段是否必然拒绝未知类型。 */
     if (expectedPrototype == ZR_NULL) {
         expectedPrototype = state->global->errorPrototype;

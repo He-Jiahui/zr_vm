@@ -789,7 +789,8 @@ TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioC
                 for (TZrUInt32 catchIndex = 0; catchIndex < handlerInfo->catchClauseCount; catchIndex++) {
                     SZrFunctionCatchClauseInfo *catchInfo =
                             &function->catchClauseList[handlerInfo->catchClauseStartIndex + catchIndex];
-                    if (ZrCore_Exception_CatchMatchesTypeName(state, &state->currentException, catchInfo->typeName)) {
+                    if (ZrCore_Exception_CatchMatchesTypeName(
+                                state, function, &state->currentException, catchInfo->typeName)) {
                         TZrMemoryOffset catchTarget = catchInfo->targetInstructionOffset;
                         execution_close_exception_scope_registrations(
                                 state, handlerState);

@@ -36,6 +36,21 @@ ZR_CORE_API TZrBool ZrCore_Execution_TryCreateInstance(struct SZrState *state,
                                                        const struct SZrFunction *function,
                                                        TZrUInt32 instructionIndex,
                                                        struct SZrTypeValue *destination);
+/** @brief Read a type that the file of the function declares, when the receiver is the global object.
+ *
+ * All files register their types in the global object, so a type of another file can have replaced this one there.
+ * @return False when the receiver is another object or the file declares no such type; the caller then does a normal
+ * member read.
+ */
+ZR_CORE_API TZrBool ZrCore_Execution_TryGetDeclaredType(struct SZrState *state,
+                                                        struct SZrFunction *function,
+                                                        const struct SZrTypeValue *receiver,
+                                                        struct SZrString *typeName,
+                                                        struct SZrTypeValue *result);
+/** @brief The type of this name that the file of the function declares, or null. */
+ZR_CORE_API struct SZrObjectPrototype *ZrCore_Execution_FindDeclaredType(struct SZrState *state,
+                                                                         struct SZrFunction *function,
+                                                                         struct SZrString *typeName);
 /** @brief 为解释器/AOT bridge 按类型名称查找 class/enum 原型并转换对象。
  * @pre state、destination、source、typeNameValue 非空；调用方维持借用值的有效性和结果可达性。
  * @return 空指针参数为假；正常处理为真，类型名无效或转换不成立也可写入 null。
