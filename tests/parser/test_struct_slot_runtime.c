@@ -507,6 +507,22 @@ static void test_assignment_values(void) {
 }
 
 /* The slot of a value loaded through a reference can be used again. */
+/* Elements read from a struct used to be moved into the storage of that struct, and the array got the struct. */
+static void test_array_elements_read_from_a_struct(void) {
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "struct P { pub var a: int; pub var s: string; pub @constructor(a: int, s: string) { this.a = a; this.s = s; } pub property v: int { get { return this.a; } set { this.a = value % 1009; } } }\n"
+            "fn a1(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a, 7]; r = r * 100 + a[0] * 10 + a[1]; } return r; }\n"
+            "fn a2(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a]; r = r + a[0] + i; } return r; }\n"
+            "fn a3(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a > 3, false]; if (a[0]) { r = r + 1; } if (a[1]) { r = r + 10; } } return r; }\n"
+            "fn a4(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [[v.a, 7], [8, v.a]]; r = r + a[0][1] * 10 + a[1][1]; } return r; }\n"
+            "fn a5(): int { var v = init P(9, \"xy\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.s, \"xy\", \"z\"]; if (a[0] == a[1]) { r = r + 1; } if (a[1] == a[2]) { r = r + 10; } } return r; }\n"
+            "fn a6(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v, init P(4, \"\")]; var b = [v.a, 5]; r = r + a[0].a * 10 + a[1].a + b[1]; } return r; }\n"
+            "fn a7(): int { var v = init P(9, \"\"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.v, i, v.v + 1]; a[1] += 3; r = r * 7 + a[0] * 100 + a[1] * 10 + a[2]; } return r; }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn run(): int { var r = 0; r = mix(r, a1()); r = mix(r, a2()); r = mix(r, a3()); r = mix(r, a4()); r = mix(r, a5()); r = mix(r, a6()); r = mix(r, a7()); return r; }\n"
+            "return run();\n", 0u));
+}
+
 static void test_reference_parameters_in_ordinary_code(void) {
     TEST_ASSERT_EQUAL_INT64(307793, run_int64(
             "struct S { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
@@ -624,6 +640,7 @@ int main(void) {
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
+    RUN_TEST(test_array_elements_read_from_a_struct);
     RUN_TEST(test_reference_parameters_in_ordinary_code);
     RUN_TEST(test_assigned_variables_keep_their_declared_type);
     return UNITY_END();

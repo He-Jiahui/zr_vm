@@ -1,0 +1,11 @@
+struct P { pub var a: int; pub var s: string; pub @constructor(a: int, s: string) { this.a = a; this.s = s; } pub property v: int { get { return this.a; } set { this.a = value % 1009; } } }
+fn a1(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a, 7]; r = r * 100 + a[0] * 10 + a[1]; } return r; }
+fn a2(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a]; r = r + a[0] + i; } return r; }
+fn a3(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.a > 3, false]; if (a[0]) { r = r + 1; } if (a[1]) { r = r + 10; } } return r; }
+fn a4(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [[v.a, 7], [8, v.a]]; r = r + a[0][1] * 10 + a[1][1]; } return r; }
+fn a5(): int { var v = init P(9, "xy"); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.s, "xy", "z"]; if (a[0] == a[1]) { r = r + 1; } if (a[1] == a[2]) { r = r + 10; } } return r; }
+fn a6(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v, init P(4, "")]; var b = [v.a, 5]; r = r + a[0].a * 10 + a[1].a + b[1]; } return r; }
+fn a7(): int { var v = init P(9, ""); var r = 0; for (var i = 0; i < 2; i = i + 1) { var a = [v.v, i, v.v + 1]; a[1] += 3; r = r * 7 + a[0] * 100 + a[1] * 10 + a[2]; } return r; }
+fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
+fn run(): int { var r = 0; r = mix(r, a1()); r = mix(r, a2()); r = mix(r, a3()); r = mix(r, a4()); r = mix(r, a5()); r = mix(r, a6()); r = mix(r, a7()); return r; }
+return run();
