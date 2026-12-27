@@ -466,7 +466,7 @@ static void test_struct_properties(void) {
 }
 
 static void test_assignment_values(void) {
-    TEST_ASSERT_EQUAL_INT64(51064, run_int64(
+    TEST_ASSERT_EQUAL_INT64(462802, run_int64(
             "let c = import(\"zr.container\");\n"
             "class K { pub var f: int; pub static var st: int = 1; pri var v: int; pub @constructor(v: int) { this.v = v; this.f = v; } pub property value: int { get { return this.v; } set { this.v = value; } } pub static property sp: int { get { return K.st; } set { K.st = value; } } }\n"
             "class B { pri var v: int; pub @constructor(v: int) { this.v = v; } pub virtual property value: int { get { return this.v; } set { this.v = value; } } }\n"
@@ -498,8 +498,11 @@ static void test_assignment_values(void) {
             "fn t21(): int { var t = init T21(); var x = (t.s = init S(8)); x.f = 3; return t.s.f * 10 + x.f; }\n"
             "fn t22(): int { var a = 1; return a += 4; }\n"
             "fn t23(): int { var m = new c.Map<string, int>(); var x = (m[\"k\"] = 4); var y = (m[\"k\"] += 5); return x * 100 + y * 10 + m[\"k\"]; }\n"
+            "fn t24(): int { var p = init S(9); var x = 5; p.value -= 42; return x * 100 + p.value; }\n"
+            "fn t25(): int { var p = init S(9); var x = 5; var y = 7; var z = (p.value += 1); return x * 10000 + y * 1000 + z * 10 + p.value; }\n"
+            "fn t26(): int { var o = [init S(1), init S(2)]; var x = 5; o[1].value += 3; var y = (o[0].value -= 1); return x * 100 + o[1].value * 10 + y; }\n"
             "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
-            "fn run(): int { var r = 0; r = mix(r, t0()); r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19()); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); r = mix(r, t23()); return r; }\n"
+            "fn run(): int { var r = 0; r = mix(r, t0()); r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19()); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); r = mix(r, t23()); r = mix(r, t24()); r = mix(r, t25()); r = mix(r, t26()); return r; }\n"
             "return run();\n", 0u));
 }
 
