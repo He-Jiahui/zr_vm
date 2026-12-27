@@ -33,10 +33,10 @@ void backend_aot_write_llvm_contracts(FILE *file, TZrUInt32 runtimeContracts) {
         fprintf(file, "declare i1 @ZrCore_Ownership_ReturnLoanValue(ptr, ptr, ptr)\n");
     }
     if (runtimeContracts & ZR_AOT_RUNTIME_CONTRACT_OWNERSHIP_SHARE) {
-        fprintf(file, "declare i1 @ZrCore_Ownership_NativeShare(ptr)\n");
+        fprintf(file, "declare i64 @ZrCore_Ownership_NativeShare(ptr)\n");
     }
     if (runtimeContracts & ZR_AOT_RUNTIME_CONTRACT_OWNERSHIP_DEGRADE) {
-        fprintf(file, "declare i1 @ZrCore_Ownership_NativeDegrade(ptr)\n");
+        fprintf(file, "declare i64 @ZrCore_Ownership_NativeDegrade(ptr)\n");
     }
     if (runtimeContracts & ZR_AOT_RUNTIME_CONTRACT_OWNERSHIP_DETACH) {
         fprintf(file, "declare i1 @ZrCore_Ownership_DetachValue(ptr, ptr, ptr)\n");
@@ -324,7 +324,7 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_PrepareStaticDirectCall(ptr, ptr, i32, i32, i32, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CallPreparedOrGeneric(ptr, ptr, ptr, i32, i32, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CallPreparedOrGenericWithResume(ptr, ptr, ptr, i32, i32, i32, i32, ptr)\n");
-    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(ptr, ptr, ptr, i1, i32, ptr)\n");
+    fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(ptr, ptr, ptr, i1 zeroext, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_FinishDirectCall(ptr, ptr, ptr, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CallSpread(ptr, ptr, i32, i32, i32, ptr)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CallOptionalReceiver(ptr, ptr, i32, i32, i32, ptr)\n");
@@ -344,7 +344,7 @@ void backend_aot_write_llvm_runtime_helper_decls(FILE *file) {
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_MarkCloseProxy(ptr, ptr, i32, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_CloseScope(ptr, ptr, i32)\n");
     fprintf(file, "declare i1 @ZrLibrary_AotRuntime_ToInt(ptr, ptr, i32, i32)\n");
-    fprintf(file, "declare i64 @ZrLibrary_AotRuntime_Return(ptr, ptr, i32, i1)\n");
+    fprintf(file, "declare i64 @ZrLibrary_AotRuntime_Return(ptr, ptr, i32, i1 zeroext)\n");
     fprintf(file, "declare i64 @ZrLibrary_AotRuntime_FailGeneratedFunction(ptr, ptr)\n");
     fprintf(file, "declare i64 @ZrLibrary_AotRuntime_ReportUnsupportedInstruction(ptr, i32, i32, i32)\n");
 }

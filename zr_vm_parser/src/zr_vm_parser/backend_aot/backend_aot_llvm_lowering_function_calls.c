@@ -258,7 +258,7 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
                 (unsigned)invocationTemp);
         snprintf(argsBuffer,
                  sizeof(argsBuffer),
-                 "ptr %%state, ptr %%frame, ptr %%direct_call, i1 %%t%u, i32 1, ptr %%resume_instruction",
+                 "ptr %%state, ptr %%frame, ptr %%direct_call, i1 zeroext %%t%u, i32 1, ptr %%resume_instruction",
                  (unsigned)invocationSucceededTemp);
         backend_aot_llvm_write_guarded_call_text(context->file,
                                                  context->tempCounter,
