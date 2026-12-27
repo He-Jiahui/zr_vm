@@ -2389,6 +2389,56 @@ static TZrBool compiler_stack_slot_requires_plain_value_layout(const SZrFunction
     return ZR_FALSE;
 }
 
+/* The prototype data of the script is written after its functions are compiled. Field places inside a function
+ * therefore come from the type table of the compiler. */
+static TZrBool compiler_find_struct_field_frame_layout(SZrCompilerState *cs,
+                                                       TZrUInt32 structLayoutId,
+                                                       SZrString *fieldName,
+                                                       TZrUInt32 *outOffset,
+                                                       TZrUInt32 *outLayoutId,
+                                                       TZrUInt32 *outSize,
+                                                       TZrUInt32 *outAlign) {
+    const SZrTypePrototypeInfo *structInfo = ZR_NULL;
+    TZrUInt32 serializedIndex = 0u;
+
+    for (TZrSize index = 0u; index < cs->typePrototypes.length && structInfo == ZR_NULL; index++) {
+        const SZrTypePrototypeInfo *info =
+                (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+
+        if (compiler_type_prototype_serializes_to_runtime(info) && serializedIndex++ == structLayoutId) {
+            structInfo = info;
+        }
+    }
+    if (structInfo == ZR_NULL && serializedIndex == structLayoutId) {
+        structInfo = cs->currentTypePrototypeInfo;
+    }
+    if (structInfo == ZR_NULL || structInfo->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT) {
+        return ZR_FALSE;
+    }
+
+    for (TZrSize index = 0u; index < structInfo->members.length; index++) {
+        const SZrTypeMemberInfo *member =
+                (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&structInfo->members, index);
+        SZrFunctionTypedTypeRef fieldType;
+
+        if (member == ZR_NULL || member->memberType != ZR_AST_STRUCT_FIELD || member->isStatic ||
+            member->name == ZR_NULL || !ZrCore_String_Equal(member->name, fieldName)) {
+            continue;
+        }
+        if ((member->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u ||
+            member->fieldTypeName == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        ZrCore_Memory_RawSet(&fieldType, 0, sizeof(fieldType));
+        fieldType.typeName = member->fieldTypeName;
+        *outOffset = member->fieldOffset;
+        return (TZrBool)(compiler_find_inline_type_layout(
+                                 cs, &fieldType, outLayoutId, outSize, outAlign, ZR_NULL) &&
+                         *outSize == member->fieldSize && *outAlign != 0u && *outOffset % *outAlign == 0u);
+    }
+    return ZR_FALSE;
+}
+
 TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrFunction *function) {
     SZrFunctionFrameSlotLayout *layouts;
     TZrUInt32 slotCount;
@@ -2514,8 +2564,10 @@ TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrF
 
         if (rawHint != ZR_NULL && rawHint->isFieldAlias) {
             const SZrFunctionFrameSlotLayout *parentLayout;
-            const SZrTypeLayout *fieldTypeLayout;
-            SZrFunctionFrameFieldLayout fieldLayout;
+            TZrUInt32 fieldOffset;
+            TZrUInt32 fieldLayoutId;
+            TZrUInt32 fieldSize;
+            TZrUInt32 fieldAlign;
             SZrString *memberName;
 
             if (rawHint->aliasParentStackSlot >= slot ||
@@ -2532,35 +2584,26 @@ TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrF
                 (parentLayout->reserved0 &
                  (ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS | ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS)) != 0u ||
                 memberName == ZR_NULL ||
-                !ZrCore_Function_ResolvePrototypeFrameFieldLayout(
-                        cs->state,
-                        function,
+                !compiler_find_struct_field_frame_layout(
+                        cs,
                         parentLayout->typeLayoutId,
                         memberName,
-                        &fieldLayout) ||
-                fieldLayout.typeLayoutId ==
-                        ZR_FUNCTION_FRAME_TYPE_LAYOUT_ID_NONE) {
-                goto fail;
-            }
-            fieldTypeLayout = ZrCore_Function_ResolvePrototypeFrameTypeLayout(
-                    function, fieldLayout.typeLayoutId, cs->state);
-            if (fieldTypeLayout == ZR_NULL ||
-                (fieldTypeLayout->kind != ZR_TYPE_LAYOUT_KIND_STRUCT &&
-                 fieldTypeLayout->kind != ZR_TYPE_LAYOUT_KIND_UNION) ||
-                fieldTypeLayout->byteSize != fieldLayout.byteSize ||
-                fieldLayout.byteOffset > parentLayout->byteSize ||
-                fieldLayout.byteSize >
-                        parentLayout->byteSize - fieldLayout.byteOffset) {
+                        &fieldOffset,
+                        &fieldLayoutId,
+                        &fieldSize,
+                        &fieldAlign) ||
+                fieldOffset > parentLayout->byteSize ||
+                fieldSize > parentLayout->byteSize - fieldOffset) {
                 goto fail;
             }
 
             ZrCore_Memory_RawSet(&layouts[slot], 0, sizeof(layouts[slot]));
             layouts[slot].stackSlot = slot;
             layouts[slot].byteOffset =
-                    parentLayout->byteOffset + fieldLayout.byteOffset;
-            layouts[slot].byteSize = fieldLayout.byteSize;
-            layouts[slot].byteAlign = fieldTypeLayout->byteAlign;
-            layouts[slot].typeLayoutId = fieldLayout.typeLayoutId;
+                    parentLayout->byteOffset + fieldOffset;
+            layouts[slot].byteSize = fieldSize;
+            layouts[slot].byteAlign = fieldAlign;
+            layouts[slot].typeLayoutId = fieldLayoutId;
             layouts[slot].slotKind = ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT;
             layouts[slot].reserved0 = ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS;
             continue;
