@@ -3314,6 +3314,11 @@ static TZrBool aot_runtime_prepare_record(SZrState *state,
     }
 
     descriptor = descriptorSymbol();
+    /* A package compiled as part of this project carries its full name, one compiled on its own its local name. */
+    if (providerRequest && descriptor != ZR_NULL && descriptor->moduleName != ZR_NULL &&
+        strcmp(descriptor->moduleName, normalizedModule) == 0) {
+        descriptorModuleName = normalizedModule;
+    }
     if (!aot_runtime_validate_descriptor(state, runtimeState, descriptor, backendKind, descriptorModuleName)) {
         aot_runtime_close_library(handle);
         return ZR_FALSE;
