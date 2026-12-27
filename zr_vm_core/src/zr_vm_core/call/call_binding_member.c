@@ -200,6 +200,64 @@ TZrBool ZrCore_CallBinding_TryRepeatDispatch(SZrState *state, SZrFunction *funct
     return try_repeat_dispatch(state, function, &function->callSiteCaches[cacheIndex], receiver, callable);
 }
 
+static const TZrChar *generic_arguments_of(const SZrObjectPrototype *prototype) {
+    return prototype->name == ZR_NULL ? ZR_NULL : strchr(ZrCore_String_GetNativeString(prototype->name), '<');
+}
+
+static TZrBool are_instances_of_one_interface(const SZrObjectPrototype *left, const SZrObjectPrototype *right) {
+    const TZrChar *leftArguments = generic_arguments_of(left);
+    const TZrChar *rightArguments = generic_arguments_of(right);
+    const TZrChar *leftName;
+    const TZrChar *rightName;
+    if (leftArguments == ZR_NULL || rightArguments == ZR_NULL ||
+        left->memberDescriptorCount != right->memberDescriptorCount) return ZR_FALSE;
+    leftName = ZrCore_String_GetNativeString(left->name);
+    rightName = ZrCore_String_GetNativeString(right->name);
+    return (TZrBool)(leftArguments - leftName == rightArguments - rightName &&
+                     memcmp(leftName, rightName, (TZrSize)(leftArguments - leftName)) == 0);
+}
+
+/* The entry of a receiver class for an interface slot. A site in generic code names an interface such as I<T>, which
+ * no class implements: it uses the entry of I<int>, unless the class implements several with different methods. */
+static const SZrInterfaceDispatchEntry *find_interface_entry(const SZrObjectPrototype *receiver,
+                                                             const SZrObjectPrototype *owner, TZrUInt32 slot) {
+    const SZrInterfaceDispatchEntry *shared = ZR_NULL;
+    for (TZrUInt32 index = 0u; index < receiver->interfaceDispatchCount; ++index) {
+        const SZrInterfaceDispatchEntry *dispatch = &receiver->interfaceDispatchEntries[index];
+        if (dispatch->interfacePrototype == owner && dispatch->interfaceSlot == slot &&
+            dispatch->implementationPrototype != ZR_NULL &&
+            dispatch->descriptorIndex < dispatch->implementationPrototype->memberDescriptorCount) return dispatch;
+    }
+    for (TZrUInt32 index = 0u; index < receiver->interfaceDispatchCount; ++index) {
+        const SZrInterfaceDispatchEntry *dispatch = &receiver->interfaceDispatchEntries[index];
+        if (dispatch->interfaceSlot != slot || dispatch->interfacePrototype == ZR_NULL ||
+            dispatch->implementationPrototype == ZR_NULL ||
+            dispatch->descriptorIndex >= dispatch->implementationPrototype->memberDescriptorCount ||
+            !are_instances_of_one_interface(dispatch->interfacePrototype, owner)) continue;
+        if (shared != ZR_NULL && (shared->implementationPrototype != dispatch->implementationPrototype ||
+                                  shared->descriptorIndex != dispatch->descriptorIndex)) return ZR_NULL;
+        shared = dispatch;
+    }
+    return shared;
+}
+
+/* The compiler has checked an implementation against the declaration with the type arguments filled in. The
+ * declaration itself still names T where the implementation names int, so for a member of a generic type only the
+ * shape can be compared here. */
+static TZrBool implementation_fits(const SZrFunctionCallSiteCacheEntry *entry, const SZrObjectPrototype *owner,
+                                   TZrUInt32 descriptorIndex, const SZrFunction *implementation) {
+    const SZrFunction *declared;
+    if (ZrCore_CallBinding_FunctionSignatureHash(implementation) == entry->binding.contract.signatureHash)
+        return ZR_TRUE;
+    if ((generic_arguments_of(owner) == ZR_NULL &&
+         (owner->modifierFlags & ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC) == 0u) ||
+        descriptorIndex >= owner->memberDescriptorCount || !implementation->hasCallableReturnType) return ZR_FALSE;
+    declared = owner->memberDescriptors[descriptorIndex].methodFunction;
+    return (TZrBool)(declared == ZR_NULL ||
+                     (declared->parameterCount == implementation->parameterCount &&
+                      declared->hasVariableArguments == implementation->hasVariableArguments));
+}
+
 /* 执行器和 AOT 共享的成员调用准备：先验证静态契约，再根据当前接收者选择目标。 */
 TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic) {
@@ -270,19 +328,15 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
             } else if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE) {
                 SZrObjectPrototype *receiverPrototype = object->prototype;
                 while (receiverPrototype != ZR_NULL && target == ZR_NULL) {
-                    for (TZrUInt32 index = 0u; index < receiverPrototype->interfaceDispatchCount; ++index) {
-                        const SZrInterfaceDispatchEntry *dispatch = &receiverPrototype->interfaceDispatchEntries[index];
-                        if (dispatch->interfacePrototype != owner ||
-                            dispatch->interfaceSlot != entry->binding.contract.dispatchSlot ||
-                            dispatch->implementationPrototype == ZR_NULL ||
-                            dispatch->descriptorIndex >= dispatch->implementationPrototype->memberDescriptorCount) continue;
+                    const SZrInterfaceDispatchEntry *dispatch = find_interface_entry(
+                            receiverPrototype, owner, entry->binding.contract.dispatchSlot);
+                    if (dispatch != ZR_NULL) {
                         if (dispatch->implementationLayoutGeneration !=
                             dispatch->implementationPrototype->layoutGeneration)
                             return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
                         methodOwner = dispatch->implementationPrototype;
                         descriptorIndex = dispatch->descriptorIndex;
                         target = methodOwner->memberDescriptors[descriptorIndex].methodFunction;
-                        break;
                     }
                     receiverPrototype = receiverPrototype->superPrototype;
                 }
@@ -304,7 +358,7 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
             }
             if (known == ZR_NULL) {
                 if (target == ZR_NULL || target->super.type != ZR_RAW_OBJECT_TYPE_FUNCTION || target->super.isNative ||
-                    ZrCore_CallBinding_FunctionSignatureHash(target) != entry->binding.contract.signatureHash) {
+                    !implementation_fits(entry, owner, guard->cachedDescriptorIndex, target)) {
                     return member_fail(entry, diagnostic, ZR_CALL_BINDING_SIGNATURE_MISMATCH);
                 }
                 remember_implementation(state, function, entry, object, methodOwner, descriptorIndex, target);
