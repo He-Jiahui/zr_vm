@@ -1643,6 +1643,35 @@ static void compiler_ensure_stack_slot_available(SZrCompilerState *cs, TZrUInt32
     }
 }
 
+/* A nested call takes the slots after this argument for its own arguments. A slot has one struct layout,
+ * so the call has to start after the struct arguments that this window still receives. */
+static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
+                                                      const SZrAstNode *argument,
+                                                      const SZrArray *parameterTypes,
+                                                      TZrSize argumentIndex,
+                                                      TZrSize argumentCount,
+                                                      TZrUInt32 firstArgSlot) {
+    if (argument == ZR_NULL || parameterTypes == ZR_NULL ||
+        argument->type == ZR_AST_IDENTIFIER_LITERAL || argument->type == ZR_AST_INTEGER_LITERAL ||
+        argument->type == ZR_AST_FLOAT_LITERAL || argument->type == ZR_AST_BOOLEAN_LITERAL ||
+        argument->type == ZR_AST_STRING_LITERAL) {
+        return;
+    }
+    if (argumentCount > parameterTypes->length) {
+        argumentCount = parameterTypes->length;
+    }
+    for (TZrSize index = argumentCount; index > argumentIndex + 1u; index--) {
+        const SZrInferredType *type =
+                (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)parameterTypes, index - 1u);
+
+        if (type != ZR_NULL &&
+            compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL)) {
+            compiler_ensure_stack_slot_available(cs, firstArgSlot + (TZrUInt32)(index - 1u));
+            return;
+        }
+    }
+}
+
 static TZrUInt32 call_argument_direct_local_slot(
         SZrCompilerState *cs,
         const SZrAstNode *argument) {
@@ -1950,6 +1979,8 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
         }
 
         compiler_ensure_stack_slot_available(cs, firstArgSlot + (TZrUInt32)index);
+        compiler_step_over_later_struct_arguments(
+                cs, argNode, parameterTypes, index, argsToCompile->count, firstArgSlot);
         expectedType = parameterTypes != ZR_NULL && index < parameterTypes->length
                                ? (SZrInferredType *)ZrCore_Array_Get(
                                          (SZrArray *)parameterTypes, index)
@@ -2487,6 +2518,8 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
         }
 
         compiler_ensure_stack_slot_available(cs, argSlot);
+        compiler_step_over_later_struct_arguments(
+                cs, argNode, parameterTypes, index, compiledSlotCount, firstArgSlot);
         if (argNode != ZR_NULL) {
             if (requireTaskHandleArgument && index == 0) {
                 SZrInferredType argType;
@@ -2735,6 +2768,8 @@ static TZrBool compile_arguments_against_function_resolved_signature(SZrCompiler
         }
 
         compiler_ensure_stack_slot_available(cs, firstArgSlot + (TZrUInt32)index);
+        compiler_step_over_later_struct_arguments(
+                cs, argNode, parameterTypes, index, argsToCompile->count, firstArgSlot);
         expectedType = parameterTypes != ZR_NULL && index < parameterTypes->length
                                ? (SZrInferredType *)ZrCore_Array_Get(
                                          (SZrArray *)parameterTypes, index)
@@ -4170,6 +4205,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             break;
                         }
                         compiler_ensure_stack_slot_available(cs, argSlot);
+                        compiler_step_over_later_struct_arguments(
+                                cs, expression, spreadParameterTypes, j, argsToCompile->count, argBaseSlot);
                         if (!isSpreadArgument &&
                             spreadParameterTypes != ZR_NULL &&
                             j < spreadParameterTypes->length) {
