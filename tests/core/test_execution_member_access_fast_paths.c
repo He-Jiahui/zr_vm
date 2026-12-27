@@ -3213,6 +3213,41 @@ static void test_execution_repeated_field_paths_only_serve_the_cached_object(voi
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* The declaration writes a constant static field, and nothing else does. */
+static void test_static_constant_takes_its_value_from_the_declaration(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrMemberDescriptor *descriptor;
+    SZrTypeValue receiver;
+    SZrTypeValue value;
+    SZrTypeValue stored;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    descriptor = &fixture.prototype->memberDescriptors[0];
+    ZrCore_Value_InitAsRawObject(state, &receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(fixture.prototype));
+    receiver.type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Value_InitAsInt(state, &value, 5);
+    descriptor->isWritable = ZR_FALSE;
+
+    /* A field of the objects is not a field of the type. */
+    TEST_ASSERT_FALSE(ZrCore_Object_InitializeMember(state, &receiver, fixture.memberName, &value));
+    descriptor->isStatic = ZR_TRUE;
+    descriptor->kind = ZR_MEMBER_DESCRIPTOR_KIND_STATIC_MEMBER;
+    TEST_ASSERT_FALSE(ZrCore_Object_SetMember(state, &receiver, fixture.memberName, &value));
+    TEST_ASSERT_FALSE(ZrCore_Object_InitializeMember(state, &fixture.receiverValue, fixture.memberName, &value));
+    for (TZrInt64 number = 5; number < 7; number++) {
+        ZrCore_Value_InitAsInt(state, &value, number);
+        TEST_ASSERT_TRUE(ZrCore_Object_InitializeMember(state, &receiver, fixture.memberName, &value));
+        TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, &receiver, fixture.memberName, &stored));
+        TEST_ASSERT_EQUAL_INT64(number, stored.value.nativeObject.nativeInt64);
+    }
+    TEST_ASSERT_FALSE(ZrCore_Object_SetMember(state, &receiver, fixture.memberName, &value));
+    descriptor->isWritable = ZR_TRUE;
+    TEST_ASSERT_FALSE(ZrCore_Object_InitializeMember(state, &receiver, fixture.memberName, &value));
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* A site that reads or writes a static field through its own class needs nothing else. */
 static void test_execution_cached_field_paths_serve_static_fields(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
@@ -5781,6 +5816,7 @@ int main(void) {
     RUN_TEST(test_plain_object_member_write_respects_base_prototype);
     RUN_TEST(test_static_field_writes_only_invalidate_caches_for_functions);
     RUN_TEST(test_execution_cached_field_paths_serve_static_fields);
+    RUN_TEST(test_static_constant_takes_its_value_from_the_declaration);
     RUN_TEST(test_object_try_add_plain_index_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);

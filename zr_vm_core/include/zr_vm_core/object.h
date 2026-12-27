@@ -349,7 +349,8 @@ ZR_CORE_API TZrBool ZrCore_Object_SetMember(struct SZrState *state,
                                             struct SZrString *memberName,
                                             const SZrTypeValue *value);
 
-/** Give a constant field its only value. Fails if the field is not constant or already has a value. */
+/** Give a constant field its only value. Fails if the field is not constant, or if an object already has the value.
+ * For a static field the receiver is the type that declares it; running the declaration again sets it again. */
 ZR_CORE_API TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
                                                    SZrTypeValue *receiver,
                                                    struct SZrString *memberName,

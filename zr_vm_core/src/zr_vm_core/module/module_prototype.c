@@ -1399,7 +1399,7 @@ TZrSize ZrCore_Module_CreatePrototypesFromData(SZrState *state,
                                                                     member,
                                                                     ZR_NULL);
                             if (protoInfo->prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT &&
-                                member->memberType == ZR_AST_CONSTANT_STRUCT_FIELD) {
+                                member->memberType == ZR_AST_CONSTANT_STRUCT_FIELD && !member->isStatic) {
                                 ZrCore_StructPrototype_AddField(state,
                                                                 (SZrStructPrototype *)protoInfo->prototype,
                                                                 memberName,

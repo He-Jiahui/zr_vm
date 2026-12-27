@@ -1019,6 +1019,7 @@ void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt8 memberFlags);
 
 void emit_class_static_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode) ;
+void emit_struct_static_field_initializers(SZrCompilerState *cs, SZrAstNode *structNode);
 void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode);
 
 /* ref/out parameters carry a managed reference to caller storage. */

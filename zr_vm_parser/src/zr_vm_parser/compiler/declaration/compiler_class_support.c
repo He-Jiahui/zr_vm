@@ -1225,39 +1225,61 @@ void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *cl
     }
 }
 
-void emit_class_static_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode) {
-    if (cs == ZR_NULL || classNode == ZR_NULL || classNode->type != ZR_AST_CLASS_DECLARATION || cs->hasError) {
-        return;
-    }
-
-    SZrClassDeclaration *classDecl = &classNode->data.classDeclaration;
-    if (classDecl->name == ZR_NULL || classDecl->name->name == ZR_NULL || classDecl->members == ZR_NULL) {
-        return;
-    }
-
+/* Static fields get their values where the type is declared. A constant takes its only write here. */
+static void emit_static_field_initializers(SZrCompilerState *cs,
+                                           const SZrIdentifier *typeName,
+                                           const SZrAstNodeArray *members) {
     TZrUInt32 prototypeSlot = ZR_PARSER_SLOT_NONE;
-    for (TZrSize i = 0; i < classDecl->members->count; i++) {
-        SZrAstNode *member = classDecl->members->nodes[i];
-        if (member == ZR_NULL || member->type != ZR_AST_CLASS_FIELD) {
+
+    if (cs->hasError || typeName == ZR_NULL || typeName->name == ZR_NULL || members == ZR_NULL) {
+        return;
+    }
+    for (TZrSize index = 0u; index < members->count && !cs->hasError; index++) {
+        const SZrAstNode *member = members->nodes[index];
+        const SZrIdentifier *name;
+        SZrAstNode *init;
+        TZrBool isStatic;
+        TZrBool isConst;
+
+        if (member != ZR_NULL && member->type == ZR_AST_CLASS_FIELD) {
+            name = member->data.classField.name;
+            init = member->data.classField.init;
+            isStatic = member->data.classField.isStatic;
+            isConst = member->data.classField.isConst;
+        } else if (member != ZR_NULL && member->type == ZR_AST_STRUCT_FIELD) {
+            name = member->data.structField.name;
+            init = member->data.structField.init;
+            isStatic = member->data.structField.isStatic;
+            isConst = member->data.structField.isConst;
+        } else {
             continue;
         }
-
-        SZrClassField *field = &member->data.classField;
-        if (!field->isStatic || field->init == ZR_NULL || field->name == ZR_NULL || field->name->name == ZR_NULL) {
+        if (!isStatic || init == ZR_NULL || name == ZR_NULL || name->name == ZR_NULL) {
             continue;
         }
 
         if (prototypeSlot == ZR_PARSER_SLOT_NONE) {
-            prototypeSlot = emit_load_global_identifier(cs, classDecl->name->name);
+            prototypeSlot = emit_load_global_identifier(cs, typeName->name);
             if (prototypeSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 return;
             }
         }
+        emit_object_field_assignment_from_expression(
+                cs, prototypeSlot, name->name, init, isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
+    }
+}
 
-        emit_object_field_assignment_from_expression(cs, prototypeSlot, field->name->name, field->init, 0u);
-        if (cs->hasError) {
-            return;
-        }
+void emit_class_static_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode) {
+    if (cs != ZR_NULL && classNode != ZR_NULL && classNode->type == ZR_AST_CLASS_DECLARATION) {
+        emit_static_field_initializers(
+                cs, classNode->data.classDeclaration.name, classNode->data.classDeclaration.members);
+    }
+}
+
+void emit_struct_static_field_initializers(SZrCompilerState *cs, SZrAstNode *structNode) {
+    if (cs != ZR_NULL && structNode != ZR_NULL && structNode->type == ZR_AST_STRUCT_DECLARATION) {
+        emit_static_field_initializers(
+                cs, structNode->data.structDeclaration.name, structNode->data.structDeclaration.members);
     }
 }
 
