@@ -3246,7 +3246,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 rootTypeName,
                                 rootOwnershipQualifier,
                                 typeMember,
-                                (TZrBool)(memberUsesSuperLookup ||
+                                (TZrBool)(memberUsesSuperLookup || storeBackCount != 0u ||
                                           primary_member_chain_direct_local_slot(
                                                   cs, propertyNode) !=
                                                   ZR_PARSER_SLOT_NONE),
@@ -3581,8 +3581,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                         break;
                                     }
                                 }
-                                if (isInlineStructOrUnionField && !isStaticMember && !isFinalMember &&
-                                    feedsFunctionCall) {
+                                if (isInlineStructOrUnionField && !isFinalMember && feedsFunctionCall) {
                                     TZrUInt32 rootLocalSlot =
                                             i == memberStartIndex && !currentSegmentGuarded && !memberUsesSuperLookup
                                                     ? primary_member_chain_direct_local_slot(cs, propertyNode)
@@ -3598,7 +3597,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     }
                                 }
                                 preservesInlineFieldPlace =
-                                        (TZrBool)(fieldMethod != ZR_NULL &&
+                                        (TZrBool)(fieldMethod != ZR_NULL && !isStaticMember &&
                                                   fieldMethod->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY &&
                                                   typeMember != ZR_NULL &&
                                                   typeMember->memberType == ZR_AST_STRUCT_FIELD &&
@@ -3612,9 +3611,13 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                   (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL));
                                 if (storesFieldBack) {
                                     TZrBool parentIsStruct =
-                                            type_name_is_inline_struct_or_union_prototype(cs, rootTypeName);
+                                            (TZrBool)(!isStaticMember &&
+                                                      type_name_is_inline_struct_or_union_prototype(cs, rootTypeName));
+                                    TZrBool parentIsLocal =
+                                            (TZrBool)(fieldParentSlot != currentSlot ||
+                                                      fieldReferenceSlot != ZR_PARSER_SLOT_NONE);
 
-                                    if (parentIsStruct && i == memberStartIndex && !currentSegmentGuarded) {
+                                    if (parentIsStruct && parentIsLocal) {
                                         SZrTypeMemberInfo writeContract;
 
                                         ZrCore_Memory_RawSet(&writeContract, 0, sizeof(writeContract));
@@ -3630,8 +3633,12 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                             goto cleanup;
                                         }
                                     }
-                                    if (find_type_member_is_const(cs, rootTypeName, memberName)) {
-                                        /* The method works on a copy of an immutable field. */
+                                    if (parentIsStruct && !parentIsLocal && storeBackCount == 0u &&
+                                        !currentSlotIsArrayElementAlias) {
+                                        /* A struct that is no variable cannot keep the change. */
+                                        storesFieldBack = ZR_FALSE;
+                                    } else if (find_type_member_is_const(cs, rootTypeName, memberName)) {
+                                        /* The method would work on a copy of an immutable field. */
                                         storeBackCount = 0u;
                                         storesFieldBack = ZR_FALSE;
                                     } else if (storeBackCount == 0u && fieldParentSlot == currentSlot &&
