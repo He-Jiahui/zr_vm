@@ -100,7 +100,7 @@ static void test_new_after_an_early_return_makes_its_own_class(void) {
 /* The first instruction that needs more stack than any before it moves the stack. The programs therefore make their
  * objects first, and then use them in a deeper call. */
 static void expect_with_any_free_stack(TZrInt64 expected, const char *source) {
-    for (TZrSize freeSlots = 1u; freeSlots < 256u; freeSlots++) {
+    for (TZrSize freeSlots = 1u; freeSlots < 700u; freeSlots++) {
         char message[64];
         snprintf(message, sizeof(message), "free slots: %u", (unsigned)freeSlots);
         TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, freeSlots), message);
@@ -115,9 +115,9 @@ static void test_member_results_when_the_stack_moves(void) {
             "class Box { pub var list: container.Array<int>;\n"
             "  pub @constructor() { this.list = new container.Array<int>(); this.list.add(4); this.list.add(3); } }\n"
             "fn body(box: Box): int { var a = 9; return a * 1000 + box.list.length; }\n"
-            "fn outer(box: Box): int { var a = 1; var b = 2; var c = 3; var d = body(box); return a + b + c + d - 6; }\n"
+            "fn deeper(k: int, box: Box): int { if (k == 0) { return body(box); } return deeper(k - 1, box); }\n"
             "var box = new Box();\n"
-            "return outer(box);\n");
+            "return deeper(12, box);\n");
 }
 
 static void test_native_method_calls_when_the_stack_moves(void) {
@@ -125,10 +125,10 @@ static void test_native_method_calls_when_the_stack_moves(void) {
             9035,
             "let container = import(\"zr.container\");\n"
             "fn body(list: container.Array<int>): int { var a = 9000; list.add(3); return a + list[1] * 10 + list[0]; }\n"
-            "fn outer(list: container.Array<int>): int { var a = 1; var b = 2; var d = body(list); return a + b + d - 3; }\n"
+            "fn deeper(k: int, list: container.Array<int>): int { if (k == 0) { return body(list); } return deeper(k - 1, list); }\n"
             "var list = new container.Array<int>();\n"
             "list.add(5);\n"
-            "return outer(list);\n");
+            "return deeper(12, list);\n");
 }
 
 static void test_script_accessors_when_the_stack_moves(void) {
