@@ -506,7 +506,6 @@ static void test_assignment_values(void) {
             "return run();\n", 0u));
 }
 
-/* The slot of a value loaded through a reference can be used again. */
 /* Elements read from a struct used to be moved into the storage of that struct, and the array got the struct. */
 static void test_array_elements_read_from_a_struct(void) {
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
@@ -523,6 +522,7 @@ static void test_array_elements_read_from_a_struct(void) {
             "return run();\n", 0u));
 }
 
+/* The slot of a value loaded through a reference can be used again. */
 static void test_reference_parameters_in_ordinary_code(void) {
     TEST_ASSERT_EQUAL_INT64(307793, run_int64(
             "struct S { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
