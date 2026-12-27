@@ -1,0 +1,26 @@
+struct S { pri var v: int; pub var t: string; pub @constructor(v: int) { this.v = v; this.t = "s"; } pub property value: int { get { return this.v; } set { this.v = value; } } pub property label: string { get { return this.t + <string> this.v; } set { this.t = value; } } pub fn twice(): int { return this.value * 2; } pub fn setIt(k: int): int { this.value = k; this.label = this.label + "!"; return this.v; } }
+fn t0(): int { var a = init S(5); a.value = 7; return a.value; }
+fn t1(): int { var a = init S(5); return a.value + a.twice(); }
+fn t2(): int { var a = init S(5); a.setIt(9); return a.value; }
+fn t3(): int { var a = init S(5); a.value += 7; return a.value; }
+struct O4 { pub var s: S; pub @constructor() { this.s = init S(1); } }
+fn t4(): int { var o = init O4(); o.s.value = 7; return o.s.value; }
+class O5 { pub var s: S; pub @constructor() { this.s = init S(1); } }
+fn t5(): int { var o = new O5(); o.s.value = 7; return o.s.value; }
+fn t6(): int { var l = [init S(1)]; l[0].value = 7; return l[0].value; }
+fn h7(s: ref S): int { s.value = 8; return s.value; }
+fn t7(): int { var a = init S(5); h7(ref a); return a.value; }
+fn t8(): int { var a = init S(5); var b = a; b.value = 7; return a.value * 10 + b.value; }
+fn t9(): int { var l = [init S(1), init S(2)]; var t = 0; for (var i = 0; i < 500; i = i + 1) { l[i % 2].value = l[(i + 1) % 2].value + 1; t = t + l[i % 2].value; l[i % 2].label = <string> i; } return t; }
+struct O10 { pub var s: S; pub @constructor() { this.s = init S(1); } }
+fn t10(): int { var o = init O10(); o.s.value += 5; return o.s.value; }
+fn t11(): int { var l: S[2]; l[0] = init S(1); l[1] = init S(2); l[1].value = 7; var t = 0; for (var s in l) { t = t * 10 + s.value; } return t * 10 + l[1].value; }
+fn text(): int { var a = init S(5); a.label = "x"; a.value = 7; a.setIt(8); return a.label == "x8!8" ? 1 : 0; }
+struct G<T> { pri var v: T; pub @constructor(v: T) { this.v = v; } pub property value: T { get { return this.v; } set { this.v = value; } } }
+fn generic(): int { var a = init G<int>(5); a.value = 7; var b = init G<string>("abc"); b.value = b.value + "d"; var x = (a.value = 8); return a.value * 100 + b.value.length * 10 + x; }
+class K { pri var v: int; pub @constructor(v: int) { this.v = v; } pub property value: int { get { return this.v; } set { this.v = value; } } }
+class W { pub var k: K; pub var s: S; pub @constructor() { this.k = new K(1); this.s = init S(2); } }
+fn nested(): int { var w = new W(); w.k.value += 5; w.s.value += 6; return w.k.value * 10 + w.s.value; }
+fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
+fn run(): int { var r = 0; r = mix(r, t0()); r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, text()); r = mix(r, generic()); r = mix(r, nested()); return r; }
+return run();
