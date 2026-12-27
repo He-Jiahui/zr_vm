@@ -256,12 +256,49 @@ static TZrBool struct_field_type_is_reference(SZrCompilerState *cs, const SZrTyp
     return struct_field_declaration_is_reference_type(cs, field);
 }
 
-/* Gives a struct field that holds a reference a full value slot, and tells the runtime so. */
+static TZrBool struct_field_is_name_char(TZrChar ch) {
+    return (TZrBool)(ch == '_' || (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                     (unsigned char)ch >= 0x80u);
+}
+
+/* Whether the declared type of a field names a type parameter of its struct, as in `T` or `Pair<T, int>`. */
+static TZrBool struct_field_type_mentions_parameter(const SZrTypePrototypeInfo *owner, const SZrTypeMemberInfo *field) {
+    const TZrChar *typeName =
+            field->fieldTypeName != ZR_NULL ? ZrCore_String_GetNativeString(field->fieldTypeName) : ZR_NULL;
+
+    if (owner == ZR_NULL || typeName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < owner->genericParameters.length; index++) {
+        const SZrTypeGenericParameterInfo *parameter =
+                (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get((SZrArray *)&owner->genericParameters, index);
+        const TZrChar *name = parameter != ZR_NULL && parameter->name != ZR_NULL
+                                      ? ZrCore_String_GetNativeString(parameter->name)
+                                      : ZR_NULL;
+        TZrSize length = name != ZR_NULL ? strlen(name) : 0u;
+
+        if (length == 0u) {
+            continue;
+        }
+        for (const TZrChar *match = strstr(typeName, name); match != ZR_NULL; match = strstr(match + 1, name)) {
+            if ((match == typeName || !struct_field_is_name_char(match[-1])) &&
+                !struct_field_is_name_char(match[length])) {
+                return ZR_TRUE;
+            }
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* Gives a struct field that holds a reference a full value slot, and tells the runtime so.
+ * The methods of a generic struct are compiled once for all its instances, so a field whose type depends on a type
+ * parameter gets such a slot as well: it holds any type, and every instance then has the same layout. */
 void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTypeMemberInfo *field) {
     if (cs == ZR_NULL || field == ZR_NULL || field->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
         field->gcBridgeKind != ZR_GC_BRIDGE_NONE ||
         (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u ||
-        !struct_field_type_is_reference(cs, field)) {
+        (!struct_field_type_mentions_parameter(cs->currentTypePrototypeInfo, field) &&
+         !struct_field_type_is_reference(cs, field))) {
         return;
     }
 
