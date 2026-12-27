@@ -48,6 +48,7 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
     const SZrMemberDescriptor *descriptor;
     const SZrTypeLayout *typeLayout;
     SZrObjectPrototype *prototype;
+    SZrObjectPrototype *declaring;
     SZrStackFramePlace sourcePlace;
     SZrFunctionStackAnchor callWindowAnchor, sourceFrameAnchor, returnAnchor;
     SZrTypeValue prototypeWitness;
@@ -143,12 +144,15 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
     member = &function->memberEntries[entry->memberEntryIndex];
     owner = ZrCore_CallBinding_PrototypeOwner(function);
     if (member->entryKind != ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR ||
-        member->prototypeIndex != typeLayoutId || entry->picSlotCount == 0u ||
-        entry->picSlots[0].cachedOwnerPrototype != prototype || owner == ZR_NULL ||
+        entry->picSlotCount == 0u || owner == ZR_NULL) goto cleanup;
+    /* The methods of a generic struct belong to its open type, which has the same layout as each instance. */
+    declaring = entry->picSlots[0].cachedOwnerPrototype;
+    if (declaring == ZR_NULL ||
+        (member->prototypeIndex == typeLayoutId ? declaring != prototype : declaring != prototype->superPrototype) ||
         ZrCore_CallBinding_PrototypeLayoutHash(owner, member->prototypeIndex) != entry->binding.contract.layoutHash ||
-        prototype->memberDescriptors == ZR_NULL ||
-        member->descriptorIndex >= prototype->memberDescriptorCount) goto cleanup;
-    descriptor = &prototype->memberDescriptors[member->descriptorIndex];
+        declaring->memberDescriptors == ZR_NULL ||
+        member->descriptorIndex >= declaring->memberDescriptorCount) goto cleanup;
+    descriptor = &declaring->memberDescriptors[member->descriptorIndex];
     callee = inline_frame_member_target(state, entry, descriptor);
     if (callee == ZR_NULL || !zr_call_binding_descriptor_matches(function, entry, descriptor) ||
         descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_METHOD || descriptor->isStatic ||
@@ -161,7 +165,7 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
     if (calleeLayout == ZR_NULL || !calleeLayout->isParameter ||
         calleeLayout->slotKind != ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT ||
         (calleeLayout->reserved0 & borrowedFlags) != borrowedFlags ||
-        calleeLayout->typeLayoutId != typeLayoutId || calleeLayout->byteSize != sourceLayout->byteSize ||
+        calleeLayout->typeLayoutId != member->prototypeIndex || calleeLayout->byteSize != sourceLayout->byteSize ||
         calleeLayout->byteAlign == 0u || calleeLayout->byteAlign > sourceLayout->byteAlign ||
         calleeLayout->byteOffset > callee->frameByteSize ||
         sizeof(SZrFunctionFrameBorrowedAliasBinding) > callee->frameByteSize - calleeLayout->byteOffset ||
