@@ -190,6 +190,12 @@ SZrString *create_hidden_property_accessor_name(SZrCompilerState *cs,
 void collapse_stack_to_slot(SZrCompilerState *cs, TZrUInt32 slot);
 TZrUInt32 allocate_fresh_stack_slot_after(SZrCompilerState *cs, TZrUInt32 lowerBoundSlot);
 void reserve_argument_window(SZrCompilerState *cs, TZrUInt32 firstSlot, TZrSize slotCount);
+TZrBool argument_can_contain_call(const SZrAstNode *argument);
+TZrBool compile_constructor_arguments(
+        SZrCompilerState *cs,
+        const SZrTypeMemberInfo *constructorMemberInfo,
+        SZrAstNodeArray *constructorArgs,
+        TZrUInt32 receiverSlot);
 TZrUInt32 normalize_top_result_to_slot(SZrCompilerState *cs, TZrUInt32 targetSlot);
 void compile_expression_non_tail(SZrCompilerState *cs, SZrAstNode *node);
 void compile_logical_expression(SZrCompilerState *cs, SZrAstNode *node);

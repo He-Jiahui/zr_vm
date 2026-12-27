@@ -1554,28 +1554,11 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
 
     TZrUInt32 argCount = 1;
     if (superArgs != ZR_NULL) {
-        for (TZrSize i = 0; i < superArgs->count; i++) {
-            SZrAstNode *argNode = superArgs->nodes[i];
-            if (argNode == ZR_NULL) {
-                continue;
-            }
-
-            TZrUInt32 targetSlot = allocate_stack_slot(cs);
-            ZrParser_Expression_Compile(cs, argNode);
-            if (cs->hasError || cs->stackSlotCount == 0) {
-                return;
-            }
-
-            TZrUInt32 valueSlot = (TZrUInt32)(cs->stackSlotCount - 1);
-            if (valueSlot != targetSlot) {
-                TZrInstruction moveArgInst = create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
-                                                                  (TZrUInt16)targetSlot, (TZrInt32)valueSlot);
-                emit_instruction(cs, moveArgInst);
-                /* The call needs its arguments in consecutive slots. */
-                ZrParser_Compiler_TrimStackToSlot(cs, targetSlot);
-            }
-            argCount++;
+        if (!compile_constructor_arguments(
+                    cs, find_compiler_type_constructor_member(cs, superTypeName), superArgs, receiverSlot)) {
+            return;
         }
+        argCount += (TZrUInt32)superArgs->count;
     }
     if (!emit_missing_constructor_defaults(cs, superTypeName, receiverSlot, &argCount)) {
         return;

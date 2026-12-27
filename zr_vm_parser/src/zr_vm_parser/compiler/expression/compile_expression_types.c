@@ -1056,23 +1056,8 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                           (TZrInt32)instanceSlot));
 
     if (constructorArgs != ZR_NULL) {
-        reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);
-        for (TZrSize i = 0; i < constructorArgs->count; i++) {
-            SZrAstNode *argNode = constructorArgs->nodes[i];
-            TZrUInt32 argSlot = receiverSlot + 1 + (TZrUInt32)i;
-            const SZrInferredType *expectedType =
-                    (constructorMemberInfo != ZR_NULL && i < constructorMemberInfo->parameterTypes.length)
-                            ? (const SZrInferredType *)ZrCore_Array_Get(
-                                      (SZrArray *)&constructorMemberInfo->parameterTypes,
-                                      i)
-                            : ZR_NULL;
-            if (argNode != ZR_NULL &&
-                compile_scalar_argument_into_slot(cs, argNode, argSlot) == ZR_PARSER_SLOT_NONE) {
-                return ZR_FALSE;
-            }
-            if (expectedType != ZR_NULL && !compiler_register_stack_slot_type_hint(cs, argSlot, expectedType)) {
-                return ZR_FALSE;
-            }
+        if (!compile_constructor_arguments(cs, constructorMemberInfo, constructorArgs, receiverSlot)) {
+            return ZR_FALSE;
         }
         argCount += (TZrUInt32)constructorArgs->count;
     }
@@ -1643,6 +1628,12 @@ static void compiler_ensure_stack_slot_available(SZrCompilerState *cs, TZrUInt32
     }
 }
 
+TZrBool argument_can_contain_call(const SZrAstNode *argument) {
+    return (TZrBool)(argument != ZR_NULL && argument->type != ZR_AST_IDENTIFIER_LITERAL &&
+                     argument->type != ZR_AST_INTEGER_LITERAL && argument->type != ZR_AST_FLOAT_LITERAL &&
+                     argument->type != ZR_AST_BOOLEAN_LITERAL && argument->type != ZR_AST_STRING_LITERAL);
+}
+
 /* A nested call takes the slots after this argument for its own arguments. A slot has one struct layout,
  * so the call has to start after the struct arguments that this window still receives. */
 static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
@@ -1651,10 +1642,7 @@ static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
                                                       TZrSize argumentIndex,
                                                       TZrSize argumentCount,
                                                       TZrUInt32 firstArgSlot) {
-    if (argument == ZR_NULL || parameterTypes == ZR_NULL ||
-        argument->type == ZR_AST_IDENTIFIER_LITERAL || argument->type == ZR_AST_INTEGER_LITERAL ||
-        argument->type == ZR_AST_FLOAT_LITERAL || argument->type == ZR_AST_BOOLEAN_LITERAL ||
-        argument->type == ZR_AST_STRING_LITERAL) {
+    if (parameterTypes == ZR_NULL || !argument_can_contain_call(argument)) {
         return;
     }
     if (argumentCount > parameterTypes->length) {
@@ -1670,6 +1658,36 @@ static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
             return;
         }
     }
+}
+
+/* Compiles the arguments of a constructor call into the slots after its receiver. */
+TZrBool compile_constructor_arguments(
+        SZrCompilerState *cs,
+        const SZrTypeMemberInfo *constructorMemberInfo,
+        SZrAstNodeArray *constructorArgs,
+        TZrUInt32 receiverSlot) {
+    const SZrArray *parameterTypes = constructorMemberInfo != ZR_NULL ? &constructorMemberInfo->parameterTypes : ZR_NULL;
+
+    reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);
+    for (TZrSize index = 0u; index < constructorArgs->count; index++) {
+        SZrAstNode *argument = constructorArgs->nodes[index];
+        TZrUInt32 argumentSlot = receiverSlot + 1u + (TZrUInt32)index;
+        const SZrInferredType *expectedType =
+                parameterTypes != ZR_NULL && index < parameterTypes->length
+                        ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)parameterTypes, index)
+                        : ZR_NULL;
+
+        compiler_step_over_later_struct_arguments(
+                cs, argument, parameterTypes, index, constructorArgs->count, receiverSlot + 1u);
+        if (argument != ZR_NULL &&
+            compile_scalar_argument_into_slot(cs, argument, argumentSlot) == ZR_PARSER_SLOT_NONE) {
+            return ZR_FALSE;
+        }
+        if (expectedType != ZR_NULL && !compiler_register_stack_slot_type_hint(cs, argumentSlot, expectedType)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
 }
 
 static TZrUInt32 call_argument_direct_local_slot(
