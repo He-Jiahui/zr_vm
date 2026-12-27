@@ -1,0 +1,28 @@
+struct Pair { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } pub fn sum(): int { return this.a * 10 + this.b; } }
+struct Word { pub var s: string; pub var n: int; pub @constructor(s: string, n: int) { this.s = s; this.n = n; } }
+class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn put(v: T): int { this.v = v; return 1; } pub fn read(): T { return this.v; } }
+class Tools { pub @constructor() { } pub fn same<T>(x: T): T { return x; } }
+fn same<T>(x: T): T { return x; }
+fn second<T>(p: Pair, x: T, n: int, y: T): T { p.a = n; if (n > 1) { return y; } return x; }
+fn deep<T>(x: T, n: int): T { if (n == 0) { return same<T>(x); } return deep<T>(x, n - 1); }
+fn plain(): int {
+    var p = init Pair(3, 4); var q = same<Pair>(p); q.a = 9;
+    var w = init Word("abc", 5); var v = same<Word>(w);
+    return p.sum() * 10000 + q.sum() * 100 + v.s.length * 10 + v.n;
+}
+fn mixed(): int {
+    var a = init Pair(3, 4); var b = init Pair(5, 6);
+    var r = second<Pair>(a, b, 7, a); var s = second<Pair>(b, b, 1, a);
+    return r.sum() * 100 + s.sum();
+}
+fn boxed(): int {
+    var q = init Pair(7, 8); var box = new Box<Pair>(init Pair(3, 4)); var before = box.read();
+    box.put(q); q.a = 1; var after = box.read(); var tools = new Tools(); var t = tools.same<Pair>(q);
+    return before.sum() * 10000 + after.sum() * 100 + t.sum();
+}
+fn loop(): int {
+    var total = 0;
+    for (var i = 0; i < 3000; i = i + 1) { var p = init Pair(i, 1); var q = deep<Pair>(p, 3); total = total + q.sum(); }
+    return total;
+}
+return plain() + mixed() * 1000000 + boxed() % 1000 + loop();
