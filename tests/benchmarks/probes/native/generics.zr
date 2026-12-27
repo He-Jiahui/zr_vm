@@ -1,0 +1,18 @@
+class Q { pub var q: int = 7; pub fn base(): int { return this.q; } }
+interface I<T> { pub fn take(): T; }
+class A<T> : I<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } pub virtual fn look(): T { return this.v; } pub property p: T { get { return this.v; } set { this.v = value; } }
+  pub fn other(o: A<T>): T { return o.take(); } pub fn swap(o: A<T>): void { var x = o.p; o.p = this.p; this.p = x; } }
+class B<T> : A<T> { pub var w: T; pub @constructor(v: T, w: T) super(v) { this.w = w; } pub override fn look(): T { return this.w; } }
+class C : A<int> { pub @constructor(v: int) super(v) { } pub override fn look(): int { return this.v * 2; } }
+class D<T> : Q { pub var v: T; pub @constructor(v: T) super() { this.v = v; } pub fn take(): T { return this.v; } pub virtual fn look(): T { return this.v; } pub fn other(o: D<T>): T { return o.take(); } pub fn view(o: D<T>): T { return o.look(); } }
+class P<K, V> { pub var k: K; pub var v: V; pub @constructor(k: K, v: V) { this.k = k; this.v = v; } pub fn key(): K { return this.k; } pub fn val(): V { return this.v; } pub fn swap(): P<V, K> { return new P<V, K>(this.v, this.k); } }
+class U<T> { pub fn make(t: T): A<T> { var a = new A<T>(t); a.p = t; return a; } pub fn go(o: A<T>): T { return o.take(); } pub fn see(o: A<T>): T { return o.look(); } pub fn face(o: I<T>): T { return o.take(); } pub fn first(o: P<int, T>): int { return o.key(); } }
+fn read<T>(x: A<T>): T { return x.take(); }
+fn wrap<T>(x: T): A<T> { return new A<T>(x); }
+fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
+fn run(): int { var r = 0; var u = new U<int>(); var s = new U<string>();
+  var a = new A<int>(3); var b = new B<int>(4, 5); var c = new C(6); var d = new D<int>(8);
+  for (var i = 0; i < 6; i = i + 1) { r = mix(r, u.see(a)); r = mix(r, u.see(b)); r = mix(r, u.see(c)); r = mix(r, u.face(b) + u.go(c) * i); r = mix(r, a.other(b)); r = mix(r, d.other(new D<int>(i)) + d.view(d)); a.swap(b); }
+  r = mix(r, a.v * 10 + b.v); r = mix(r, read<int>(wrap<int>(9))); r = mix(r, u.make(12).take()); r = mix(r, s.see(s.make("abc")).length);
+  var p = new P<int, string>(4, "xy"); var q = p.swap(); r = mix(r, q.val() + q.key().length); r = mix(r, s.first(p)); r = mix(r, s.go(new B<string>("k", "lmno")).length + s.see(new B<string>("k", "lmno")).length); return r; }
+return run();

@@ -314,6 +314,25 @@ static SZrString *compiler_runtime_inherited_type_name(SZrCompilerState *cs, SZr
     return qualifiedName != ZR_NULL ? qualifiedName : typeName;
 }
 
+/* Looking up a base type such as I<int> can register it, which moves the list of types. Do that for every type
+ * before the types are written. The new types can have base types of their own. */
+static void compiler_register_inherited_types(SZrCompilerState *cs) {
+    for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
+        const SZrTypePrototypeInfo *info = (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+        const TZrSize inheritCount = info != ZR_NULL ? info->inherits.length : 0u;
+        const TZrSize nameCount = info != ZR_NULL ? inheritCount + info->implements.length : 0u;
+        for (TZrSize row = 0u; row < nameCount; row++) {
+            SZrString **typeName = (SZrString **)(row < inheritCount
+                    ? ZrCore_Array_Get((SZrArray *)&info->inherits, row)
+                    : ZrCore_Array_Get((SZrArray *)&info->implements, row - inheritCount));
+            if (typeName != ZR_NULL && *typeName != ZR_NULL) {
+                (void)compiler_runtime_inherited_type_name(cs, *typeName);
+                info = (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+            }
+        }
+    }
+}
+
 TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototypeInfo *info, 
                                                  TZrByte **outData, TZrSize *outSize) {
     if (cs == ZR_NULL || info == ZR_NULL || info->name == ZR_NULL || outData == ZR_NULL || outSize == ZR_NULL) {
@@ -990,23 +1009,25 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
     // 运行时创建逻辑将在内部模块导入 helper 中实现（在创建模块后）
     // 使用紧凑二进制格式存储，不再使用常量池
     
+    compiler_register_inherited_types(cs);
     if (cs->typePrototypes.length > 0) {
+        const TZrSize typeCount = cs->typePrototypes.length;
         // 计算所有 prototype 数据的总大小
         TZrSize totalPrototypeDataSize = 0;
         TZrSize serializablePrototypeCount = 0;
-        TZrByte **prototypeDataArray = (TZrByte **)ZrCore_Memory_RawMalloc(cs->state->global, cs->typePrototypes.length * sizeof(TZrByte *));
-        TZrSize *prototypeDataSizes = (TZrSize *)ZrCore_Memory_RawMalloc(cs->state->global, cs->typePrototypes.length * sizeof(TZrSize));
+        TZrByte **prototypeDataArray = (TZrByte **)ZrCore_Memory_RawMalloc(cs->state->global, typeCount * sizeof(TZrByte *));
+        TZrSize *prototypeDataSizes = (TZrSize *)ZrCore_Memory_RawMalloc(cs->state->global, typeCount * sizeof(TZrSize));
         
         if (prototypeDataArray == ZR_NULL || prototypeDataSizes == ZR_NULL) {
             if (prototypeDataArray != ZR_NULL) {
-                ZrCore_Memory_RawFree(cs->state->global, prototypeDataArray, cs->typePrototypes.length * sizeof(TZrByte *));
+                ZrCore_Memory_RawFree(cs->state->global, prototypeDataArray, typeCount * sizeof(TZrByte *));
             }
             if (prototypeDataSizes != ZR_NULL) {
-                ZrCore_Memory_RawFree(cs->state->global, prototypeDataSizes, cs->typePrototypes.length * sizeof(TZrSize));
+                ZrCore_Memory_RawFree(cs->state->global, prototypeDataSizes, typeCount * sizeof(TZrSize));
             }
         } else {
             // 序列化每个 prototype 信息
-            for (TZrSize i = 0; i < cs->typePrototypes.length; i++) {
+            for (TZrSize i = 0; i < typeCount; i++) {
                 SZrTypePrototypeInfo *info = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, i);
                 if (!compiler_type_prototype_serializes_to_runtime(info)) {
                     prototypeDataArray[i] = ZR_NULL;
@@ -1040,7 +1061,7 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
                     
                     // 复制每个 prototype 的数据
                     TZrByte *currentPos = finalPrototypeData + sizeof(TZrUInt32);
-                    for (TZrSize i = 0; i < cs->typePrototypes.length; i++) {
+                    for (TZrSize i = 0; i < typeCount; i++) {
                         if (prototypeDataArray[i] != ZR_NULL && prototypeDataSizes[i] > 0) {
                             memcpy(currentPos, prototypeDataArray[i], prototypeDataSizes[i]);
                             currentPos += prototypeDataSizes[i];
@@ -1061,8 +1082,8 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
             }
             
             // 释放临时数组
-            ZrCore_Memory_RawFree(cs->state->global, prototypeDataArray, cs->typePrototypes.length * sizeof(TZrByte *));
-            ZrCore_Memory_RawFree(cs->state->global, prototypeDataSizes, cs->typePrototypes.length * sizeof(TZrSize));
+            ZrCore_Memory_RawFree(cs->state->global, prototypeDataArray, typeCount * sizeof(TZrByte *));
+            ZrCore_Memory_RawFree(cs->state->global, prototypeDataSizes, typeCount * sizeof(TZrSize));
         }
     } else {
         cs->currentFunction->prototypeData = ZR_NULL;

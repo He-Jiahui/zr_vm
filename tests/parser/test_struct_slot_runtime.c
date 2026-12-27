@@ -506,6 +506,29 @@ static void test_assignment_values(void) {
             "return run();\n", 0u));
 }
 
+/* Code in a generic body calls methods on instances of generic classes other than its own. */
+static void test_generic_bodies_call_methods_of_generic_instances(void) {
+    TEST_ASSERT_EQUAL_INT64(427208, run_int64(
+            "class Q { pub var q: int = 7; pub fn base(): int { return this.q; } }\n"
+            "interface I<T> { pub fn take(): T; }\n"
+            "class A<T> : I<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } pub virtual fn look(): T { return this.v; } pub property p: T { get { return this.v; } set { this.v = value; } }\n"
+            "  pub fn other(o: A<T>): T { return o.take(); } pub fn swap(o: A<T>): void { var x = o.p; o.p = this.p; this.p = x; } }\n"
+            "class B<T> : A<T> { pub var w: T; pub @constructor(v: T, w: T) super(v) { this.w = w; } pub override fn look(): T { return this.w; } }\n"
+            "class C : A<int> { pub @constructor(v: int) super(v) { } pub override fn look(): int { return this.v * 2; } }\n"
+            "class D<T> : Q { pub var v: T; pub @constructor(v: T) super() { this.v = v; } pub fn take(): T { return this.v; } pub virtual fn look(): T { return this.v; } pub fn other(o: D<T>): T { return o.take(); } pub fn view(o: D<T>): T { return o.look(); } }\n"
+            "class P<K, V> { pub var k: K; pub var v: V; pub @constructor(k: K, v: V) { this.k = k; this.v = v; } pub fn key(): K { return this.k; } pub fn val(): V { return this.v; } pub fn swap(): P<V, K> { return new P<V, K>(this.v, this.k); } }\n"
+            "class U<T> { pub fn make(t: T): A<T> { var a = new A<T>(t); a.p = t; return a; } pub fn go(o: A<T>): T { return o.take(); } pub fn see(o: A<T>): T { return o.look(); } pub fn face(o: I<T>): T { return o.take(); } pub fn first(o: P<int, T>): int { return o.key(); } }\n"
+            "fn read<T>(x: A<T>): T { return x.take(); }\n"
+            "fn wrap<T>(x: T): A<T> { return new A<T>(x); }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn run(): int { var r = 0; var u = new U<int>(); var s = new U<string>();\n"
+            "  var a = new A<int>(3); var b = new B<int>(4, 5); var c = new C(6); var d = new D<int>(8);\n"
+            "  for (var i = 0; i < 6; i = i + 1) { r = mix(r, u.see(a)); r = mix(r, u.see(b)); r = mix(r, u.see(c)); r = mix(r, u.face(b) + u.go(c) * i); r = mix(r, a.other(b)); r = mix(r, d.other(new D<int>(i)) + d.view(d)); a.swap(b); }\n"
+            "  r = mix(r, a.v * 10 + b.v); r = mix(r, read<int>(wrap<int>(9))); r = mix(r, u.make(12).take()); r = mix(r, s.see(s.make(\"abc\")).length);\n"
+            "  var p = new P<int, string>(4, \"xy\"); var q = p.swap(); r = mix(r, q.val() + q.key().length); r = mix(r, s.first(p)); r = mix(r, s.go(new B<string>(\"k\", \"lmno\")).length + s.see(new B<string>(\"k\", \"lmno\")).length); return r; }\n"
+            "return run();\n", 0u));
+}
+
 /* Casts to sized numbers, object, interfaces, arrays and generic types used to turn the value into a string. */
 static void test_casts_keep_or_convert_the_value(void) {
     TEST_ASSERT_EQUAL_INT64(866358968, run_int64(
@@ -669,6 +692,7 @@ int main(void) {
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
+    RUN_TEST(test_generic_bodies_call_methods_of_generic_instances);
     RUN_TEST(test_casts_keep_or_convert_the_value);
     RUN_TEST(test_array_elements_read_from_a_struct);
     RUN_TEST(test_reference_parameters_in_ordinary_code);
