@@ -1495,11 +1495,17 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
         getterResultSlot = allocate_stack_slot(cs);
     }
     if (usesSuperLookup) {
+        const TZrUInt32 callSlot =
+                referenceResultSlot != ZR_PARSER_SLOT_NONE ? referenceResultSlot : getterResultSlot;
+
+        /* The call replaces the prototype by its result, and the setter needs the prototype again. */
+        emit_instruction(
+                cs,
+                create_instruction_1(
+                        ZR_INSTRUCTION_ENUM(SET_STACK), ZR_COMPILE_SLOT_U16(callSlot), (TZrInt32)objectSlot));
         if (!emit_super_accessor_call_from_prototype(
                     cs,
-                    referenceResultSlot != ZR_PARSER_SLOT_NONE
-                            ? referenceResultSlot
-                            : getterResultSlot,
+                    callSlot,
                     superReceiverSlot,
                     getterAccessor->name,
                     ZR_NULL,
@@ -1558,24 +1564,24 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
         }
         assignmentResultSlot = resultSlot;
     } else if (usesSuperLookup) {
-        TZrUInt32 setterArgSlot = resultSlot;
+        /* The arguments of the call follow the prototype, so it needs the top slot. */
+        const TZrUInt32 callSlot = allocate_stack_slot(cs);
+
+        emit_instruction(
+                cs,
+                create_instruction_1(
+                        ZR_INSTRUCTION_ENUM(SET_STACK), ZR_COMPILE_SLOT_U16(callSlot), (TZrInt32)objectSlot));
         if (!emit_super_accessor_call_from_prototype(
                     cs,
-                    objectSlot,
+                    callSlot,
                     superReceiverSlot,
                     setterAccessor->name,
-                    &setterArgSlot,
+                    &resultSlot,
                     1u,
                     location)) {
             return ZR_COMPOUND_PROPERTY_ERROR;
         }
-        assignmentResultSlot = allocate_stack_slot(cs);
-        emit_instruction(
-                cs,
-                create_instruction_1(
-                        ZR_INSTRUCTION_ENUM(SET_STACK),
-                        ZR_COMPILE_SLOT_U16(assignmentResultSlot),
-                        (TZrInt32)resultSlot));
+        assignmentResultSlot = resultSlot;
     } else {
         assignmentResultSlot = emit_property_setter_call(
                 cs,
@@ -1597,8 +1603,26 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
     return ZR_COMPOUND_PROPERTY_SUCCESS;
 }
 
-// 编译赋值表达式
-static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node) {
+/* The value of `a += b` is the new value of a. It replaces b in its slot, which outlives the other slots of the
+ * assignment. */
+static void keep_compound_assignment_value(SZrCompilerState *cs,
+                                           TZrBool valueIsUsed,
+                                           TZrUInt32 rightSlot,
+                                           TZrUInt32 resultSlot) {
+    if (valueIsUsed) {
+        emit_instruction(cs,
+                         create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                              ZR_COMPILE_SLOT_U16(rightSlot),
+                                              (TZrInt32)resultSlot));
+    }
+}
+
+/* Compiles the assignment. outValueSlot receives the slot of the assigned value, or keeps ZR_PARSER_SLOT_NONE when
+ * lastExpressionSlot is already right. */
+static void compile_assignment(SZrCompilerState *cs,
+                               SZrAstNode *node,
+                               TZrBool valueIsUsed,
+                               TZrUInt32 *outValueSlot) {
     EZrInstructionCode assignmentConversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrTypeBinding identifierWriteBinding;
     SZrInferredType leftType;
@@ -1662,7 +1686,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
             }
         }
     }
-    if (hasCompatibleSimpleAssignment &&
+    if (hasCompatibleSimpleAssignment && !valueIsUsed &&
         assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX) &&
         right->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
         EZrDirectFieldConstructResult directResult = ZR_DIRECT_FIELD_CONSTRUCT_NOT_APPLICABLE;
@@ -1714,6 +1738,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
     if (!cs->hasError && assignmentConversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
         emit_type_conversion(cs, rightSlot, rightSlot, assignmentConversionOpcode);
     }
+    *outValueSlot = rightSlot;
     if (!cs->hasError && strcmp(op, "=") != 0) {
         compoundAssignmentOpcode = compile_assignment_select_compound_opcode(cs, op, left, right);
     }
@@ -1796,6 +1821,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                         ZR_COMPILE_SLOT_U16(leftSlot),
                         ZR_COMPILE_SLOT_U16(rightSlot));
                 emit_instruction(cs, opInst);
+                keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
                 
                 // 赋值
                 if (!compiler_semantic_ir_lower_store(
@@ -1853,6 +1879,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                             ZR_COMPILE_SLOT_U16(leftSlot),
                             ZR_COMPILE_SLOT_U16(rightSlot));
                     emit_instruction(cs, opInst);
+                    keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
                     
                     // 写入闭包变量
                     if (useUpval) {
@@ -1894,6 +1921,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                         ZR_COMPILE_SLOT_U16(leftSlot),
                         ZR_COMPILE_SLOT_U16(rightSlot));
                 emit_instruction(cs, opInst);
+                keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
                 
                 TZrInstruction setTableInst = create_instruction_2(ZR_INSTRUCTION_ENUM(SET_MEMBER), (TZrUInt16)resultSlot, (TZrUInt16)globalSlot, (TZrUInt16)memberId);
                 emit_instruction(cs, setTableInst);
@@ -2105,11 +2133,6 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                             return;
                                         }
                                     }
-                                    if (!setterAccessor->isStatic &&
-                                        assignment_field_type_is_inline_struct(cs, rootTypeName)) {
-                                        /* The object slot still holds the struct here, not the assigned value. */
-                                        cs->lastExpressionSlot = rightSlot;
-                                    }
                                     if (!emit_assignment_inline_struct_writebacks(cs, inlineWritebacks, inlineWritebackCount)) {
                                         return;
                                     }
@@ -2248,6 +2271,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                                 ZR_COMPILE_SLOT_U16(leftValueSlot),
                                                 ZR_COMPILE_SLOT_U16(rightSlot));
                                         emit_instruction(cs, opInst);
+                                        keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
 
                                         if (!emit_member_slot_set(
                                                     cs,
@@ -2293,6 +2317,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                                 ZR_COMPILE_SLOT_U16(leftValueSlot),
                                                 ZR_COMPILE_SLOT_U16(rightSlot));
                                         emit_instruction(cs, opInst);
+                                        keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
 
                                         TZrInstruction setTableInst = create_instruction_2(ZR_INSTRUCTION_ENUM(SET_BY_INDEX), (TZrUInt16)resultSlot, (TZrUInt16)objSlot, (TZrUInt16)keySlot);
                                         emit_instruction(cs, setTableInst);
@@ -2387,6 +2412,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                             ZR_COMPILE_SLOT_U16(leftValueSlot),
                                         ZR_COMPILE_SLOT_U16(rightSlot));
                                     emit_instruction(cs, opInst);
+                                    keep_compound_assignment_value(cs, valueIsUsed, rightSlot, resultSlot);
                                     
                                     {
                                         EZrCompilerContiguousViewLoweringResult setLoweringResult =
@@ -2442,6 +2468,19 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
         
         // 其他复杂左值暂不支持
         ZrParser_Compiler_Error(cs, "Complex left-hand side not supported yet", node->location);
+    }
+}
+
+// 编译赋值表达式
+static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node) {
+    TZrUInt32 valueSlot = ZR_PARSER_SLOT_NONE;
+
+    if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
+        return;
+    }
+    compile_assignment(cs, node, (TZrBool)(cs->discardedExpression != node), &valueSlot);
+    if (!cs->hasError && valueSlot != ZR_PARSER_SLOT_NONE) {
+        cs->lastExpressionSlot = valueSlot;
     }
 }
 

@@ -3030,6 +3030,7 @@ static void compile_expression_statement(SZrCompilerState *cs, SZrAstNode *node)
             return;
         }
         // 编译表达式
+        cs->discardedExpression = stmt->expr;
         ZrParser_Expression_Compile(cs, stmt->expr);
         ZrParser_Compiler_TrimStackToCount(cs, previousStackCount);
     }

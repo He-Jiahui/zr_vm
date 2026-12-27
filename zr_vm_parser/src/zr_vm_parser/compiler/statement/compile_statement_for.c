@@ -152,6 +152,7 @@ void compile_for_statement(SZrCompilerState *cs, SZrAstNode *node) {
         restoreSemanticCfgTermination = ZR_TRUE;
     }
     if (forLoop->step != ZR_NULL) {
+        cs->discardedExpression = forLoop->step;
         ZrParser_Expression_Compile(cs, forLoop->step);
         if (cs->hasError) {
             goto cleanup;

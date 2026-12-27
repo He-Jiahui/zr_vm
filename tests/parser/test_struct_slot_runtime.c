@@ -465,6 +465,44 @@ static void test_struct_properties(void) {
             "return run();\n", 0u));
 }
 
+static void test_assignment_values(void) {
+    TEST_ASSERT_EQUAL_INT64(51064, run_int64(
+            "let c = import(\"zr.container\");\n"
+            "class K { pub var f: int; pub static var st: int = 1; pri var v: int; pub @constructor(v: int) { this.v = v; this.f = v; } pub property value: int { get { return this.v; } set { this.v = value; } } pub static property sp: int { get { return K.st; } set { K.st = value; } } }\n"
+            "class B { pri var v: int; pub @constructor(v: int) { this.v = v; } pub virtual property value: int { get { return this.v; } set { this.v = value; } } }\n"
+            "class D : B { pub @constructor(v: int) super(v) { } pub override property value: int { get { return super.value + 100; } set { super.value = value * 2; } } pub fn up(): int { super.value += 3; return super.value; } pub fn up2(): int { var x = (super.value += 3); return x; } pub fn up3(): int { var x = (super.value = 8); return x; } }\n"
+            "struct S { pub var f: int; pri var v: int; pub @constructor(v: int) { this.v = v; this.f = v; } pub property value: int { get { return this.v; } set { this.v = value; } } }\n"
+            "fn t0(): int { var a = new K(1); var x = (a.f += 3); return x * 10 + a.f; }\n"
+            "fn t1(): int { var a = new K(1); var x = (a.f = 3); return x * 10 + a.f; }\n"
+            "fn t2(): int { var l = [1, 2]; var x = (l[0] += 3); return x * 10 + l[0]; }\n"
+            "fn t3(): int { var l = [1, 2]; var x = (l[0] = 3); return x * 10 + l[0]; }\n"
+            "fn t4(): int { var a = init S(1); var x = (a.f += 3); return x * 10 + a.f; }\n"
+            "fn t5(): int { var a = init S(1); var x = (a.f = 3); return x * 10 + a.f; }\n"
+            "fn t6(): int { var x = (K.st += 3); return x * 10 + K.st; }\n"
+            "fn t7(): int { var x = (K.sp += 3); return x * 10 + K.sp; }\n"
+            "fn t8(): int { var x = (K.sp = 3); return x * 10 + K.sp; }\n"
+            "fn t9(): int { var d = new D(1); return d.up(); }\n"
+            "fn t10(): int { var d = new D(1); return d.up2(); }\n"
+            "fn t11(): int { var d = new D(1); return d.up3() * 1000 + d.value; }\n"
+            "fn t12(): int { var a = 1; var x = (a += 3); var y = (a = x + 1); return x * 100 + y * 10 + a; }\n"
+            "fn t13(): int { var l = [init S(1)]; var x = (l[0].f += 3); var y = (l[0].f = x + 1); return x * 100 + y * 10 + l[0].f; }\n"
+            "fn t14(): int { var l = [init S(1)]; var x = (l[0].value += 3); var y = (l[0].value = x + 1); return x * 100 + y * 10 + l[0].value; }\n"
+            "fn g15(a: int, b: int): int { return a * 10 + b; }\n"
+            "fn t15(): int { var p = 1; var q = 2; var r = g15(p = 5, q += 3); return r * 100 + p * 10 + q; }\n"
+            "fn t16(): int { var a = 1; var b = 2; var c = 3; a = b = c = 7; a += b += 2; return a * 100 + b * 10 + c; }\n"
+            "fn t17(): int { var i = 0; var n = 0; while ((i += 2) < 9) { n += i; } if ((n = n + 1) > 20) { return n; } return 0; }\n"
+            "fn t18(): int { var a = 5; var b = 2; var x = (a += b); return x * 100 + a * 10 + b; }\n"
+            "fn t19(): int { var n = 1; var h = fn(k: int): int => { var x = (n += k); var y = (n = x + 1); return x * 10 + y; }; return h(4) * 10 + n; }\n"
+            "fn t20(): int { var s = init S(1); var o = init S(2); var x = (s = init S(9)); x.f = 4; return s.f * 10 + x.f; }\n"
+            "struct T21 { pub var s: S; pub @constructor() { this.s = init S(1); } }\n"
+            "fn t21(): int { var t = init T21(); var x = (t.s = init S(8)); x.f = 3; return t.s.f * 10 + x.f; }\n"
+            "fn t22(): int { var a = 1; return a += 4; }\n"
+            "fn t23(): int { var m = new c.Map<string, int>(); var x = (m[\"k\"] = 4); var y = (m[\"k\"] += 5); return x * 100 + y * 10 + m[\"k\"]; }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn run(): int { var r = 0; r = mix(r, t0()); r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19()); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); r = mix(r, t23()); return r; }\n"
+            "return run();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -484,5 +522,6 @@ int main(void) {
     RUN_TEST(test_struct_arrays);
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
+    RUN_TEST(test_assignment_values);
     return UNITY_END();
 }

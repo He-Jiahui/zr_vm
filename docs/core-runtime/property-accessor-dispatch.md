@@ -68,6 +68,11 @@ hidden accessor names or infer a contract from property text.
 therefore copies the computed assigned value into a distinct expression-result slot. This keeps
 compound assignment expression semantics independent of the meta-dispatch representation.
 
+The value of an assignment is the assigned value, for every kind of target: `x = (a.f += 3)` gives
+the new value of `a.f`. Setters are not read back. `compile_assignment` reports the slot of this value,
+and a compound assignment copies it there only when it is used. `SZrCompilerState.discardedExpression`
+marks the expression of a statement or a `for` step, whose value is not used.
+
 ## Inline receiver provenance
 
 An inline struct cannot be represented by copying an object handle without losing writeback. The
