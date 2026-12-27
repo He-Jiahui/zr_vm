@@ -127,6 +127,10 @@ TZrBool aot_runtime_value_is_truthy(struct SZrState *state, const SZrTypeValue *
 /* Whether the value is a struct held as an object, which a struct slot stores inline. */
 TZrBool aot_runtime_value_is_struct_object(struct SZrState *state, const SZrTypeValue *value);
 
+/* Whether a struct must become an object to be passed as this argument (counted from 0). Library functions, rest arrays
+ * and parameters without a struct type of their own, such as one of type T or object, need that. */
+TZrBool aot_runtime_argument_needs_object(const struct SZrFunction *callee, TZrUInt32 argument);
+
 /* Whether a call must bring its receiver back: the callee changes a struct in its own frame, and the caller
  * holds that struct as an object in a value slot. */
 TZrBool aot_runtime_call_updates_object_receiver(const struct SZrFunction *callee,

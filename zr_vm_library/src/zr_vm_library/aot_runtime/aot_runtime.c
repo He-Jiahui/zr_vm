@@ -2402,8 +2402,7 @@ static TZrBool aot_runtime_prepare_vm_direct_call_frame(SZrState *state,
             slotLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) {
             /* The compiler may reuse a struct slot for a plain value, which lives in the dense slot. */
             if (ZR_VALUE_IS_TYPE_NULL(sourceValue->type) || aot_runtime_value_is_struct_object(state, sourceValue)) {
-                /* A rest array holds structs as objects. */
-                if (metadataFunction->hasVariableArguments && offset > metadataFunction->parameterCount) {
+                if (offset != 0u && aot_runtime_argument_needs_object(metadataFunction, offset - 1u)) {
                     if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(
                                 state, callerFunction, callerFrameBase, logicalSlot, stagedValue)) {
                         return ZR_FALSE;

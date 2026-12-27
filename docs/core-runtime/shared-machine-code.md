@@ -258,6 +258,8 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 - `return init Vec(1, 2)` returns a temporary, and the compiler records no type for it. The execution IR then
   claims no inline return layout for the function.
 - A struct stored in an object member, an array or a property first becomes an object.
+- A struct passed to a parameter of type `T` or `object` becomes an object too, because the callee keeps such a
+  parameter in a plain value slot (`aot_runtime_argument_needs_object`).
 - A method or constructor called on a struct that the caller holds as an object writes the changed
   struct back to the caller.
 - The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
