@@ -56,8 +56,10 @@ void aot_runtime_refresh_argument_storage(SZrState *state,
             continue;
         }
         stored = (SZrTypeValue *)place.address;
-        /* The core reads the dense slot itself when the storage is null. */
-        if (!ZR_VALUE_IS_TYPE_NULL(stored->type) && stored->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
+        /* With empty storage the core reads a plain value from the dense slot, but it looks for a struct
+         * only in the storage. */
+        if ((!ZR_VALUE_IS_TYPE_NULL(stored->type) || aot_runtime_value_is_struct_object(state, dense)) &&
+            stored->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
             !ZrCore_Value_SlotsOverlapNoProfile(stored, dense)) {
             *stored = *dense;
         }

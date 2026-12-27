@@ -1056,6 +1056,7 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                           (TZrInt32)instanceSlot));
 
     if (constructorArgs != ZR_NULL) {
+        reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);
         for (TZrSize i = 0; i < constructorArgs->count; i++) {
             SZrAstNode *argNode = constructorArgs->nodes[i];
             TZrUInt32 argSlot = receiverSlot + 1 + (TZrUInt32)i;
@@ -2471,6 +2472,7 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
         compiledSlotCount--;
     }
 
+    reserve_argument_window(cs, firstArgSlot, compiledSlotCount);
     for (TZrSize index = 0; index < compiledSlotCount; index++) {
         SZrAstNode *argNode = argumentNodes[index];
         SZrInferredType *expectedType =
@@ -4121,6 +4123,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             }
 
             if (argsToCompile != ZR_NULL) {
+                reserve_argument_window(cs, argBaseSlot, argsToCompile->count);
                 if (hasSpreadArgument) {
                     const SZrArray *spreadParameterTypes =
                             hasResolvedMemberSignature

@@ -1819,6 +1819,16 @@ TZrUInt32 allocate_fresh_stack_slot_after(SZrCompilerState *cs, TZrUInt32 lowerB
     return allocate_stack_slot(cs);
 }
 
+/* A slot has one struct type for the whole function. Without this, building one argument could use the
+ * slots of later arguments for structs of another type. */
+void reserve_argument_window(SZrCompilerState *cs, TZrUInt32 firstSlot, TZrSize slotCount) {
+    TZrSize windowEnd = (TZrSize)firstSlot + slotCount;
+
+    if (cs != ZR_NULL && firstSlot != ZR_PARSER_SLOT_NONE && slotCount > 1u && cs->maxStackSlotCount < windowEnd) {
+        cs->maxStackSlotCount = windowEnd;
+    }
+}
+
 TZrUInt32 normalize_top_result_to_slot(SZrCompilerState *cs, TZrUInt32 targetSlot) {
     TZrUInt32 resultSlot;
 
