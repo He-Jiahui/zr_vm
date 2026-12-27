@@ -22,6 +22,10 @@ TZrBool try_context_find_innermost_finally(const SZrCompilerState *cs, SZrCompil
     for (TZrSize index = cs->tryContextStack.length; index > 0; index--) {
         SZrCompilerTryContext *context =
                 (SZrCompilerTryContext *)ZrCore_Array_Get((SZrArray *)&cs->tryContextStack, index - 1);
+        if (context != ZR_NULL && context->function != cs->currentFunction) {
+            /* A closure in a try block runs on its own: leaving it does not leave the try statement. */
+            return ZR_FALSE;
+        }
         if (context != ZR_NULL && context->finallyLabelId != ZR_PARSER_LABEL_ID_NONE) {
             *outContext = *context;
             return ZR_TRUE;

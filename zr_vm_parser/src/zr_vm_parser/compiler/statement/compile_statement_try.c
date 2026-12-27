@@ -233,6 +233,7 @@ void compile_try_catch_finally_statement(
     if (hasFinally) {
         SZrCompilerTryContext tryContext;
 
+        tryContext.function = cs->currentFunction;
         tryContext.handlerIndex = handlerIndex;
         tryContext.finallyLabelId = finallyLabelId;
         tryContext.scopeStackDepth = cs->scopeStack.length;

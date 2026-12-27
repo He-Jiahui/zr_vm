@@ -120,6 +120,20 @@ static void test_integer_results_convert_to_the_declared_float(void) {
                            "var r = <int> (g(3) / 2 * 10); return r * 10 + seen;"));
 }
 
+/* Returning from a closure does not leave the try statement that the closure is written in. */
+static void test_lambda_in_try_finally_returns_to_its_caller(void) {
+    TEST_ASSERT_EQUAL_INT64(
+            53, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { return k + 1; }; x = g(4); } finally { x = x * 10 + 3; }\n"
+                          "  return x; }\n"
+                          "return f();"));
+    TEST_ASSERT_EQUAL_INT64(
+            47, run_int64("fn f(): int { var x = 0;\n"
+                          "  try { var g = fn(k: int): int => { try { return k; } finally { x = x + 7; } }; x = g(4) * 10 + x; }\n"
+                          "  finally { x = x + 0; } return x; }\n"
+                          "return f();"));
+}
+
 // 独立 Unity 入口，确保该跨调用帧捕获场景在构建系统中执行。
 int main(void) {
     UNITY_BEGIN();
@@ -127,5 +141,6 @@ int main(void) {
     RUN_TEST(test_comptime_if_captures_only_the_selected_arm);
     RUN_TEST(test_lambda_captures_names_in_init_arguments_and_template_strings);
     RUN_TEST(test_integer_results_convert_to_the_declared_float);
+    RUN_TEST(test_lambda_in_try_finally_returns_to_its_caller);
     return UNITY_END();
 }

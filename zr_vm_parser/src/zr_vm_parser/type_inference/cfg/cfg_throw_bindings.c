@@ -310,14 +310,23 @@ TZrBool cfg_throw_type_binding_array_append_or_merge_alternative(
 const SZrParserCfgThrowTypeBinding *cfg_throw_type_binding_array_chain_from(
         SZrParserCfgThrowTypeBindingArray *array,
         const SZrParserCfgThrowTypeBinding *bindings) {
-    TZrSize index;
+    TZrSize index = 0;
+    TZrSize linked;
     const SZrParserCfgThrowTypeBinding *chain = bindings;
 
     if (array == ZR_NULL) {
         return bindings;
     }
 
-    for (index = 0; index < array->count; index++) {
+    /* A nested statement gets the chain of the statements before it, which already runs through this
+     * array. Only the items after that point are new; linking the earlier ones again makes a cycle. */
+    for (linked = array->count; linked > 0; linked--) {
+        if (&array->items[linked - 1] == bindings) {
+            index = linked;
+            break;
+        }
+    }
+    for (; index < array->count; index++) {
         array->items[index].next = chain;
         chain = &array->items[index];
     }

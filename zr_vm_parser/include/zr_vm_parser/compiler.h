@@ -367,6 +367,7 @@ typedef struct SZrCompilerExceptionHandlerInfo {
 } SZrCompilerExceptionHandlerInfo;
 
 typedef struct SZrCompilerTryContext {
+    SZrFunction *function;              // the function that contains the try statement
     TZrUInt32 handlerIndex;
     TZrSize finallyLabelId;
     TZrSize scopeStackDepth;

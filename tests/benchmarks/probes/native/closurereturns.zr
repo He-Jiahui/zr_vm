@@ -11,7 +11,7 @@ class Scale {
     pub fn ratio(n: int): float { return n * this.by; }
     pub virtual fn half(n: int): float { if (n > 5) { return this.by; } return 0.5; }
 }
-class Double: Scale {
+class Scaled: Scale {
     pub @constructor(by: int) super(by) { }
     pub override fn half(n: int): float { return n; }
 }
@@ -58,10 +58,21 @@ fn captured(rounds: int): int {
     }
     return sum;
 }
+// A closure in a try block with a finally block returns to its own caller.
+fn guarded(rounds: int): int {
+    var sum = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        try {
+            var next = fn(k: int): int => { return k + sum; };
+            if (i > 3) { var more: int = next(i); sum = more; } else { sum = sum + 1; }
+        } finally { sum = sum + 2; }
+    }
+    return sum;
+}
 var items = new container.Array<int>();
 items.add(4); items.add(7); items.add(9);
-var small = new Scale(3); var large: Scale = new Double(5);
-var total = overItems(items, 40) + halves(30) + captured(20);
+var small = new Scale(3); var large: Scale = new Scaled(5);
+var total = overItems(items, 40) + halves(30) + captured(20) + guarded(30);
 for (var i = 0; i < 12; i = i + 1) {
     var f = widen(i) / 2 + widenCall(i) / 4 + mixed(i) + withFinally(i) / 8 + small.ratio(i) / 2 + small.half(i) / 2 + large.half(i) / 2;
     total = total + <int> (f * 8.0);
