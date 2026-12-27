@@ -6,6 +6,7 @@
 #define ZR_VM_CORE_EXECUTION_H
 #include "zr_vm_core/conf.h"
 struct SZrState;
+struct SZrObjectPrototype;
 struct SZrCallInfo;
 struct SZrTypeValue;
 struct SZrFunction;

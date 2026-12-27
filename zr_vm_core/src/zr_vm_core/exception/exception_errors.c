@@ -676,8 +676,8 @@ TZrBool ZrCore_Exception_NormalizeStatus(struct SZrState *state, EZrThreadStatus
 
 TZrBool ZrCore_Exception_IsErrorOfClass(struct SZrState *state,
                                         const SZrTypeValue *errorValue,
-                                        const SZrObjectPrototype *prototype) {
-    const SZrObject *errorObject;
+                                        SZrObjectPrototype *prototype) {
+    SZrObject *errorObject;
 
     if (state == ZR_NULL || errorValue == ZR_NULL || prototype == ZR_NULL ||
         !exception_value_is_error_object(state, errorValue)) {

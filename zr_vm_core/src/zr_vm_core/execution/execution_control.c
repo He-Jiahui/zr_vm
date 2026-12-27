@@ -735,7 +735,7 @@ TZrBool execution_resume_pending_via_outer_finally(SZrState *state, SZrCallInfo 
 
 /* A class that the file of the handler declares comes before one of the same name in another file. */
 static TZrBool execution_catch_matches(SZrState *state, SZrFunction *function, SZrString *typeName) {
-    const SZrObjectPrototype *declared = ZrCore_Execution_FindDeclaredType(state, function, typeName);
+    SZrObjectPrototype *declared = ZrCore_Execution_FindDeclaredType(state, function, typeName);
 
     return declared != ZR_NULL ? ZrCore_Exception_IsErrorOfClass(state, &state->currentException, declared)
                                : ZrCore_Exception_CatchMatchesTypeName(state, &state->currentException, typeName);
