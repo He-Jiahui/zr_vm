@@ -280,6 +280,11 @@ struct only becomes an object when the caller needs one, for example in an array
 The core resolves the fields of a struct once for each prototype and keeps them next to its type layouts
 (`prototypeFrameFieldCaches`).
 
+Quickening drops a constant load when the slot still holds that constant. Some instructions write more slots than
+their destination: `RESET_STACK_NULL2`, and arithmetic with a folded load. `compiler_quickening_instruction_writes_slot`
+lists them all, and every record of slot contents must be cleared through it. Constructors and methods are quickened
+twice, so a pass also meets the instructions that later passes made. `resetslots.zr` covers this.
+
 ## When the stack moves
 
 The value stack is one block, and growing it can move it. A call can grow it, and so can a property accessor.

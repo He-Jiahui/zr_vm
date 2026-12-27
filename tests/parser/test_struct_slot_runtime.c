@@ -141,6 +141,27 @@ static void test_script_accessors_when_the_stack_moves(void) {
             "return read() * 100000 + write();\n");
 }
 
+/* Constructors are optimised twice, so the second run meets the paired slot resets of the first. */
+static void test_constants_are_loaded_again_after_a_paired_reset(void) {
+    TEST_ASSERT_EQUAL_INT64(76135, run_int64(
+            "struct Pair { pub var a: float; pub var b: int; pub @constructor(a: float, b: int) { this.a = a; this.b = b; } }\n"
+            "class Folded {\n"
+            "    pub var pair: Pair; pub var again: float;\n"
+            "    pub @constructor(n: int) { this.pair = init Pair(1.0, n); this.again = (1.0 * 1.0); }\n"
+            "}\n"
+            "class Words {\n"
+            "    pub var pair: Pair; pub var again: float; pub var last: float;\n"
+            "    pub @constructor(n: int) { this.pair = init Pair(2.5, n); this.again = (2.5 * 1.0); this.pair = init Pair(2.5, n + 1); this.last = (2.5 * 1.0); }\n"
+            "    pub fn sum(): float { return this.pair.a + this.again + this.last; }\n"
+            "}\n"
+            "fn total(): int {\n"
+            "    var folded = new Folded(3); var words = new Words(4);\n"
+            "    var sum = folded.pair.a + folded.again * 10.0 + words.sum() * 100.0;\n"
+            "    return <int> sum * 100 + folded.pair.b * 10 + words.pair.b;\n"
+            "}\n"
+            "return total();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -149,5 +170,6 @@ int main(void) {
     RUN_TEST(test_member_results_when_the_stack_moves);
     RUN_TEST(test_native_method_calls_when_the_stack_moves);
     RUN_TEST(test_script_accessors_when_the_stack_moves);
+    RUN_TEST(test_constants_are_loaded_again_after_a_paired_reset);
     return UNITY_END();
 }
