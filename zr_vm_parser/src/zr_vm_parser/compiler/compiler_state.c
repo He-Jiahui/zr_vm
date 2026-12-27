@@ -237,6 +237,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
     cs->currentFunctionNode = ZR_NULL;
     cs->currentFunctionReceiverEffect = ZR_CANONICAL_RECEIVER_NONE;
     cs->preservePropertyReferenceResult = ZR_FALSE;
+    cs->discardedExpression = ZR_NULL;
     cs->currentTypeName = ZR_NULL;
     cs->currentTypeNode = ZR_NULL;
     

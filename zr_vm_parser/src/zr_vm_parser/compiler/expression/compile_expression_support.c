@@ -2359,6 +2359,19 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
 static TZrUInt32 finish_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, TZrUInt32 assignedValueSlot) {
     TZrUInt32 resultSlot;
 
+    if (assignedValueSlot > objectSlot) {
+        /* Collapsing the stack clears the assigned value, so it is copied first. */
+        resultSlot = objectSlot + 1u;
+        if (assignedValueSlot != resultSlot) {
+            emit_instruction(cs,
+                             create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                  (TZrUInt16)resultSlot,
+                                                  (TZrInt32)assignedValueSlot));
+        }
+        collapse_stack_to_slot(cs, resultSlot);
+        return resultSlot;
+    }
+
     collapse_stack_to_slot(cs, objectSlot);
     resultSlot = allocate_stack_slot(cs);
     emit_instruction(cs,
