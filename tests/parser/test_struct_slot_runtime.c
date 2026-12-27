@@ -10,6 +10,7 @@
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
+#include "zr_vm_lib_container/module.h"
 #include "zr_vm_parser.h"
 
 void setUp(void) {}
@@ -40,6 +41,7 @@ static TZrInt64 run_int64(const char *source, TZrBool moveStack) {
     TZrInt64 result = 0;
 
     TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
     function = ZrParser_Source_Compile(
             state, source, strlen(source), ZrCore_String_Create(state, "struct_slots.zr", strlen("struct_slots.zr")));
     TEST_ASSERT_NOT_NULL(function);
@@ -117,6 +119,10 @@ static void test_member_results_when_the_stack_moves(void) {
     expect_at_each_depth(11060, kNode, "var a = 11; var n = new Node(60, dive); var d = n.depth; return a * 1000 + d;");
     expect_at_each_depth(12070, kNode, "var a = 12; var n = new Node(1, dive); n.depth = 70; return a * 1000 + n.v;");
     expect_at_each_depth(13080, kNode, "var a = 13; var n = new Node(80, dive); n = n.self; return a * 1000 + n.v;");
+    /* The accessor's receiver and result share a slot. */
+    expect_at_each_depth(14090, kNode, "var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth;");
+    expect_at_each_depth(15033, kNode, "var a = 15; return a * 1000 + new Node(33, dive).depth;");
+    expect_at_each_depth(16044, kNode, "var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v;");
 }
 
 static void test_native_method_calls_when_the_stack_moves(void) {

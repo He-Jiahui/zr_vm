@@ -105,8 +105,9 @@
     target_include_directories(zr_vm_struct_slot_runtime_test PRIVATE
             ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
             ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_lib_container/include
     )
-    zr_vm_link_parser_core(zr_vm_struct_slot_runtime_test)
+    zr_vm_link_parser_core_plus_library(zr_vm_struct_slot_runtime_test)
     add_test(NAME struct_slot_runtime COMMAND zr_vm_struct_slot_runtime_test)
 
     zr_vm_add_unity_test_target(
