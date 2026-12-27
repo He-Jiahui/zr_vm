@@ -693,6 +693,12 @@ static const SZrFunction *resolve_runtime_member_metadata_function(SZrState *sta
     if (state == ZR_NULL || ownerFunction == ZR_NULL || compiledMember == ZR_NULL) {
         return ZR_NULL;
     }
+    /* The index is zero for other members, which is a valid constant. */
+    if (compiledMember->memberType != ZR_AST_CLASS_METHOD && compiledMember->memberType != ZR_AST_STRUCT_METHOD &&
+        compiledMember->memberType != ZR_AST_CLASS_META_FUNCTION &&
+        compiledMember->memberType != ZR_AST_STRUCT_META_FUNCTION) {
+        return ZR_NULL;
+    }
 
     if (compiledMember->functionConstantIndex < ownerFunction->constantValueLength) {
         metadataFunction = ZrCore_Closure_GetMetadataFunctionFromValue(state,
