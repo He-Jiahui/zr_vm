@@ -61,6 +61,15 @@ static SZrFunction *execution_find_prototype_context_function(SZrFunction *funct
     return ZR_NULL;
 }
 
+/* The function that a frame runs, whether it is interpreted or native code. Null for other native functions. */
+static SZrFunction *execution_call_info_function(SZrState *state, SZrCallInfo *callInfo) {
+    if (callInfo->functionBase.valuePointer < state->stackBase.valuePointer ||
+        callInfo->functionBase.valuePointer >= state->stackTop.valuePointer) {
+        return ZR_NULL;
+    }
+    return ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+}
+
 static SZrFunction *execution_find_entry_function(SZrState *state,
                                                   SZrClosure *currentClosure,
                                                   SZrCallInfo *currentCallInfo) {
@@ -86,31 +95,19 @@ static SZrFunction *execution_find_entry_function(SZrState *state,
     }
 
     while (state != ZR_NULL && currentCallInfo != ZR_NULL) {
-        if (ZR_CALL_INFO_IS_VM(currentCallInfo) &&
-            currentCallInfo->functionBase.valuePointer >= state->stackBase.valuePointer &&
-            currentCallInfo->functionBase.valuePointer < state->stackTop.valuePointer) {
-            SZrFunction *stackFunction = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, currentCallInfo);
-            if (stackFunction != ZR_NULL) {
-                if (stackFunction->prototypeData != ZR_NULL &&
-                    stackFunction->prototypeCount > 0) {
-                    return stackFunction;
-                }
+        SZrFunction *stackFunction = execution_call_info_function(state, currentCallInfo);
+        if (stackFunction != ZR_NULL) {
+            SZrFunction *contextFunction;
 
-                {
-                    SZrFunction *prototypeContextFunction =
-                            execution_find_prototype_context_function(stackFunction);
-                    if (prototypeContextFunction != ZR_NULL) {
-                        return prototypeContextFunction;
-                    }
-                }
-
-                {
-                    SZrFunction *constantContextFunction =
-                            execution_find_entry_function_in_constants(state, stackFunction);
-                    if (constantContextFunction != ZR_NULL) {
-                        return constantContextFunction;
-                    }
-                }
+            if (stackFunction->prototypeData != ZR_NULL && stackFunction->prototypeCount > 0) {
+                return stackFunction;
+            }
+            contextFunction = execution_find_prototype_context_function(stackFunction);
+            if (contextFunction == ZR_NULL) {
+                contextFunction = execution_find_entry_function_in_constants(state, stackFunction);
+            }
+            if (contextFunction != ZR_NULL) {
+                return contextFunction;
             }
         }
         currentCallInfo = currentCallInfo->previous;
@@ -399,10 +396,9 @@ static struct SZrObjectModule *execution_find_lookup_module(SZrState *state) {
 
     callInfo = state->callInfoList;
     while (callInfo != ZR_NULL) {
-        if (ZR_CALL_INFO_IS_VM(callInfo) &&
-            callInfo->functionBase.valuePointer >= state->stackBase.valuePointer &&
-            callInfo->functionBase.valuePointer < state->stackTop.valuePointer) {
-            SZrFunction *function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+        SZrFunction *function = execution_call_info_function(state, callInfo);
+
+        if (function != ZR_NULL) {
             struct SZrObjectModule *module;
             TZrBool isSearched = ZR_FALSE;
 

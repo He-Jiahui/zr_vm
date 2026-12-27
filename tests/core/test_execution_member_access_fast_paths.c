@@ -1599,6 +1599,70 @@ static void test_member_set_cached_adds_missing_field_of_new_instance(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* The short write path adds a field that the object does not have yet, even when the name of another field shares its
+ * hash bucket. It refuses everything that the general path has to check. */
+static void test_execution_short_field_write_adds_missing_field(void) {
+    enum { ADDS, SHARED_BUCKET, OTHER_CLASS, CHANGED_CLASS, READ_ONLY, CONSTANT, NO_NAME, OWNED_VALUE, CASE_COUNT };
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrFunctionCallSitePicSlot *slot;
+    SZrTypeValue key;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+    fixture.cacheEntry.picSlotCount = 1u;
+    fixture.cacheEntry.runtimeHitCount = 0u;
+    slot = &fixture.cacheEntry.picSlots[0];
+    slot->cachedAccessKind = ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD;
+    slot->cachedReceiverObject = fixture.instance;
+    slot->cachedMemberName = fixture.memberName;
+    init_string_key(state, fixture.memberName, &key);
+
+    for (int kind = ADDS; kind < CASE_COUNT; kind++) {
+        TZrBool isAdded = (TZrBool)(kind == ADDS || kind == SHARED_BUCKET);
+        SZrTypeValue *receiver = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 1);
+        SZrTypeValue *value = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 2);
+        SZrFunctionCallSitePicSlot savedSlot = *slot;
+        SZrObject *object = ZrCore_Object_New(state, kind == OTHER_CLASS ? ZR_NULL : fixture.prototype);
+        TZrUInt32 fieldCount = kind == SHARED_BUCKET ? 1u : 0u;
+        const SZrTypeValue *stored;
+
+        TEST_ASSERT_NOT_NULL(object);
+        ZrCore_Object_Init(state, object);
+        ZrCore_Value_InitAsRawObject(state, receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(object));
+        ZrCore_Value_InitAsInt(state, value, 100 + kind);
+        if (kind == SHARED_BUCKET) {
+            SZrTypeValue otherKey;
+            TZrChar name[24];
+            TZrUInt32 suffix = 0u;
+
+            do {
+                snprintf(name, sizeof(name), "other%u", (unsigned)suffix++);
+                init_string_key(state, ZrCore_String_Create(state, name, strlen(name)), &otherKey);
+            } while (ZR_HASH_MOD(otherKey.value.object->hash, object->nodeMap.capacity) !=
+                     ZR_HASH_MOD(key.value.object->hash, object->nodeMap.capacity));
+            ZrCore_Object_SetValue(state, object, &otherKey, value);
+        }
+        if (kind == CHANGED_CLASS) slot->cachedReceiverVersion++;
+        if (kind == NO_NAME) slot->cachedMemberName = ZR_NULL;
+        if (kind == OWNED_VALUE) value->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_UNIQUE;
+        fixture.prototype->memberDescriptors[0].isWritable = (TZrBool)(kind != READ_ONLY);
+        fixture.memberEntry.reserved0 = kind == CONSTANT ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u;
+
+        TEST_ASSERT_EQUAL_INT_MESSAGE(
+                isAdded, ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value), "result");
+        value->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
+        *slot = savedSlot;
+        stored = ZrCore_Object_GetValue(state, object, &key);
+        TEST_ASSERT_EQUAL_UINT64(fieldCount + (isAdded ? 1u : 0u), object->nodeMap.elementCount);
+        TEST_ASSERT_EQUAL_INT(isAdded, stored != ZR_NULL);
+        TEST_ASSERT_EQUAL_UINT32(kind == ADDS ? 1u : 2u, fixture.cacheEntry.runtimeHitCount);
+        if (isAdded) TEST_ASSERT_EQUAL_INT64(100 + kind, stored->value.nativeObject.nativeInt64);
+    }
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrMemberAccessFixture fixture;
@@ -5468,6 +5532,7 @@ int main(void) {
     RUN_TEST(test_member_get_cached_multi_slot_exact_receiver_object_backfills_cached_member_name_to_sibling_slot);
     RUN_TEST(test_member_set_cached_instance_field_hit_does_not_fallback_when_descriptor_index_is_missing);
     RUN_TEST(test_member_set_cached_adds_missing_field_of_new_instance);
+    RUN_TEST(test_execution_short_field_write_adds_missing_field);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_cached_member_name_without_owner_metadata);
     RUN_TEST(test_member_set_cached_exact_receiver_object_backfills_cached_member_name_for_symbolless_followup);

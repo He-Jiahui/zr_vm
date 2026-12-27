@@ -1,0 +1,32 @@
+// The same names as in main.zr, private to this file, with other fields and results.
+class Item {
+    pub var first: int = 1000;
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n * 5; }
+    pub fn id(): int { return this.n + this.first; }
+}
+class Box<T> {
+    pub var spare: T;
+    pub var value: T;
+    pub @constructor(value: T) { this.spare = value; this.value = value; }
+    pub fn read(): T { return this.spare; }
+}
+struct Pos {
+    pub var y: int;
+    pub var x: int;
+    pub @constructor(x: int) { this.x = x * 2; this.y = 3; }
+    pub fn far(): int { return this.x + this.y; }
+}
+interface Sized { fn size(): int; }
+class Part: Sized {
+    pub var w: int = 2;
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k; }
+    pub fn size(): int { return this.k * this.w; }
+}
+fn measure(part: Sized): int { return part.size(); }
+pub fn run(n: int): int {
+    var box = new Box<int>(n);
+    var pos = init Pos(n);
+    return new Item(n).id() + box.read() + pos.far() + measure(new Part(n));
+}
