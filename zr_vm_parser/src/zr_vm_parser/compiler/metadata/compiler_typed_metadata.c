@@ -10,6 +10,7 @@
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "semantic/semantic_type_publication.h"
 #include "zr_vm_core/stack.h"
+#include "zr_vm_common/zr_ast_constants.h"
 
 static void typed_type_ref_init_unknown(SZrFunctionTypedTypeRef *typeRef) {
     if (typeRef == ZR_NULL) {

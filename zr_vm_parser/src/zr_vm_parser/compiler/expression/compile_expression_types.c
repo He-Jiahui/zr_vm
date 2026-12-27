@@ -3,6 +3,7 @@
 //
 
 #include "compiler/expression/compile_expression_internal.h"
+#include "zr_vm_common/zr_ast_constants.h"
 #include "compiler/expression/compile_expression_contiguous_view.h"
 #include "type_inference/type_inference_internal.h"
 #include "type_inference/type_inference_function_type.h"
