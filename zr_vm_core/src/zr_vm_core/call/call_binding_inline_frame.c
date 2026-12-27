@@ -20,6 +20,19 @@ static TZrBool inline_frame_member_fail(SZrFunctionCallSiteCacheEntry *entry,
     return ZR_FALSE;
 }
 
+/* The function that describes the parameters of the target. Compiled code keeps it with the method. */
+static SZrFunction *inline_frame_member_target(
+        SZrState *state, const SZrFunctionCallSiteCacheEntry *entry, const SZrMemberDescriptor *descriptor) {
+    const SZrCallBindingTarget *target = &entry->binding.target;
+    SZrTypeValue callable;
+
+    if (target->targetKind == ZR_CALL_BINDING_TARGET_VM) return target->vm.function;
+    if (target->targetKind != ZR_CALL_BINDING_TARGET_AOT || target->callableObject == ZR_NULL) return ZR_NULL;
+    ZrCore_Value_InitAsRawObject(state, &callable, target->callableObject);
+    return ZrCore_Closure_GetMetadataFunctionFromValue(state, &callable) == descriptor->methodFunction
+                   ? descriptor->methodFunction : ZR_NULL;
+}
+
 TZrBool zr_call_binding_prepare_inline_frame_member(
         SZrState *state, SZrCallInfo *callerCallInfo, TZrUInt32 cacheIndex,
         TZrUInt32 sourceSlot, TZrStackValuePointer *ioCallWindow,
@@ -123,8 +136,7 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
         entry->binding.contract.operation != ZR_CALL_BINDING_OPERATION_CALL ||
         entry->binding.contract.ownerTypeToken == 0u ||
         entry->binding.contract.layoutVersion != ZR_CALL_BINDING_SCHEMA_VERSION ||
-        entry->binding.target.targetKind != ZR_CALL_BINDING_TARGET_VM ||
-        entry->binding.target.vm.function == ZR_NULL || function->memberEntries == ZR_NULL ||
+        function->memberEntries == ZR_NULL ||
         entry->memberEntryIndex >= function->memberEntryLength) goto cleanup;
     if (ZrCore_CallBinding_Validate(&entry->binding, function->callBindingGeneration, diagnostic) !=
         ZR_CALL_BINDING_OK) goto cleanup;
@@ -137,8 +149,8 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
         prototype->memberDescriptors == ZR_NULL ||
         member->descriptorIndex >= prototype->memberDescriptorCount) goto cleanup;
     descriptor = &prototype->memberDescriptors[member->descriptorIndex];
-    callee = entry->binding.target.vm.function;
-    if (!zr_call_binding_descriptor_matches(function, entry, descriptor) ||
+    callee = inline_frame_member_target(state, entry, descriptor);
+    if (callee == ZR_NULL || !zr_call_binding_descriptor_matches(function, entry, descriptor) ||
         descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_METHOD || descriptor->isStatic ||
         descriptor->receiverEffect != ZR_MEMBER_RECEIVER_EFFECT_READONLY ||
         descriptor->methodFunction != callee || callee->super.type != ZR_RAW_OBJECT_TYPE_FUNCTION ||
