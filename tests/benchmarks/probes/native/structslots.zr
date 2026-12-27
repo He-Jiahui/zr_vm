@@ -1,0 +1,81 @@
+// Slots that hold a struct in one place and a plain value in another, and arguments that make structs.
+let container = import("zr.container");
+struct One { pub var x: int; pub @constructor(x: int) { this.x = x; } pub fn times(k: int): int { return this.x * k; } }
+struct Four {
+    pub var a: bool;
+    pub var b: int;
+    pub var c: int;
+    pub var d: string;
+    pub @constructor(a: bool, b: int, c: int, d: string) { this.a = a; this.b = b; this.c = c; this.d = d; }
+}
+fn four(b: int): Four { return init Four(true, b, 1, "a"); }
+fn mix(a: One, b: One, c: Four): int { return a.x * 100 + b.x * 10 + c.b; }
+fn mixed(a: int, b: Four, c: One, d: Four): int { return a * 1000 + b.b * 100 + c.x * 10 + d.b; }
+fn arguments(): int {
+    var m = init One(5);
+    var one = init One(1);
+    var two = init One(2);
+    var b = four(3);
+    var b2 = init Four(true, 4, 9, "y");
+    return mix(one, two, b) * 100000000 + mix(init One(m.times(1)), init One(m.times(1)), four(m.times(1))) * 10000 +
+           mixed(m.times(1), b, one, b2);
+}
+class Base { pub var v: int; pub @constructor(v: int, s: string) { this.v = 7; } }
+class Derived: Base { pub @constructor(v: int, s: string) super(v, s) { } }
+fn no(): bool { return false; }
+fn make(v: int): Base {
+    if (no()) { return new Base(1, "a"); }
+    v = 5;
+    return new Derived((true ? v : v), "");
+}
+class Box {
+    pub var list: container.Array<int>;
+    pub var k: int;
+    pub @constructor(k: int) { this.list = new container.Array<int>(); this.list.add(k); this.list.add(3); this.k = k; }
+}
+fn wrap(i: int, n: int): int { var k = i % n; if (k < 0) { k = k + n; } return k; }
+fn reuse(p: Box): int {
+    for (var i = 0; i < 3; i = i + 1) {
+        for (var j = 0; j < 5; j = j + 1) {
+            var r: Four = init Four(true, i, 1, "a");
+            p.list[wrap(r.c, p.list.length)] = r.b;
+            r.b = p.k;
+        }
+    }
+    return p.list[0] * 10 + p.list[1];
+}
+struct Tag { pub var at: int; pub var on: bool; pub @constructor(at: int, on: bool) { this.at = at; this.on = on; } }
+struct Item {
+    pub var tag: Tag;
+    pub var name: string;
+    pub @constructor(tag: Tag, name: string) { this.tag = tag; this.name = name; }
+}
+fn fill(k: int): int {
+    var n = 0;
+    for (var i = 0; i < 20000; i = i + 1) { var s = "x" + <string> (i + k); n = n + s.length; }
+    return n;
+}
+fn nested(k: int): int {
+    var item = init Item(init Tag(k, true), "item" + <string> k);
+    var copy = item;
+    fill(k);
+    return copy.name == "item" + <string> k && item.name == copy.name ? copy.tag.at : -100;
+}
+fn dive(k: int): int { if (k == 0) { return 0; } return dive(k - 1) + 1; }
+class Node {
+    pub var v: int = 0;
+    pub var go: fn(int) -> int;
+    pub @constructor(v: int, go: fn(int) -> int) { this.v = v; this.go = go; }
+    pub property depth: int {
+        get { var go: fn(int) -> int = this.go; return <int> go(this.v); }
+        set { var go: fn(int) -> int = this.go; this.v = <int> go(value); }
+    }
+}
+fn deepProperty(): int {
+    var a = 11;
+    var n = new Node(400, dive);
+    var d = n.depth;
+    n.depth = 900;
+    return a * 10000 + d + n.v;
+}
+return arguments() + make(3).v + reuse(new Box(4)) + nested(7) * 10 + nested(8) + deepProperty();

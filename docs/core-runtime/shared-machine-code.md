@@ -263,8 +263,24 @@ layout table, so the runtime resolves a struct from its prototype, as the interp
 - The compiler may reuse a struct slot for a plain value. That value lives in the dense slot.
 
 Frame storage also mirrors value slots, but generated code writes only the dense slot. Before a call
-that takes a struct argument, the runtime updates the mirror of the other arguments.
-`tests/benchmarks/probes/native/structs.zr` covers these cases and runs in `aot_native_probes`.
+that takes a struct argument, the runtime updates the mirror of the other arguments. A copy to a struct slot
+therefore reads its source from the dense slot; the mirror can still hold an earlier value.
+`tests/benchmarks/probes/native/structs.zr` and `structslots.zr` cover these cases and run in
+`aot_native_probes`.
+
+An `init` expression builds its struct in slots above the highest one in use. When it is an argument of a call,
+`reserve_argument_window` first claims the slots of all arguments, so that it does not use the slots of later ones.
+
+A plain struct inside a struct keeps a layout of its own. Code that copies, marks or drops the outer struct gets
+the registry with that layout from `ZrCore_Function_GetNestedTypeLayoutRegistry`.
+
+## When the stack moves
+
+The value stack is one block, and growing it can move it. A call can grow it, and so can a property accessor.
+Addresses of slots taken before are then stale. Generated code refreshes its frame from the call info; the
+interpreter reloads `base` and the destination (`RELOAD_FRAME_IF_STACK_MOVED`); the member caches find their slots
+again through a `SZrFunctionStackAnchor`. `tests/parser/test_struct_slot_runtime.c` runs with an allocator that always
+moves the stack and overwrites the old block, at many call depths.
 
 A function that returns a struct copies it straight into the caller's variable, as the interpreter does. The
 struct only becomes an object when the caller needs one, for example in an array or for a library function.

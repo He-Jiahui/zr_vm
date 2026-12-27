@@ -99,6 +99,17 @@
     add_test(NAME closure_capture_runtime COMMAND zr_vm_closure_capture_runtime_test)
 
     zr_vm_add_unity_test_target(
+            zr_vm_struct_slot_runtime_test
+            ${CMAKE_SOURCE_DIR}/tests/parser/test_struct_slot_runtime.c
+    )
+    target_include_directories(zr_vm_struct_slot_runtime_test PRIVATE
+            ${CMAKE_SOURCE_DIR}/zr_vm_parser/include
+            ${CMAKE_SOURCE_DIR}/zr_vm_core/include
+    )
+    zr_vm_link_parser_core(zr_vm_struct_slot_runtime_test)
+    add_test(NAME struct_slot_runtime COMMAND zr_vm_struct_slot_runtime_test)
+
+    zr_vm_add_unity_test_target(
             zr_vm_repl_submission_bindings_test
             ${CMAKE_SOURCE_DIR}/tests/parser/test_repl_submission_bindings.c
     )
