@@ -2006,6 +2006,18 @@ TZrBool compile_expression_try_get_inline_union_identifier_slot_for_type(SZrComp
     return ZR_TRUE;
 }
 
+static TZrBool expression_has_inline_struct_type(SZrCompilerState *cs, SZrAstNode *node) {
+    SZrInferredType type;
+    TZrBool result;
+
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    result = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &type) &&
+                       type.referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
+                       compiler_find_inline_type_layout_for_inferred(cs, &type, ZR_NULL, ZR_NULL, ZR_NULL));
+    ZrParser_InferredType_Free(cs->state, &type);
+    return result;
+}
+
 static TZrUInt32 compile_expression_into_slot_impl(SZrCompilerState *, SZrAstNode *, TZrUInt32, TZrBool);
 TZrUInt32 compile_expression_into_slot(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot) {
     return compile_expression_into_slot_impl(cs, node, targetSlot, ZR_FALSE);
@@ -2190,6 +2202,12 @@ static TZrUInt32 compile_expression_into_slot_impl(SZrCompilerState *cs, SZrAstN
         return targetSlot;
     }
 
+    /* The slots after the target can belong to later arguments, and each has the layout of one struct type. A
+     * temporary struct of another type there would lose its fields. */
+    if (targetSlot != ZR_PARSER_SLOT_NONE && (TZrSize)targetSlot + 1u < cs->maxStackSlotCount &&
+        expression_has_inline_struct_type(cs, node)) {
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
     compile_expression_non_tail(cs, node);
     cs->isInTailCallContext = oldTailCallContext;
     if (cs->hasError) {
