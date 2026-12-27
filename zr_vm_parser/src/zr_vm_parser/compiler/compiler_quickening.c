@@ -1568,6 +1568,30 @@ static void compiler_quickening_clear_slot_tracking_range(ZrCompilerQuickeningSl
     }
 }
 
+/* Some instructions write more than their destination, such as RESET_STACK_NULL2 and the loads folded into arithmetic. */
+static void compiler_quickening_clear_extra_write_tracking(const TZrInstruction *instruction,
+                                                           ZrCompilerQuickeningSlotAlias *aliases,
+                                                           EZrCompilerQuickeningSlotKind *slotKinds,
+                                                           TZrBool *constantSlotsValid,
+                                                           TZrUInt32 *constantSlotIndices,
+                                                           TZrUInt32 aliasCount) {
+    TZrUInt32 destinationSlot = instruction->instruction.operandExtra;
+    const TZrUInt32 slots[] = {
+            instruction->instruction.operand.operand1[0],
+            instruction->instruction.operand.operand0[1],
+            instruction->instruction.operand.operand0[2],
+            destinationSlot + 1u,
+            destinationSlot + 2u,
+    };
+
+    for (TZrUInt32 index = 0; index < sizeof(slots) / sizeof(slots[0]); index++) {
+        if (slots[index] != destinationSlot && compiler_quickening_instruction_writes_slot(instruction, slots[index])) {
+            compiler_quickening_clear_slot_tracking_range(
+                    aliases, slotKinds, constantSlotsValid, constantSlotIndices, aliasCount, slots[index], 1u);
+        }
+    }
+}
+
 static void compiler_quickening_clear_call_argument_tracking(const SZrFunction *function,
                                                              const TZrInstruction *instruction,
                                                              ZrCompilerQuickeningSlotAlias *aliases,
@@ -1581,6 +1605,9 @@ static void compiler_quickening_clear_call_argument_tracking(const SZrFunction *
     if (function == ZR_NULL || instruction == ZR_NULL || aliasCount == 0) {
         return;
     }
+
+    compiler_quickening_clear_extra_write_tracking(
+            instruction, aliases, slotKinds, constantSlotsValid, constantSlotIndices, aliasCount);
 
     if (!compiler_quickening_opcode_uses_call_argument_slots(
                 (EZrInstructionCode)instruction->instruction.operationCode)) {
@@ -6273,6 +6300,7 @@ TZrBool compiler_quickening_instruction_writes_slot(const TZrInstruction *instru
         case ZR_INSTRUCTION_ENUM(TO_STRING):
         case ZR_INSTRUCTION_ENUM(TO_STRUCT):
         case ZR_INSTRUCTION_ENUM(TO_OBJECT):
+            return instruction->instruction.operandExtra == slot;
         case ZR_INSTRUCTION_ENUM(ADD_SIGNED_LOAD_STACK_LOAD_CONST):
             return instruction->instruction.operandExtra == slot ||
                    instruction->instruction.operand.operand0[1] == slot ||

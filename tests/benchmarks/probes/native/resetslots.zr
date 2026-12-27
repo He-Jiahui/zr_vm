@@ -1,0 +1,16 @@
+struct Pair { pub var a: float; pub var b: int; pub @constructor(a: float, b: int) { this.a = a; this.b = b; } }
+class Folded {
+    pub var pair: Pair; pub var again: float;
+    pub @constructor(n: int) { this.pair = init Pair(1.0, n); this.again = (1.0 * 1.0); }
+}
+class Words {
+    pub var pair: Pair; pub var again: float; pub var last: float;
+    pub @constructor(n: int) { this.pair = init Pair(2.5, n); this.again = (2.5 * 1.0); this.pair = init Pair(2.5, n + 1); this.last = (2.5 * 1.0); }
+    pub fn sum(): float { return this.pair.a + this.again + this.last; }
+}
+fn total(): int {
+    var folded = new Folded(3); var words = new Words(4);
+    var sum = folded.pair.a + folded.again * 10.0 + words.sum() * 100.0;
+    return <int> sum * 100 + folded.pair.b * 10 + words.pair.b;
+}
+return total();
