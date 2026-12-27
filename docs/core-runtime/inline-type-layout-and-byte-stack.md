@@ -942,6 +942,8 @@ An array of a struct type therefore has one of two forms. A declaration without 
 
 A method called on an element, as in `l[i].sum()`, and the loop variable in `for (var p in l)` both work on a copy of the element with its own struct storage. Changes to a loop variable do not change the array. After a method call that can change its receiver, the compiler stores the copy back with `SET_BY_INDEX`, so `l[i].put(9)` and `l[i].p.put(9)` change the array like `l[i].x = 9` does. `struct_method_may_change_receiver` skips the store when the method uses `this` only to read fields, and types without an index setter are not written.
 
+Struct property accessors are called like struct methods (`emit_struct_accessor_call`): the receiver is copied into an argument slot with the struct's layout, and after a setter the copy is stored back into the struct. `META_GET` and `META_SET` remain for classes, for static and imported accessors, and for properties that return a reference.
+
 The frame byte layout is now used by real runtime entries when metadata is present and the resolver proves the inline layout.
 
 GC stack scanning keeps the callable slot on the legacy path, then treats `callInfo->functionBase.valuePointer + 1` as the frame byte base. Ordinary stack slots that intersect an inline struct span are skipped by raw slot scanning. `ZrCore_Function_VisitInlineFrameGcValues` then visits only the embedded `SZrTypeValue` fields declared by the resolved layout. Minor collection rewrite uses the same layout visitor, so forwarded embedded values are rewritten in place instead of leaving stale object pointers inside raw struct bytes.

@@ -844,6 +844,7 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                                                            ? assignment_target_direct_local_slot(
                                                                      cs, primary->property)
                                                            : currentSlot,
+                                                   rootTypeName,
                                                    memberName,
                                                    typeMember,
                                                    getterAccessor,
@@ -1518,6 +1519,7 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
                             ? assignment_target_direct_local_slot(
                                       cs, primary->property)
                             : objectSlot,
+                    receiverTypeName,
                     propertyName,
                     propertyMember,
                     getterAccessor,
@@ -1578,6 +1580,7 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
         assignmentResultSlot = emit_property_setter_call(
                 cs,
                 objectSlot,
+                receiverTypeName,
                 propertyName,
                 setterAccessor,
                 resultSlot,
@@ -2083,6 +2086,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                         }
                                     } else if (emit_property_setter_call(cs,
                                                                          objSlot,
+                                                                         rootTypeName,
                                                                          fieldName,
                                                                          setterAccessor,
                                                                          rightSlot,
@@ -2100,6 +2104,11 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                             ZrParser_Compiler_Error(cs, "Failed to lower property receiver writeback", node->location);
                                             return;
                                         }
+                                    }
+                                    if (!setterAccessor->isStatic &&
+                                        assignment_field_type_is_inline_struct(cs, rootTypeName)) {
+                                        /* The object slot still holds the struct here, not the assigned value. */
+                                        cs->lastExpressionSlot = rightSlot;
                                     }
                                     if (!emit_assignment_inline_struct_writebacks(cs, inlineWritebacks, inlineWritebackCount)) {
                                         return;
@@ -2138,6 +2147,7 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
                                                             ? assignment_target_direct_local_slot(
                                                                       cs, primary->property)
                                                             : objSlot,
+                                                    rootTypeName,
                                                     fieldName,
                                                     propertyMember,
                                                     getterAccessor,

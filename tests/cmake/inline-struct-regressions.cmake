@@ -37,9 +37,9 @@ if(TARGET zr_vm_cli_executable)
         endif()
         if(case STREQUAL "x6_struct_setter_then_return_backing")
             set(expected_result 42)
-        elseif(case MATCHES "^(r4_19_|r4_20_)")
-            # Array-element receiver typing is the separately diagnosed R7.
-            # These assertions require an error; they are ordinary passing tests.
+        elseif(case MATCHES "^r4_20_")
+            # A property of an untyped value is still read by name, without the struct's frame storage.
+            # This assertion requires an error; it is an ordinary passing test.
             set(expected_exit 1)
             set(expected_diagnostic "FUNCTION_PRECALL: failed to bind inline receiver/parameters")
         endif()
