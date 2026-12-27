@@ -8,6 +8,7 @@
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/memory.h"
+#include "zr_vm_core/stack.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_lib_container/module.h"
@@ -48,7 +49,7 @@ static TZrInt64 run_int64(const char *source, TZrSize freeSlots) {
     TEST_ASSERT_NOT_NULL(function);
     if (freeSlots != 0u) {
         state->global->upstreamAllocator = moving_stack_allocator;
-        TEST_ASSERT_TRUE(state->stackTail.valuePointer - state->stackTop.valuePointer > (TZrMemoryOffset)freeSlots);
+        TEST_ASSERT_TRUE(ZrCore_Stack_GrowTo(state, 1024u, ZR_FALSE));
         state->stackTail.valuePointer = state->stackTop.valuePointer + freeSlots;
     }
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
