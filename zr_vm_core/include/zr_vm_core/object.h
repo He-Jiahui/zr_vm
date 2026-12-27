@@ -336,6 +336,14 @@ ZR_CORE_API TZrBool ZrCore_Object_GetMemberCachedDescriptorUnchecked(struct SZrS
                                                                      TZrUInt32 descriptorIndex,
                                                                      SZrTypeValue *result);
 
+/** @brief Add a member to an object without a class, such as `{ a: 1 }`, that does not have it yet.
+ * Nothing here can throw or collect.
+ * @return False when the write needs more than that; nothing has changed then, and the caller does a complete write. */
+ZR_CORE_API TZrBool ZrCore_Object_TryAddLiteralMember(struct SZrState *state,
+                                                      const SZrTypeValue *receiver,
+                                                      struct SZrString *memberName,
+                                                      const SZrTypeValue *value);
+
 ZR_CORE_API TZrBool ZrCore_Object_SetMember(struct SZrState *state,
                                             SZrTypeValue *receiver,
                                             struct SZrString *memberName,

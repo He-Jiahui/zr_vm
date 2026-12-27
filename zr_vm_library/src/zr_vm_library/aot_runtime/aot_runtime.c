@@ -8732,11 +8732,24 @@ TZrBool ZrLibrary_AotRuntime_SetMember(SZrState *state,
     TZrStackValuePointer sourcePointer = aot_runtime_frame_slot(frame, sourceSlot);
     TZrStackValuePointer receiverPointer = aot_runtime_frame_slot(frame, receiverSlot);
     SZrString *memberSymbol = ZR_NULL;
+    const SZrFunction *function = aot_runtime_frame_function(frame);
+
+    if (ZR_LIKELY(state != ZR_NULL && sourcePointer != ZR_NULL && receiverPointer != ZR_NULL &&
+                  memberId < function->memberEntryLength &&
+                  (function->memberEntries[memberId].reserved0 & ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE) ==
+                          0u) &&
+        aot_runtime_slot_holds_value(function, receiverSlot) && aot_runtime_slot_holds_value(function, sourceSlot) &&
+        ZrCore_Object_TryAddLiteralMember(state,
+                                          ZrCore_Stack_GetValue(receiverPointer),
+                                          function->memberEntries[memberId].symbol,
+                                          ZrCore_Stack_GetValue(sourcePointer))) {
+        return ZR_TRUE;
+    }
 
     runtimeState =
             state != ZR_NULL && state->global != ZR_NULL ? aot_runtime_get_state_from_global(state->global) : ZR_NULL;
     if (state == ZR_NULL || sourcePointer == ZR_NULL || receiverPointer == ZR_NULL ||
-        !aot_runtime_resolve_member_symbol(aot_runtime_frame_function(frame), memberId, &memberSymbol)) {
+        !aot_runtime_resolve_member_symbol(function, memberId, &memberSymbol)) {
         aot_runtime_fail(state, runtimeState, "SET_MEMBER: invalid member id");
         return ZR_FALSE;
     }

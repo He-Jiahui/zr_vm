@@ -4346,17 +4346,42 @@ static void test_plain_object_member_write_respects_base_prototype(void) {
     TEST_ASSERT_TRUE(handled);
     TEST_ASSERT_EQUAL_UINT64(1u, object->nodeMap.elementCount);
 
+    /* Native code asks directly. It must not replace a member, and an object of a class can have its own rules. */
+    init_interned_key(state, &key, "literal");
+    TEST_ASSERT_TRUE(ZrCore_Object_TryAddLiteralMember(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &value));
+    TEST_ASSERT_EQUAL_UINT64(2u, object->nodeMap.elementCount);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &value));
+    init_interned_key(state, &key, "refused");
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(state, &receiver, ZR_NULL, &value));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(
+            state, &value, ZR_CAST_STRING(state, key.value.object), &value));
+    object->prototype = ZrCore_ObjectPrototype_New(
+            state, ZR_CAST_STRING(state, key.value.object), ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    TEST_ASSERT_NOT_NULL(object->prototype);
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &value));
+    object->prototype = ZR_NULL;
+    object->internalType = ZR_OBJECT_INTERNAL_TYPE_ARRAY;
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &value));
+    object->internalType = ZR_OBJECT_INTERNAL_TYPE_OBJECT;
+    TEST_ASSERT_EQUAL_UINT64(2u, object->nodeMap.elementCount);
+
     init_interned_key(state, &key, "fixed");
     memset(&descriptor, 0, sizeof(descriptor));
     descriptor.name = ZR_CAST_STRING(state, key.value.object);
     descriptor.kind = ZR_MEMBER_DESCRIPTOR_KIND_FIELD;
     descriptor.isWritable = ZR_FALSE;
     TEST_ASSERT_TRUE(ZrCore_ObjectPrototype_AddMemberDescriptor(state, base, &descriptor));
+    TEST_ASSERT_FALSE(ZrCore_Object_TryAddLiteralMember(
+            state, &receiver, ZR_CAST_STRING(state, key.value.object), &value));
     handled = ZR_FALSE;
     TEST_ASSERT_FALSE(ZrCore_Object_TrySetMemberWithKeyFastUnchecked(
             state, &receiver, ZR_CAST_STRING(state, key.value.object), &key, &value, &handled));
     TEST_ASSERT_TRUE(handled);
-    TEST_ASSERT_EQUAL_UINT64(1u, object->nodeMap.elementCount);
+    TEST_ASSERT_EQUAL_UINT64(2u, object->nodeMap.elementCount);
     ZrTests_Runtime_State_Destroy(state);
 }
 
