@@ -223,6 +223,9 @@ static TZrBool value_construct_emit_explicit_constructor(
         }
     }
 
+    if (expression->args != ZR_NULL) {
+        reserve_argument_window(cs, targetSlot + 1U, parameterCount + expression->args->count);
+    }
     for (TZrSize index = 0U; index < bound->arguments.length; index++) {
         const SZrBoundValueConstructArgument *argument =
                 (const SZrBoundValueConstructArgument *)ZrCore_Array_Get(

@@ -1,0 +1,153 @@
+#include "unity.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "harness/runtime_support.h"
+#include "zr_vm_core/function.h"
+#include "zr_vm_core/global.h"
+#include "zr_vm_core/memory.h"
+#include "zr_vm_core/stack.h"
+#include "zr_vm_core/state.h"
+#include "zr_vm_core/string.h"
+#include "zr_vm_lib_container/module.h"
+#include "zr_vm_parser.h"
+
+void setUp(void) {}
+
+void tearDown(void) {}
+
+/* A block for the stack never grows in place, and the old block is overwritten, so a stale address shows. */
+static TZrPtr moving_stack_allocator(TZrPtr userData, TZrPtr pointer, TZrSize originalSize, TZrSize newSize, TZrInt64 flag) {
+    TZrPtr moved;
+
+    if (flag != ZR_MEMORY_NATIVE_TYPE_STACK || pointer == ZR_NULL) {
+        return ZrTests_Runtime_Allocator_Default(userData, pointer, originalSize, newSize, flag);
+    }
+    moved = newSize > 0u ? malloc(newSize) : ZR_NULL;
+    if (moved != ZR_NULL) {
+        memcpy(moved, pointer, originalSize < newSize ? originalSize : newSize);
+    } else if (newSize > 0u) {
+        return ZR_NULL;
+    }
+    memset(pointer, 0xDB, originalSize);
+    free(pointer);
+    return moved;
+}
+
+/* With freeSlots, the stack ends that many slots above its top, so it grows and moves while the program runs. */
+static TZrInt64 run_int64(const char *source, TZrSize freeSlots) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrFunction *function;
+    TZrInt64 result = 0;
+
+    TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_TRUE(ZrVmLibContainer_Register(state->global));
+    function = ZrParser_Source_Compile(
+            state, source, strlen(source), ZrCore_String_Create(state, "struct_slots.zr", strlen("struct_slots.zr")));
+    TEST_ASSERT_NOT_NULL(function);
+    if (freeSlots != 0u) {
+        state->global->upstreamAllocator = moving_stack_allocator;
+        TEST_ASSERT_TRUE(ZrCore_Stack_GrowTo(state, 1024u, ZR_FALSE));
+        state->stackTail.valuePointer = state->stackTop.valuePointer + freeSlots;
+    }
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    ZrTests_Runtime_State_Destroy(state);
+    return result;
+}
+
+/* The temporaries of a call that makes a struct do not use the slots of the arguments after it. */
+static void test_struct_arguments_keep_their_values(void) {
+    TEST_ASSERT_EQUAL_INT64(12305555314, run_int64(
+            "struct One { pub var x: int; pub @constructor(x: int) { this.x = x; } pub fn times(k: int): int { return this.x * k; } }\n"
+            "struct Four { pub var a: bool; pub var b: int; pub var c: int; pub var d: string;\n"
+            "    pub @constructor(a: bool, b: int, c: int, d: string) { this.a = a; this.b = b; this.c = c; this.d = d; } }\n"
+            "fn four(b: int): Four { return init Four(true, b, 1, \"a\"); }\n"
+            "fn mix(a: One, b: One, c: Four): int { return a.x * 100 + b.x * 10 + c.b; }\n"
+            "fn mixed(a: int, b: Four, c: One, d: Four): int { return a * 1000 + b.b * 100 + c.x * 10 + d.b; }\n"
+            "fn arguments(): int {\n"
+            "    var m = init One(5); var one = init One(1); var two = init One(2); var b = four(3); var b2 = init Four(true, 4, 9, \"y\");\n"
+            "    return mix(one, two, b) * 100000000 + mix(init One(m.times(1)), init One(m.times(1)), four(m.times(1))) * 10000 +\n"
+            "           mixed(m.times(1), b, one, b2);\n"
+            "}\n"
+            "return arguments();\n",
+            0u));
+}
+
+/* The struct in the first field has no type layout of its own. The string after it is still copied and marked. */
+static void test_nested_plain_struct_before_a_string(void) {
+    TEST_ASSERT_EQUAL_INT64(78, run_int64(
+            "struct Tag { pub var at: int; pub var on: bool; pub @constructor(at: int, on: bool) { this.at = at; this.on = on; } }\n"
+            "struct Item { pub var tag: Tag; pub var name: string; pub @constructor(tag: Tag, name: string) { this.tag = tag; this.name = name; } }\n"
+            "fn fill(k: int): int { var n = 0; for (var i = 0; i < 20000; i = i + 1) { var s = \"x\" + <string> (i + k); n = n + s.length; } return n; }\n"
+            "fn f(k: int): int { var item = init Item(init Tag(k, true), \"item\" + <string> k); var copy = item; fill(k); return copy.name == \"item\" + <string> k && item.name == copy.name ? copy.tag.at : -100; }\n"
+            "return f(7) * 10 + f(8);\n",
+            0u));
+}
+
+/* The constant with the class name keeps its index when slots are renumbered. */
+static void test_new_after_an_early_return_makes_its_own_class(void) {
+    TEST_ASSERT_EQUAL_INT64(7, run_int64(
+            "class Base { pub var v: int; pub @constructor(v: int, s: string) { this.v = 7; } }\n"
+            "class Derived: Base { pub @constructor(v: int, s: string) super(v, s) { } }\n"
+            "fn no(): bool { return false; }\n"
+            "fn make(v: int): Base { if (no()) { return new Base(1, \"a\"); } v = 5; return new Derived((true ? v : v), \"\"); }\n"
+            "return make(3).v;\n",
+            0u));
+}
+
+/* The first instruction that needs more stack than any before it moves the stack. The programs therefore make their
+ * objects first, and then use them in a deeper call. */
+static void expect_with_any_free_stack(TZrInt64 expected, const char *source) {
+    for (TZrSize freeSlots = 1u; freeSlots < 256u; freeSlots++) {
+        char message[64];
+        snprintf(message, sizeof(message), "free slots: %u", (unsigned)freeSlots);
+        TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, freeSlots), message);
+    }
+}
+
+/* The string and its length share a slot. */
+static void test_member_results_when_the_stack_moves(void) {
+    expect_with_any_free_stack(
+            9003,
+            "fn body(s: string): int { var a = 9; return a * 1000 + s.length; }\n"
+            "fn deeper(k: int, s: string): int { if (k == 0) { return body(s); } return deeper(k - 1, s); }\n"
+            "return deeper(3, \"abc\");\n");
+}
+
+/* The call copies the list to its window, which can be what moves the stack. */
+static void test_native_method_calls_when_the_stack_moves(void) {
+    expect_with_any_free_stack(
+            2007,
+            "let container = import(\"zr.container\");\n"
+            "fn body(list: container.Array<int>, v: int): int { list.add(v); list.add(v); return list.length * 1000 + v; }\n"
+            "fn deeper(k: int, list: container.Array<int>): int { if (k == 0) { return body(list, 7); } return deeper(k - 1, list); }\n"
+            "return deeper(3, new container.Array<int>());\n");
+}
+
+static void test_script_accessors_when_the_stack_moves(void) {
+    expect_with_any_free_stack(
+            1409016044,
+            "fn dive(k: int): int { if (k == 0) { return 0; } return dive(k - 1) + 1; }\n"
+            "class Node {\n"
+            "    pub var v: int = 0; pub var go: fn(int) -> int;\n"
+            "    pub @constructor(v: int, go: fn(int) -> int) { this.v = v; this.go = go; }\n"
+            "    pub property depth: int { get { var go: fn(int) -> int = this.go; return <int> go(this.v); } set { var go: fn(int) -> int = this.go; this.v = <int> go(value); } }\n"
+            "    pub property self: Node { get { var go: fn(int) -> int = this.go; go(this.v); return this; } }\n"
+            "}\n"
+            "fn read(): int { var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth; }\n"
+            "fn write(): int { var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v; }\n"
+            "return read() * 100000 + write();\n");
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_struct_arguments_keep_their_values);
+    RUN_TEST(test_nested_plain_struct_before_a_string);
+    RUN_TEST(test_new_after_an_early_return_makes_its_own_class);
+    RUN_TEST(test_member_results_when_the_stack_moves);
+    RUN_TEST(test_native_method_calls_when_the_stack_moves);
+    RUN_TEST(test_script_accessors_when_the_stack_moves);
+    return UNITY_END();
+}

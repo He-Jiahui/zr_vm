@@ -248,7 +248,10 @@ static void optimizer_classify_instruction(const SZrFunction *function,
         case ZR_INSTRUCTION_ENUM(OWN_VIEW_MUT):
         case ZR_INSTRUCTION_ENUM(OWN_INTO_GC_BOX):
         case ZR_INSTRUCTION_ENUM(OWN_RETURN_TO_GC):
-            if (opcode == ZR_INSTRUCTION_ENUM(GET_MEMBER) ||
+            /* The second operand is a member, a cache or the constant with the type name, not a slot. */
+            if (opcode == ZR_INSTRUCTION_ENUM(TO_STRUCT) ||
+                opcode == ZR_INSTRUCTION_ENUM(TO_OBJECT) ||
+                opcode == ZR_INSTRUCTION_ENUM(GET_MEMBER) ||
                 opcode == ZR_INSTRUCTION_ENUM(GET_MEMBER_SLOT) ||
                 opcode == ZR_INSTRUCTION_ENUM(META_GET) ||
                 opcode == ZR_INSTRUCTION_ENUM(SUPER_META_GET_CACHED) ||

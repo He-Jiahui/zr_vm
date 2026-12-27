@@ -189,6 +189,7 @@ SZrString *create_hidden_property_accessor_name(SZrCompilerState *cs,
                                                 TZrBool isSetter);
 void collapse_stack_to_slot(SZrCompilerState *cs, TZrUInt32 slot);
 TZrUInt32 allocate_fresh_stack_slot_after(SZrCompilerState *cs, TZrUInt32 lowerBoundSlot);
+void reserve_argument_window(SZrCompilerState *cs, TZrUInt32 firstSlot, TZrSize slotCount);
 TZrUInt32 normalize_top_result_to_slot(SZrCompilerState *cs, TZrUInt32 targetSlot);
 void compile_expression_non_tail(SZrCompilerState *cs, SZrAstNode *node);
 void compile_logical_expression(SZrCompilerState *cs, SZrAstNode *node);

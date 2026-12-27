@@ -11,6 +11,7 @@
 #include "zr_vm_common/zr_object_conf.h"
 #include "zr_vm_core/constant_reference.h"
 #include "zr_vm_core/memory.h"
+#include "zr_vm_core/metadata_runtime.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
@@ -2068,6 +2069,12 @@ TZrBool ZrCore_Function_GetPrototypeFrameTypeLayoutRegistry(
     }
 
     registryLayouts = entryFunction->prototypeFrameTypeLayoutRegistry;
+    if (registryLayouts != ZR_NULL && registryLayouts[requiredTypeLayoutId] == requiredLayout) {
+        /* The layouts of its fields were resolved before it, so they are listed too. */
+        outRegistry->layouts = registryLayouts;
+        outRegistry->count = entryFunction->prototypeFrameTypeLayoutLength;
+        return ZR_TRUE;
+    }
     if (registryLayouts == ZR_NULL) {
         registryLayouts = (const SZrTypeLayout **)ZrCore_Memory_RawMallocWithType(
                 state->global,
@@ -2104,6 +2111,28 @@ TZrBool ZrCore_Function_GetPrototypeFrameTypeLayoutRegistry(
     outRegistry->layouts = registryLayouts;
     outRegistry->count = entryFunction->prototypeFrameTypeLayoutLength;
     return ZR_TRUE;
+}
+
+TZrBool ZrCore_Function_GetNestedTypeLayoutRegistry(
+        SZrState *state,
+        const SZrFunction *function,
+        TZrUInt32 typeLayoutId,
+        const SZrTypeLayout *typeLayout,
+        SZrTypeLayoutRegistryView *outRegistry) {
+    if (ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(function, outRegistry)) {
+        return ZR_TRUE;
+    }
+    if (typeLayout == ZR_NULL || typeLayout->fields == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 index = 0u; index < typeLayout->fieldCount; index++) {
+        if ((typeLayout->fields[index].flags & ZR_TYPE_LAYOUT_FIELD_FLAG_NESTED_LAYOUT) != 0u) {
+            return (TZrBool)(ZrCore_Function_GetPrototypeFrameTypeLayoutRegistry(
+                                     state, function, typeLayoutId, outRegistry) &&
+                             outRegistry->layouts[typeLayoutId] == typeLayout);
+        }
+    }
+    return ZR_FALSE;
 }
 
 SZrObjectPrototype *ZrCore_Function_ResolvePrototypeFrameStructPrototype(SZrState *state,

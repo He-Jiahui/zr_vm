@@ -270,8 +270,8 @@ TZrBool ZrCore_Object_VisitInlineArrayGcValues(
     if (ZrCore_TypeLayout_CanSkipGcScan(layout)) {
         return ZR_TRUE;
     }
-    hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-            function, &registry);
+    hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+            state, function, array->inlineArrayElementLayoutId, layout, &registry);
     for (TZrUInt32 index = 0u; index < array->inlineArrayLength; index++) {
         TZrSize byteOffset = (TZrSize)array->inlineArrayElementByteOffset +
                              (TZrSize)index * layout->byteSize;
@@ -316,8 +316,8 @@ TZrBool ZrCore_Object_DropInlineArrayElements(
     if (layout == ZR_NULL || function == ZR_NULL) {
         return ZR_FALSE;
     }
-    hasRegistry = ZrCore_MetadataRuntime_GetFunctionTypeLayoutRegistry(
-            function, &registry);
+    hasRegistry = ZrCore_Function_GetNestedTypeLayoutRegistry(
+            state, function, array->inlineArrayElementLayoutId, layout, &registry);
     while (array->inlineArrayLength > 0u) {
         TZrUInt32 index = array->inlineArrayLength - 1u;
         TZrSize byteOffset = (TZrSize)array->inlineArrayElementByteOffset +

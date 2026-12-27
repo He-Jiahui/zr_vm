@@ -3434,6 +3434,22 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         execution_reset_stack_value_to_null_fast_no_profile(state, firstValue__);                                      \
         execution_reset_stack_value_to_null_fast_no_profile(state, secondValue__);                                     \
     } while (0)
+/* A property accessor runs script code, which can grow and move the value stack. */
+#define RELOAD_FRAME_IF_STACK_MOVED()                                                                                  \
+    do {                                                                                                               \
+        if (ZR_UNLIKELY(callInfo->functionBase.valuePointer + 1 != base)) {                                            \
+            RELOAD_DESTINATION_AFTER_PROTECT(callInfo, instruction);                                                   \
+        }                                                                                                              \
+    } while (0)
+
+/* Making room for a call can move the stack. It updates base, but not the address of the plain values. */
+#define RELOAD_FRAME_IF_STACK_MOVED_BY_WINDOW()                                                                        \
+    do {                                                                                                               \
+        if (ZR_UNLIKELY(callInfo->functionBase.valuePointer != frameFunctionBase)) {                                   \
+            packedDirectValueBase = ZR_NULL;                                                                           \
+        }                                                                                                              \
+    } while (0)
+
 #define EXECUTE_GET_MEMBER_SLOT_BODY()                                                                                 \
     do {                                                                                                               \
         SZrString *memberName__ = ZR_NULL;                                                                             \
@@ -3487,6 +3503,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                                       memberNativeName__ != ZR_NULL ? memberNativeName__ : "<unknown>");             \
             }                                                                                                          \
         }                                                                                                              \
+        RELOAD_FRAME_IF_STACK_MOVED();                                                                                 \
         execution_store_member_result_to_inline_struct_destination_if_needed(                                          \
                 state, currentFunction, base, E(instruction), destination);                                             \
     } while (0)
@@ -3586,6 +3603,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                 ZrCore_Debug_RunError(state, "SET_MEMBER: receiver must be a writable object member");               \
             }                                                                                                          \
         }                                                                                                              \
+        RELOAD_FRAME_IF_STACK_MOVED();                                                                                 \
     } while (0)
 #define EXECUTE_SET_MEMBER_SLOT_BODY_FAST()                                                                            \
     do {                                                                                                               \
@@ -3690,6 +3708,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
                 ZrCore_Debug_RunError(state, "SET_MEMBER_SLOT_NULL_B: receiver must be a writable object member");   \
             }                                                                                                          \
         }                                                                                                              \
+        RELOAD_FRAME_IF_STACK_MOVED();                                                                                 \
     } while (0)
 #define EXECUTE_SET_MEMBER_SLOT_NULL_BODY_FAST()                                                                       \
     do {                                                                                                               \
@@ -4159,6 +4178,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         if (callWindow__ == ZR_NULL) {                                                                                 \
             ZrCore_Debug_RunError(state, "KNOWN_NATIVE_MEMBER_CALL_RECV_U8: failed to prepare call frame");          \
         }                                                                                                              \
+        RELOAD_FRAME_IF_STACK_MOVED_BY_WINDOW();                                                                       \
         execution_copy_stack_value_to_stack_fast_no_profile(                                                           \
                 state, ZrCore_Stack_GetValueNoProfile(callWindow__ + 1), FRAME_VALUE_SLOT(receiverSourceSlot__));     \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \
@@ -9285,6 +9305,7 @@ LZrFastInstruction_GET_MEMBER:
                                           "GET_MEMBER: missing member '%s'",
                                           memberNativeName != ZR_NULL ? memberNativeName : "<unknown>");
                 } else {
+                    RELOAD_FRAME_IF_STACK_MOVED();
                     execution_store_member_result_to_inline_struct_destination_if_needed(
                             state, currentFunction, base, E(instruction), destination);
                 }
@@ -9336,6 +9357,7 @@ LZrFastInstruction_SET_MEMBER:
                 } else if (!execution_member_set_by_name(state, programCounter, opA, memberName, effectiveAssignedValue__)) {
                     ZrCore_Debug_RunError(state, "SET_MEMBER: receiver must be a writable object member");
                 }
+                RELOAD_FRAME_IF_STACK_MOVED();
                 ZrCore_Value_ResetAsNull(&materializedAssignedValue__);
             }
             DONE(1);
