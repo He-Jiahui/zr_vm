@@ -1056,7 +1056,7 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                           (TZrInt32)instanceSlot));
 
     if (constructorArgs != ZR_NULL) {
-        if (!compile_constructor_arguments(cs, constructorMemberInfo, constructorArgs, receiverSlot)) {
+        if (!compile_constructor_arguments(cs, typeName, constructorArgs, receiverSlot)) {
             return ZR_FALSE;
         }
         argCount += (TZrUInt32)constructorArgs->count;
@@ -1663,9 +1663,10 @@ static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
 /* Compiles the arguments of a constructor call into the slots after its receiver. */
 TZrBool compile_constructor_arguments(
         SZrCompilerState *cs,
-        const SZrTypeMemberInfo *constructorMemberInfo,
+        SZrString *typeName,
         SZrAstNodeArray *constructorArgs,
         TZrUInt32 receiverSlot) {
+    const SZrTypeMemberInfo *constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
     const SZrArray *parameterTypes = constructorMemberInfo != ZR_NULL ? &constructorMemberInfo->parameterTypes : ZR_NULL;
 
     reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);

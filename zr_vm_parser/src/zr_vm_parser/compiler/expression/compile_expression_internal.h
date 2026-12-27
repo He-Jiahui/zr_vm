@@ -193,7 +193,7 @@ void reserve_argument_window(SZrCompilerState *cs, TZrUInt32 firstSlot, TZrSize 
 TZrBool argument_can_contain_call(const SZrAstNode *argument);
 TZrBool compile_constructor_arguments(
         SZrCompilerState *cs,
-        const SZrTypeMemberInfo *constructorMemberInfo,
+        SZrString *typeName,
         SZrAstNodeArray *constructorArgs,
         TZrUInt32 receiverSlot);
 TZrUInt32 normalize_top_result_to_slot(SZrCompilerState *cs, TZrUInt32 targetSlot);

@@ -1554,8 +1554,7 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
 
     TZrUInt32 argCount = 1;
     if (superArgs != ZR_NULL) {
-        if (!compile_constructor_arguments(
-                    cs, find_compiler_type_constructor_member(cs, superTypeName), superArgs, receiverSlot)) {
+        if (!compile_constructor_arguments(cs, superTypeName, superArgs, receiverSlot)) {
             return;
         }
         argCount += (TZrUInt32)superArgs->count;
