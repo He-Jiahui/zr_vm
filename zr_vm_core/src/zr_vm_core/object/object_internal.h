@@ -264,7 +264,8 @@ static ZR_FORCE_INLINE TZrBool object_try_read_array_length(SZrState *state,
         return ZR_FALSE;
     }
     object = ZR_CAST(const SZrObject *, receiver->value.object);
-    if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || object->prototype == ZR_NULL) {
+    if (object->internalType != ZR_OBJECT_INTERNAL_TYPE_ARRAY || object->prototype == ZR_NULL ||
+        object->inlineArrayElementByteSize != 0u) {
         return ZR_FALSE;
     }
 

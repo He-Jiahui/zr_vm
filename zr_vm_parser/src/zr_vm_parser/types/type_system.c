@@ -294,6 +294,7 @@ void ZrParser_InferredType_Init(SZrState *state, SZrInferredType *type, EZrValue
     type->arrayMinSize = 0;
     type->arrayMaxSize = 0;
     type->hasArraySizeConstraint = ZR_FALSE;
+    type->hasPackedStructElements = ZR_FALSE;
 }
 
 // 初始化类型（完整版本）
@@ -330,6 +331,7 @@ void ZrParser_InferredType_InitFull(SZrState *state, SZrInferredType *type, EZrV
     type->arrayMinSize = 0;
     type->arrayMaxSize = 0;
     type->hasArraySizeConstraint = ZR_FALSE;
+    type->hasPackedStructElements = ZR_FALSE;
 }
 
 void ZrParser_InferredType_InitConstIntGenericArgument(
@@ -442,6 +444,7 @@ void ZrParser_InferredType_Copy(SZrState *state, SZrInferredType *dest, const SZ
     dest->arrayMinSize = src->arrayMinSize;
     dest->arrayMaxSize = src->arrayMaxSize;
     dest->hasArraySizeConstraint = src->hasArraySizeConstraint;
+    dest->hasPackedStructElements = src->hasPackedStructElements;
 }
 
 // 类型相等比较

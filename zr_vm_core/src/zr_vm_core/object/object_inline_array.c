@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/metadata_runtime.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/type_layout.h"
@@ -293,6 +294,88 @@ TZrBool ZrCore_Object_VisitInlineArrayGcValues(
         }
     }
     return ZR_TRUE;
+}
+
+static TZrBool object_inline_array_element_offset(
+        SZrState *state,
+        SZrObject *array,
+        TZrInt64 index,
+        const SZrTypeLayout **outLayout,
+        SZrFunction **outFunction,
+        TZrUInt32 *outByteOffset) {
+    *outLayout = object_inline_array_resolve_recorded_layout(state, array, outFunction);
+    return (TZrBool)(*outLayout != ZR_NULL &&
+                     ZrCore_Object_TryGetInlineArrayElementOffset(
+                             state, array, *outFunction, array->inlineArrayElementLayoutId, index, outByteOffset));
+}
+
+TZrBool ZrCore_Object_GetInlineArrayElement(
+        SZrState *state,
+        SZrObject *array,
+        TZrInt64 index,
+        SZrTypeValue *outValue) {
+    SZrGcNativeCallPin pin = {0};
+    const SZrTypeLayout *layout;
+    SZrFunction *function;
+    TZrUInt32 byteOffset;
+    TZrBool copied;
+
+    if (state == ZR_NULL || array == ZR_NULL || outValue == ZR_NULL ||
+        !object_inline_array_element_offset(state, array, index, &layout, &function, &byteOffset) ||
+        !ZrCore_Gc_NativeCallPinObject(state, ZR_CAST_RAW_OBJECT_AS_SUPER(array), &pin)) {
+        return ZR_FALSE;
+    }
+    /* The new object is allocated while the element is read, so the array must not move. */
+    copied = ZrCore_Function_CopyInlineStorageToObjectValue(state,
+                                                            function,
+                                                            array->inlineArrayElementLayoutId,
+                                                            (const TZrByte *)array + byteOffset,
+                                                            layout->byteSize,
+                                                            outValue);
+    ZrCore_Gc_NativeCallUnpin(state->global, &pin);
+    return copied;
+}
+
+static void object_inline_array_element_barrier(SZrState *state, SZrTypeValue *value, TZrPtr userData) {
+    if (value != ZR_NULL && ZrCore_Value_IsGarbageCollectable(value)) {
+        ZrCore_Gc_WriteBarrier(state, (SZrRawObject *)userData, value);
+    }
+}
+
+TZrBool ZrCore_Object_SetInlineArrayElement(
+        SZrState *state,
+        SZrObject *array,
+        TZrInt64 index,
+        const SZrTypeValue *value) {
+    SZrGcNativeCallPin pin = {0};
+    SZrTypeLayoutRegistryView registry;
+    const SZrTypeLayout *layout;
+    SZrFunction *function;
+    TZrUInt32 byteOffset;
+    TZrPtr storage;
+    TZrBool stored;
+
+    if (state == ZR_NULL || array == ZR_NULL || value == ZR_NULL ||
+        !object_inline_array_element_offset(state, array, index, &layout, &function, &byteOffset) ||
+        !ZrCore_Gc_NativeCallPinObject(state, ZR_CAST_RAW_OBJECT_AS_SUPER(array), &pin)) {
+        return ZR_FALSE;
+    }
+    storage = (TZrByte *)array + byteOffset;
+    stored = ZrCore_Function_CopyObjectValueToInlineStorage(
+            state, function, array->inlineArrayElementLayoutId, storage, layout->byteSize, value);
+    if (stored && !ZrCore_TypeLayout_CanSkipGcScan(layout)) {
+        if (ZrCore_Function_GetNestedTypeLayoutRegistry(
+                    state, function, array->inlineArrayElementLayoutId, layout, &registry)) {
+            stored = ZrCore_TypeLayout_VisitGcValuesWithRegistry(
+                    state, layout, &registry, storage, object_inline_array_element_barrier,
+                    ZR_CAST_RAW_OBJECT_AS_SUPER(array));
+        } else {
+            ZrCore_TypeLayout_VisitGcValues(
+                    state, layout, storage, object_inline_array_element_barrier, ZR_CAST_RAW_OBJECT_AS_SUPER(array));
+        }
+    }
+    ZrCore_Gc_NativeCallUnpin(state->global, &pin);
+    return stored;
 }
 
 TZrBool ZrCore_Object_DropInlineArrayElements(

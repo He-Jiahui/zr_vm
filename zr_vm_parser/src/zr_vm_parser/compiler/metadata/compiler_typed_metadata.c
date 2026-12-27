@@ -1821,7 +1821,9 @@ static TZrBool compiler_find_inline_type_layout(SZrCompilerState *cs,
                                                 TZrUInt32 *outFieldCount) {
     SZrTypePrototypeInfo *currentPrototypeInfo;
 
-    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL) {
+    /* The type name of an array of structs can match its element type. */
+    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL || typeRef->isArray ||
+        typeRef->baseType == ZR_VALUE_TYPE_ARRAY) {
         return ZR_FALSE;
     }
 
@@ -2580,9 +2582,8 @@ TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrF
             TZrUInt32 aliasByteSize;
             TZrUInt32 aliasByteAlign;
 
-            if (rawHint->aliasParentStackSlot >= slot ||
-                rawHint->aliasParentStackSlot >= slotCount ||
-                !compiler_find_inline_type_layout_for_inferred(
+            /* The bind instruction names the array. Its slot can change after the hint is made. */
+            if (!compiler_find_inline_type_layout_for_inferred(
                         cs,
                         &rawHint->type,
                         &aliasTypeLayoutId,

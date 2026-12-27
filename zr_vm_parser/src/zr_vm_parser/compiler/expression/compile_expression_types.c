@@ -1452,6 +1452,50 @@ static SZrString *primary_member_chain_recover_index_element_type(
     return typeName;
 }
 
+static TZrBool primary_member_chain_calls_method_on(const SZrAstNodeArray *members, TZrSize memberIndex) {
+    return (TZrBool)(memberIndex + 2u < members->count &&
+                     members->nodes[memberIndex + 1u] != ZR_NULL && members->nodes[memberIndex + 2u] != ZR_NULL &&
+                     members->nodes[memberIndex + 1u]->type == ZR_AST_MEMBER_EXPRESSION &&
+                     !members->nodes[memberIndex + 1u]->data.memberExpression.computed &&
+                     members->nodes[memberIndex + 2u]->type == ZR_AST_FUNCTION_CALL);
+}
+
+/* The name of the struct type that array[index] gives when a method is called later in the chain. The receiver of
+ * the method needs struct storage. Reading only fields does not, and then the result is null. */
+static SZrString *primary_member_chain_index_struct_receiver_type(SZrCompilerState *cs,
+                                                                  SZrAstNode *primaryNode,
+                                                                  const SZrAstNodeArray *members,
+                                                                  TZrSize memberIndex) {
+    SZrAstNode prefixNode;
+    SZrAstNodeArray prefixMembers;
+    SZrInferredType prefixType;
+    SZrString *typeName = ZR_NULL;
+    TZrBool callsMethod = ZR_FALSE;
+
+    for (TZrSize index = memberIndex + 1u; index < members->count && !callsMethod; index++) {
+        callsMethod = (TZrBool)(members->nodes[index] != ZR_NULL &&
+                                members->nodes[index]->type == ZR_AST_FUNCTION_CALL);
+    }
+    if (!callsMethod || primaryNode == ZR_NULL || primaryNode->type != ZR_AST_PRIMARY_EXPRESSION) {
+        return ZR_NULL;
+    }
+    prefixNode = *primaryNode;
+    prefixMembers = *members;
+    prefixMembers.count = memberIndex + 1u;
+    prefixNode.data.primaryExpression.members = &prefixMembers;
+    ZrParser_InferredType_Init(cs->state, &prefixType, ZR_VALUE_TYPE_OBJECT);
+    if (ZrParser_PrimaryExpressionType_Infer(cs, &prefixNode, &prefixType) && !prefixType.isNullable &&
+        compiler_find_inline_type_layout_for_inferred(cs, &prefixType, ZR_NULL, ZR_NULL, ZR_NULL)) {
+        SZrString *inferredName = get_type_name_from_inferred_type(cs, &prefixType);
+
+        if (inferredName != ZR_NULL && type_name_is_inline_struct_or_union_prototype(cs, inferredName)) {
+            typeName = inferredName;
+        }
+    }
+    ZrParser_InferredType_Free(cs->state, &prefixType);
+    return typeName;
+}
+
 static TZrUInt32 primary_member_chain_direct_local_slot(SZrCompilerState *cs, SZrAstNode *propertyNode) {
     if (cs == ZR_NULL || propertyNode == ZR_NULL || propertyNode->type != ZR_AST_IDENTIFIER_LITERAL ||
         propertyNode->data.identifier.name == ZR_NULL) {
@@ -2963,6 +3007,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     TZrBool pendingInlineCompiledMemberCall = ZR_FALSE;
     TZrBool pendingContiguousViewCall = ZR_FALSE;
     TZrBool currentSlotIsArrayElementAlias = ZR_FALSE;
+    TZrSize structElementMethodIndex = 0u; /* the member after an index that gave a struct, or 0 */
     SZrMemberChainStoreBack storeBacks[ZR_MEMBER_CHAIN_STORE_BACK_MAX];
     TZrUInt32 storeBackCount = 0u;
     SZrString *rootTypeName = ioRootTypeName != ZR_NULL ? *ioRootTypeName : ZR_NULL;
@@ -3262,6 +3307,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 rootOwnershipQualifier,
                                 typeMember,
                                 (TZrBool)(memberUsesSuperLookup || storeBackCount != 0u ||
+                                          (structElementMethodIndex != 0u && structElementMethodIndex == i) ||
                                           primary_member_chain_direct_local_slot(
                                                   cs, propertyNode) !=
                                                   ZR_PARSER_SLOT_NONE),
@@ -3804,7 +3850,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             goto cleanup;
                         }
 
-                        if (i == memberStartIndex) {
+                        /* A method works on a copy of the element, for either kind of array. */
+                        if (i == memberStartIndex && !primary_member_chain_calls_method_on(members, i)) {
                             SZrInferredType arrayType;
                             TZrBool hasArrayType;
 
@@ -3815,6 +3862,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             if (hasArrayType &&
                                 arrayType.baseType == ZR_VALUE_TYPE_ARRAY &&
                                 arrayType.hasArraySizeConstraint &&
+                                arrayType.hasPackedStructElements &&
+                                primary_member_chain_direct_local_slot(cs, propertyNode) != ZR_PARSER_SLOT_NONE &&
                                 arrayType.elementTypes.length == 1u) {
                                 const SZrInferredType *elementType =
                                         (const SZrInferredType *)ZrCore_Array_Get(
@@ -3906,15 +3955,35 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             }
                             if (loweringResult ==
                                     ZR_COMPILER_CONTIGUOUS_VIEW_NOT_APPLICABLE) {
+                                TZrUInt32 arraySlot = currentSlot;
+                                SZrString *structTypeName = ZR_NULL;
+
                                 ZrParser_Compiler_TrimStackBy(cs, 1u);
+                                if (!currentSegmentGuarded && memberExpr->accessMode != ZR_POSTFIX_ACCESS_OPTIONAL) {
+                                    structTypeName = primary_member_chain_index_struct_receiver_type(
+                                            cs, primaryNode, members, i);
+                                    if (cs->hasError) {
+                                        goto cleanup;
+                                    }
+                                }
+                                if (structTypeName != ZR_NULL) {
+                                    currentSlot = allocate_fresh_stack_slot_after(cs, arraySlot);
+                                    if (currentSlot == ZR_PARSER_SLOT_NONE ||
+                                        !note_inline_struct_result_slot(cs, currentSlot, structTypeName)) {
+                                        goto cleanup;
+                                    }
+                                }
                                 emit_instruction(
                                         cs,
                                         create_instruction_2(
                                                 ZR_INSTRUCTION_ENUM(GET_BY_INDEX),
                                                 (TZrUInt16)currentSlot,
-                                                (TZrUInt16)currentSlot,
+                                                (TZrUInt16)arraySlot,
                                                 (TZrUInt16)keySlot));
-                                if (i + 1u < members->count && !currentSegmentGuarded &&
+                                if (structTypeName != ZR_NULL) {
+                                    recoveredIndexElementTypeName = structTypeName;
+                                    structElementMethodIndex = i + 1u;
+                                } else if (i + 1u < members->count && !currentSegmentGuarded &&
                                     memberExpr->accessMode != ZR_POSTFIX_ACCESS_OPTIONAL) {
                                     recoveredIndexElementTypeName =
                                             primary_member_chain_recover_index_element_type(

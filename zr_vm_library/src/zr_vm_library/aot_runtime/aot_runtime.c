@@ -4658,6 +4658,30 @@ TZrBool ZrLibrary_AotRuntime_BindInlineArrayElementPlace(
                     ? (TZrInt64)indexValue->value.nativeObject.nativeUInt64
                     : indexValue->value.nativeObject.nativeInt64;
 
+    {
+        /* An assignment in generated code changes only the value slot, and the element is found through the frame
+         * place of the array. */
+        TZrStackValuePointer arrayPointer = aot_runtime_frame_slot(frame, arraySlot);
+        const SZrTypeValue *arrayValue = arrayPointer != ZR_NULL ? ZrCore_Stack_GetValue(arrayPointer) : ZR_NULL;
+        SZrStackFramePlace arrayPlace;
+
+        if (arrayValue != ZR_NULL && arrayValue->type == ZR_VALUE_TYPE_ARRAY && arrayValue->value.object != ZR_NULL) {
+            if (ZR_CAST_OBJECT(state, arrayValue->value.object)->inlineArrayElementByteSize != 0u &&
+                (TZrUInt64)index >= ZR_CAST_OBJECT(state, arrayValue->value.object)->inlineArrayLength) {
+                aot_runtime_fail(state, runtimeState, "Array index out of range");
+                return ZR_FALSE;
+            }
+            if (ZrCore_Function_MakeFrameSlotPlace(
+                        state, frame->function, frame->slotBase, arraySlot, &arrayPlace) &&
+                arrayPlace.byteSize >= (TZrUInt32)sizeof(SZrTypeValue) &&
+                arrayPlace.address != (TZrPtr)arrayValue) {
+                SZrTypeValue *placeValue = (SZrTypeValue *)arrayPlace.address;
+
+                ZrCore_Value_InitAsRawObject(state, placeValue, arrayValue->value.object);
+                placeValue->type = ZR_VALUE_TYPE_ARRAY;
+            }
+        }
+    }
     if (!ZrCore_Function_BindFrameSlotInlineArrayElement(
                 state,
                 frame->function,

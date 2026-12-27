@@ -1149,6 +1149,7 @@ static EZrDirectFieldConstructResult compile_assignment_try_direct_array_element
     }
     if (arrayType.baseType != ZR_VALUE_TYPE_ARRAY ||
         !arrayType.hasArraySizeConstraint ||
+        !arrayType.hasPackedStructElements ||
         arrayType.elementTypes.length != 1u) {
         goto cleanup;
     }

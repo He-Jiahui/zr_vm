@@ -198,6 +198,7 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     TZrSize loopStartLabelId;
     TZrSize loopEndLabelId;
     TZrBool hasResolvedBindingType = ZR_FALSE;
+    TZrBool bindingIsStruct = ZR_FALSE;
     TZrBool bindingTypeInitialized = ZR_FALSE;
     TZrBool useDynamicIteratorOps = ZR_FALSE;
     TZrBool hasSemanticCfg = ZR_FALSE;
@@ -384,6 +385,14 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
                     0));
 
     moveNextSlot = allocate_stack_slot(cs);
+    bindingIsStruct = (TZrBool)(hasResolvedBindingType && foreachLoop->pattern != ZR_NULL &&
+                                foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL && !bindingType.isNullable &&
+                                compiler_find_inline_type_layout_for_inferred(
+                                        cs, &bindingType, ZR_NULL, ZR_NULL, ZR_NULL));
+    if (bindingIsStruct) {
+        /* A slot has one layout in the whole function, so struct storage needs a slot without another use. */
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
     if (foreachLoop->pattern != ZR_NULL &&
         foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL &&
         foreachLoop->pattern->data.identifier.name != ZR_NULL) {
@@ -515,13 +524,30 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
-    emit_instruction(
-            cs,
-            create_instruction_2(
-                    ZR_INSTRUCTION_ENUM(ITER_CURRENT),
-                    (TZrUInt16)currentValueSlot,
-                    (TZrUInt16)iteratorSlot,
-                    0));
+    {
+        /* A loop variable of a struct type has struct storage, so the element is read next to it and then copied. */
+        TZrUInt32 elementSlot = currentValueSlot;
+
+        if (bindingIsStruct) {
+            elementSlot = allocate_stack_slot(cs);
+            if (elementSlot == ZR_PARSER_SLOT_NONE ||
+                !compiler_register_stack_slot_type_hint(cs, currentValueSlot, &bindingType)) {
+                goto foreach_cleanup;
+            }
+        }
+        emit_instruction(
+                cs,
+                create_instruction_2(
+                        ZR_INSTRUCTION_ENUM(ITER_CURRENT),
+                        (TZrUInt16)elementSlot,
+                        (TZrUInt16)iteratorSlot,
+                        0));
+        if (elementSlot != currentValueSlot) {
+            emit_instruction(
+                    cs,
+                    create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)currentValueSlot, (TZrInt32)elementSlot));
+        }
+    }
 
     if (foreachLoop->pattern != ZR_NULL) {
         if (foreachLoop->pattern->type == ZR_AST_DESTRUCTURING_OBJECT) {

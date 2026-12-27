@@ -86,6 +86,9 @@ typedef struct SZrInferredType {
     TZrSize arrayMinSize;            // 数组最小大小
     TZrSize arrayMaxSize;            // 数组最大大小
     TZrBool hasArraySizeConstraint;    // 是否有数组大小约束
+    /* The value was created by a declaration such as `var a: P[2];`, which packs the structs into one block. An array
+     * literal has the same type but holds struct objects. */
+    TZrBool hasPackedStructElements;
 } SZrInferredType;
 
 // 类型绑定（变量名到类型的映射）

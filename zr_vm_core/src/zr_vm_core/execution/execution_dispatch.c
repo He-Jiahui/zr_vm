@@ -10175,9 +10175,13 @@ LZrFastInstruction_BIND_INLINE_ARRAY_ELEMENT_PLACE:
                                 (TZrUInt32)E(instruction),
                                 (TZrUInt32)A1(instruction),
                                 elementIndex)) {
+                        opA = FRAME_VALUE_SLOT(A1(instruction));
                         ZrCore_Debug_RunError(
                                 state,
-                                "BIND_INLINE_ARRAY_ELEMENT_PLACE: invalid inline array element");
+                                opA != ZR_NULL && opA->type == ZR_VALUE_TYPE_ARRAY && opA->value.object != ZR_NULL &&
+                                                ZR_CAST_OBJECT(state, opA->value.object)->inlineArrayElementByteSize != 0u
+                                        ? "Array index out of range"
+                                        : "BIND_INLINE_ARRAY_ELEMENT_PLACE: invalid inline array element");
                     }
                 }
             }
