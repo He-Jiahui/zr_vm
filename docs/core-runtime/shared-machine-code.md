@@ -72,6 +72,13 @@ uses no C runtime of its own; with the MSVC linker pass `/NOENTRY`. Execution
 mode `ZR_LIBRARY_PROJECT_EXECUTION_MODE_AOT_NATIVE` loads it and reports
 `aot_native`. The mode is also available on platforms that have a JIT.
 
+A project's dependencies are compiled with it. The object of a package module is written
+below that package's own binary directory, and its library belongs into the
+`aot_native/lib/` directory there, named after the module inside the package:
+`import("&geo.shapes")` loads `<geo>/<binary>/aot_native/lib/zrvm_aot_shapes`. This also
+holds for packages that only other packages use. If a library is missing, the program
+stops and the error names the expected file.
+
 The object writer runs the existing LLVM module lowering into a temporary file beside
 the output, reads that text back as platform IR, and removes the file. The text is an
 internal exchange format here: no LLVM tool or library takes part, and one lowering
