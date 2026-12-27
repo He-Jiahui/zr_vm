@@ -4322,6 +4322,51 @@ static void test_reserved_object_entries_come_from_one_block(void) {
 }
 
 /* A plain object gets new members directly, unless the shared base prototype declares something. */
+/* The value of a static field is not cached, a function in one is. */
+static void test_static_field_writes_only_invalidate_caches_for_functions(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrTypeValue receiver;
+    SZrTypeValue key;
+    SZrTypeValue value;
+    SZrTypeValue result;
+    TZrUInt32 version;
+    TZrUInt64 generation;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    fixture.prototype->memberDescriptors[0].isStatic = ZR_TRUE;
+    init_string_key(state, fixture.memberName, &key);
+    ZrCore_Value_InitAsInt(state, &value, 1);
+    ZrCore_Object_SetValue(state, &fixture.prototype->super, &key, &value);
+    ZrCore_Value_InitAsRawObject(state, &receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(fixture.prototype));
+    receiver.type = ZR_VALUE_TYPE_OBJECT;
+
+    version = fixture.prototype->super.memberVersion;
+    generation = fixture.prototype->shapeGeneration;
+    for (TZrInt64 number = 2; number < 5; number++) {
+        ZrCore_Value_InitAsInt(state, &value, number);
+        TEST_ASSERT_TRUE(ZrCore_Object_SetMember(state, &receiver, fixture.memberName, &value));
+        TEST_ASSERT_TRUE(ZrCore_Object_SetMemberCachedDescriptorUnchecked(state, &receiver, fixture.prototype, 0, &value));
+        ZrCore_Value_ResetAsNull(&result);
+        TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, &receiver, fixture.memberName, &result));
+        TEST_ASSERT_EQUAL_INT64(number, result.value.nativeObject.nativeInt64);
+    }
+    TEST_ASSERT_EQUAL_UINT32(version, fixture.prototype->super.memberVersion);
+    TEST_ASSERT_EQUAL_UINT64(generation, fixture.prototype->shapeGeneration);
+
+    /* Storing a function, and replacing one, both count. */
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_Function_New(state)));
+    TEST_ASSERT_TRUE(ZrCore_Object_SetMember(state, &receiver, fixture.memberName, &value));
+    TEST_ASSERT_NOT_EQUAL(version, fixture.prototype->super.memberVersion);
+    version = fixture.prototype->super.memberVersion;
+    ZrCore_Value_InitAsInt(state, &value, 9);
+    TEST_ASSERT_TRUE(ZrCore_Object_SetMember(state, &receiver, fixture.memberName, &value));
+    TEST_ASSERT_NOT_EQUAL(version, fixture.prototype->super.memberVersion);
+
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_plain_object_member_write_respects_base_prototype(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrObjectPrototype *base;
@@ -5679,6 +5724,7 @@ int main(void) {
     RUN_TEST(test_object_try_add_plain_string_entry_matches_complete_write);
     RUN_TEST(test_reserved_object_entries_come_from_one_block);
     RUN_TEST(test_plain_object_member_write_respects_base_prototype);
+    RUN_TEST(test_static_field_writes_only_invalidate_caches_for_functions);
     RUN_TEST(test_object_try_add_plain_index_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);

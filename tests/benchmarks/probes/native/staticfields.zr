@@ -1,0 +1,24 @@
+class Counter {
+    pub static var count: int = 0;
+    pub static var label: string = "a";
+    pub static var step: fn(int): int = fn(v: int): int { return v + 1; };
+    pub var own: int;
+    pub @constructor(own: int) { this.own = own; Counter.count = Counter.count + 1; }
+    pub static fn bump(n: int): int { return n + Counter.count % 5; }
+    pub fn total(): int { return this.own + Counter.count; }
+}
+class Child: Counter {
+    pub static var count2: int = 10;
+    pub @constructor(own: int) super(own) { }
+}
+var total = 0;
+for (var i = 0; i < 400; i = i + 1) {
+    var c = new Child(i);
+    Counter.count = Counter.count + 2;
+    Child.count2 = Child.count2 + Counter.count % 3;
+    if (i == 150) { Counter.step = fn(v: int): int { return v + 100; }; }
+    if (i == 300) { Counter.step = fn(v: int): int { return v * 2; }; }
+    if (i % 50 == 0) { Counter.label = Counter.label + "b"; }
+    total = (total * 3 + Counter.bump(i) + c.total() + Counter.step(i) + Child.count2) % 1000003;
+}
+return total * 10 + (Counter.label == "abbbbbbbb" ? 1 : 0);

@@ -874,23 +874,39 @@ static TZrBool object_allows_dynamic_member_write(const SZrObject *object) {
     return object->prototype == ZR_NULL || object->prototype->dynamicMemberCapable;
 }
 
+/* Call sites cache which members a class has and the functions among them, never
+ * the value of a static field. */
+static ZR_FORCE_INLINE TZrBool object_write_keeps_member_caches_valid(const SZrObject *object,
+                                                                      const SZrTypeValue *oldValue,
+                                                                      const SZrTypeValue *newValue) {
+    return (TZrBool)(object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE &&
+                     oldValue->type != ZR_VALUE_TYPE_FUNCTION && oldValue->type != ZR_VALUE_TYPE_CLOSURE &&
+                     newValue->type != ZR_VALUE_TYPE_FUNCTION && newValue->type != ZR_VALUE_TYPE_CLOSURE);
+}
+
 static ZR_FORCE_INLINE void object_set_existing_pair_value_and_bump_member_version_unchecked(
         SZrState *state,
         SZrObject *object,
         SZrHashKeyValuePair *pair,
         const SZrTypeValue *value,
         TZrBool skipWriteBarrier) {
+    TZrBool keepsCaches;
+
     ZR_ASSERT(state != ZR_NULL);
     ZR_ASSERT(object != ZR_NULL);
     ZR_ASSERT(pair != ZR_NULL);
     ZR_ASSERT(value != ZR_NULL);
+
+    keepsCaches = object_write_keeps_member_caches_valid(object, &pair->value, value);
 
     if (skipWriteBarrier && object_can_skip_new_owner_write_barrier_for_object(object)) {
         ZrCore_Object_SetExistingPairValueNoWriteBarrierUnchecked(state, object, pair, value);
     } else {
         ZrCore_Object_SetExistingPairValueUnchecked(state, object, pair, value);
     }
-    object_bump_member_version(object);
+    if (!keepsCaches) {
+        object_bump_member_version(object);
+    }
 }
 
 static TZrBool object_can_use_direct_index_fallback(const SZrObject *object) {
