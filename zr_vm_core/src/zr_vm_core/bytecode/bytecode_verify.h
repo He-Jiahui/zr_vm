@@ -382,7 +382,9 @@ static TZrBool bytecode_verify_instruction(const SZrBytecodeVerificationView *f,
             return (TZrBool)(D(e) && w >= 0 && f->arrayInitialLengthAllowed && (TZrUInt32)w <= f->arrayInitialLengthLimit);
 
         case ZR_INSTRUCTION_ENUM(CREATE_INLINE_ARRAY):
-            return (TZrBool)(D(e) && a < f->prototypesLength);
+            /* A nested function has no types of its own. It uses those of its module, and creating the array checks
+             * the index against them. */
+            return (TZrBool)(D(e) && (f->prototypesLength == 0u || a < f->prototypesLength));
 
         case ZR_INSTRUCTION_ENUM(TRY):
         case ZR_INSTRUCTION_ENUM(END_TRY):

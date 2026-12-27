@@ -3815,6 +3815,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             if (hasArrayType &&
                                 arrayType.baseType == ZR_VALUE_TYPE_ARRAY &&
                                 arrayType.hasArraySizeConstraint &&
+                                arrayType.hasPackedStructElements &&
                                 arrayType.elementTypes.length == 1u) {
                                 const SZrInferredType *elementType =
                                         (const SZrInferredType *)ZrCore_Array_Get(

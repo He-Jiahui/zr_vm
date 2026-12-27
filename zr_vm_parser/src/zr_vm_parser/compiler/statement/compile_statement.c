@@ -1465,6 +1465,19 @@ static TZrBool resolve_fixed_array_size(const SZrInferredType *type, TZrSize *fi
     return ZR_FALSE;
 }
 
+/* Whether a declaration of this type without a value creates a packed struct array. */
+static TZrBool compile_statement_packs_struct_elements(SZrCompilerState *cs, const SZrInferredType *type) {
+    TZrSize fixedSize;
+
+    return (TZrBool)(resolve_fixed_array_size(type, &fixedSize) && type->elementTypes.length == 1u &&
+                     compiler_find_inline_type_layout_for_inferred(
+                             cs,
+                             (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&type->elementTypes, 0u),
+                             ZR_NULL,
+                             ZR_NULL,
+                             ZR_NULL));
+}
+
 static void compile_default_fixed_array_initialization(SZrCompilerState *cs,
                                                        TZrUInt32 arraySlot,
                                                        TZrSize fixedSize,
@@ -2559,6 +2572,14 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             compile_statement_trace("var decl compatibility check done baseType=%d typeName=%p",
                                     (int)initializerType.baseType,
                                     (void *)initializerType.typeName);
+        }
+
+        if (hasResolvedType) {
+            resolvedType.hasPackedStructElements =
+                    decl->value == ZR_NULL
+                            ? compile_statement_packs_struct_elements(cs, &resolvedType)
+                            : (initializerTypeInitialized ? initializerType.hasPackedStructElements
+                                                          : resolvedType.hasPackedStructElements);
         }
 
         if (hasResolvedType &&
