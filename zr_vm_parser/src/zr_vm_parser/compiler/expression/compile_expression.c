@@ -45,7 +45,7 @@ static void compile_assignment_report_const(
     }
 }
 
-static TZrBool compile_type_has_protocol_mask(
+TZrBool compile_type_has_protocol_mask(
         SZrCompilerState *cs,
         SZrString *typeName,
         TZrUInt64 protocolMask) {

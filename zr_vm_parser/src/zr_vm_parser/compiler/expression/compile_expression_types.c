@@ -2906,9 +2906,111 @@ typedef struct SZrMemberChainStoreBack {
     TZrUInt32 parentSlot;
     TZrUInt32 childSlot;
     TZrUInt32 memberId;
+    TZrUInt32 indexSlot; /* the index when the parent is an array or another collection */
     TZrUInt32 referenceSlot; /* reference parameter that receives the parent afterwards */
     SZrFileRange location;
 } SZrMemberChainStoreBack;
+
+typedef struct SZrReceiverUseScan {
+    SZrCompilerState *cs;
+    SZrString *structName;
+    TZrSize receiverCount;
+    TZrSize readCount; /* uses of the receiver that only read a field */
+    TZrBool changes;
+} SZrReceiverUseScan;
+
+static TZrBool receiver_use_is_this(const SZrAstNode *node) {
+    const TZrChar *text = node != ZR_NULL && node->type == ZR_AST_IDENTIFIER_LITERAL &&
+                                          node->data.identifier.name != ZR_NULL
+                                  ? ZrCore_String_GetNativeString(node->data.identifier.name)
+                                  : ZR_NULL;
+
+    return (TZrBool)(text != ZR_NULL && strcmp(text, "this") == 0);
+}
+
+static TZrBool receiver_use_starts_at_this(const SZrAstNode *node) {
+    return (TZrBool)(receiver_use_is_this(node) || (node != ZR_NULL && node->type == ZR_AST_PRIMARY_EXPRESSION &&
+                                                    receiver_use_is_this(node->data.primaryExpression.property)));
+}
+
+/* Whether the members after the receiver only read fields. A getter could change the struct that it belongs to. */
+static TZrBool receiver_use_reads_fields(const SZrReceiverUseScan *scan, const SZrAstNodeArray *members) {
+    SZrString *structName = scan->structName;
+
+    if (members == ZR_NULL || members->count == 0u) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < members->count; index++) {
+        const SZrAstNode *node = members->nodes[index];
+        const SZrTypeMemberInfo *field;
+
+        if (node == ZR_NULL || node->type != ZR_AST_MEMBER_EXPRESSION) {
+            return ZR_FALSE;
+        }
+        if (structName == ZR_NULL) {
+            continue;
+        }
+        if (node->data.memberExpression.computed || node->data.memberExpression.property == ZR_NULL ||
+            node->data.memberExpression.property->type != ZR_AST_IDENTIFIER_LITERAL) {
+            return ZR_FALSE;
+        }
+        field = find_compiler_type_member(
+                scan->cs, structName, node->data.memberExpression.property->data.identifier.name);
+        if (field == ZR_NULL || field->memberType != ZR_AST_STRUCT_FIELD) {
+            return ZR_FALSE;
+        }
+        structName = type_name_is_inline_struct_or_union_prototype(scan->cs, field->fieldTypeName)
+                             ? field->fieldTypeName
+                             : ZR_NULL;
+    }
+    return ZR_TRUE;
+}
+
+static TZrBool receiver_use_visit(const SZrAstNode *node, void *context) {
+    SZrReceiverUseScan *scan = (SZrReceiverUseScan *)context;
+
+    if (receiver_use_is_this(node)) {
+        scan->receiverCount++;
+    } else if (node->type == ZR_AST_PRIMARY_EXPRESSION && receiver_use_starts_at_this(node)) {
+        scan->readCount += receiver_use_reads_fields(scan, node->data.primaryExpression.members) ? 1u : 0u;
+    } else if (node->type == ZR_AST_ASSIGNMENT_EXPRESSION &&
+               receiver_use_starts_at_this(node->data.assignmentExpression.left)) {
+        scan->changes = ZR_TRUE;
+    } else if (node->type == ZR_AST_FUNCTION_CALL && node->data.functionCall.args != ZR_NULL &&
+               node->data.functionCall.argumentMarkers != ZR_NULL) {
+        const SZrFunctionCall *call = &node->data.functionCall;
+
+        for (TZrSize index = 0u; index < call->args->count && index < call->argumentMarkers->length; index++) {
+            const SZrCallArgumentSyntax *syntax =
+                    (const SZrCallArgumentSyntax *)ZrCore_Array_Get(call->argumentMarkers, index);
+
+            if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE &&
+                receiver_use_starts_at_this(call->args->nodes[index])) {
+                scan->changes = ZR_TRUE;
+            }
+        }
+    }
+    return (TZrBool)!scan->changes;
+}
+
+/* Whether a struct method can change its receiver. A method that uses it only to read fields cannot. */
+static TZrBool struct_method_may_change_receiver(SZrCompilerState *cs,
+                                                 SZrString *structName,
+                                                 const SZrTypeMemberInfo *method) {
+    SZrReceiverUseScan scan = {.cs = cs, .structName = structName};
+    SZrAstNode *declaration = method != ZR_NULL ? method->declarationNode : ZR_NULL;
+
+    if (method == ZR_NULL || method->receiverEffect != ZR_CANONICAL_RECEIVER_MUTABLE ||
+        (!method->isAnnounced && method->compiledFunction == ZR_NULL)) {
+        return ZR_FALSE;
+    }
+    if (declaration == ZR_NULL || declaration->type != ZR_AST_STRUCT_METHOD ||
+        declaration->data.structMethod.body == ZR_NULL) {
+        return ZR_TRUE;
+    }
+    return (TZrBool)(!ZrParser_Ast_Visit(declaration->data.structMethod.body, receiver_use_visit, &scan) ||
+                     scan.changes || scan.receiverCount != scan.readCount);
+}
 
 /* The method at the end of the struct fields that start after fieldIndex, or null. */
 static const SZrTypeMemberInfo *member_chain_struct_field_method(SZrCompilerState *cs,
@@ -2943,6 +3045,51 @@ static const SZrTypeMemberInfo *member_chain_struct_field_method(SZrCompilerStat
     return ZR_NULL;
 }
 
+/* Whether `collection[index] = value` is possible for the expression before members[memberIndex]. */
+static TZrBool member_chain_collection_is_writable(SZrCompilerState *cs,
+                                                   SZrAstNode *primaryNode,
+                                                   const SZrAstNodeArray *members,
+                                                   TZrSize memberIndex) {
+    SZrAstNode *property = primaryNode->data.primaryExpression.property;
+    SZrAstNodeArray prefixMembers = *members;
+    SZrAstNode prefixNode = *primaryNode;
+    SZrInferredType type;
+    TZrBool writable;
+
+    prefixMembers.count = memberIndex;
+    prefixNode.data.primaryExpression.members = &prefixMembers;
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    writable = (TZrBool)(ZrParser_ExpressionType_Infer(cs, property, &type) &&
+                         type.referenceAccess != ZR_REFERENCE_ACCESS_READONLY);
+    if (writable && memberIndex != 0u) {
+        ZrParser_InferredType_Free(cs->state, &type);
+        ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+        writable = (TZrBool)(ZrParser_PrimaryExpressionType_Infer(cs, &prefixNode, &type) &&
+                             type.referenceAccess != ZR_REFERENCE_ACCESS_READONLY);
+    }
+    if (writable && type.baseType != ZR_VALUE_TYPE_ARRAY) {
+        SZrString *typeName = get_type_name_from_inferred_type(cs, &type);
+
+        writable = (TZrBool)(typeName != ZR_NULL &&
+                             find_compiler_type_meta_member(cs, typeName, ZR_META_SET_ITEM) != ZR_NULL &&
+                             !compile_type_has_protocol_mask(
+                                     cs, typeName, ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_CONTIGUOUS_VIEW_READONLY)));
+    }
+    ZrParser_InferredType_Free(cs->state, &type);
+    return writable;
+}
+
+static void emit_store_back_index_access(SZrCompilerState *cs,
+                                         EZrInstructionCode opcode,
+                                         TZrUInt32 valueSlot,
+                                         const SZrMemberChainStoreBack *storeBack) {
+    emit_instruction(cs,
+                     create_instruction_2(opcode,
+                                          (TZrUInt16)valueSlot,
+                                          (TZrUInt16)storeBack->parentSlot,
+                                          (TZrUInt16)storeBack->indexSlot));
+}
+
 /* Stores the changed receiver into its field, and each enclosing struct into its own parent. The arguments and the
  * method can have changed other fields of the enclosing structs, so these are read again first. */
 static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
@@ -2955,7 +3102,10 @@ static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
         return ZR_FALSE;
     }
     for (TZrUInt32 index = 0u; index + 1u < count; index++) {
-        if (!emit_member_slot_get(cs,
+        if (storeBacks[index].indexSlot != ZR_PARSER_SLOT_NONE) {
+            emit_store_back_index_access(
+                    cs, ZR_INSTRUCTION_ENUM(GET_BY_INDEX), storeBacks[index].childSlot, &storeBacks[index]);
+        } else if (!emit_member_slot_get(cs,
                                   storeBacks[index].childSlot,
                                   storeBacks[index].parentSlot,
                                   storeBacks[index].memberId,
@@ -2966,7 +3116,12 @@ static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
     for (TZrUInt32 index = count; index > 0u; index--) {
         const SZrMemberChainStoreBack *storeBack = &storeBacks[index - 1u];
 
-        if (!emit_member_slot_set(cs,
+        if (storeBack->indexSlot != ZR_PARSER_SLOT_NONE) {
+            emit_store_back_index_access(cs,
+                                         ZR_INSTRUCTION_ENUM(SET_BY_INDEX),
+                                         index == count ? receiverSlot : storeBack->childSlot,
+                                         storeBack);
+        } else if (!emit_member_slot_set(cs,
                                   index == count ? receiverSlot : storeBack->childSlot,
                                   storeBack->parentSlot,
                                   storeBack->memberId,
@@ -3804,6 +3959,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     storeBack->parentSlot = fieldParentSlot;
                                     storeBack->childSlot = resultSlot;
                                     storeBack->memberId = memberId;
+                                    storeBack->indexSlot = ZR_PARSER_SLOT_NONE;
                                     storeBack->referenceSlot = fieldReferenceSlot;
                                     storeBack->location = member->location;
                                     storeBackCount++;
@@ -3981,8 +4137,24 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                 (TZrUInt16)arraySlot,
                                                 (TZrUInt16)keySlot));
                                 if (structTypeName != ZR_NULL) {
+                                    const SZrTypeMemberInfo *elementMethod = member_chain_struct_field_method(
+                                            cs, structTypeName, members, i);
+
                                     recoveredIndexElementTypeName = structTypeName;
                                     structElementMethodIndex = i + 1u;
+                                    if (elementMethod != ZR_NULL && storeBackCount == 0u &&
+                                        struct_method_may_change_receiver(
+                                                cs, elementMethod->ownerTypeName, elementMethod) &&
+                                        member_chain_collection_is_writable(cs, primaryNode, members, i)) {
+                                        SZrMemberChainStoreBack *storeBack = &storeBacks[storeBackCount++];
+
+                                        storeBack->parentSlot = arraySlot;
+                                        storeBack->childSlot = currentSlot;
+                                        storeBack->memberId = ZR_PARSER_MEMBER_ID_NONE;
+                                        storeBack->indexSlot = keySlot;
+                                        storeBack->referenceSlot = ZR_PARSER_SLOT_NONE;
+                                        storeBack->location = member->location;
+                                    }
                                 } else if (i + 1u < members->count && !currentSegmentGuarded &&
                                     memberExpr->accessMode != ZR_POSTFIX_ACCESS_OPTIONAL) {
                                     recoveredIndexElementTypeName =

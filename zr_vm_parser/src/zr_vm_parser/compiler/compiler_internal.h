@@ -621,6 +621,7 @@ TZrBool compiler_semantic_ir_record_iterator_complete(
         SZrCompilerState *cs,
         SZrFileRange sourceRange);
 TZrBool compiler_iterator_function_contains_yield(const SZrAstNode *body);
+TZrBool compile_type_has_protocol_mask(SZrCompilerState *cs, SZrString *typeName, TZrUInt64 protocolMask);
 TZrBool compiler_iterator_current_function_contains_yield(
         const SZrCompilerState *cs);
 void compiler_iterator_compile_yield(SZrCompilerState *cs, SZrAstNode *node);
