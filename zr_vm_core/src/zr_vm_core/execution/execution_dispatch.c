@@ -3442,6 +3442,14 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         }                                                                                                              \
     } while (0)
 
+/* Making room for a call can move the stack. It updates base, but not the address of the plain values. */
+#define RELOAD_FRAME_IF_STACK_MOVED_BY_WINDOW()                                                                        \
+    do {                                                                                                               \
+        if (ZR_UNLIKELY(callInfo->functionBase.valuePointer != frameFunctionBase)) {                                   \
+            packedDirectValueBase = ZR_NULL;                                                                           \
+        }                                                                                                              \
+    } while (0)
+
 #define EXECUTE_GET_MEMBER_SLOT_BODY()                                                                                 \
     do {                                                                                                               \
         SZrString *memberName__ = ZR_NULL;                                                                             \
@@ -4170,6 +4178,7 @@ void ZrCore_Execute(SZrState *state, SZrCallInfo *callInfo) {
         if (callWindow__ == ZR_NULL) {                                                                                 \
             ZrCore_Debug_RunError(state, "KNOWN_NATIVE_MEMBER_CALL_RECV_U8: failed to prepare call frame");          \
         }                                                                                                              \
+        RELOAD_FRAME_IF_STACK_MOVED_BY_WINDOW();                                                                       \
         execution_copy_stack_value_to_stack_fast_no_profile(                                                           \
                 state, ZrCore_Stack_GetValueNoProfile(callWindow__ + 1), FRAME_VALUE_SLOT(receiverSourceSlot__));     \
         if (ZR_UNLIKELY(recordHelpers)) {                                                                              \

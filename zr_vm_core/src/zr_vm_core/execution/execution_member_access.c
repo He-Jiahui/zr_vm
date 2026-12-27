@@ -2331,9 +2331,11 @@ TZrBool execution_member_get_by_name(SZrState *state,
     SZrTypeValue stableReceiver;
     SZrTypeValue stableResult;
     SZrFunctionStackAnchor resultAnchor;
+    SZrFunctionStackAnchor originalResultAnchor;
     SZrTypeValue *originalResult = result;
     TZrBool fastHandled = ZR_FALSE;
     TZrBool hasResultAnchor = ZR_FALSE;
+    TZrBool hasOriginalResultAnchor = ZR_FALSE;
     TZrBool allowGlobalPrototypeRetry = ZR_FALSE;
     TZrBool receiverResultAliased;
     TZrBool shouldTrySlowPath = ZR_TRUE;
@@ -2391,6 +2393,9 @@ TZrBool execution_member_get_by_name(SZrState *state,
         if (hasResultAnchor) {
             execution_member_reset_local_value_profiled(state, &stableResult);
             targetResult = &stableResult;
+        } else if (receiverResultAliased) {
+            hasOriginalResultAnchor =
+                    execution_member_try_anchor_stack_value(state, originalResult, &originalResultAnchor);
         }
         callInfo = execution_member_prepare_protected_call(state, programCounter);
         resolved = ZrCore_Object_GetMemberWithKeyUnchecked(
@@ -2413,6 +2418,9 @@ TZrBool execution_member_get_by_name(SZrState *state,
     }
 
     if (resolved && receiverResultAliased) {
+        if (hasOriginalResultAnchor) {
+            originalResult = execution_member_restore_anchored_result(state, originalResult, &originalResultAnchor);
+        }
         ZrCore_Value_Copy(state, originalResult, result);
     }
 
@@ -2506,6 +2514,9 @@ static ZR_FORCE_INLINE TZrBool execution_member_get_cached_impl(SZrState *state,
     SZrTypeValue *effectiveReceiver = receiver;
     SZrTypeValue *effectiveResult = result;
     SZrTypeValue *refreshReceiver = receiver;
+    /* A getter can move the stack: the slot that is needed after it is found again through this. */
+    SZrFunctionStackAnchor slotAnchor;
+    TZrBool hasSlotAnchor;
     TZrBool receiverInStack;
     TZrBool receiverResultAliased;
 
@@ -2559,10 +2570,14 @@ static ZR_FORCE_INLINE TZrBool execution_member_get_cached_impl(SZrState *state,
         execution_member_refresh_forwarded_value_copy(effectiveReceiver);
     }
 
+    hasSlotAnchor = execution_member_try_anchor_stack_value(state, receiver, &slotAnchor);
     if (execution_member_try_cached_get(state, function, cacheIndex, entry, effectiveReceiver, effectiveResult)) {
         ZrCore_Profile_RecordMemoryFromState(state, ZR_PROFILE_MEMORY_MEMBER_CACHE_HIT_COUNT, 1u);
         execution_member_record_cache_hit(state, entry);
         if (receiverResultAliased) {
+            if (hasSlotAnchor) {
+                result = execution_member_restore_anchored_result(state, result, &slotAnchor);
+            }
             execution_member_assign_aliased_result(state, result, effectiveResult);
         }
         return ZR_TRUE;
@@ -2578,6 +2593,14 @@ static ZR_FORCE_INLINE TZrBool execution_member_get_cached_impl(SZrState *state,
     entry->runtimeMissCount++;
     if (!execution_member_get_by_name(state, programCounter, effectiveReceiver, memberName, effectiveResult)) {
         return ZR_FALSE;
+    }
+    if (hasSlotAnchor) {
+        receiver = execution_member_restore_anchored_result(state, receiver, &slotAnchor);
+        if (receiverResultAliased) {
+            result = receiver;
+        } else {
+            refreshReceiver = receiver;
+        }
     }
 
     /* Cache refresh still borrows the original receiver until result installation. */
@@ -2619,6 +2642,8 @@ static ZR_FORCE_INLINE TZrBool execution_member_set_cached_impl(SZrState *state,
     SZrString *memberName;
     SZrTypeValue stableAssignedValue;
     const SZrTypeValue *effectiveAssignedValue = assignedValue;
+    SZrFunctionStackAnchor receiverAnchor;
+    TZrBool hasReceiverAnchor;
     TZrBool receiverInStack;
     TZrBool assignedValueInStack;
     TZrBool stackOperandsGuaranteed;
@@ -2674,8 +2699,13 @@ static ZR_FORCE_INLINE TZrBool execution_member_set_cached_impl(SZrState *state,
     }
 
     entry->runtimeMissCount++;
+    /* A setter can move the stack. */
+    hasReceiverAnchor = execution_member_try_anchor_stack_value(state, receiverAndResult, &receiverAnchor);
     if (!execution_member_set_by_name(state, programCounter, receiverAndResult, memberName, effectiveAssignedValue)) {
         return ZR_FALSE;
+    }
+    if (hasReceiverAnchor) {
+        receiverAndResult = execution_member_restore_anchored_result(state, receiverAndResult, &receiverAnchor);
     }
 
     execution_member_refresh_cache(state, function, cacheIndex, entry, receiverAndResult, memberName);
