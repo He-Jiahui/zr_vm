@@ -1465,6 +1465,41 @@ static TZrBool resolve_fixed_array_size(const SZrInferredType *type, TZrSize *fi
     return ZR_FALSE;
 }
 
+static TZrBool compile_statement_node_keeps_variable(const SZrAstNode *node, void *context) {
+    const SZrString *name = (const SZrString *)context;
+    const SZrAstNode *target = ZR_NULL;
+
+    if (node->type == ZR_AST_ASSIGNMENT_EXPRESSION) {
+        target = node->data.assignmentExpression.left;
+    } else if (node->type == ZR_AST_FUNCTION_CALL && node->data.functionCall.args != ZR_NULL &&
+               node->data.functionCall.argumentMarkers != ZR_NULL) {
+        const SZrFunctionCall *call = &node->data.functionCall;
+
+        for (TZrSize index = 0u; index < call->args->count && index < call->argumentMarkers->length; index++) {
+            const SZrCallArgumentSyntax *syntax =
+                    (const SZrCallArgumentSyntax *)ZrCore_Array_Get(call->argumentMarkers, index);
+            const SZrAstNode *argument = call->args->nodes[index];
+
+            if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE && argument != ZR_NULL &&
+                argument->type == ZR_AST_IDENTIFIER_LITERAL && argument->data.identifier.name != ZR_NULL &&
+                ZrCore_String_Equal(argument->data.identifier.name, (SZrString *)name)) {
+                return ZR_FALSE;
+            }
+        }
+    }
+    return (TZrBool)(target == ZR_NULL || target->type != ZR_AST_IDENTIFIER_LITERAL ||
+                     target->data.identifier.name == ZR_NULL ||
+                     !ZrCore_String_Equal(target->data.identifier.name, (SZrString *)name));
+}
+
+/* Whether a variable of this name keeps the value of its declaration in the whole current function. A packed array
+ * and an array literal have the same type, so a variable that gets a new value can hold either of them. */
+static TZrBool compile_statement_variable_keeps_value(SZrCompilerState *cs, SZrString *name) {
+    SZrAstNode *root = cs->currentFunctionNode != ZR_NULL ? cs->currentFunctionNode : cs->scriptAst;
+
+    return ZrParser_Ast_Visit(root, compile_statement_node_keeps_variable, name);
+}
+
 /* Whether a declaration of this type without a value creates a packed struct array. */
 static TZrBool compile_statement_packs_struct_elements(SZrCompilerState *cs, const SZrInferredType *type) {
     TZrSize fixedSize;
@@ -2580,6 +2615,9 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                             ? compile_statement_packs_struct_elements(cs, &resolvedType)
                             : (initializerTypeInitialized ? initializerType.hasPackedStructElements
                                                           : resolvedType.hasPackedStructElements);
+            resolvedType.hasPackedStructElements =
+                    (TZrBool)(resolvedType.hasPackedStructElements &&
+                              compile_statement_variable_keeps_value(cs, varName));
         }
 
         if (hasResolvedType &&
