@@ -516,7 +516,8 @@ SZrObjectPrototype *ZrCore_Execution_FindDeclaredType(SZrState *state, SZrFuncti
          index++) {
         SZrObjectPrototype *prototype = function->prototypeInstances[index];
 
-        if (prototype != ZR_NULL && prototype->name != ZR_NULL && ZrCore_String_Equal(prototype->name, typeName)) {
+        if (prototype != ZR_NULL && prototype->name != ZR_NULL &&
+            (prototype->name == typeName || ZrCore_String_Equal(prototype->name, typeName))) {
             return prototype;
         }
     }
