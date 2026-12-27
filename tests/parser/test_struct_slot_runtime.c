@@ -226,6 +226,37 @@ static void test_reused_slots_do_not_pass_an_old_struct(void) {
             "return g2(\"ab\");\n", 0u));
 }
 
+/* A nested call must not put its struct arguments into the slots of the outer call. */
+static void test_nested_calls_keep_later_struct_arguments(void) {
+    TEST_ASSERT_EQUAL_INT64(630896, run_int64(
+            "struct S { pub var a: int; pub var s: string; pub @constructor(a: int, s: string) { this.a = a; this.s = s; } }\n"
+            "struct T { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
+            "fn f(a: int, b: int): int { return a * 10 + b; }\n"
+            "fn m(k: int, p: S): int { return p.a + k; }\n"
+            "fn m0(p: S): int { return p.a; }\n"
+            "fn n(p: T): int { return p.y; }\n"
+            "fn n1(p: T, k: int): int { return p.y + k; }\n"
+            "fn g(p: S, k: int, q: T): S { return init S(p.a + q.y + k, p.s); }\n"
+            "fn gt(p: S, q: T): T { return init T(p.a, q.y); }\n"
+            "fn w(p: S, q: T, k: int): int { return p.a * 10 + q.y + k; }\n"
+            "struct N { pub var a: int; pub var k: int; pub var y: int; pub @constructor(p: S, k: int, q: T) { this.a = p.a; this.k = k; this.y = q.y; } pub fn sum(): int { return this.a * 100 + this.k * 10 + this.y; } }\n"
+            "class Z { pub static fn g(p: S, k: int, q: T): S { return init S(p.a + q.y + k, p.s); } }\n"
+            "class C { pub var k: int; pub @constructor(p: S, k: int, q: T) { this.k = p.a * 100 + k * 10 + q.y; } }\n"
+            "class D: C { pub @constructor(s: S, t: T) super(Z.g(s, 1, t), 2, t) { } }\n"
+            "class H { pub fn m(p: S, k: int, q: T): int { return p.a * 100 + k * 10 + q.y; } pub static fn z(p: S, k: int, q: T): int { return p.a * 100 + k * 10 + q.y; } pub fn d(p: S, k: int, q: T, e: int = 3): int { return p.a * 100 + k * 10 + q.y + e; } }\n"
+            "fn h1(s: S, t: T): int { var c = init N(g(s, 1, t), 2, t); return c.sum(); }\n"
+            "fn h2(s: S, t: T): int { var c = init N(g(init S(1, \"ab\"), 1, init T(1, 4)), 2, init T(1, 4)); return c.sum(); }\n"
+            "fn h3(s: S, t: T): int { var c = new C(g(s, 1, t), 2, t); return c.k; }\n"
+            "fn h4(s: S, t: T): int { var c = new C(g(g(s, 1, t), 1, t), 2, gt(s, t)); return c.k; }\n"
+            "fn h5(s: S, t: T): int { var h = new H(); return h.m(g(s, 1, t), 2, t) + H.z(g(s, 1, t), 2, t) * 1000 + h.d(g(s, 1, t), 2, t); }\n"
+            "fn h6(s: S, t: T): int { var c = new D(s, t); return c.k; }\n"
+            "fn h7(s: S, t: T): int { var l = fn(p: S, k: int, q: T): int => { return p.a * 100 + k * 10 + q.y; }; return l(g(s, 1, t), 2, t); }\n"
+            "fn h8(s: S, t: T): int { var c = new C(g(s, 1, t).a > 3 ? g(s, 2, t) : s, m(m(1, s), s), gt(g(s, 1, t), t)); return c.k; }\n"
+            "fn h9(s: S, t: T): int { var h = new H(); return h.d(q: t, k: m0(g(s, 1, t)), p: g(s, 1, t)); }\n"
+            "fn run(): int { var s = init S(1, \"ab\"); var t = init T(3, 4); return h1(s, t) + h2(s, t) + h3(s, t) + h4(s, t) + h5(s, t) + h6(s, t) + h7(s, t) + h8(s, t) + h9(s, t); }\n"
+            "return run();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -237,5 +268,6 @@ int main(void) {
     RUN_TEST(test_constants_are_loaded_again_after_a_paired_reset);
     RUN_TEST(test_generic_structs_hold_any_type);
     RUN_TEST(test_reused_slots_do_not_pass_an_old_struct);
+    RUN_TEST(test_nested_calls_keep_later_struct_arguments);
     return UNITY_END();
 }

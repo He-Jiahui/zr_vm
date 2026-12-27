@@ -338,6 +338,14 @@ outer struct do not share the inner one.
 A field of a finished instance, such as `p: Pair<int, int>` in an ordinary struct, stays inline and takes the size of
 that instance.
 
+### Struct arguments and nested calls
+
+A frame slot has one layout for the whole function, so it can hold only one struct type.
+A call that is itself an argument places its own arguments in the next free slots. Before
+such an argument is compiled, the compiler steps over the slots of the struct arguments that
+the outer call still has to fill. This applies to functions, methods, `new`, `super(...)` and
+`init`; for `init` it concerns the temporary slots in which the arguments are evaluated.
+
 ## Runtime Prototype Type Layout Resolver
 
 `ZrCore_Function_ResolvePrototypeFrameTypeLayout` is the current runtime bridge from `SZrFunctionFrameSlotLayout.typeLayoutId` to `SZrTypeLayout`. In this increment the id is still a checked prototype index, not a standalone serialized type-layout table id. The resolver reads the owning entry function's `prototypeData`, validates the encoded prototype count and byte bounds, and builds a per-function cache of layouts.

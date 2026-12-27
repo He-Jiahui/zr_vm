@@ -135,6 +135,32 @@ static TZrBool value_construct_emit_default_argument(
     return !cs->hasError;
 }
 
+/* A call in this argument must not use the slots of the struct arguments that follow. */
+static TZrBool value_construct_step_over_later_struct_sources(
+        SZrCompilerState *cs,
+        const SZrTypeMemberInfo *member,
+        const SZrBoundValueConstruct *bound,
+        TZrSize firstIndex,
+        TZrUInt32 firstSourceSlot) {
+    for (TZrSize index = firstIndex; index < bound->arguments.length; index++) {
+        const SZrBoundValueConstructArgument *argument =
+                (const SZrBoundValueConstructArgument *)ZrCore_Array_Get((SZrArray *)&bound->arguments, index);
+
+        if (argument != ZR_NULL && argument->parameterIndex < member->parameterTypes.length &&
+            compiler_find_inline_type_layout_for_inferred(
+                    cs,
+                    (const SZrInferredType *)ZrCore_Array_Get(
+                            (SZrArray *)&member->parameterTypes, argument->parameterIndex),
+                    ZR_NULL,
+                    ZR_NULL,
+                    ZR_NULL) &&
+            !value_construct_ensure_slot(cs, firstSourceSlot + argument->sourceIndex)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool value_construct_emit_explicit_constructor(
         SZrCompilerState *cs,
         SZrAstNode *node,
@@ -241,6 +267,9 @@ static TZrBool value_construct_emit_explicit_constructor(
         argumentNode = expression->args->nodes[argument->sourceIndex];
         sourceSlot = targetSlot + 1U + (TZrUInt32)parameterCount + argument->sourceIndex;
         if (argumentNode == ZR_NULL || !value_construct_ensure_slot(cs, sourceSlot) ||
+            (argument_can_contain_call(argumentNode) &&
+             !value_construct_step_over_later_struct_sources(
+                     cs, member, bound, index + 1U, targetSlot + 1U + (TZrUInt32)parameterCount)) ||
             compile_expression_into_slot(cs, argumentNode, sourceSlot) == ZR_PARSER_SLOT_NONE) {
             goto cleanup;
         }
