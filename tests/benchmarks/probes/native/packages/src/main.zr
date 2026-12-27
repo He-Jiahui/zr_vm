@@ -1,0 +1,14 @@
+// A project with a package that uses another package. Each one has its own index module and its own machine code.
+let geo = import("&geo");
+let helper = import("helper");
+let shapes = import("&geo.shapes");
+let {Point} = import("&geo.shapes");
+class Ring: shapes.Circle { pub @constructor(r: int) super(r) { } pub override fn area(): int { return this.r * 10; } }
+var total = 0;
+for (var i = 0; i < 50; i = i + 1) {
+    var p = new Point(i, 2);
+    var c: shapes.Circle = new shapes.Circle(i);
+    if (i % 2 == 1) { c = new Ring(i); }
+    total = (total * 3 + geo.dist(p.x, p.y) + c.area() + shapes.size(p) + helper.half(i) + Point.unit) % 1000003;
+}
+return total;

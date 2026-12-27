@@ -1,0 +1,3 @@
+var calls = 0;
+pub fn abs(v: int): int { calls = calls + 1; if (v < 0) { return 0 - v; } return v; }
+pub fn count(): int { return calls % 7; }

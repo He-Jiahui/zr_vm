@@ -1,0 +1,14 @@
+let util = import("&util");
+pub struct Point {
+    pub static const unit: int = 4;
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub fn sum(): int { return this.x - this.y; }
+}
+pub fn size(p: Point): int { return util.abs(p.sum()); }
+pub class Circle {
+    pub var r: int;
+    pub @constructor(r: int) { this.r = r; }
+    pub virtual fn area(): int { return this.r * this.r * 3; }
+}

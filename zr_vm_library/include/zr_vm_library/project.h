@@ -457,6 +457,16 @@ ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveImportProviderAotLoadRequest(
         TZrChar *errorBuffer,
         TZrSize errorBufferSize);
 
+/** @brief Same request for a module key that the compiler has already resolved ("$name@version/module"). The import
+ * rules were checked at compile time, so packages used only by other packages are found as well. */
+ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveModuleAotLoadRequest(
+        const SZrLibrary_Project *project,
+        const TZrChar *moduleKey,
+        EZrAotBackendKind backendKind,
+        SZrLibrary_ProjectImportProviderAotLoadRequest *outRequest,
+        TZrChar *errorBuffer,
+        TZrSize errorBufferSize);
+
 /** @brief 解析规范模块键对应的源文件位置；依赖包会使用各自的源根。 */
 ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveSourcePath(const SZrLibrary_Project *project,
                                                            const TZrChar *moduleName,
