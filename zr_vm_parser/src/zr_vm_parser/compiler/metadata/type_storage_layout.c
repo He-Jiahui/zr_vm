@@ -290,16 +290,51 @@ static TZrBool struct_field_type_mentions_parameter(const SZrTypePrototypeInfo *
     return ZR_FALSE;
 }
 
+static TZrBool struct_field_type_is_generic(const SZrTypeMemberInfo *field) {
+    return (TZrBool)(field->fieldType != ZR_NULL && field->fieldType->name != ZR_NULL &&
+                     field->fieldType->name->type == ZR_AST_GENERIC_TYPE &&
+                     field->fieldType->referenceAccess == ZR_REFERENCE_ACCESS_NONE);
+}
+
+/* The struct instance that a field such as `p: Pair<int>` keeps inline. */
+static const SZrTypePrototypeInfo *struct_field_inline_generic_instance(SZrCompilerState *cs,
+                                                                        const SZrTypeMemberInfo *field) {
+    const SZrTypePrototypeInfo *prototype;
+
+    if (!struct_field_type_is_generic(field) || field->fieldTypeName == ZR_NULL) {
+        return ZR_NULL;
+    }
+    prototype = find_compiler_type_prototype(cs, field->fieldTypeName);
+    return prototype != ZR_NULL &&
+                           (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
+                            prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION) &&
+                           prototype->layoutByteSize > 0u && prototype->layoutByteAlign > 0u
+                   ? prototype
+                   : ZR_NULL;
+}
+
 /* Gives a struct field that holds a reference a full value slot, and tells the runtime so.
  * The methods of a generic struct are compiled once for all its instances, so a field whose type depends on a type
  * parameter gets such a slot as well: it holds any type, and every instance then has the same layout. */
 void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTypeMemberInfo *field) {
+    const SZrTypePrototypeInfo *instance;
+
     if (cs == ZR_NULL || field == ZR_NULL || field->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
         field->gcBridgeKind != ZR_GC_BRIDGE_NONE ||
-        (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u ||
-        (!struct_field_type_mentions_parameter(cs->currentTypePrototypeInfo, field) &&
-         !struct_field_type_is_reference(cs, field))) {
+        (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u) {
         return;
+    }
+    if (!struct_field_type_mentions_parameter(cs->currentTypePrototypeInfo, field) &&
+        !struct_field_type_is_reference(cs, field)) {
+        instance = struct_field_inline_generic_instance(cs, field);
+        if (instance != ZR_NULL) {
+            field->fieldSize = instance->layoutByteSize;
+            return;
+        }
+        if (!struct_field_type_is_generic(field)) {
+            return;
+        }
+        /* An instance whose size is not known yet is kept as an object. */
     }
 
     field->modifierFlags |= ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD;
@@ -307,9 +342,15 @@ void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTyp
 }
 
 TZrUInt32 compiler_struct_field_alignment(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
+    const SZrTypePrototypeInfo *instance;
+
     if (field->fieldType == ZR_NULL ||
         (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u) {
         return (TZrUInt32)_Alignof(SZrTypeValue);
+    }
+    instance = struct_field_inline_generic_instance(cs, field);
+    if (instance != ZR_NULL) {
+        return instance->layoutByteAlign;
     }
     return get_type_alignment(cs, field->fieldType);
 }
