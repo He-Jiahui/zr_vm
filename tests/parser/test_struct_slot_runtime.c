@@ -257,6 +257,35 @@ static void test_nested_calls_keep_later_struct_arguments(void) {
             "return run();\n", 0u));
 }
 
+static void test_methods_change_struct_fields(void) {
+    TEST_ASSERT_EQUAL_INT64(179664, run_int64(
+            "struct P { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn add(k: int): int { this.x = this.x + k; this.s = this.s + \"z\"; return this.x * 100 + this.s.length; } pub fn peek(): int { return this.x * 100 + this.s.length; } pub fn copy(): P { return init P(this.x + 1, this.s); } }\n"
+            "struct W { pub var n: int; pub var p: P; pub var q: P; pub @constructor(n: int, p: P) { this.n = n; this.p = p; this.q = p; } pub fn both(k: int): int { this.p.add(k); return this.q.add(k + 1); } pub fn see(): int { return this.p.peek() + this.q.peek(); } }\n"
+            "class B { pub var w: W; pub static var st: P = init P(1, \"s\"); pub @constructor(w: W) { this.w = w; } pub fn go(k: int): int { return this.w.p.add(k); } pub fn all(k: int): int { return this.w.both(k); } }\n"
+            "class D: B { pub @constructor(w: W) super(w) { } pub fn up(k: int): int { this.w.q.add(k); return this.w.q.peek(); } }\n"
+            "struct G<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } }\n"
+            "struct V { pub var w: W; pub var k: int; pub @constructor(w: W) { this.w = w; this.k = 0; } pub fn put(k: int): int { this.k = k; return 1; } pub fn both(): int { this.w.p.add(this.put(4)); return this.k * 1000 + this.w.p.x; } }\n"
+            "fn newW(): W { return init W(1, init P(2, \"ab\")); }\n"
+            "fn same(b: B): B { return b; }\n"
+            "fn bump(w: ref W): int { return w.p.add(4); }\n"
+            "fn change(b: B): int { b.w.n = 50; b.w.q.x = 9; return 1; }\n"
+            "fn f1(): int { var w = init W(1, init P(2, \"ab\")); var r = w.p.add(4); return r + w.p.peek() + w.q.peek(); }\n"
+            "fn f2(): int { var w = init W(1, init P(2, \"ab\")); w.both(3); return w.p.peek() * 10 + w.q.peek() + w.see(); }\n"
+            "fn f3(): int { var w = init W(1, init P(2, \"ab\")); return bump(ref w) + w.p.peek(); }\n"
+            "fn f4(b: B): int { b.go(3); b.all(1); return b.w.p.peek() * 10 + b.w.q.peek(); }\n"
+            "fn f5(): int { var d = new D(newW()); var r = d.up(5); d.w.q.add(1); return r * 10 + d.w.q.peek(); }\n"
+            "fn f6(b: B): int { return same(b).w.p.add(4) * 10 + b.w.p.peek(); }\n"
+            "fn f7(): int { B.st.add(4); return B.st.peek(); }\n"
+            "fn f8(): int { var w = init W(1, init P(2, \"ab\")); for (var i = 0; i < 50; i = i + 1) { w.p.add(i); w.q.add(w.n); } return w.p.peek() + w.q.peek(); }\n"
+            "fn f9(b: B): int { b.w.p.add(change(b)); return b.w.n * 100 + b.w.q.x * 10 + b.w.p.x; }\n"
+            "fn g1(): int { var v = init V(newW()); v.w.p.add(v.w.q.add(1)); return v.w.q.peek() * 10 + v.both(); }\n"
+            "fn g2(): int { var g = init G<P>(init P(2, \"ab\")); g.v.add(4); return g.v.peek(); }\n"
+            "fn g3(): int { var w = init W(1, init P(2, \"ab\")); w.p = init P(5, \"abcd\"); var v = w; v.p.add(1); var c = w.p.copy(); c.add(1); return w.p.peek() + v.p.peek() * 10 + c.peek(); }\n"
+            "fn g4(b: B): int { var f = fn(k: int): int => { return b.w.p.add(k); }; f(3); f(1); return b.w.p.peek(); }\n"
+            "fn run(): int { return f1() + f2() + f3() + f4(new B(newW())) + f5() + f6(new B(newW())) + f7() + f8() + f9(new B(newW())) + g1() + g2() + g3() + g4(new B(newW())); }\n"
+            "return run();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -269,5 +298,6 @@ int main(void) {
     RUN_TEST(test_generic_structs_hold_any_type);
     RUN_TEST(test_reused_slots_do_not_pass_an_old_struct);
     RUN_TEST(test_nested_calls_keep_later_struct_arguments);
+    RUN_TEST(test_methods_change_struct_fields);
     return UNITY_END();
 }

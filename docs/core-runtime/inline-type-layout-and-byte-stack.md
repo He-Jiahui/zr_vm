@@ -346,6 +346,24 @@ such an argument is compiled, the compiler steps over the slots of the struct ar
 the outer call still has to fill. This applies to functions, methods, `new`, `super(...)` and
 `init`; for `init` it concerns the temporary slots in which the arguments are evaluated.
 
+### Methods called on a struct field
+
+`w.p.add(4)` calls a struct method on a field. How the receiver is passed depends on the method:
+
+- A `const fn` method on a field of a local struct variable gets a view of the field itself.
+- Any other method gets a copy of the field. After the call the compiler stores the receiver into the
+  field, and each enclosing struct into its own parent (a local variable, a `ref` parameter, an object
+  or a static field). The enclosing structs are read again first, so a change that an argument or the
+  method made to another field is kept.
+- An immutable field is not written: the method works on a copy. A field of a temporary struct, as in
+  `make().p.add(4)`, is rejected when the method is not `const fn`.
+
+As with a local variable, the receiver is read before the arguments. If an argument changes the same
+field, the value stored after the call replaces that change.
+
+The frame layout of a field view comes from the compiler's own type table, because the serialized
+prototype data does not exist yet while the functions of the script are compiled.
+
 ## Runtime Prototype Type Layout Resolver
 
 `ZrCore_Function_ResolvePrototypeFrameTypeLayout` is the current runtime bridge from `SZrFunctionFrameSlotLayout.typeLayoutId` to `SZrTypeLayout`. In this increment the id is still a checked prototype index, not a standalone serialized type-layout table id. The resolver reads the owning entry function's `prototypeData`, validates the encoded prototype count and byte bounds, and builds a per-function cache of layouts.
