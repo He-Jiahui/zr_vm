@@ -182,6 +182,82 @@ static void compile_type_cast_emit_conversion_with_prototype(SZrCompilerState *c
     cs->lastExpressionSlot = destSlot;
 }
 
+static TZrBool compile_type_cast_find_sized_int(const TZrChar *name, TZrUInt32 *outBits, TZrBool *outSigned) {
+    static const struct {
+        const TZrChar *name;
+        TZrUInt32 bits;
+        TZrBool isSigned;
+    } types[] = {
+            {"i8", 8u, ZR_TRUE},   {"u8", 8u, ZR_FALSE},   {"i16", 16u, ZR_TRUE},
+            {"u16", 16u, ZR_FALSE}, {"i32", 32u, ZR_TRUE}, {"u32", 32u, ZR_FALSE},
+    };
+
+    for (TZrSize index = 0; index < sizeof(types) / sizeof(types[0]); index++) {
+        if (strcmp(name, types[index].name) == 0) {
+            *outBits = types[index].bits;
+            *outSigned = types[index].isSigned;
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
+static void compile_type_cast_emit_int_operation(SZrCompilerState *cs,
+                                                 EZrInstructionCode opcode,
+                                                 TZrUInt32 slot,
+                                                 TZrInt64 operand) {
+    TZrUInt32 operandSlot = allocate_stack_slot(cs);
+    SZrTypeValue value;
+
+    ZrCore_Value_InitAsInt(cs->state, &value, operand);
+    emit_constant_to_slot(cs, operandSlot, &value);
+    emit_instruction(cs, create_instruction_2(opcode, ZR_COMPILE_SLOT_U16(slot), ZR_COMPILE_SLOT_U16(slot),
+                                              ZR_COMPILE_SLOT_U16(operandSlot)));
+    collapse_stack_to_slot(cs, slot);
+}
+
+/* A cast to a sized integer keeps the low bits, as a store into a struct field of that type does. */
+static void compile_type_cast_to_sized_int(SZrCompilerState *cs,
+                                           TZrUInt32 destSlot,
+                                           TZrUInt32 srcSlot,
+                                           EZrInstructionCode toIntOpcode,
+                                           TZrUInt32 bits,
+                                           TZrBool isSigned) {
+    compile_type_cast_emit_conversion(cs, destSlot, srcSlot, toIntOpcode);
+    if (isSigned) {
+        compile_type_cast_emit_int_operation(cs, ZR_INSTRUCTION_ENUM(SHIFT_LEFT_INT), destSlot, (TZrInt64)(64u - bits));
+        compile_type_cast_emit_int_operation(cs, ZR_INSTRUCTION_ENUM(SHIFT_RIGHT_INT), destSlot, (TZrInt64)(64u - bits));
+    } else {
+        compile_type_cast_emit_int_operation(
+                cs, ZR_INSTRUCTION_ENUM(BITWISE_AND), destSlot, (TZrInt64)(((TZrUInt64)1u << bits) - 1u));
+        emit_type_conversion(cs, destSlot, destSlot, ZR_INSTRUCTION_ENUM(TO_UINT_SIGNED));
+    }
+    cs->lastExpressionSlot = destSlot;
+}
+
+/* Whether the value already has the struct type that it is cast to. */
+static TZrBool compile_type_cast_source_has_type(SZrCompilerState *cs, SZrAstNode *expression, SZrString *typeName) {
+    SZrInferredType sourceType;
+    TZrBool result;
+
+    ZrParser_InferredType_Init(cs->state, &sourceType, ZR_VALUE_TYPE_OBJECT);
+    result = (TZrBool)(ZrParser_ExpressionType_Infer(cs, expression, &sourceType) && sourceType.typeName != ZR_NULL &&
+                       ZrCore_String_Equal(sourceType.typeName, typeName));
+    ZrParser_InferredType_Free(cs->state, &sourceType);
+    return result;
+}
+
+static TZrBool compile_type_cast_source_is_nullable(SZrCompilerState *cs, SZrAstNode *expression) {
+    SZrInferredType sourceType;
+    TZrBool result;
+
+    ZrParser_InferredType_Init(cs->state, &sourceType, ZR_VALUE_TYPE_OBJECT);
+    result = (TZrBool)(ZrParser_ExpressionType_Infer(cs, expression, &sourceType) &&
+                       (sourceType.isNullable || sourceType.baseType == ZR_VALUE_TYPE_NULL));
+    ZrParser_InferredType_Free(cs->state, &sourceType);
+    return result;
+}
+
 static EZrInstructionCode compile_assignment_select_compound_opcode(SZrCompilerState *cs,
                                                                     const TZrChar *op,
                                                                     SZrAstNode *left,
@@ -328,25 +404,35 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
     
     // 根据目标类型生成相应的转换指令
     // 首先检查类型名称
-    if (targetType->name != ZR_NULL && targetType->name->type == ZR_AST_IDENTIFIER_LITERAL) {
+    if (targetType->name != ZR_NULL && targetType->name->type == ZR_AST_IDENTIFIER_LITERAL &&
+        targetType->subType == ZR_NULL && targetType->dimensions == 0 &&
+        !(targetType->nullableAnnotation && compile_type_cast_source_is_nullable(cs, expression))) {
         SZrString *typeName = targetType->name->data.identifier.name;
-        TZrNativeString typeNameStr;
-        TZrSize nameLen;
+        TZrNativeString typeNameStr = ZrCore_String_GetNativeString(typeName);
         EZrValueType sourceBaseType = ZR_VALUE_TYPE_OBJECT;
         TZrBool hasSourceTypeInfo;
 
         hasSourceTypeInfo = compile_type_cast_try_infer_source_base_type(cs, expression, &sourceBaseType);
         
-        if (typeName->shortStringLength < ZR_VM_LONG_STRING_FLAG) {
-            typeNameStr = ZrCore_String_GetNativeStringShort(typeName);
-            nameLen = typeName->shortStringLength;
-        } else {
-            typeNameStr = ZrCore_String_GetNativeString(typeName);
-            nameLen = typeName->longStringLength;
+        {
+            TZrUInt32 bits = 0u;
+            TZrBool isSigned = ZR_FALSE;
+
+            if (compile_type_cast_find_sized_int(typeNameStr, &bits, &isSigned)) {
+                EZrInstructionCode toInt = ZR_INSTRUCTION_ENUM(TO_INT);
+
+                if (hasSourceTypeInfo && compile_type_cast_is_float(sourceBaseType)) {
+                    toInt = ZR_INSTRUCTION_ENUM(TO_INT_FLOAT);
+                } else if (hasSourceTypeInfo && compile_type_cast_is_unsigned_int(sourceBaseType)) {
+                    toInt = ZR_INSTRUCTION_ENUM(TO_INT_UNSIGNED);
+                }
+                compile_type_cast_to_sized_int(cs, destSlot, srcSlot, toInt, bits, isSigned);
+                return;
+            }
         }
-        
+
         // 检查基本类型
-        if (nameLen == 3 && strncmp(typeNameStr, "int", 3) == 0) {
+        if (strcmp(typeNameStr, "int") == 0 || strcmp(typeNameStr, "i64") == 0) {
             if (hasSourceTypeInfo && compile_type_cast_is_signed_int(sourceBaseType)) {
                 collapse_stack_to_slot(cs, srcSlot);
                 return;
@@ -362,7 +448,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
             // 转换为 int
             compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_INT));
             return;
-        } else if (nameLen == 4 && strncmp(typeNameStr, "uint", 4) == 0) {
+        } else if (strcmp(typeNameStr, "uint") == 0 || strcmp(typeNameStr, "u64") == 0) {
             if (hasSourceTypeInfo && compile_type_cast_is_unsigned_int(sourceBaseType)) {
                 collapse_stack_to_slot(cs, srcSlot);
                 return;
@@ -378,7 +464,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
             // 转换为 uint
             compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_UINT));
             return;
-        } else if (nameLen == 3 && strncmp(typeNameStr, "f32", 3) == 0) {
+        } else if (strcmp(typeNameStr, "f32") == 0) {
             SZrClosureNative *helper = ZrCore_ClosureNative_New(cs->state, 0);
             SZrTypeValue callable;
             if (helper == ZR_NULL) {
@@ -399,7 +485,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
                     ZR_COMPILE_SLOT_U16(destSlot), ZR_COMPILE_SLOT_U16(functionSlot), 1));
             cs->lastExpressionSlot = destSlot;
             return;
-        } else if (nameLen == 5 && strncmp(typeNameStr, "float", 5) == 0) {
+        } else if (strcmp(typeNameStr, "float") == 0 || strcmp(typeNameStr, "f64") == 0) {
             if (hasSourceTypeInfo && compile_type_cast_is_float(sourceBaseType)) {
                 collapse_stack_to_slot(cs, srcSlot);
                 return;
@@ -415,7 +501,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
             // 转换为 float
             compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_FLOAT));
             return;
-        } else if (nameLen == 6 && strncmp(typeNameStr, "string", 6) == 0) {
+        } else if (strcmp(typeNameStr, "string") == 0) {
             if (hasSourceTypeInfo && compile_type_cast_is_string(sourceBaseType)) {
                 collapse_stack_to_slot(cs, srcSlot);
                 return;
@@ -423,7 +509,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
             // 转换为 string
             compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_STRING));
             return;
-        } else if (nameLen == 4 && strncmp(typeNameStr, "bool", 4) == 0) {
+        } else if (strcmp(typeNameStr, "bool") == 0) {
             if (hasSourceTypeInfo && compile_type_cast_is_bool(sourceBaseType)) {
                 collapse_stack_to_slot(cs, srcSlot);
                 return;
@@ -435,6 +521,11 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
         
         // 对于 struct 和 class 类型，查找类型定义
         SZrAstNode *typeDecl = find_type_declaration(cs, typeName);
+        if (typeDecl != ZR_NULL && typeDecl->type == ZR_AST_STRUCT_DECLARATION &&
+            compile_type_cast_source_has_type(cs, expression, typeName)) {
+            collapse_stack_to_slot(cs, srcSlot);
+            return;
+        }
         if (typeDecl != ZR_NULL) {
             // 将类型名称作为常量存储（运行时通过类型名称查找或创建原型）
             SZrTypeValue typeNameValue;
@@ -450,7 +541,7 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
                                                                  ZR_INSTRUCTION_ENUM(TO_STRUCT),
                                                                  typeNameConstantIndex);
                 return;
-            } else if (typeDecl->type == ZR_AST_CLASS_DECLARATION) {
+            } else if (typeDecl->type == ZR_AST_CLASS_DECLARATION || typeDecl->type == ZR_AST_ENUM_DECLARATION) {
                 // 生成 TO_OBJECT 指令，将类型名称常量索引作为操作数
                 compile_type_cast_emit_conversion_with_prototype(cs, destSlot, srcSlot,
                                                                  ZR_INSTRUCTION_ENUM(TO_OBJECT),
@@ -458,22 +549,11 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
                 return;
             }
         }
-        
-        // 如果未找到类型定义，使用 TO_STRING 作为默认转换
-        // 可能需要支持从其他模块导入的类型
-        // 注意：从其他模块导入的类型在运行时通过模块系统查找
-        // 编译器无法在编译期确定所有类型，因此使用运行时类型查找
-        // 如果类型未在当前模块找到，运行时会在全局模块注册表中查找
-        compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_STRING));
-    } else {
-        // TODO: 对于复杂类型（泛型、元组等），暂时使用 TO_STRING
-        // 实现完整的类型转换逻辑
-        // 注意：复杂类型的转换需要根据具体类型实现
-        // 泛型类型转换需要实例化类型参数
-        // 元组类型转换需要逐个元素转换
-        // TODO: 这里暂时使用TO_STRING作为默认转换，未来可以扩展支持更多类型
-        compile_type_cast_emit_conversion(cs, destSlot, srcSlot, ZR_INSTRUCTION_ENUM(TO_STRING));
     }
+
+    /* A cast to object, an interface, an array, a generic or an imported type changes the static type only. So does a
+     * cast of a value that can be null to a nullable type. */
+    collapse_stack_to_slot(cs, srcSlot);
 }
 
 

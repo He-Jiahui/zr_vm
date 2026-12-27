@@ -506,6 +506,35 @@ static void test_assignment_values(void) {
             "return run();\n", 0u));
 }
 
+/* Casts to sized numbers, object, interfaces, arrays and generic types used to turn the value into a string. */
+static void test_casts_keep_or_convert_the_value(void) {
+    TEST_ASSERT_EQUAL_INT64(866358968, run_int64(
+            "interface I { pub fn g(): int; }\n"
+            "class A : I { pub var n: int; pub @constructor(n: int) { this.n = n; } pub fn g(): int { return this.n; } }\n"
+            "class B : A { pub var m: int; pub @constructor(n: int) super(n) { this.m = n + 1; } }\n"
+            "class Z { pub var q: int; pub @constructor() { this.q = 3; } }\n"
+            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } }\n"
+            "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "enum E { X = 3; Y = 4; }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + ((v % 1000003) + 1000003) % 1000003) % 1000003; }\n"
+            "fn num(x: int, y: float): int { var r = 0;\n"
+            "  r = mix(r, <int> <i8> x); r = mix(r, <int> <u8> x); r = mix(r, <int> <i16> x); r = mix(r, <int> <u16> x);\n"
+            "  r = mix(r, <int> <i32> x); r = mix(r, <int> <u32> x); r = mix(r, <i64> x); r = mix(r, <int> <u64> x);\n"
+            "  r = mix(r, <int> <i8> y); r = mix(r, <int> <u8> y); r = mix(r, <int> <i16> y); r = mix(r, <int> <u32> y);\n"
+            "  var a = <i16> x; var b = <u32> x; r = mix(r, <int> (<float> a * 2.0)); r = mix(r, <int> (<float> b / 2.0)); r = mix(r, <int> <u8> a); r = mix(r, <int> <i8> b);\n"
+            "  var c: i8 = <i8> x; var d: int = c + 1; r = mix(r, d); return r; }\n"
+            "fn numbers(): int { var r = 0; var v = [0, 1, -1, 127, 128, 255, 256, 300, -129, 32768, 65535, 70000, 2147483648, 4294967296, -2147483649, 123456789012]; for (var i = 0; i < 16; i = i + 1) { r = mix(r, num(v[i], <float> v[i])); } return r; }\n"
+            "fn unbox(o: object): int { return (<S> o).a; }\n"
+            "fn refs(): int { var r = 0;\n"
+            "  var b = new B(5); var a = <A> b; a.n = 9; r = mix(r, b.n); r = mix(r, a == b ? 1 : 0); r = mix(r, (<B> a).m);\n"
+            "  var o = <object> b; (<A> o).n += 2; r = mix(r, b.n); r = mix(r, (<I> b).g()); var i = <I> a; r = mix(r, i.g());\n"
+            "  var s = init S(4); var t = <S> s; t.a = 5; r = mix(r, s.a * 10 + t.a); var u: object = init S(6); r = mix(r, (<S> u).a); r = mix(r, unbox(s)); var w = <S> { a: 7 }; r = mix(r, w.a);\n"
+            "  var l: object = [4, 5]; r = mix(r, (<int[]> l)[1]); var x = new Box<int>(8); r = mix(r, (<Box<int>> x).v);\n"
+            "  r = mix(r, <E> 4 == E.Y ? 1 : 0); r = mix(r, <E> 3 == E.Y ? 1 : 0); r = mix(r, <object> null == null ? 1 : 0); r = mix(r, <int?> null == null ? 1 : 0); var p = <A> { n: 6 }; r = mix(r, p.g());\n"
+            "  r = mix(r, (true ? s : t).a); r = mix(r, (a = new A(11)).n); return r; }\n"
+            "return numbers() * 1000 + refs() % 1000;\n", 0u));
+}
+
 /* Elements read from a struct used to be moved into the storage of that struct, and the array got the struct. */
 static void test_array_elements_read_from_a_struct(void) {
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
@@ -640,6 +669,7 @@ int main(void) {
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
+    RUN_TEST(test_casts_keep_or_convert_the_value);
     RUN_TEST(test_array_elements_read_from_a_struct);
     RUN_TEST(test_reference_parameters_in_ordinary_code);
     RUN_TEST(test_assigned_variables_keep_their_declared_type);

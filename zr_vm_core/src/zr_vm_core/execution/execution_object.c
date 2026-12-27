@@ -8,7 +8,6 @@
 #include <string.h>
 
 static const TZrChar *kNativeEnumValueFieldName = "__zr_enumValue";
-static const TZrChar *kNativeEnumNameFieldName = "__zr_enumName";
 static const TZrChar *kNativeEnumValueTypeFieldName = "__zr_enumValueTypeName";
 
 static TZrBool prototype_type_matches(EZrObjectPrototypeType expectedType, EZrObjectPrototypeType actualType) {
@@ -938,9 +937,9 @@ static TZrBool execution_enum_values_equal(SZrState *state,
     return ZR_FALSE;
 }
 
-static SZrString *execution_find_enum_member_name(SZrState *state,
-                                                  SZrObjectPrototype *prototype,
-                                                  const SZrTypeValue *underlyingValue) {
+static const SZrTypeValue *execution_find_enum_member(SZrState *state,
+                                                      SZrObjectPrototype *prototype,
+                                                      const SZrTypeValue *underlyingValue) {
     TZrSize bucketIndex;
 
     if (state == ZR_NULL || prototype == ZR_NULL || underlyingValue == ZR_NULL ||
@@ -960,7 +959,7 @@ static SZrString *execution_find_enum_member_name(SZrState *state,
                 if (candidate != ZR_NULL && candidate->prototype == prototype) {
                     candidateValue = execution_get_object_field_cstring(state, candidate, kNativeEnumValueFieldName);
                     if (candidateValue != ZR_NULL && execution_enum_values_equal(state, candidateValue, underlyingValue)) {
-                        return ZR_CAST_STRING(state, pair->key.value.object);
+                        return &pair->value;
                     }
                 }
             }
@@ -977,7 +976,7 @@ TZrBool convert_to_enum(SZrState *state,
                         SZrObjectPrototype *targetPrototype,
                         SZrTypeValue *destination) {
     SZrObject *enumObject;
-    SZrString *memberName;
+    const SZrTypeValue *member;
     SZrTypeValue extractedValue;
     SZrTypeValue normalizedValue;
     const TZrChar *expectedTypeName;
@@ -1010,6 +1009,13 @@ TZrBool convert_to_enum(SZrState *state,
         return ZR_FALSE;
     }
 
+    /* Enum values are compared by identity, so a declared value must be the member itself. */
+    member = execution_find_enum_member(state, targetPrototype, &normalizedValue);
+    if (member != ZR_NULL) {
+        ZrCore_Value_Copy(state, destination, member);
+        return ZR_TRUE;
+    }
+
     enumObject = ZrCore_Object_New(state, targetPrototype);
     if (enumObject == ZR_NULL) {
         return ZR_FALSE;
@@ -1017,13 +1023,6 @@ TZrBool convert_to_enum(SZrState *state,
 
     ZrCore_Object_Init(state, enumObject);
     execution_set_object_field_cstring(state, enumObject, kNativeEnumValueFieldName, &normalizedValue);
-    memberName = execution_find_enum_member_name(state, targetPrototype, &normalizedValue);
-    if (memberName != ZR_NULL) {
-        SZrTypeValue nameValue;
-        ZrCore_Value_InitAsRawObject(state, &nameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(memberName));
-        nameValue.type = ZR_VALUE_TYPE_STRING;
-        execution_set_object_field_cstring(state, enumObject, kNativeEnumNameFieldName, &nameValue);
-    }
 
     ZrCore_Value_InitAsRawObject(state, destination, ZR_CAST_RAW_OBJECT_AS_SUPER(enumObject));
     destination->type = ZR_VALUE_TYPE_OBJECT;
@@ -1125,6 +1124,12 @@ TZrBool ZrCore_Execution_ToObject(SZrState *state,
     prototype = find_type_prototype(state, typeName, ZR_OBJECT_PROTOTYPE_TYPE_INVALID);
     if (prototype != ZR_NULL) {
         if (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+            if (stableSource.type == ZR_VALUE_TYPE_OBJECT && stableSource.value.object != ZR_NULL &&
+                ZrCore_Object_IsInstanceOfPrototype(ZR_CAST_OBJECT(state, stableSource.value.object), prototype)) {
+                /* The cast of an instance is the same object, not a copy of it. */
+                ZrCore_Value_Copy(state, destination, &stableSource);
+                return ZR_TRUE;
+            }
             converted = convert_to_class(state, &stableSource, prototype, destination);
         } else if (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_ENUM) {
             converted = convert_to_enum(state, &stableSource, prototype, destination);

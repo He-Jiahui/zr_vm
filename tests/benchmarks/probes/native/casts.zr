@@ -1,0 +1,24 @@
+interface I { pub fn g(): int; }
+class A : I { pub var n: int; pub @constructor(n: int) { this.n = n; } pub fn g(): int { return this.n; } }
+class B : A { pub var m: int; pub @constructor(n: int) super(n) { this.m = n + 1; } }
+class Z { pub var q: int; pub @constructor() { this.q = 3; } }
+class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } }
+struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }
+enum E { X = 3; Y = 4; }
+fn mix(r: int, v: int): int { return (r * 31 + ((v % 1000003) + 1000003) % 1000003) % 1000003; }
+fn num(x: int, y: float): int { var r = 0;
+  r = mix(r, <int> <i8> x); r = mix(r, <int> <u8> x); r = mix(r, <int> <i16> x); r = mix(r, <int> <u16> x);
+  r = mix(r, <int> <i32> x); r = mix(r, <int> <u32> x); r = mix(r, <i64> x); r = mix(r, <int> <u64> x);
+  r = mix(r, <int> <i8> y); r = mix(r, <int> <u8> y); r = mix(r, <int> <i16> y); r = mix(r, <int> <u32> y);
+  var a = <i16> x; var b = <u32> x; r = mix(r, <int> (<float> a * 2.0)); r = mix(r, <int> (<float> b / 2.0)); r = mix(r, <int> <u8> a); r = mix(r, <int> <i8> b);
+  var c: i8 = <i8> x; var d: int = c + 1; r = mix(r, d); return r; }
+fn numbers(): int { var r = 0; var v = [0, 1, -1, 127, 128, 255, 256, 300, -129, 32768, 65535, 70000, 2147483648, 4294967296, -2147483649, 123456789012]; for (var i = 0; i < 16; i = i + 1) { r = mix(r, num(v[i], <float> v[i])); } return r; }
+fn unbox(o: object): int { return (<S> o).a; }
+fn refs(): int { var r = 0;
+  var b = new B(5); var a = <A> b; a.n = 9; r = mix(r, b.n); r = mix(r, a == b ? 1 : 0); r = mix(r, (<B> a).m);
+  var o = <object> b; (<A> o).n += 2; r = mix(r, b.n); r = mix(r, (<I> b).g()); var i = <I> a; r = mix(r, i.g());
+  var s = init S(4); var t = <S> s; t.a = 5; r = mix(r, s.a * 10 + t.a); var u: object = init S(6); r = mix(r, (<S> u).a); r = mix(r, unbox(s)); var w = <S> { a: 7 }; r = mix(r, w.a);
+  var l: object = [4, 5]; r = mix(r, (<int[]> l)[1]); var x = new Box<int>(8); r = mix(r, (<Box<int>> x).v);
+  r = mix(r, <E> 4 == E.Y ? 1 : 0); r = mix(r, <E> 3 == E.Y ? 1 : 0); r = mix(r, <object> null == null ? 1 : 0); r = mix(r, <int?> null == null ? 1 : 0); var p = <A> { n: 6 }; r = mix(r, p.g());
+  r = mix(r, (true ? s : t).a); r = mix(r, (a = new A(11)).n); return r; }
+return numbers() * 1000 + refs() % 1000;
