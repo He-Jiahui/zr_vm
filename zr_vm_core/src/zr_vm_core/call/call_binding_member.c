@@ -241,6 +241,21 @@ static const SZrInterfaceDispatchEntry *find_interface_entry(const SZrObjectProt
     return shared;
 }
 
+/* The nearest method for a virtual slot, starting at the class of the receiver. */
+static SZrFunction *find_virtual_implementation(SZrObjectPrototype *prototype, TZrUInt32 slot,
+                                                SZrObjectPrototype **owner, TZrUInt32 *descriptorIndex) {
+    for (; prototype != ZR_NULL; prototype = prototype->superPrototype) {
+        for (TZrUInt32 index = 0u; index < prototype->memberDescriptorCount; ++index) {
+            const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[index];
+            if (descriptor->virtualSlotIndex != slot || descriptor->methodFunction == ZR_NULL) continue;
+            *owner = prototype;
+            *descriptorIndex = index;
+            return descriptor->methodFunction;
+        }
+    }
+    return ZR_NULL;
+}
+
 /* The compiler has checked an implementation against the declaration with the type arguments filled in. The
  * declaration itself still names T where the implementation names int, so for a member of a generic type only the
  * shape can be compared here. */
@@ -340,21 +355,17 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                     }
                     receiverPrototype = receiverPrototype->superPrototype;
                 }
-            } else {
-                prototype = object->prototype;
-                while (prototype != ZR_NULL && target == ZR_NULL) {
-                    for (TZrUInt32 index = 0u; index < prototype->memberDescriptorCount; ++index) {
-                        const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[index];
-                        if (descriptor->virtualSlotIndex != entry->binding.contract.dispatchSlot) continue;
-                        target = descriptor->methodFunction;
-                        if (target != ZR_NULL) {
-                            methodOwner = prototype;
-                            descriptorIndex = index;
-                            break;
-                        }
-                    }
-                    prototype = prototype->superPrototype;
+                /* The entry names the method of the class that lists the interface, which a derived class may
+                 * override. */
+                if (target != ZR_NULL && methodOwner != object->prototype &&
+                    methodOwner->memberDescriptors[descriptorIndex].virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE) {
+                    target = find_virtual_implementation(object->prototype,
+                                                         methodOwner->memberDescriptors[descriptorIndex].virtualSlotIndex,
+                                                         &methodOwner, &descriptorIndex);
                 }
+            } else {
+                target = find_virtual_implementation(object->prototype, entry->binding.contract.dispatchSlot,
+                                                     &methodOwner, &descriptorIndex);
             }
             if (known == ZR_NULL) {
                 if (target == ZR_NULL || target->super.type != ZR_RAW_OBJECT_TYPE_FUNCTION || target->super.isNative ||
