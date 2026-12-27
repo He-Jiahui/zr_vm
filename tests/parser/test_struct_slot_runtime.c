@@ -208,6 +208,24 @@ static void test_generic_structs_hold_any_type(void) {
             "return types() + copies() * 100000 + structs() * 7 + nested() * 3 + loop();\n", 0u));
 }
 
+/* The slot of the constant 2.0 also receives the struct that same() returns. */
+static void test_reused_slots_do_not_pass_an_old_struct(void) {
+    TEST_ASSERT_EQUAL_INT64(36, run_int64(
+            "fn g0(p0: int, p1: int, p2: float): int { return <int> (p2 * p2) + p1; }\n"
+            "fn same<T>(x: T): T { return x; }\n"
+            "struct S0 { pub var f1: bool; pub var f2: string; pub var f3: int; pub var f4: string; pub @constructor(p0: bool, p1: string, p2: int, p3: string) { this.f1 = p0; this.f2 = p1; this.f3 = p2; this.f4 = p3; } }\n"
+            "class C0 { pub var a: int; pub @constructor(p0: int, p1: string) { this.a = p0; } }\n"
+            "fn g2(s: string): int {\n"
+            "    var t = 0;\n"
+            "    for (var k = 0; k < 2; k = k + 1) {\n"
+            "        var v = init S0(true, \"x\", 5, s);\n"
+            "        for (var j = 0; j < 2; j = j + 1) { var c = new C0(s.length, v.f2); var i = g0(j, v.f3, 2.0); same<S0>(v); t = t + i; }\n"
+            "    }\n"
+            "    return t;\n"
+            "}\n"
+            "return g2(\"ab\");\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -218,5 +236,6 @@ int main(void) {
     RUN_TEST(test_script_accessors_when_the_stack_moves);
     RUN_TEST(test_constants_are_loaded_again_after_a_paired_reset);
     RUN_TEST(test_generic_structs_hold_any_type);
+    RUN_TEST(test_reused_slots_do_not_pass_an_old_struct);
     return UNITY_END();
 }
