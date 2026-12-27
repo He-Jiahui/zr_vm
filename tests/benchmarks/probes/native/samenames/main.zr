@@ -1,10 +1,21 @@
-// Classes and structs with the same names as types in other modules. Those modules are only reached through another
-// one, so the names do not clash. Each file must create its own types, also after another module has run.
+// Types with the same names as types in other modules. Those modules are only reached through another one, so the
+// names do not clash. Each file must use its own types: to create objects, for static members, for the base class
+// and to catch errors, also after another module has run.
 var middle = import("middle");
+class Fault: Error {
+    pub var code: int;
+    pub @constructor(code: int) super("main") { this.code = code; }
+}
 class Item {
+    pub static var made: int = 5;
     pub var n: int;
-    pub @constructor(n: int) { this.n = n; }
-    pub fn id(): int { return this.n; }
+    pub @constructor(n: int) { this.n = n; Item.made = Item.made + 1; }
+    pub static fn total(): int { return Item.made; }
+    pub virtual fn id(): int { return this.n; }
+}
+class Special: Item {
+    pub @constructor(n: int) super(n) { }
+    pub override fn id(): int { return super.id() + 100; }
 }
 class Box<T> {
     pub var value: T;
@@ -22,15 +33,22 @@ class Part: Sized {
     pub @constructor(k: int) { this.k = k; }
     pub fn size(): int { return this.k * this.k; }
 }
-fn local(n: int): int { return new Item(n).id(); }
+fn local(n: int): int {
+    var special: Item = new Special(n);
+    return special.id() + Item.total();
+}
+fn fail(n: int): int {
+    try { throw new Fault(n); } catch (error: Fault) { return error.code * 2; }
+    return 0;
+}
 fn measure(part: Sized): int { return part.size(); }
 fn apply(f: fn(int) -> int, k: int): int { return f(k); }
 var total = 0;
 for (var i = 0; i < 500; i = i + 1) {
     var item = new Item(i);
-    total = (total * 7 + item.id()) % 1000003;
+    total = (total * 7 + item.id() + Item.made) % 1000003;
     total = (total * 7 + middle.open(i)) % 1000003;
-    total = (total * 7 + local(i)) % 1000003;
+    total = (total * 7 + local(i) + fail(i)) % 1000003;
     total = (total * 7 + middle.hidden(i)) % 1000003;
     var box = new Box<int>(i);
     var pos = init Pos(i);

@@ -269,7 +269,12 @@ at a site, and `manyobjects.zr` covers objects of one and two classes and new ob
 
 `ZrLibrary_AotRuntime_CreateInstance` finds the class by its name, starting from the file of the running function.
 Generated frames count for this like interpreted ones. Otherwise a class of the same name in another module could be
-found first. `tests/benchmarks/probes/native/samenames` covers this.
+found first.
+
+All modules register their types in one global object, where the last type of a name replaces the others. When code
+reads a type from there, for a static member or `super(...)`, `ZrCore_Execution_TryGetDeclaredType` returns the type
+that the file of the running function declares, if it has one. A typed `catch` does the same. The interpreter and
+native code share this. `tests/benchmarks/probes/native/samenames` covers it.
 
 ## Async functions
 

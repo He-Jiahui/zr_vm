@@ -1,9 +1,20 @@
 // The same names as in main.zr, exported, with other fields and results.
+pub class Fault: Error {
+    pub var why: int;
+    pub @constructor(why: int) super("other") { this.why = why + 100; }
+}
 pub class Item {
+    pub static var made: int = 100;
     pub var first: int = 100;
     pub var n: int;
-    pub @constructor(n: int) { this.n = n * 2; }
-    pub fn id(): int { return this.n + this.first; }
+    pub @constructor(n: int) { this.n = n * 2; Item.made = Item.made + 2; }
+    pub static fn total(): int { return Item.made; }
+    pub virtual fn id(): int { return this.n + this.first; }
+}
+pub class Special: Item {
+    pub var z: int;
+    pub @constructor(n: int) super(n + 1) { this.z = 9; }
+    pub override fn id(): int { return super.id() * 3 + this.z; }
 }
 pub class Box<T> {
     pub var spare: T;
@@ -25,8 +36,13 @@ pub class Part: Sized {
     pub fn size(): int { return this.k * this.w; }
 }
 fn measure(part: Sized): int { return part.size(); }
+fn fail(n: int): int {
+    try { throw new Fault(n); } catch (error: Fault) { return error.why; }
+    return 0;
+}
 pub fn run(n: int): int {
     var box = new Box<int>(n);
     var pos = init Pos(n);
-    return new Item(n).id() + box.read() + pos.far() + measure(new Part(n));
+    var special: Item = new Special(n);
+    return new Item(n).id() + special.id() + Item.total() + box.read() + pos.far() + measure(new Part(n)) + fail(n);
 }
