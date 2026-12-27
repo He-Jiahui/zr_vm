@@ -563,7 +563,7 @@ static TZrBool garbage_collector_closure_references_live_young(SZrState *state, 
         }
         for (TZrSize index = 0; index < closure->closureValueCount; index++) {
             if (garbage_collector_raw_object_is_live_young(ZrCore_ClosureNative_GetCaptureOwner(closure, index)) ||
-                garbage_collector_value_references_live_young(closure->closureValuesExtend[index])) {
+                garbage_collector_value_references_live_young(ZrCore_ClosureNative_GetCaptureValue(closure, index))) {
                 return ZR_TRUE;
             }
         }

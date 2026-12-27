@@ -3496,6 +3496,73 @@ static void test_gc_minor_collection_rewrites_inline_frame_value_with_layout_vis
     TEST_DIVIDER();
 }
 
+/* A native closure also stores the address of a captured value. After the stack has moved, that address is stale; the
+ * capture itself knows the current one. */
+static void test_gc_minor_collection_reads_captures_of_native_closures_through_their_owner(void) {
+    SZrTestTimer timer;
+    const char *testSummary = "GC Minor Collection Reads Captures Of Native Closures Through Their Owner";
+
+    TEST_START(testSummary);
+    timer.startTime = clock();
+
+    TEST_INFO("Captured value moved with the stack",
+              "Testing that the remembered set follows the current captured value, not the address stored earlier");
+    SZrState *state = createTestState();
+    TEST_ASSERT_NOT_NULL(state);
+
+    {
+        SZrGarbageCollector *gc = state->global->garbageCollector;
+        TZrStackValuePointer rootSlot = state->stackBase.valuePointer;
+        SZrClosureNative *closure = ZrCore_ClosureNative_New(state, 1u);
+        SZrRawObject *closureObject = ZR_CAST_RAW_OBJECT_AS_SUPER(closure);
+        SZrClosure *holder = ZrCore_Closure_New(state, 1u);
+        SZrObject *child = ZrCore_Object_New(state, ZR_NULL);
+        SZrRawObject *owner;
+        SZrTypeValue earlierSlot;
+
+        TEST_ASSERT_NOT_NULL(closure);
+        TEST_ASSERT_NOT_NULL(holder);
+        TEST_ASSERT_NOT_NULL(child);
+        ZrCore_Closure_InitValue(state, holder);
+        owner = ZR_CAST_RAW_OBJECT_AS_SUPER(holder->closureValuesExtend[0]);
+
+        /* The captured variable is null now, but its earlier slot still names a young object. */
+        ZrCore_Value_InitAsRawObject(state, &earlierSlot, ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+        closure->closureValuesExtend[0] = &earlierSlot;
+        ZrCore_ClosureNative_GetCaptureOwners(closure)[0] = owner;
+
+        ZrCore_RawObject_MarkAsReferenced(closureObject);
+        ZrCore_RawObject_SetGenerationalStatus(closureObject, ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SURVIVAL);
+        ZrCore_RawObject_SetStorageKind(closureObject, ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_MOVABLE);
+        ZrCore_RawObject_SetRegionKind(closureObject, ZR_GARBAGE_COLLECT_REGION_KIND_OLD);
+        ZrCore_RawObject_MarkAsReferenced(owner);
+        ZrCore_RawObject_SetGenerationalStatus(owner, ZR_GARBAGE_COLLECT_GENERATIONAL_OBJECT_STATUS_SURVIVAL);
+        ZrCore_RawObject_SetStorageKind(owner, ZR_GARBAGE_COLLECT_STORAGE_KIND_OLD_MOVABLE);
+        ZrCore_RawObject_SetRegionKind(owner, ZR_GARBAGE_COLLECT_REGION_KIND_OLD);
+
+        gc->gcMode = ZR_GARBAGE_COLLECT_MODE_GENERATIONAL;
+        ZrCore_GarbageCollector_Barrier(state, closureObject, ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+        TEST_ASSERT_TRUE(ZrCore_GarbageCollector_HasRememberedObject(state->global, closureObject));
+
+        ZrCore_Stack_SetRawObjectValue(state, rootSlot, closureObject);
+        ZrCore_Stack_SetRawObjectValue(state, rootSlot + 1, ZR_CAST_RAW_OBJECT_AS_SUPER(child));
+        state->stackTop.valuePointer = rootSlot + 2;
+        gc->gcDebtSize = 4096;
+        gc->gcLastStepWork = 0;
+        gc_test_request_minor_if_idle(state);
+        ZrCore_GarbageCollector_GcStep(state);
+
+        TEST_ASSERT_EQUAL_PTR(closureObject, ZrCore_Stack_GetValue(rootSlot)->value.object);
+        TEST_ASSERT_FALSE(ZrCore_GarbageCollector_HasRememberedObject(state->global, closureObject));
+    }
+
+    destroyTestState(state);
+
+    timer.endTime = clock();
+    TEST_PASS(timer, testSummary);
+    TEST_DIVIDER();
+}
+
 static void test_gc_minor_collection_preserves_young_descendant_through_old_stack_root_chain(void) {
     SZrTestTimer timer;
     const char *testSummary = "GC Minor Collection Preserves Young Descendant Through Old Stack Root Chain";
@@ -4884,6 +4951,7 @@ int main(void) {
     RUN_TEST(test_gc_minor_collection_preserves_hidden_items_array_on_promoted_parent);
     RUN_TEST(test_gc_minor_collection_preserves_replaced_hidden_items_array_on_promoted_parent);
     RUN_TEST(test_gc_minor_collection_remembers_promoted_parent_holding_young_child);
+    RUN_TEST(test_gc_minor_collection_reads_captures_of_native_closures_through_their_owner);
     RUN_TEST(test_gc_repeated_minor_collections_do_not_churn_region_ids_without_new_young_allocations);
     RUN_TEST(test_gc_major_collection_deduplicates_shared_old_region_in_compaction_decision);
     RUN_TEST(test_gc_current_region_cache_tracks_descriptor_index_across_registry_growth);
