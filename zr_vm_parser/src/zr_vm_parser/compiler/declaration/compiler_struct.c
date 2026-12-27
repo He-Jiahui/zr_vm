@@ -1249,6 +1249,9 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                 if (actualPhase != memberPhase) {
                     continue;
                 }
+                if (memberPhase != 0U) {
+                    type_inference_refresh_generic_instances(cs, info.declarationNode);
+                }
 
             if (!compiler_test_validate_non_module_roles(cs, member)) {
                 compiler_type_prototype_free_owned_metadata(cs->state, &info);

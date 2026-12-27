@@ -175,8 +175,7 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
         member.isMetaMethod = ZR_TRUE;
         ZrCore_Array_Push(cs->state, &info->members, &member);
     }
-    type_inference_refresh_generic_instances(cs, info->declarationNode);
-    return (TZrBool)!cs->hasError;
+    return ZR_TRUE;
 }
 
 void compiler_type_complete(SZrCompilerState *cs, const SZrTypePrototypeInfo *info) {
@@ -208,5 +207,4 @@ void compiler_type_publish_member(SZrCompilerState *cs, SZrTypePrototypeInfo *in
     } else {
         ZrCore_Array_Push(cs->state, &info->members, (TZrPtr)member);
     }
-    type_inference_refresh_generic_instances(cs, info->declarationNode);
 }
