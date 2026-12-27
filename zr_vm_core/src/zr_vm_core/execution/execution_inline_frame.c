@@ -1822,11 +1822,14 @@ static TZrBool execution_inline_frame_materialize_object_to_inline(SZrState *sta
                                                           &sourceValue);
 }
 
-TZrBool execution_inline_frame_try_copy_stack_slot(SZrState *state,
-                                                   const SZrFunction *function,
-                                                   TZrStackValuePointer frameBase,
-                                                   TZrUInt32 destinationSlot,
-                                                   TZrUInt32 sourceSlot) {
+/* The interpreter keeps a plain value in frame storage, generated code in the dense slot. The other copy of
+ * the source can be older. */
+static TZrBool execution_inline_frame_copy_stack_slot_from(SZrState *state,
+                                                           const SZrFunction *function,
+                                                           TZrStackValuePointer frameBase,
+                                                           TZrUInt32 destinationSlot,
+                                                           TZrUInt32 sourceSlot,
+                                                           TZrBool sourceIsDense) {
     const SZrFunctionFrameSlotLayout *destinationLayout;
     const SZrFunctionFrameSlotLayout *sourceLayout;
     SZrStackFramePlace sourcePlace;
@@ -1852,9 +1855,16 @@ TZrBool execution_inline_frame_try_copy_stack_slot(SZrState *state,
     sourceLayout = ZrCore_Function_FindFrameSlotLayout(function, sourceSlot);
     destinationValue = execution_inline_frame_get_value_slot(state, function, frameBase, destinationSlot);
     sourcePhysicalValue = &frameBase[sourceSlot].value;
-    sourceValue = execution_inline_frame_get_value_slot(state, function, frameBase, sourceSlot);
+    sourceValue = sourceIsDense ? sourcePhysicalValue
+                                : execution_inline_frame_get_value_slot(state, function, frameBase, sourceSlot);
 
     if (execution_inline_frame_slot_is_inline_struct(destinationLayout)) {
+        /* A struct slot that the compiler reused for a plain value holds it in the dense slot. */
+        if (execution_inline_frame_slot_is_inline_struct(sourceLayout) &&
+            !ZR_VALUE_IS_TYPE_NULL(sourcePhysicalValue->type) &&
+            sourcePhysicalValue->type != ZR_VALUE_TYPE_OBJECT) {
+            return ZR_FALSE;
+        }
         if (execution_inline_frame_materialize_union_carrier_value_to_inline(state,
                                                                              function,
                                                                              frameBase,
@@ -1938,6 +1948,15 @@ TZrBool execution_inline_frame_try_copy_stack_slot(SZrState *state,
     }
 
     return ZR_FALSE;
+}
+
+TZrBool execution_inline_frame_try_copy_stack_slot(SZrState *state,
+                                                   const SZrFunction *function,
+                                                   TZrStackValuePointer frameBase,
+                                                   TZrUInt32 destinationSlot,
+                                                   TZrUInt32 sourceSlot) {
+    return execution_inline_frame_copy_stack_slot_from(
+            state, function, frameBase, destinationSlot, sourceSlot, ZR_FALSE);
 }
 
 TZrBool execution_inline_frame_try_get_member_by_name(SZrState *state,
@@ -2435,8 +2454,8 @@ TZrBool ZrCore_Function_CopyFrameSlotWithInlineStruct(
     SZrTypeValue *denseDestination;
     SZrTypeValue *physicalDestination;
 
-    if (!execution_inline_frame_try_copy_stack_slot(
-                state, function, frameBase, destinationStackSlot, sourceStackSlot)) {
+    if (!execution_inline_frame_copy_stack_slot_from(
+                state, function, frameBase, destinationStackSlot, sourceStackSlot, ZR_TRUE)) {
         return ZR_FALSE;
     }
     denseDestination = &frameBase[destinationStackSlot].value;
