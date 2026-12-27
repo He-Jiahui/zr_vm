@@ -2580,9 +2580,8 @@ TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrF
             TZrUInt32 aliasByteSize;
             TZrUInt32 aliasByteAlign;
 
-            if (rawHint->aliasParentStackSlot >= slot ||
-                rawHint->aliasParentStackSlot >= slotCount ||
-                !compiler_find_inline_type_layout_for_inferred(
+            /* The bind instruction names the array. Its slot can change after the hint is made. */
+            if (!compiler_find_inline_type_layout_for_inferred(
                         cs,
                         &rawHint->type,
                         &aliasTypeLayoutId,
