@@ -184,6 +184,19 @@ ZR_CORE_API TZrBool ZrCore_Object_TryGetInlineArrayElementOffset(
         TZrUInt32 expectedTypeLayoutId,
         TZrInt64 index,
         TZrUInt32 *outByteOffset);
+/** @brief Copies one element of a packed struct array into a new struct object.
+ *  @return False when the index is out of range or the element layout is not valid. */
+ZR_CORE_API TZrBool ZrCore_Object_GetInlineArrayElement(
+        struct SZrState *state,
+        SZrObject *array,
+        TZrInt64 index,
+        SZrTypeValue *outValue);
+/** @brief Stores the fields of a struct object in one element of a packed struct array. */
+ZR_CORE_API TZrBool ZrCore_Object_SetInlineArrayElement(
+        struct SZrState *state,
+        SZrObject *array,
+        TZrInt64 index,
+        const SZrTypeValue *value);
 ZR_CORE_API TZrBool ZrCore_Object_VisitInlineArrayGcValues(
         struct SZrState *state,
         SZrObject *array,

@@ -1459,7 +1459,9 @@ static TZrBool object_get_index_length(SZrState *state,
 
     ZrCore_Value_InitAsInt(state,
                            result,
-                           (TZrInt64)ZrCore_Object_SuperArrayLength(object));
+                           object->inlineArrayElementByteSize != 0u
+                                   ? (TZrInt64)object->inlineArrayLength
+                                   : (TZrInt64)ZrCore_Object_SuperArrayLength(object));
     return ZR_TRUE;
 }
 
@@ -1506,6 +1508,9 @@ static TZrBool object_set_array_length(SZrState *state, SZrObject *array, const 
     SZrTypeValue key;
     SZrTypeValue empty;
 
+    if (array->inlineArrayElementByteSize != 0u) {
+        ZrCore_Debug_RunError(state, "The length of a fixed-size struct array cannot change");
+    }
     if (!ZR_VALUE_IS_TYPE_INT(value->type) || value->value.nativeObject.nativeUInt64 > INT32_MAX) {
         ZrCore_Debug_RunError(state, "Array length must be a non-negative integer within the VM length limit");
     }
@@ -3802,6 +3807,10 @@ static ZR_FORCE_INLINE TZrBool object_get_by_index_unchecked_core(SZrState *stat
     if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY && ZR_VALUE_IS_TYPE_INT(key->type) &&
         (TZrUInt64)key->value.nativeObject.nativeInt64 >=
                 (TZrUInt64)zr_super_array_raw_int_length_or_node_count(object)) {
+        if (object->inlineArrayElementByteSize != 0u &&
+            ZrCore_Object_GetInlineArrayElement(state, object, key->value.nativeObject.nativeInt64, result)) {
+            return ZR_TRUE;
+        }
         ZrCore_Debug_RunError(state, "Array index out of range");
     }
     if (stackOperandsGuaranteed && !ZR_VALUE_IS_TYPE_INT(key->type)) {
@@ -4040,6 +4049,10 @@ static ZR_FORCE_INLINE TZrBool object_set_by_index_unchecked_core(SZrState *stat
     if (object->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY && ZR_VALUE_IS_TYPE_INT(key->type) &&
         (TZrUInt64)key->value.nativeObject.nativeInt64 >=
                 (TZrUInt64)zr_super_array_raw_int_length_or_node_count(object)) {
+        if (object->inlineArrayElementByteSize != 0u &&
+            ZrCore_Object_SetInlineArrayElement(state, object, key->value.nativeObject.nativeInt64, value)) {
+            return ZR_TRUE;
+        }
         ZrCore_Debug_RunError(state, "Array index out of range");
     }
     if (!ZrCore_GcDomain_ValidateValueWrite(
@@ -4340,6 +4353,7 @@ TZrBool ZrCore_Object_IterMoveNext(struct SZrState *state,
     SZrTypeValue indexValue;
     SZrTypeValue nextIndexValue;
     SZrTypeValue currentValue;
+    SZrTypeValue elementValue;
     SZrTypeValue hasCurrentValue;
     const SZrTypeValue *resolvedValue;
     SZrObject *sourceObject;
@@ -4382,7 +4396,15 @@ TZrBool ZrCore_Object_IterMoveNext(struct SZrState *state,
 
     ZrCore_Value_InitAsInt(state, &nextIndexValue, indexValue.value.nativeObject.nativeInt64 + 1);
     sourceObject = ZR_CAST_OBJECT(state, sourceValue.value.object);
-    resolvedValue = ZrCore_Object_GetValue(state, sourceObject, &nextIndexValue);
+    if (sourceObject->inlineArrayElementByteSize != 0u) {
+        ZrCore_Value_ResetAsNull(&elementValue);
+        resolvedValue = ZrCore_Object_GetInlineArrayElement(
+                                state, sourceObject, nextIndexValue.value.nativeObject.nativeInt64, &elementValue)
+                                ? &elementValue
+                                : ZR_NULL;
+    } else {
+        resolvedValue = ZrCore_Object_GetValue(state, sourceObject, &nextIndexValue);
+    }
     if (resolvedValue == ZR_NULL) {
         ZrCore_Value_ResetAsNull(&currentValue);
         ZrCore_Value_InitAsBool(state, &hasCurrentValue, ZR_FALSE);
