@@ -65,7 +65,7 @@ ZR_CORE_API TZrBool ZrCore_Object_CallValue(SZrState *state,
 
 /* 每个模块记录把动态库句柄、描述符、VM 函数图和 GC pin 绑定在同一生命周期；
  * 项目释放时先撤 pin，再等全局 GC 后回调关闭库，避免仍可达的 native thunk 指向卸载代码。
- * TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
+ * Each record is allocated on its own, so frames can keep a pointer to it while more modules are loaded. */
 
 typedef struct SZrLibraryAotLoadedModule {
     /* 记录所属后端，参与模块缓存键和执行后端报告。 */
@@ -126,11 +126,11 @@ typedef struct SZrLibraryAotRuntimeState {
     TZrSize planCount;
     /* 固定诊断缓冲，借用者不得保存跨后续操作的内容假设。 */
     TZrChar lastError[ZR_LIBRARY_MAX_PATH_LENGTH];
-    /* 项目拥有的可迁移数组；活跃 frame 不得假设地址长期稳定。 */
-    SZrLibraryAotLoadedModule *records;
+    /* The project owns the records; their addresses stay the same until the project is freed. */
+    SZrLibraryAotLoadedModule **records;
     /* 已发布记录数，只在追加完成后增长。 */
     TZrSize recordCount;
-    /* records 分配容量，扩容会迁移数组。 */
+    /* records 分配容量。 */
     TZrSize recordCapacity;
     /* 同步 thunk/shim 派发借用的活动记录，嵌套调用保存再恢复。 */
     SZrLibraryAotLoadedModule *activeRecord;
@@ -1156,7 +1156,7 @@ static void aot_runtime_blob_reader_close(struct SZrState *state, TZrPtr customD
     ZR_UNUSED_PARAMETER(customData);
 }
 
-/* 让入口执行和递归导入按backend及规范模块键共享记录；返回records元素借用地址；后续扩容可能使地址失效。 */
+/* 让入口执行和递归导入按backend及规范模块键共享记录；返回的记录地址在项目释放前不变。 */
 static SZrLibraryAotLoadedModule *aot_runtime_find_record(SZrLibraryAotRuntimeState *runtimeState,
                                                           EZrAotBackendKind backendKind,
                                                           const TZrChar *moduleName) {
@@ -1165,7 +1165,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record(SZrLibraryAotRuntimeSt
     }
 
     for (TZrSize index = 0; index < runtimeState->recordCount; index++) {
-        SZrLibraryAotLoadedModule *record = &runtimeState->records[index];
+        SZrLibraryAotLoadedModule *record = runtimeState->records[index];
         if (record->backendKind == backendKind &&
             record->moduleName != ZR_NULL &&
             strcmp(record->moduleName, moduleName) == 0) {
@@ -1175,13 +1175,12 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record(SZrLibraryAotRuntimeSt
     return ZR_NULL;
 }
 
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 static TZrBool aot_runtime_append_record(SZrGlobalState *global,
                                          SZrLibraryAotRuntimeState *runtimeState,
                                          const SZrLibraryAotLoadedModule *record,
                                          SZrLibraryAotLoadedModule **outRecord) {
-    SZrLibraryAotLoadedModule *newRecords;
+    SZrLibraryAotLoadedModule **newRecords;
+    SZrLibraryAotLoadedModule *newRecord;
     TZrSize newCapacity;
 
     if (global == ZR_NULL || runtimeState == ZR_NULL || record == ZR_NULL) {
@@ -1190,10 +1189,10 @@ static TZrBool aot_runtime_append_record(SZrGlobalState *global,
 
     if (runtimeState->recordCount == runtimeState->recordCapacity) {
         newCapacity = runtimeState->recordCapacity == 0 ? 4 : runtimeState->recordCapacity * 2;
-        newRecords = (SZrLibraryAotLoadedModule *)aot_runtime_reallocate(global,
-                                                                         runtimeState->records,
-                                                                         runtimeState->recordCapacity * sizeof(*runtimeState->records),
-                                                                         newCapacity * sizeof(*runtimeState->records));
+        newRecords = (SZrLibraryAotLoadedModule **)aot_runtime_reallocate(global,
+                                                                          runtimeState->records,
+                                                                          runtimeState->recordCapacity * sizeof(*runtimeState->records),
+                                                                          newCapacity * sizeof(*runtimeState->records));
         if (newRecords == ZR_NULL) {
             return ZR_FALSE;
         }
@@ -1201,11 +1200,15 @@ static TZrBool aot_runtime_append_record(SZrGlobalState *global,
         runtimeState->recordCapacity = newCapacity;
     }
 
-    runtimeState->records[runtimeState->recordCount] = *record;
-    if (outRecord != ZR_NULL) {
-        *outRecord = &runtimeState->records[runtimeState->recordCount];
+    newRecord = (SZrLibraryAotLoadedModule *)aot_runtime_reallocate(global, ZR_NULL, 0, sizeof(*newRecord));
+    if (newRecord == ZR_NULL) {
+        return ZR_FALSE;
     }
-    runtimeState->recordCount++;
+    *newRecord = *record;
+    runtimeState->records[runtimeState->recordCount++] = newRecord;
+    if (outRecord != ZR_NULL) {
+        *outRecord = newRecord;
+    }
     return ZR_TRUE;
 }
 
@@ -1751,7 +1754,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
         const TZrUInt32 hint = function->nativeFunctionIndex;
 
         for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
-            SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+            SZrLibraryAotLoadedModule *record = runtimeState->records[recordIndex];
 
             if (record->functionTable != ZR_NULL && hint < record->functionCount &&
                 record->functionTable[hint] == function) {
@@ -1763,7 +1766,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
     /* Two modules can have __entry functions with identical line ranges and
      * instruction counts. Prefer the actual owner over a structural match. */
     for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
-        SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+        SZrLibraryAotLoadedModule *record = runtimeState->records[recordIndex];
         if (record->functionTable == ZR_NULL) continue;
         for (TZrUInt32 index = 0; index < record->functionCount; ++index) {
             if (record->functionTable[index] == function) return record;
@@ -1771,7 +1774,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_function(SZrLibrar
     }
 
     for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
-        SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+        SZrLibraryAotLoadedModule *record = runtimeState->records[recordIndex];
         if (aot_runtime_find_function_index_in_record(record, function) != UINT32_MAX) {
             return record;
         }
@@ -1788,7 +1791,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_entry(SZrLibraryAo
 
     if (runtimeState != ZR_NULL && function != ZR_NULL) {
         for (TZrSize recordIndex = 0; recordIndex < runtimeState->recordCount; recordIndex++) {
-            record = &runtimeState->records[recordIndex];
+            record = runtimeState->records[recordIndex];
             if (record->functionTable != ZR_NULL && functionIndex < record->functionCount &&
                 record->functionTable[functionIndex] == function) {
                 *outFunctionIndex = functionIndex;
@@ -1808,7 +1811,7 @@ static SZrLibraryAotLoadedModule *aot_runtime_find_record_for_bound_target(
         target->aot.methodInfo == ZR_NULL) return ZR_NULL;
     TZrUInt32 index = target->aot.methodInfo->functionIndex;
     for (TZrSize recordIndex = 0u; recordIndex < runtimeState->recordCount; ++recordIndex) {
-        SZrLibraryAotLoadedModule *record = &runtimeState->records[recordIndex];
+        SZrLibraryAotLoadedModule *record = runtimeState->records[recordIndex];
         const SZrAotCodeRegistration *registration = record->codeRegistration;
         if (registration != ZR_NULL && index < registration->methodInfoCount &&
             index < registration->functionCount && registration->methodInfos != ZR_NULL &&
@@ -3059,8 +3062,6 @@ static TZrBool aot_runtime_materialize_exports(SZrState *state,
 
 /* 从项目/模块加载链调用描述符入口：暂设 activeRecord，以便 native closure shim 找到当前函数图；
  * 运行结果经 VM 栈复制给项目调用者，恢复 activeRecord 后不再借用入口栈位置。 */
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 static TZrBool aot_runtime_call_record_direct(SZrState *state,
                                               SZrLibraryAotRuntimeState *runtimeState,
                                               SZrLibraryAotLoadedModule *record,
@@ -3615,7 +3616,7 @@ void ZrLibrary_AotRuntime_FreeProjectState(SZrState *state, SZrLibrary_Project *
     }
 
     for (TZrSize index = 0; index < runtimeState->recordCount; index++) {
-        SZrLibraryAotLoadedModule *record = &runtimeState->records[index];
+        SZrLibraryAotLoadedModule *record = runtimeState->records[index];
         ZrCore_Gc_NativeCallUnpin(global, &record->modulePin);
         aot_runtime_unpin_function_table(state, record->functionPins, record->functionCount);
         record->functionPins = ZR_NULL;
@@ -3639,6 +3640,7 @@ void ZrLibrary_AotRuntime_FreeProjectState(SZrState *state, SZrLibrary_Project *
                                    sizeof(*record->functionTable) * record->functionCapacity,
                                    0);
         }
+        aot_runtime_reallocate(global, record, sizeof(*record), 0);
     }
     if (runtimeState->records != ZR_NULL) {
         aot_runtime_reallocate(global,
@@ -3698,8 +3700,6 @@ void ZrLibrary_AotRuntime_RecordError(SZrState *state, TZrNativeString message) 
 }
 
 /* core 模块加载器仅借用项目 AOT 状态；同一记录的模块体最多执行一次，导入方复用 module 对象。 */
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 SZrObjectModule *ZrLibrary_AotRuntime_ModuleLoader(SZrState *state, SZrString *moduleName, TZrPtr userData) {
     SZrLibraryAotRuntimeState *runtimeState = (SZrLibraryAotRuntimeState *)userData;
     EZrAotBackendKind backendKind;
@@ -3898,8 +3898,6 @@ TZrBool ZrLibrary_AotRuntime_GetObservationPolicy(SZrState *state,
 }
 
 /* 生成器入口校验正在执行的 closure 与函数表索引匹配，避免代码注册表和 VM 元数据漂移。 */
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 TZrBool ZrLibrary_AotRuntime_ResolveGeneratedModuleContext(SZrState *state,
                                                            TZrUInt32 functionIndex,
                                                            ZrAotGeneratedModuleContext *context) {
@@ -4014,9 +4012,9 @@ static ZR_FORCE_INLINE TZrBool aot_runtime_try_begin_entered_function(SZrState *
     }
     runtimeState = aot_runtime_get_state_from_global(state->global);
     if (runtimeState == ZR_NULL) return ZR_FALSE;
-    record = runtimeState->records;
-    for (TZrSize remaining = runtimeState->recordCount;; remaining--, record++) {
-        if (remaining == 0u) return ZR_FALSE;
+    for (TZrSize index = 0;; index++) {
+        if (index == runtimeState->recordCount) return ZR_FALSE;
+        record = runtimeState->records[index];
         if (functionIndex < record->functionCount && record->functionTable != ZR_NULL &&
             record->functionTable[functionIndex] == function) {
             break;
@@ -4036,7 +4034,6 @@ static ZR_FORCE_INLINE TZrBool aot_runtime_try_begin_entered_function(SZrState *
 }
 
 /* 生成函数序言在可能触发 GC 的栈扩容前锚定调用帧；之后建立稠密槽与物理帧的双视图。 */
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
 TZrBool ZrLibrary_AotRuntime_BeginGeneratedFunction(SZrState *state,
                                                     TZrUInt32 functionIndex,
                                                     ZrAotGeneratedFrame *frame) {
@@ -12302,8 +12299,6 @@ TZrBool ZrLibrary_AotRuntime_BitwiseShiftRight(SZrState *state,
 }
 
 /* 入口 thunk 在返回前把生成模块导出发布到项目记录所拥有的 module 对象。 */
-/* TODO: 核查合法嵌套 AOT 导入在第 5/9 个记录追加时跨 records 扩容，并在返回后继续消费 frame/context/activeRecord 的完整调用链；若 realloc 迁移数组，旧元素借用地址会失效，须验证实际可达路径及后续重定位责任，尚无完整合法触发或实测证明。 */
-
 TZrBool ZrLibrary_AotRuntime_PublishModuleExports(SZrState *state, ZrAotGeneratedFrame *frame) {
     SZrLibraryAotRuntimeState *runtimeState;
     const SZrFunction *function;
@@ -12495,8 +12490,6 @@ TZrInt64 ZrLibrary_AotRuntime_FailGeneratedFunction(SZrState *state, const ZrAot
 }
 
 /* core native-call ABI 进入 AOT：从正在执行的项目记录选择后端匹配的入口 thunk。 */
-/* TODO: activeRecord 指向可扩容 records 元素；若外部旧生成码仍调用此 ABI 并嵌套导入，
- * 读取 backendKind 等字段可能失效。当前生成器未见正向调用，需核实外部可达性。 */
 TZrInt64 ZrLibrary_AotRuntime_InvokeActiveShim(SZrState *state, EZrAotBackendKind backendKind) {
     SZrLibraryAotRuntimeState *runtimeState;
     SZrLibraryAotLoadedModule *record;
@@ -12530,8 +12523,6 @@ TZrInt64 ZrLibrary_AotRuntime_InvokeActiveShim(SZrState *state, EZrAotBackendKin
 }
 
 /* closure native-call ABI 使用活动记录和当前 callInfo 的元数据函数进入 VM shim。 */
-/* TODO: 此入口依赖可扩容 records 内的 activeRecord；若外部旧生成码仍调用并嵌套导入，
- * 后续 record 字段可能失效。当前生成器未见正向调用，需核实外部可达性。 */
 TZrInt64 ZrLibrary_AotRuntime_InvokeCurrentClosureShim(SZrState *state, EZrAotBackendKind backendKind) {
     SZrLibraryAotRuntimeState *runtimeState;
     SZrLibraryAotLoadedModule *record;
