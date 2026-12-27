@@ -107,6 +107,20 @@ if (NOT TARGET zr_vm_machine_code_test)
                 --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_native_probes
                 --repeat 1 --smoke)
         set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 600 LABELS "aot;benchmark")
+        # The same programs through the LLVM text, where clang can build it.
+        find_program(ZR_VM_LLVM_TEXT_CLANG NAMES clang)
+        if (UNIX AND ZR_VM_LLVM_TEXT_CLANG AND NOT CMAKE_CROSSCOMPILING)
+            add_test(NAME aot_llvm_probes
+                COMMAND ${ZR_VM_BENCHMARK_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/benchmarks/run_native_aot_probes.py
+                    --cli $<TARGET_FILE:zr_vm_cli_executable>
+                    --runner $<TARGET_FILE:zr_vm_aot_project_runner>
+                    --runtime-library $<TARGET_LINKER_FILE:zr_vm_library_shared>
+                    --runtime-library $<TARGET_LINKER_FILE:zr_vm_core_shared>
+                    --llvm-compiler "${ZR_VM_LLVM_TEXT_CLANG}"
+                    --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_llvm_probes
+                    --repeat 1 --smoke)
+            set_tests_properties(aot_llvm_probes PROPERTIES TIMEOUT 600 LABELS "aot;benchmark")
+        endif ()
     endif ()
 
     # Every LLVM case of the shared-library suite again, through the native writer.

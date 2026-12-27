@@ -2,11 +2,13 @@
 """Run the interpreter probes as native AOT programs and compare both.
 
 Each probe is compiled with --emit-aot-object and linked with the platform linker; no C
-or LLVM source is involved. Both modes run in the same runner, which times only the
+or LLVM source is involved. With --llvm-compiler each probe is written as LLVM text instead
+and built with that clang. Both modes run in the same runner, which times only the
 program. Results must match the known checksum. Use a Release build for timings.
 """
 import argparse
 import json
+import re
 import statistics
 import subprocess
 import sys
@@ -33,6 +35,14 @@ def link_command(linker, obj, library, runtime):
     return [linker, "-dynamiclib" if sys.platform == "darwin" else "-shared", "-o", library, obj, *runtime]
 
 
+def llvm_command(compiler):
+    """Start of the command that builds LLVM text with this clang."""
+    version = re.search(r"version (\d+)", run([compiler, "--version"]).stdout)
+    # Clang 14 reads the type "ptr" only on request; later versions always do.
+    pointers = ["-mllvm", "-opaque-pointers"] if version and int(version[1]) < 15 else []
+    return [compiler, "-O2", "-fPIC", "-Wno-override-module", *pointers]
+
+
 def prepare(args, name):
     directory = "native" if name in CHECKS else "interpreter"
     probe = Path(__file__).parent / "probes" / directory / name
@@ -51,13 +61,17 @@ def prepare(args, name):
     manifest = project / f"{name}.zrp"
     manifest.write_text(json.dumps(dict(name=name, source="src", binary="bin", entry="main")))
     extension = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
-    output = project / "bin" / "aot_native"
+    output = project / "bin" / args.mode
     (output / "lib").mkdir(parents=True, exist_ok=True)
-    steps = {"compile": [*args.emulator, args.cli.resolve(), "--compile", manifest, "--emit-aot-object"]}
+    steps = {"compile": [*args.emulator, args.cli.resolve(), "--compile", manifest,
+                         "--emit-aot-llvm" if args.llvm_compiler else "--emit-aot-object"]}
     for module in (Path("main"), *modules):
         library = output / "lib" / f"zrvm_aot_{'_'.join(module.parts)}{extension}"
-        steps[f"link {module}"] = link_command(args.linker, (output / "src" / module).with_suffix(".o"), library,
-                                               [path.resolve() for path in args.runtime_library])
+        runtime = [path.resolve() for path in args.runtime_library]
+        text = (output / "src" / module).with_suffix(".ll")
+        steps[f"link {module}"] = (
+            [*args.llvm_command, *link_command("", text, library, runtime)[1:]] if args.llvm_compiler
+            else link_command(args.linker, text.with_suffix(".o"), library, runtime))
     for step, command in steps.items():
         done = run(command)
         if done.returncode:
@@ -83,6 +97,7 @@ def main():
     parser.add_argument("--runtime-library", required=True, type=Path, action="append",
                         help="zr_vm_library and zr_vm_core; on Windows their import libraries")
     parser.add_argument("--linker", default="link" if sys.platform == "win32" else "cc", help="Linker, or a C compiler as its driver")
+    parser.add_argument("--llvm-compiler", help="Run LLVM text built with this clang instead of native objects")
     parser.add_argument("--emulator", action="append", default=[],
                         help="Command that runs programs of a cross build; repeat it for each argument")
     parser.add_argument("--work-dir", required=True, type=Path)
@@ -90,13 +105,16 @@ def main():
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--smoke", action="store_true", help="Reduce loop trips; checks results only")
     args = parser.parse_args()
+    args.mode = "aot_llvm" if args.llvm_compiler else "aot_native"
+    if args.llvm_compiler:
+        args.llvm_command = llvm_command(args.llvm_compiler)
 
     results, failures = {}, []
     cases = args.cases or (",".join([CASES, *CHECKS]) if args.smoke else CASES)
     for name in cases.split(","):
         try:
             manifest = prepare(args, name)
-            times = {mode: [] for mode in ("interp", "aot_native") if mode == "aot_native" or name not in NATIVE_ONLY}
+            times = {mode: [] for mode in ("interp", args.mode) if mode == args.mode or name not in NATIVE_ONLY}
             for index in range(args.repeat):
                 for mode in list(times)[:: 1 if index % 2 else -1]:
                     times[mode].append(sample(args, name, manifest, mode))
@@ -107,11 +125,11 @@ def main():
             continue
         if name in NATIVE_ONLY:
             results[name] = dict(samples=times)
-            print(f"{name}: aot_native {statistics.median(times['aot_native']):.1f} ms, not run interpreted", flush=True)
+            print(f"{name}: {args.mode} {statistics.median(times[args.mode]):.1f} ms, not run interpreted", flush=True)
             continue
-        interp, native = (statistics.median(times[mode]) for mode in ("interp", "aot_native"))
-        results[name] = dict(interp_ms=interp, aot_native_ms=native, speedup=interp / native, samples=times)
-        print(f"{name}: interp {interp:.1f} ms, aot_native {native:.1f} ms, {interp / native:.2f}x", flush=True)
+        interp, native = (statistics.median(times[mode]) for mode in ("interp", args.mode))
+        results[name] = {"interp_ms": interp, f"{args.mode}_ms": native, "speedup": interp / native, "samples": times}
+        print(f"{name}: interp {interp:.1f} ms, {args.mode} {native:.1f} ms, {interp / native:.2f}x", flush=True)
     speedups = [row["speedup"] for row in results.values() if "speedup" in row]
     if speedups:
         print(f"geometric mean over {len(speedups)} cases: {statistics.geometric_mean(speedups):.2f}x")

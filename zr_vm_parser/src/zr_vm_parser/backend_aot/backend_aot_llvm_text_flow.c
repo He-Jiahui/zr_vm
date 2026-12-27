@@ -1,6 +1,8 @@
 /* 每条指令先进入运行时步进检查，异常续执行使用显式目标索引分派。 */
 #include "backend_aot/backend_aot_llvm_text_flow.h"
 
+#include "backend_aot/backend_aot_llvm_emitter.h"
+
 void backend_aot_llvm_write_begin_instruction(FILE *file,
                                               TZrUInt32 *tempCounter,
                                               TZrUInt32 instructionIndex,
@@ -26,64 +28,51 @@ void backend_aot_llvm_write_begin_instruction(FILE *file,
             failLabel);
 }
 
-void backend_aot_llvm_write_resume_dispatch(FILE *file,
-                                            TZrUInt32 *tempCounter,
-                                            TZrUInt32 functionIndex,
-                                            TZrUInt32 instructionIndex,
-                                            TZrUInt32 instructionCount,
-                                            const TZrChar *resumePointerName,
-                                            const TZrChar *fallthroughLabel) {
-    TZrUInt32 resumeTemp;
-    TZrUInt32 fallthroughTemp;
-    TZrUInt32 targetIndex;
-    TZrChar dispatchLabel[96];
-    TZrChar unsupportedLabel[96];
-    TZrChar instructionLabel[96];
-    TZrChar resumeValueText[32];
+/* After a call that can leave the instruction order: normally the next instruction follows. */
+void backend_aot_llvm_write_resume_dispatch(const SZrAotLlvmLoweringContext *context, const TZrChar *fallthroughLabel) {
+    TZrUInt32 resumeTemp = backend_aot_llvm_next_temp(context->tempCounter);
+    TZrUInt32 fallthroughTemp = backend_aot_llvm_next_temp(context->tempCounter);
+    TZrChar resumeLabel[96];
 
-    if (file == ZR_NULL || tempCounter == ZR_NULL || resumePointerName == ZR_NULL || fallthroughLabel == ZR_NULL) {
-        return;
-    }
-
-    backend_aot_llvm_make_instruction_label(dispatchLabel,
-                                            sizeof(dispatchLabel),
-                                            functionIndex,
-                                            instructionIndex,
-                                            "resume_dispatch");
-    backend_aot_llvm_make_instruction_label(unsupportedLabel,
-                                            sizeof(unsupportedLabel),
-                                            functionIndex,
-                                            instructionIndex,
-                                            "resume_unsupported");
-    resumeTemp = backend_aot_llvm_next_temp(tempCounter);
-    fallthroughTemp = backend_aot_llvm_next_temp(tempCounter);
-    fprintf(file, "  %%t%u = load i32, ptr %s, align 4\n", (unsigned)resumeTemp, resumePointerName);
-    fprintf(file,
+    backend_aot_llvm_make_function_label(resumeLabel, sizeof(resumeLabel), context->entry->flatIndex, "resume");
+    *context->usesResumeSwitch = ZR_TRUE;
+    fprintf(context->file, "  %%t%u = load i32, ptr %%resume_instruction, align 4\n", (unsigned)resumeTemp);
+    fprintf(context->file,
             "  %%t%u = icmp eq i32 %%t%u, %u\n",
             (unsigned)fallthroughTemp,
             (unsigned)resumeTemp,
             (unsigned)ZR_AOT_LLVM_RESUME_FALLTHROUGH);
-    fprintf(file,
+    fprintf(context->file,
             "  br i1 %%t%u, label %%%s, label %%%s\n",
             (unsigned)fallthroughTemp,
             fallthroughLabel,
-            dispatchLabel);
-    fprintf(file, "%s:\n", dispatchLabel);
-    fprintf(file, "  switch i32 %%t%u, label %%%s [\n", (unsigned)resumeTemp, unsupportedLabel);
-    for (targetIndex = 0; targetIndex < instructionCount; targetIndex++) {
-        backend_aot_llvm_make_instruction_label(instructionLabel,
-                                                sizeof(instructionLabel),
-                                                functionIndex,
-                                                targetIndex,
-                                                ZR_NULL);
-        fprintf(file, "    i32 %u, label %%%s\n", (unsigned)targetIndex, instructionLabel);
+            resumeLabel);
+}
+
+/* One switch for the whole function. With one per call, the text would grow with calls times instructions. */
+void backend_aot_llvm_write_resume_switch(const SZrAotLlvmLoweringContext *context) {
+    TZrUInt32 functionIndex = context->entry->flatIndex;
+    TZrUInt32 resumeTemp;
+    TZrChar label[96];
+    TZrChar unsupportedLabel[96];
+    TZrChar resumeValueText[32];
+
+    if (!*context->usesResumeSwitch) {
+        return;
     }
-    fprintf(file, "  ]\n");
-    fprintf(file, "%s:\n", unsupportedLabel);
+    resumeTemp = backend_aot_llvm_next_temp(context->tempCounter);
+    backend_aot_llvm_make_function_label(label, sizeof(label), functionIndex, "resume");
+    backend_aot_llvm_make_function_label(
+            unsupportedLabel, sizeof(unsupportedLabel), functionIndex, "resume_unsupported");
+    fprintf(context->file, "%s:\n", label);
+    fprintf(context->file, "  %%t%u = load i32, ptr %%resume_instruction, align 4\n", (unsigned)resumeTemp);
+    fprintf(context->file, "  switch i32 %%t%u, label %%%s [\n", (unsigned)resumeTemp, unsupportedLabel);
+    for (TZrUInt32 targetIndex = 0; targetIndex < context->instructionCount; targetIndex++) {
+        backend_aot_llvm_make_instruction_label(label, sizeof(label), functionIndex, targetIndex, ZR_NULL);
+        fprintf(context->file, "    i32 %u, label %%%s\n", (unsigned)targetIndex, label);
+    }
+    fprintf(context->file, "  ]\n%s:\n", unsupportedLabel);
     snprintf(resumeValueText, sizeof(resumeValueText), "%%t%u", (unsigned)resumeTemp);
-    backend_aot_llvm_write_report_unsupported_value_return(file,
-                                                           tempCounter,
-                                                           functionIndex,
-                                                           resumeValueText,
-                                                           0);
+    backend_aot_llvm_write_report_unsupported_value_return(
+            context->file, context->tempCounter, functionIndex, resumeValueText, 0);
 }

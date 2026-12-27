@@ -23,6 +23,7 @@ typedef struct SZrAotLlvmLoweringContext {
     const struct SZrAotLlvmScalarFunctions *scalarFunctions;
     const SZrAotFunctionEntry *entry;
     TZrUInt32 *tempCounter;
+    TZrBool *usesResumeSwitch; /* set by the first call that needs the switch at the end of the function */
     const TZrChar *failLabel;
     TZrUInt32 instructionCount;
     TZrBool publishExports;

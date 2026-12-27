@@ -88,13 +88,7 @@ TZrBool backend_aot_llvm_lower_meta_call_family(const SZrAotLlvmLoweringContext 
                                              context->failLabel);
 
     fprintf(context->file, "%s:\n", finishOkLabel);
-    backend_aot_llvm_write_resume_dispatch(context->file,
-                                           context->tempCounter,
-                                           context->entry->flatIndex,
-                                           instruction->instructionIndex,
-                                           context->instructionCount,
-                                           "%resume_instruction",
-                                           isTailCall ? tailFallthroughLabel : instruction->nextLabel);
+    backend_aot_llvm_write_resume_dispatch(context, isTailCall ? tailFallthroughLabel : instruction->nextLabel);
     if (isTailCall) {
         fprintf(context->file, "%s:\n", tailFallthroughLabel);
         backend_aot_llvm_write_return_call(context->file,

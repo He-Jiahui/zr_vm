@@ -311,11 +311,11 @@ static void test_aot_c_source_prepares_known_member_calls_with_argument_source(v
             "ZrLibrary_AotRuntime_CallPreparedOrGenericWithResume",
             "ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume",
             "i32 1, ptr %%resume_instruction",
-            "backend_aot_llvm_write_resume_dispatch(context->file,",
+            "backend_aot_llvm_write_resume_dispatch(context,",
     };
     static const char *const llvmPreludeNeedles[] = {
             "declare i1 @ZrLibrary_AotRuntime_CallPreparedOrGenericWithResume(ptr, ptr, ptr, i32, i32, i32, i32, ptr)",
-            "declare i1 @ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(ptr, ptr, ptr, i1, i32, ptr)",
+            "declare i1 @ZrLibrary_AotRuntime_CompletePreparedDirectCallWithResume(ptr, ptr, ptr, i1 zeroext, i32, ptr)",
     };
     static const char *const forbiddenRuntimeNeedles[] = {
             "aot_runtime_try_prepare_direct_native_call",

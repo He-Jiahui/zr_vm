@@ -81,13 +81,7 @@ static TZrBool backend_aot_llvm_lower_resume_control_instruction(const SZrAotLlv
     }
 
     fprintf(context->file, "%s:\n", resumeOkLabel);
-    backend_aot_llvm_write_resume_dispatch(context->file,
-                                           context->tempCounter,
-                                           context->entry->flatIndex,
-                                           instruction->instructionIndex,
-                                           context->instructionCount,
-                                           "%resume_instruction",
-                                           instruction->nextLabel);
+    backend_aot_llvm_write_resume_dispatch(context, instruction->nextLabel);
     return ZR_TRUE;
 }
 

@@ -1032,6 +1032,8 @@ static TZrBool parse_call(SZrTextParser *p, const SZrTextResult *result) {
         do {
             if (count == MAX_CALL_ARGUMENTS) return fail_with(p, ZR_MACHINE_UNSUPPORTED, "call has too many arguments");
             types[count] = parse_scalar(p);
+            /* Narrow values are always held this way. */
+            (void)accept_word(p, "zeroext");
             if (!parse_operand(p, types[count], &arguments[count])) return fail(p, "invalid argument");
             ++count;
         } while (accept_char(p, ','));

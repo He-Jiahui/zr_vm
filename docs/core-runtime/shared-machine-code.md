@@ -81,7 +81,8 @@ keeps both outputs equivalent. The C backend remains as a fallback and reference
 
 `tests/benchmarks/run_native_aot_probes.py` compiles the interpreter probes with
 `--emit-aot-object`, links them, and runs each one natively and interpreted in the same
-runner. It checks every result. The `aot_native_probes` test runs it with short loops.
+runner. It checks every result. The `aot_native_probes` test runs it with short loops. With `--llvm-compiler clang` the
+script builds the LLVM text instead; `aot_llvm_probes` does that on Unix hosts that have clang.
 
 One run each on 2026-12-26, median of 5, GCC 11 Release under WSL2 and MSVC Release on Windows, on
 the same computer:
@@ -104,7 +105,15 @@ the same computer:
 
 `fib` and `calls` run as [scalar functions](#functions-that-only-use-numbers). `objauto` and `strdrop`
 mostly create and collect objects, which the runtime does in both modes. The MSVC interpreter is slower
-in loops, so the Windows ratios are higher.
+in loops, so the Windows ratios are higher. Building the LLVM text of the same probes with clang 14 at `-O2`
+gave similar times (`fib` 2.0 ms, `methods` 359 ms, `closure` 296 ms), so most of the time that is left is
+spent in the runtime.
+
+## Leaving the instruction order
+
+After a call, an exception or a `finally` can make the function continue at another instruction. Each such place
+only checks for this and then jumps to one switch at the end of the function, which lists every instruction. With
+a switch at each call the output grew with calls times instructions.
 
 ## Direct paths
 

@@ -55,7 +55,7 @@ void backend_aot_llvm_write_return_call(FILE *file,
 
     tempValue = backend_aot_llvm_next_temp(tempCounter);
     fprintf(file,
-            "  %%t%u = call i64 @ZrLibrary_AotRuntime_Return(ptr %%state, ptr %%frame, i32 %u, i1 %s)\n",
+            "  %%t%u = call i64 @ZrLibrary_AotRuntime_Return(ptr %%state, ptr %%frame, i32 %u, i1 zeroext %s)\n",
             (unsigned)tempValue,
             (unsigned)sourceSlot,
             publishExports ? "true" : "false");
