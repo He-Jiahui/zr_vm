@@ -3417,6 +3417,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                ? primary_member_chain_direct_local_slot(
                                                                          cs, propertyNode)
                                                                : currentSlot,
+                                                       rootTypeName,
                                                        memberName,
                                                        typeMember,
                                                        getterAccessor,

@@ -2258,6 +2258,7 @@ static TZrBool struct_accessor_is_direct_call(const SZrTypeMemberInfo *accessor)
  * changes, in outReceiverSlot. */
 static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
                                          const SZrTypeMemberInfo *accessor,
+                                         SZrString *structName,
                                          TZrUInt32 receiverSlot,
                                          TZrUInt32 assignedValueSlot,
                                          TZrUInt32 *outCallSlot,
@@ -2268,7 +2269,8 @@ static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
     const TZrUInt32 receiverArgumentSlot = allocate_stack_slot(cs);
     const TZrUInt32 valueArgumentSlot = hasAssignedValue ? allocate_stack_slot(cs) : ZR_PARSER_SLOT_NONE;
 
-    if (cs->hasError || !emit_member_function_constant_to_slot(cs, callSlot, accessor, location)) {
+    if (cs->hasError || !note_inline_struct_result_slot(cs, receiverArgumentSlot, structName) ||
+        !emit_member_function_constant_to_slot(cs, callSlot, accessor, location)) {
         return ZR_FALSE;
     }
     emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)receiverArgumentSlot,
@@ -2288,6 +2290,7 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                   TZrUInt32 resultSlot,
                                   TZrUInt32 receiverSlot,
                                   TZrUInt32 semanticReceiverSlot,
+                                  SZrString *receiverTypeName,
                                   SZrString *propertyName,
                                   const SZrTypeMemberInfo *propertyMember,
                                   const SZrTypeMemberInfo *getterAccessor,
@@ -2312,7 +2315,7 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
         TZrUInt32 callSlot;
         TZrUInt32 receiverArgumentSlot;
 
-        if (!emit_struct_accessor_call(cs, getterAccessor, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot,
+        if (!emit_struct_accessor_call(cs, getterAccessor, receiverTypeName, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot,
                                        &receiverArgumentSlot, location) ||
             !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName)) {
             return ZR_FALSE;
@@ -2365,7 +2368,8 @@ static TZrUInt32 finish_property_setter_call(SZrCompilerState *cs, TZrUInt32 obj
     return resultSlot;
 }
 
-TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, SZrString *propertyName,
+TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, SZrString *receiverTypeName,
+                                    SZrString *propertyName,
                                     const SZrTypeMemberInfo *setterAccessor,
                                     TZrUInt32 assignedValueSlot, SZrFileRange location) {
     TZrUInt32 memberId;
@@ -2387,7 +2391,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
         TZrUInt32 callSlot;
         TZrUInt32 receiverArgumentSlot;
 
-        if (!emit_struct_accessor_call(cs, setterAccessor, objectSlot, assignedValueSlot, &callSlot,
+        if (!emit_struct_accessor_call(cs, setterAccessor, receiverTypeName, objectSlot, assignedValueSlot, &callSlot,
                                        &receiverArgumentSlot, location)) {
             return ZR_PARSER_SLOT_NONE;
         }
