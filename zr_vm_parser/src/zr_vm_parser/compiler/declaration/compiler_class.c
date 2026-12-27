@@ -9,6 +9,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "type_inference/cfg/cfg_internal.h"
+#include "compiler/declaration/compiler_announced_members.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/declaration/compiler_decorator_contract.h"
 #include "compiler/extern/compiler_ffi_wrapper_decorators.h"
@@ -841,57 +842,6 @@ static TZrBool compiler_class_validate_interface_const_fields(
     return ZR_FALSE;
 }
 
-static void compiler_class_append_parameter_type(SZrCompilerState *cs,
-                                                 SZrArray *parameterTypes,
-                                                 SZrType *typeInfo) {
-    SZrInferredType paramType;
-
-    if (cs == ZR_NULL || parameterTypes == ZR_NULL) {
-        return;
-    }
-
-    if (typeInfo != ZR_NULL && ZrParser_AstTypeToInferredType_Convert(cs, typeInfo, &paramType)) {
-        ZrCore_Array_Push(cs->state, parameterTypes, &paramType);
-        return;
-    }
-
-    ZrParser_InferredType_Init(cs->state, &paramType, ZR_VALUE_TYPE_OBJECT);
-    ZrCore_Array_Push(cs->state, parameterTypes, &paramType);
-}
-
-static void compiler_class_collect_parameter_types(SZrCompilerState *cs,
-                                                   SZrArray *parameterTypes,
-                                                   SZrAstNodeArray *params,
-                                                   SZrAstNode *functionNode) {
-    SZrAstNode *previousFunctionNode;
-
-    if (cs == ZR_NULL || parameterTypes == ZR_NULL) {
-        return;
-    }
-
-    previousFunctionNode = cs->currentFunctionNode;
-    if (functionNode != ZR_NULL) {
-        cs->currentFunctionNode = functionNode;
-    }
-
-    if (params == ZR_NULL || params->count == 0) {
-        cs->currentFunctionNode = previousFunctionNode;
-        return;
-    }
-
-    ZrCore_Array_Init(cs->state, parameterTypes, sizeof(SZrInferredType), params->count);
-    for (TZrSize paramIndex = 0; paramIndex < params->count; paramIndex++) {
-        SZrAstNode *paramNode = params->nodes[paramIndex];
-        if (paramNode == ZR_NULL || paramNode->type != ZR_AST_PARAMETER) {
-            continue;
-        }
-
-        compiler_class_append_parameter_type(cs, parameterTypes, paramNode->data.parameter.typeInfo);
-    }
-
-    cs->currentFunctionNode = previousFunctionNode;
-}
-
 /* The prototype starts with the unbound method for metadata/dispatch. Install the
  * callable from the declaration frame, while its lexical slots can still be captured. */
 static void emit_class_method_closure(SZrCompilerState *cs, SZrString *className,
@@ -1063,6 +1013,14 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     // 处理成员信息
     if (classDecl->members != ZR_NULL && classDecl->members->count > 0) {
         for (TZrUInt32 memberPhase = 0U; memberPhase < 3U; memberPhase++) {
+            /* The fields are known now, and no body has been compiled yet. */
+            if (memberPhase == 1U && !compiler_type_announce_members(cs, &info, classDecl->members)) {
+                compiler_type_prototype_free_owned_metadata(cs->state, &info);
+                cs->currentTypeName = oldTypeName;
+                cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
+                cs->currentTypeNode = oldTypeNode;
+                return;
+            }
             for (TZrSize i = 0; i < classDecl->members->count; i++) {
                 SZrAstNode *member = classDecl->members->nodes[i];
                 TZrUInt32 actualPhase;
@@ -1147,6 +1105,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
             memberInfo.hasDecoratorMetadata = ZR_FALSE;
             ZrCore_Value_ResetAsNull(&memberInfo.decoratorMetadataValue);
             memberInfo.declarationNode = member;
+            memberInfo.symbolId = compiler_type_announced_symbol(&info, member);
             memberInfo.metaType = ZR_META_ENUM_MAX;
             memberInfo.isMetaMethod = ZR_FALSE;
             memberInfo.returnTypeName = ZR_NULL;
@@ -1280,7 +1239,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                               ? method->generic->params->count
                                               : 1);
                     compiler_collect_generic_parameter_info(cs, &memberInfo.genericParameters, method->generic);
-                    compiler_class_collect_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
+                    compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
                     compiler_collect_parameter_passing_modes(cs->state, &memberInfo.parameterPassingModes, method->params);
                     memberInfo.parameterCount = (TZrUInt32)memberInfo.parameterTypes.length;
                     cs->currentFunctionNode = previousFunctionNode;
@@ -1349,7 +1308,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                             cs,
                             &memberInfo,
                             metaFunc->returnType);
-                    compiler_class_collect_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
+                    compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
                     compiler_collect_parameter_passing_modes(cs->state,
                                                              &memberInfo.parameterPassingModes,
                                                              metaFunc->params);
@@ -1449,7 +1408,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                     cs->currentTypeNode = oldTypeNode;
                     return;
                 }
-                ZrCore_Array_Push(cs->state, &info.members, &memberInfo);
+                compiler_type_publish_member(cs, &info, &memberInfo);
             }
         }
         }
@@ -1461,6 +1420,9 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     TZrBool hasInstanceInitializer = ZR_FALSE;
     for (TZrSize index = 0u; index < info.members.length; index++) {
         const SZrTypeMemberInfo *member = ZrCore_Array_Get(&info.members, index);
+        if (member->isAnnounced) {
+            continue;
+        }
         hasConstructor |= compiler_member_is_constructor_meta_method(member);
         if (member->declarationNode != ZR_NULL &&
             member->declarationNode->type == ZR_AST_CLASS_FIELD && !member->isStatic &&
@@ -1492,7 +1454,7 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
             ZrCore_Value_InitAsRawObject(cs->state, &functionValue,
                     ZR_CAST_RAW_OBJECT_AS_SUPER(constructor.compiledFunction));
             constructor.functionConstantIndex = add_constant(cs, &functionValue);
-            ZrCore_Array_Push(cs->state, &info.members, &constructor);
+            compiler_type_publish_member(cs, &info, &constructor);
         }
     }
     compiler_type_members_restore_declaration_order(&info.members);

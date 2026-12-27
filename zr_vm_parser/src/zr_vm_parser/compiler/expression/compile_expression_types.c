@@ -590,7 +590,7 @@ static TZrBool type_is_struct_constructor_member(SZrCompilerState *cs,
         !memberInfo->isMetaMethod || memberInfo->metaType != ZR_META_CONSTRUCTOR) {
         return ZR_FALSE;
     }
-    if (memberInfo->compiledFunction == ZR_NULL) {
+    if (memberInfo->compiledFunction == ZR_NULL && !memberInfo->isAnnounced) {
         return ZR_FALSE;
     }
 

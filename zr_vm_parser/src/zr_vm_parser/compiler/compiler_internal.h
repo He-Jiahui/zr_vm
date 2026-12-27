@@ -1298,6 +1298,10 @@ SZrString *extract_type_name_string(SZrCompilerState *cs, SZrType *type) ;
 void compiler_collect_generic_parameter_info(SZrCompilerState *cs,
                                              SZrArray *genericParameters,
                                              SZrGenericDeclaration *genericDeclaration) ;
+void compiler_collect_member_parameter_types(SZrCompilerState *cs, SZrArray *parameterTypes, SZrAstNodeArray *params,
+                                             SZrAstNode *functionNode);
+void compiler_struct_collect_parameter_metadata(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
+                                                SZrAstNodeArray *params);
 void compiler_collect_parameter_passing_modes(SZrState *state,
                                               SZrArray *parameterPassingModes,
                                               SZrAstNodeArray *params) ;
