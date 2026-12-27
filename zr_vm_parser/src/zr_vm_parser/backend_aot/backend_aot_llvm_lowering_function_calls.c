@@ -179,13 +179,7 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
                                                  finishOkLabel,
                                                  context->failLabel);
         fprintf(context->file, "%s:\n", finishOkLabel);
-        backend_aot_llvm_write_resume_dispatch(context->file,
-                                               context->tempCounter,
-                                               context->entry->flatIndex,
-                                               instruction->instructionIndex,
-                                               context->instructionCount,
-                                               "%resume_instruction",
-                                               instruction->nextLabel);
+        backend_aot_llvm_write_resume_dispatch(context, instruction->nextLabel);
         return ZR_TRUE;
     }
 
@@ -295,13 +289,7 @@ TZrBool backend_aot_llvm_lower_function_call_family(const SZrAotLlvmLoweringCont
     }
 
     fprintf(context->file, "%s:\n", finishOkLabel);
-    backend_aot_llvm_write_resume_dispatch(context->file,
-                                           context->tempCounter,
-                                           context->entry->flatIndex,
-                                           instruction->instructionIndex,
-                                           context->instructionCount,
-                                           "%resume_instruction",
-                                           isTailCall ? tailReturnLabel : instruction->nextLabel);
+    backend_aot_llvm_write_resume_dispatch(context, isTailCall ? tailReturnLabel : instruction->nextLabel);
     if (isTailCall) {
         fprintf(context->file, "%s:\n", tailReturnLabel);
         backend_aot_llvm_write_return_call(context->file,

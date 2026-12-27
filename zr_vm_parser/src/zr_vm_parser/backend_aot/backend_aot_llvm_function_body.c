@@ -13,6 +13,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                                           TZrBool stripGeneratedSymbols, SZrAotUnsupportedReport *report) {
     TZrUInt32 tempCounter = 0;
     TZrBool publishExports;
+    TZrBool usesResumeSwitch = ZR_FALSE;
     TZrChar functionSymbol[64];
     TZrChar failLabel[96];
     TZrChar endUnsupportedLabel[96];
@@ -51,6 +52,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
     loweringContext.entry = entry;
     loweringContext.report = report;
     loweringContext.tempCounter = &tempCounter;
+    loweringContext.usesResumeSwitch = &usesResumeSwitch;
     loweringContext.failLabel = failLabel;
     loweringContext.instructionCount = instructionCount;
     loweringContext.publishExports = publishExports;
@@ -174,13 +176,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                 resumeLabel,
                 failedLabel,
                 resumeLabel);
-        backend_aot_llvm_write_resume_dispatch(file,
-                                               &tempCounter,
-                                               entry->flatIndex,
-                                               instructionCount,
-                                               instructionCount,
-                                               "%resume_instruction",
-                                               failedLabel);
+        backend_aot_llvm_write_resume_dispatch(&loweringContext, failedLabel);
         fprintf(file, "%s:\n", failedLabel);
     }
     {
@@ -190,6 +186,7 @@ void backend_aot_write_llvm_function_body(FILE *file,
                 (unsigned)failedTemp);
         fprintf(file, "  ret i64 %%t%u\n", (unsigned)failedTemp);
     }
+    backend_aot_llvm_write_resume_switch(&loweringContext);
     fprintf(file, "}\n\n");
     backend_aot_llvm_safepoints_free(&safepoints);
 }
