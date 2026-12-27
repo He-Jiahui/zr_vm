@@ -302,6 +302,7 @@ static void test_reader_and_verifier_reject_bad_input(void) {
             {"define i64 @f() {\nentry:\n  br label %nowhere\n}\n", 0u},
             {"define i64 @f() {\nentry:\n  ret i64 0\n", 0u},
             {"@g = private constant [2 x i8] c\"abc\"\n", 1u},
+            {"declare i64 @g(i8)\ndefine i64 @f() {\nentry:\n  %a = call i64 @g(i8 signext 1)\n  ret i64 %a\n}\n", 4u},
     };
     for (size_t i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); ++i) {
         SZrMirModule module = {0};
