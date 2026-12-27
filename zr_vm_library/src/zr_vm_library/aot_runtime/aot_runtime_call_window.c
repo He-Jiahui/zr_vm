@@ -19,6 +19,17 @@ TZrBool aot_runtime_value_is_struct_object(SZrState *state, const SZrTypeValue *
     return (TZrBool)(object->internalType == ZR_OBJECT_INTERNAL_TYPE_STRUCT);
 }
 
+TZrBool aot_runtime_argument_needs_object(const SZrFunction *callee, TZrUInt32 argument) {
+    const SZrFunctionFrameSlotLayout *parameter;
+
+    if (callee == ZR_NULL || (callee->hasVariableArguments && argument >= callee->parameterCount)) {
+        return ZR_TRUE;
+    }
+    parameter = ZrCore_Function_FindFrameSlotLayout(callee, argument);
+    return (TZrBool)(parameter == ZR_NULL ||
+                     parameter->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
+}
+
 TZrBool aot_runtime_call_updates_object_receiver(const SZrFunction *callee,
                                                  const SZrFunction *caller,
                                                  TZrUInt32 receiverSlot,
@@ -113,8 +124,7 @@ TZrBool aot_runtime_call_above_frame(SZrState *state,
                 const SZrFunction *callee =
                         ZrCore_Closure_GetMetadataFunctionFromValue(state, ZrCore_Stack_GetValue(window));
 
-                /* A library function and a rest array take structs as objects. */
-                if (callee == ZR_NULL || (callee->hasVariableArguments && offset > callee->parameterCount)) {
+                if (aot_runtime_argument_needs_object(callee, offset - 1u)) {
                     if (!ZrCore_Function_CopyFrameSlotInlineToObjectValue(state,
                                                                           caller,
                                                                           callInfo->functionBase.valuePointer + 1,
