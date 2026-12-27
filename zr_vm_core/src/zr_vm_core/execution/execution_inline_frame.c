@@ -1923,6 +1923,10 @@ static TZrBool execution_inline_frame_copy_stack_slot_from(SZrState *state,
                                 : execution_inline_frame_get_value_slot(state, function, frameBase, sourceSlot);
 
     if (execution_inline_frame_slot_is_inline_struct(destinationLayout)) {
+        /* The dense copy of a value slot can still hold the struct of an earlier use of the slot. */
+        if (sourceValue != sourcePhysicalValue && !ZR_VALUE_IS_TYPE_NULL(sourceValue->type)) {
+            sourcePhysicalValue = sourceValue;
+        }
         /* A struct slot that the compiler reused for a plain value holds it in the dense slot. */
         if (execution_inline_frame_slot_is_inline_struct(sourceLayout) &&
             !ZR_VALUE_IS_TYPE_NULL(sourcePhysicalValue->type) &&
