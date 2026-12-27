@@ -84,12 +84,15 @@ ZR_CORE_API TZrBool ZrCore_Exception_RaiseNamedRuntimeError(
         const TZrChar *message,
         struct SZrCallInfo *throwCallInfo);
 
+/** @brief True when the value is an error of the class or of a class that extends it. */
+ZR_CORE_API TZrBool ZrCore_Exception_IsErrorOfClass(struct SZrState *state,
+                                                    const SZrTypeValue *errorValue,
+                                                    const struct SZrObjectPrototype *prototype);
+
 /** @brief 判断当前 Error 的原型链是否匹配 catch 注解；空注解匹配基础 Error。 */
 /** @note TODO: 未解析的非空类型名也回退到基础 Error；需核对编译器是否事先拒绝未知 catch 类型。 */
 /** @note 只匹配 Error 继承；TODO: 未找到非空类型名时仍回退基础 Error，沿 parser catchClause.typeName 生成与校验核查未知类型准入。 */
-/** @note function holds the catch clause; a type that its file declares comes before one of the same name elsewhere. */
 ZR_CORE_API TZrBool ZrCore_Exception_CatchMatchesTypeName(struct SZrState *state,
-                                                    struct SZrFunction *function,
                                                     const SZrTypeValue *errorValue,
                                                     struct SZrString *typeName);
 
