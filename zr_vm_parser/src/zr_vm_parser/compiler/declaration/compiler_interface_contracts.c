@@ -44,9 +44,16 @@ static TZrBool interface_contract_parameter_types_match(
         }
         if (requiredType->baseType != implementationType->baseType ||
             requiredType->ownershipQualifier !=
-                    implementationType->ownershipQualifier ||
-            !interface_contract_strings_equal(
-                    requiredType->typeName, implementationType->typeName)) {
+                    implementationType->ownershipQualifier) {
+            return ZR_FALSE;
+        }
+        /* The type argument of I<int> keeps its name, a plain "x: int" has none. */
+        if ((requiredType->typeName == ZR_NULL || implementationType->typeName == ZR_NULL) &&
+            (ZR_VALUE_IS_TYPE_NUMBER(requiredType->baseType) || ZR_VALUE_IS_TYPE_BOOL(requiredType->baseType) ||
+             ZR_VALUE_IS_TYPE_STRING(requiredType->baseType))) {
+            continue;
+        }
+        if (!interface_contract_strings_equal(requiredType->typeName, implementationType->typeName)) {
             return ZR_FALSE;
         }
     }

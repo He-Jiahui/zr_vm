@@ -529,6 +529,38 @@ static void test_generic_bodies_call_methods_of_generic_instances(void) {
             "return run();\n", 0u));
 }
 
+/* Calls through an interface, placed before the classes that implement it, reach the methods and accessors of the
+ * class of the object, also when a derived class overrides them. */
+static void test_interface_calls_reach_the_class_of_the_object(void) {
+    TEST_ASSERT_EQUAL_INT64(636444, run_int64(
+            "interface I { pub fn t(x: int, s: string): int; pub property p: int { get; set; } }\n"
+            "interface N { pub fn name(): string; }\n"
+            "interface G<T> { pub fn put(x: T, i: int): T; pub property last: T { get; set; } }\n"
+            "interface W { pub fn wide(x: f32, y: S, z: K, o: I): int; pub fn touch(); }\n"
+            "fn call(o: I, x: int): int { o.p = o.p + x; return o.t(x, \"ab\") * 7 + o.p; }\n"
+            "fn early(o: N): int { return o.name().length; }\n"
+            "fn keep(o: G<int>, x: int): int { o.last = o.last + 2; return o.put(x, 1) * 5 + o.last; }\n"
+            "fn words(o: G<string>, x: string): int { return o.put(x, 2).length * 5 + o.last.length; }\n"
+            "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "class K { pub var b: int; pub @constructor(b: int) { this.b = b; } }\n"
+            "class A : I, N { pub var q: int; pub @constructor(q: int) { this.q = q; } pub virtual fn t(x: int, s: string): int { return x + s.length; } pub virtual property p: int { get { return this.q; } set { this.q = value; } } pub fn name(): string { return \"plain\"; } }\n"
+            "class B : A { pub @constructor(q: int) super(q) { } pub override fn t(x: int, s: string): int { return x * 3; } }\n"
+            "class C : B { pub var r: int; pub @constructor(q: int) super(q) { this.r = 0; } pub override property p: int { get { return this.q + this.r; } set { this.r = value % 11; } } }\n"
+            "class D : C { pub @constructor(q: int) super(q) { } pub override fn t(x: int, s: string): int { return super.t(x, s) + 1; } }\n"
+            "abstract class E : I { pub var q: int; pub @constructor(q: int) { this.q = q; } pub abstract fn t(x: int, s: string): int; pub abstract property p: int { get; set; } }\n"
+            "class F : E { pub @constructor(q: int) super(q) { } pub override fn t(x: int, s: string): int { return this.q - x; } pub override property p: int { get { return this.q * 2; } set { this.q = value - 1; } } }\n"
+            "class H<T> : G<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub virtual fn put(x: T, i: int): T { var old = this.v; this.v = x; return this.back(this, old); } pub fn back(o: H<T>, x: T): T { return x; } pub virtual property last: T { get { return this.v; } set { this.v = value; } } }\n"
+            "class J : H<int> { pub @constructor(v: int) super(v) { } pub override fn put(x: int, i: int): int { this.v = this.v + x * i; return this.v; } }\n"
+            "class M<T> : H<T> { pub var w: T; pub @constructor(v: T) super(v) { this.w = v; } pub override property last: T { get { return this.w; } set { this.v = value; } } }\n"
+            "class L : G<int>, W { pub var n: int; pub @constructor() { this.n = 1; } pub fn put(x: int, i: int): int { return x - i; } pub property last: int { get { return this.n; } set { this.n = value; } } pub fn wide(x: f32, y: S, z: K, o: I): int { return <int> x + y.a + z.b + o.t(1, \"abc\"); } pub fn touch() { this.n = this.n + 1; } }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn many(o: W, i: int): int { o.touch(); return o.wide(<f32> 2.5, init S(i), new K(4), new B(1)); }\n"
+            "fn run(): int { var r = 0; var a = new A(3); var b = new B(4); var c = new C(5); var d = new D(6); var f = new F(7); var h = new H<int>(8); var j = new J(9); var l = new L(); var m = new M<int>(6); var s = new H<string>(\"abc\");\n"
+            "  for (var i = 0; i < 9; i = i + 1) { r = mix(r, call(a, i)); r = mix(r, call(b, i)); r = mix(r, call(c, i)); r = mix(r, call(d, i)); r = mix(r, call(f, i) + 1000); r = mix(r, keep(h, i) + keep(j, i)); r = mix(r, keep(l, i) + keep(m, i) + 10); r = mix(r, many(l, i)); r = mix(r, words(s, i % 2 == 0 ? \"x\" : \"yz\")); }\n"
+            "  return mix(r, early(d) * 10 + l.n); }\n"
+            "return run();\n", 0u));
+}
+
 /* Casts to sized numbers, object, interfaces, arrays and generic types used to turn the value into a string. */
 static void test_casts_keep_or_convert_the_value(void) {
     TEST_ASSERT_EQUAL_INT64(866358968, run_int64(
@@ -693,6 +725,7 @@ int main(void) {
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
     RUN_TEST(test_generic_bodies_call_methods_of_generic_instances);
+    RUN_TEST(test_interface_calls_reach_the_class_of_the_object);
     RUN_TEST(test_casts_keep_or_convert_the_value);
     RUN_TEST(test_array_elements_read_from_a_struct);
     RUN_TEST(test_reference_parameters_in_ordinary_code);

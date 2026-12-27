@@ -120,7 +120,9 @@ static TZrBool compiler_parameter_types_match(SZrCompilerState *cs, const SZrArr
         }
 
         if (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL) {
-            if (leftType->typeName != rightType->typeName) {
+            /* The type argument of A<int> keeps its name, a plain "x: int" has none. */
+            if (leftType->typeName != rightType->typeName && !ZR_VALUE_IS_TYPE_NUMBER(leftType->baseType) &&
+                !ZR_VALUE_IS_TYPE_BOOL(leftType->baseType) && !ZR_VALUE_IS_TYPE_STRING(leftType->baseType)) {
                 return ZR_FALSE;
             }
         } else if (!compiler_member_type_names_match(cs, leftType->typeName, rightType->typeName)) {

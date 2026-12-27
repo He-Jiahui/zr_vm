@@ -62,9 +62,12 @@ static void typed_call_normalize_signature_type_ref(SZrFunctionTypedTypeRef *typ
  *  @pre compiler 的 state/global 可供临时分配；signature 的类型与传参方式数组必须同长且可读，参数数量受元数据 16 位计数限制。
  *  @note 参数与 typed-local 数组仅为哈希临时构造，函数在所有出口释放它们；0 表示当前无法形成有效哈希。
  */
-TZrUInt64 compiler_typed_call_signature_hash(
+static TZrUInt64 signature_hash_with_receiver(
         SZrCompilerState *compiler,
-        const SZrResolvedCallSignature *signature) {
+        const SZrResolvedCallSignature *signature,
+        TZrBool hasReceiver,
+        TZrBool describesParameters) {
+    const TZrSize receiverCount = hasReceiver ? 1u : 0u;
     SZrFunction temporary;
     SZrFunctionMetadataParameter *parameters;
     SZrFunctionTypedLocalBinding *locals;
@@ -72,13 +75,13 @@ TZrUInt64 compiler_typed_call_signature_hash(
     TZrSize count;
     if (compiler == ZR_NULL || signature == ZR_NULL ||
         signature->parameterTypes.length != signature->parameterPassingModes.length ||
-        signature->parameterTypes.length > UINT16_MAX) return 0u;
+        signature->parameterTypes.length >= UINT16_MAX) return 0u;
     memset(&temporary, 0, sizeof(temporary));
     count = signature->parameterTypes.length;
     parameters = count == 0u ? ZR_NULL : ZrCore_Memory_RawMallocWithType(compiler->state->global,
             sizeof(*parameters) * count, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
     locals = count == 0u ? ZR_NULL : ZrCore_Memory_RawMallocWithType(compiler->state->global,
-            sizeof(*locals) * count, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            sizeof(*locals) * (count + 1u), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
     if (count != 0u && (parameters == ZR_NULL || locals == ZR_NULL)) {
         /* TODO: OOM 与结构无效目前都折叠为 0，调用方使用同一诊断；仓内未见区分契约，后续可在此两次申请处注入失败并核定错误分类。 */
         hash = 0u;
@@ -86,16 +89,18 @@ TZrUInt64 compiler_typed_call_signature_hash(
     }
     if (count != 0u) {
         memset(parameters, 0, sizeof(*parameters) * count);
-        memset(locals, 0, sizeof(*locals) * count);
+        memset(locals, 0, sizeof(*locals) * (count + 1u));
+        if (hasReceiver) locals[count].roleFlags = ZR_FUNCTION_TYPED_LOCAL_ROLE_RECEIVER;
+        locals[count].stackSlot = 0u;
     }
-    temporary.parameterCount = (TZrUInt16)count;
-    temporary.parameterMetadataCount = (TZrUInt32)count;
+    temporary.parameterCount = (TZrUInt16)(count + receiverCount);
+    temporary.parameterMetadataCount = describesParameters ? (TZrUInt32)count : 0u;
     temporary.parameterMetadata = parameters;
     temporary.hasCallableReturnType = ZR_TRUE;
     compiler_typed_type_ref_from_inferred(&temporary.callableReturnType, &signature->returnType);
     typed_call_normalize_signature_type_ref(&temporary.callableReturnType);
     temporary.typedLocalBindings = locals;
-    temporary.typedLocalBindingLength = (TZrUInt32)count;
+    temporary.typedLocalBindingLength = (TZrUInt32)(count != 0u ? count + receiverCount : 0u);
     for (TZrSize index = 0u; index < count; ++index) {
         const SZrInferredType *type = (const SZrInferredType *)ZrCore_Array_Get(
                 (SZrArray *)&signature->parameterTypes, index);
@@ -108,7 +113,7 @@ TZrUInt64 compiler_typed_call_signature_hash(
         compiler_typed_type_ref_from_inferred(&parameters[index].type, type);
         typed_call_normalize_signature_type_ref(&parameters[index].type);
         parameters[index].name = ZR_NULL;
-        locals[index].stackSlot = (TZrUInt32)index;
+        locals[index].stackSlot = (TZrUInt32)(index + receiverCount);
         locals[index].roleFlags = (*mode == ZR_PARAMETER_PASSING_MODE_IN)
                 ? ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_IN
                 : (*mode == ZR_PARAMETER_PASSING_MODE_REF)
@@ -122,7 +127,34 @@ cleanup:
     if (parameters != ZR_NULL) ZrCore_Memory_RawFreeWithType(compiler->state->global,
             parameters, sizeof(*parameters) * count, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
     if (locals != ZR_NULL) ZrCore_Memory_RawFreeWithType(compiler->state->global,
-            locals, sizeof(*locals) * count, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+            locals, sizeof(*locals) * (count + 1u), ZR_MEMORY_NATIVE_TYPE_FUNCTION);
+    return hash;
+}
+
+TZrUInt64 compiler_typed_call_signature_hash(
+        SZrCompilerState *compiler,
+        const SZrResolvedCallSignature *signature) {
+    return signature_hash_with_receiver(compiler, signature, ZR_FALSE, ZR_TRUE);
+}
+
+TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
+    SZrResolvedCallSignature signature;
+    TZrUInt64 hash;
+    TZrBool describesParameters;
+
+    if (compiler == ZR_NULL || member == ZR_NULL) return 0u;
+    /* The value parameter of a setter is not in its source, so the function has no metadata for it. */
+    describesParameters = (TZrBool)(member->accessorRole == ZR_PROPERTY_ACCESSOR_ROLE_NONE);
+    signature.parameterTypes = member->parameterTypes;
+    signature.parameterPassingModes = member->parameterPassingModes;
+    if (member->hasStructuredReturnType) {
+        signature.returnType = member->structuredReturnType;
+        return signature_hash_with_receiver(compiler, &signature, ZR_TRUE, describesParameters);
+    }
+    /* A function without a declared or returned type returns null. */
+    ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_NULL);
+    hash = signature_hash_with_receiver(compiler, &signature, ZR_TRUE, describesParameters);
+    ZrParser_InferredType_Free(compiler->state, &signature.returnType);
     return hash;
 }
 

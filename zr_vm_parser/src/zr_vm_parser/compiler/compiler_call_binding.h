@@ -10,6 +10,9 @@
 void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
         const SZrTypeMemberInfo *member, SZrCallBindingContract *fact);
 
+/** @brief The hash that ZrCore_CallBinding_FunctionSignatureHash gives for a method with this declaration. */
+TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member);
+
 /** @brief Whether the class of the receiver selects the implementation of the member. */
 TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member);
 

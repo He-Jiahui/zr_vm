@@ -2287,6 +2287,12 @@ static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
     return (TZrBool)!cs->hasError;
 }
 
+/* An accessor of an interface has no function of its own; the class of the receiver selects one. */
+static TZrBool accessor_is_bound_interface_member(const SZrTypeMemberInfo *accessor) {
+    return (TZrBool)(!accessor->isStatic && accessor->compiledFunction == ZR_NULL && accessor->signatureHash != 0u &&
+                     accessor->interfaceContractSlot != ZR_CALL_BINDING_SLOT_NONE);
+}
+
 TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                   TZrUInt32 resultSlot,
                                   TZrUInt32 receiverSlot,
@@ -2333,7 +2339,7 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
         return ZR_FALSE;
     }
     if (getterAccessor != ZR_NULL &&
-        (getterAccessor->compiledFunction != ZR_NULL ||
+        (getterAccessor->compiledFunction != ZR_NULL || accessor_is_bound_interface_member(getterAccessor) ||
          getterAccessor->callBindingFact.bindingKind != ZR_CALL_BINDING_NONE ||
          compiler_native_call_binding_is_provider_contract(&getterAccessor->callBindingFact))) {
         if (!reserve_member_slot_get_cache(cs, memberId, getterAccessor, 0u, &cacheIndex, location))
@@ -2413,7 +2419,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
         return ZR_PARSER_SLOT_NONE;
     }
     if (setterAccessor != ZR_NULL &&
-        (setterAccessor->compiledFunction != ZR_NULL ||
+        (setterAccessor->compiledFunction != ZR_NULL || accessor_is_bound_interface_member(setterAccessor) ||
          setterAccessor->callBindingFact.bindingKind != ZR_CALL_BINDING_NONE ||
          compiler_native_call_binding_is_provider_contract(&setterAccessor->callBindingFact))) {
         if (!reserve_member_slot_get_cache(cs, memberId, setterAccessor, 1u, &cacheIndex, location))
