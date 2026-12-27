@@ -335,6 +335,28 @@ static void test_generic_struct_views_and_changed_parameters(void) {
             "return run();\n", 0u));
 }
 
+static void test_struct_arguments_after_a_string(void) {
+    TEST_ASSERT_EQUAL_INT64(51209, run_int64(
+            "struct D { pub var a: int; pub var k: int; pub var b: string; pub @constructor(a: int, b: string) { this.a = a; this.k = 1; this.b = b; } pub const fn left(): int { return this.a; } pub fn plain(): int { return this.a; } }\n"
+            "struct E { pub var s: string; pub @constructor(s: string) { this.s = s; } }\n"
+            "struct T3 { pub var x: float; pub var y: string; pub var z: int; pub @constructor(z: int) { this.x = 1.5; this.y = \"yy\"; this.z = z; } }\n"
+            "struct W { pub var d: D; pub var e: E; pub var t: T3; pub @constructor(d: D, e: E, t: T3) { this.d = d; this.e = e; this.t = t; } }\n"
+            "class A { pub var w: W; pub @constructor(w: W) { this.w = w; } pub virtual fn m(s: string, p: D, q: E, r: T3): int { return p.a * 100 + q.s.length * 10 + r.z; } pub fn n(s: string): int { return this.m(s, this.w.d, this.w.e, this.w.t); } }\n"
+            "class B: A { pub @constructor(w: W) super(w) { } pub override fn m(s: string, p: D, q: E, r: T3): int { return super.m(s, p, q, r) + 1; } }\n"
+            "struct M { pub var v: int; pub @constructor(v: int) { this.v = v; } pub fn h(s: string, p: D, q: E, r: T3): int { this.v = this.v + 1; return this.v + p.a * 100 + q.s.length * 10 + r.z; } }\n"
+            "fn f(s: string, p: D, q: E, r: T3): int { return p.a * 100 + q.s.length * 10 + r.z; }\n"
+            "fn c(s: string, p: ref D, q: E, r: T3): int { p.a = p.a + 1; return p.a * 100 + q.s.length * 10 + r.z; }\n"
+            "fn id(p: D): D { return p; }\n"
+            "fn t1(s: string, p: D, q: E, r: T3): int { return f(s, p, q, r); }\n"
+            "fn t2(s: string, p: D, q: E, r: T3, n: int): int { if (n == 0) { return f(s, p, q, r); } return t2(s, p, q, r, n - 1) + f(s, p, q, r); }\n"
+            "fn t3(s: string, p: D, q: E, r: T3): int { var g = fn(s: string, p: D, q: E, r: T3): int => { return p.a * 100 + q.s.length * 10 + r.z; }; return g(s, p, q, r) + g(s + s, id(p), q, r); }\n"
+            "fn t4(s: string, p: D, q: E, r: T3): int { var t = 0; for (var i = 0; i < 100; i = i + 1) { t = t + f(s, i % 2 == 0 ? p : init D(1, \"z\"), q, r); } return t; }\n"
+            "fn t5(s: string, p: D, q: E, r: T3): int { var d = p; var x = c(s, ref d, q, r); return x * 10 + d.a; }\n"
+            "fn t6(s: string, p: D, q: E, r: T3): int { var m = init M(1000); return m.h(s, p, q, r) + m.h(s, p, q, r); }\n"
+            "fn run(): int { var d = init D(5, \"x\"); var e = init E(\"abc\"); var t = init T3(7); var w = init W(d, e, t); var b = new B(w); return t1(\"a\", d, e, t) + t2(\"a\", d, e, t, 9) + t3(\"a\", d, e, t) + t4(\"a\", d, e, t) + t5(\"a\", d, e, t) + t6(\"a\", d, e, t) + b.n(\"a\") + f(\"a\", w.d, w.e, w.t); }\n"
+            "return run();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -350,5 +372,6 @@ int main(void) {
     RUN_TEST(test_methods_change_struct_fields);
     RUN_TEST(test_const_methods_view_their_struct);
     RUN_TEST(test_generic_struct_views_and_changed_parameters);
+    RUN_TEST(test_struct_arguments_after_a_string);
     return UNITY_END();
 }
