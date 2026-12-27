@@ -2622,6 +2622,7 @@ TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
     SZrObjectPrototype *prototype;
     const SZrMemberDescriptor *descriptor;
     SZrTypeValue key;
+    TZrBool isType;
 
     if (state == ZR_NULL || receiver == ZR_NULL || memberName == ZR_NULL || value == ZR_NULL) {
         return ZR_FALSE;
@@ -2632,10 +2633,10 @@ TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
     }
 
     object = ZR_CAST_OBJECT(state, receiver->value.object);
-    if (object == ZR_NULL ||
-        object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE) {
+    if (object == ZR_NULL) {
         return ZR_FALSE;
     }
+    isType = (TZrBool)(object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE);
     object_make_string_key_unchecked(state, memberName, &key);
     if (!ZrCore_GcDomain_ValidateValueWrite(
                 state, ZR_CAST_RAW_OBJECT_AS_SUPER(object), &key) ||
@@ -2644,15 +2645,18 @@ TZrBool ZrCore_Object_InitializeMember(struct SZrState *state,
         return ZR_FALSE;
     }
 
-    prototype = object_value_resolve_prototype(state, receiver);
+    prototype = isType ? (SZrObjectPrototype *)object : object_value_resolve_prototype(state, receiver);
     descriptor = prototype != ZR_NULL
                          ? ZrCore_ObjectPrototype_FindMemberDescriptor(
-                                   prototype, memberName, ZR_TRUE)
+                                   prototype, memberName, (TZrBool)!isType)
                          : ZR_NULL;
-    if (descriptor == ZR_NULL ||
-        descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_FIELD ||
-        descriptor->isStatic || descriptor->isWritable ||
-        object_get_own_pair_unchecked(state, object, &key) != ZR_NULL) {
+    if (descriptor == ZR_NULL || descriptor->isStatic != isType || descriptor->isWritable ||
+        (descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_FIELD &&
+         (!isType || descriptor->kind != ZR_MEMBER_DESCRIPTOR_KIND_STATIC_MEMBER))) {
+        return ZR_FALSE;
+    }
+    /* An object is constructed once, but a file can run again and then declares its static fields again. */
+    if (!isType && object_get_own_pair_unchecked(state, object, &key) != ZR_NULL) {
         return ZR_FALSE;
     }
 

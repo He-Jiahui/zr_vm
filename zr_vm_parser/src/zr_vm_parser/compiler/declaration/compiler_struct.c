@@ -1690,6 +1690,7 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         ZrParser_Compiler_Error(
                 cs, "Failed to register canonical struct definition", node->location);
     }
+    emit_struct_static_field_initializers(cs, node);
     
     // 恢复当前类型名称
     cs->currentTypeName = oldTypeName;
