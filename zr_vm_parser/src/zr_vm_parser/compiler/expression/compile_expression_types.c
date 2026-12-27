@@ -5092,6 +5092,23 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             pendingCallMemberInfo = ZR_NULL;
             rootIsTypeReference = ZR_FALSE;
 
+            /* The next call in the chain would put its receiver or first argument after this result, where the view
+             * of this call is. That slot has the layout of the viewed struct. */
+            if (i + 1u < members->count &&
+                (i + 2u < members->count || members->nodes[i + 1u]->type == ZR_AST_FUNCTION_CALL) &&
+                compiler_stack_slot_is_receiver_view(cs, currentSlot + 1u) &&
+                !type_name_is_inline_struct_or_union_prototype(cs, rootTypeName)) {
+                const TZrUInt32 chainSlot = allocate_fresh_stack_slot_after(cs, currentSlot + 1u);
+
+                if (chainSlot != ZR_PARSER_SLOT_NONE) {
+                    emit_instruction(cs,
+                                     create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                          (TZrUInt16)chainSlot,
+                                                          (TZrInt32)currentSlot));
+                    currentSlot = chainSlot;
+                }
+            }
+
             if (argsToCompile != call->args && argsToCompile != ZR_NULL) {
                 ZrParser_AstNodeArray_Free(cs->state, argsToCompile);
             }

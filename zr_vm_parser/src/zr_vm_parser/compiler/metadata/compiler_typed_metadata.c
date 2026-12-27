@@ -2012,6 +2012,13 @@ static TZrBool compiler_stack_slot_is_receiver_source(SZrCompilerState *cs, TZrU
     return ZR_FALSE;
 }
 
+TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 stackSlot) {
+    const SZrCompilerStackSlotTypeHint *hint =
+            cs != ZR_NULL && cs->stackSlotTypeHints.isValid ? find_stack_slot_type_hint_for_slot(cs, stackSlot) : ZR_NULL;
+
+    return (TZrBool)(hint != ZR_NULL && hint->isInlineReceiverArgument);
+}
+
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {
     if (cs == ZR_NULL || !cs->stackSlotTypeHints.isValid) {
         return;
