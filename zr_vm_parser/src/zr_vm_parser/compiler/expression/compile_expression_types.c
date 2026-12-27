@@ -3453,7 +3453,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
                                     TZrUInt32 readonlyResultSlot = currentSlot;
 
-                                    if (compiler_stack_slot_needs_struct_storage(
+                                    /* The result of a call shares its slot with the called function. */
+                                    if ((i > 0u && members->nodes[i - 1u] != ZR_NULL &&
+                                         members->nodes[i - 1u]->type == ZR_AST_FUNCTION_CALL) ||
+                                        compiler_stack_slot_needs_struct_storage(
                                                 cs, pendingReceiverSourceSlot, rootTypeName)) {
                                         const TZrUInt32 temporarySlot =
                                                 allocate_fresh_stack_slot_after(cs, pendingReceiverSourceSlot);
