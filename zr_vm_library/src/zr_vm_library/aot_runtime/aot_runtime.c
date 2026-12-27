@@ -307,6 +307,7 @@ static TZrBool aot_runtime_reserve_temp_call_base(SZrState *state,
                                                   TZrStackValuePointer *outCallBase,
                                                   TZrUInt32 *outFunctionSlot);
 static TZrBool aot_runtime_refresh_frame_from_callinfo(SZrState *state, ZrAotGeneratedFrame *frame, SZrCallInfo *callInfo);
+static TZrBool aot_runtime_store_member_result(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destinationSlot);
 static SZrTypeValue *aot_runtime_refresh_destination_after_meta(SZrState *state,
                                                                 ZrAotGeneratedFrame *frame,
                                                                 TZrUInt32 destinationSlot,
@@ -1942,6 +1943,17 @@ static TZrBool aot_runtime_refresh_frame_from_callinfo(SZrState *state, ZrAotGen
     frame->slotBase = callInfo->functionBase.valuePointer + 1;
     state->callInfoList = callInfo;
     state->stackTop.valuePointer = callInfo->functionTop.valuePointer;
+    return ZR_TRUE;
+}
+
+/* The member has been read into the slot. A property accessor runs script code for that, which can grow and move
+ * the value stack. */
+static TZrBool aot_runtime_store_member_result(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 destinationSlot) {
+    if (!aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo)) {
+        return ZR_FALSE;
+    }
+    aot_runtime_store_struct_result_inline(
+            state, frame, destinationSlot, ZrCore_Stack_GetValue(frame->slotBase + destinationSlot));
     return ZR_TRUE;
 }
 
@@ -8508,8 +8520,7 @@ TZrBool ZrLibrary_AotRuntime_PropertyReferenceLoad(
                 "PROPERTY_REF_LOAD: invalid managed property reference");
         return ZR_FALSE;
     }
-    aot_runtime_store_struct_result_inline(state, frame, destinationSlot, destinationValue);
-    return ZR_TRUE;
+    return aot_runtime_store_member_result(state, frame, destinationSlot);
 }
 
 /* A slot about to be stored outside the frame. A struct in frame storage first becomes an object, which stays
@@ -8683,9 +8694,7 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
         return aot_runtime_raise_missing_member(state, frame, &stableReceiver, memberSymbol);
     }
-    aot_runtime_store_struct_result_inline(
-            state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
-    return ZR_TRUE;
+    return aot_runtime_store_member_result(state, frame, destinationSlot);
 }
 
 /* Store a slot in a member of an inline struct or an object. The compiler marks the one write that a
@@ -8728,7 +8737,7 @@ static TZrBool aot_runtime_store_member(SZrState *state,
     stored = isInitialization ? ZrCore_Object_InitializeMember(state, receiver, memberName, source.value)
                               : ZrCore_Object_SetMember(state, receiver, memberName, source.value);
     aot_runtime_close_store_source(state, &source);
-    return stored;
+    return (TZrBool)(aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo) && stored);
 }
 
 /** @brief 按成员表符号写入对象成员。
@@ -8915,9 +8924,7 @@ static ZR_NO_INLINE TZrBool aot_runtime_get_member_slot(SZrState *state,
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
         return aot_runtime_raise_missing_member(state, frame, &stableReceiver, memberSymbol);
     }
-    aot_runtime_store_struct_result_inline(
-            state, frame, destinationSlot, ZrCore_Stack_GetValue(destinationPointer));
-    return ZR_TRUE;
+    return aot_runtime_store_member_result(state, frame, destinationSlot);
 }
 
 TZrBool ZrLibrary_AotRuntime_GetMemberSlot(SZrState *state,
