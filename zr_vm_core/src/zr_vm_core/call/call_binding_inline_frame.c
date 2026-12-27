@@ -165,7 +165,8 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
     if (calleeLayout == ZR_NULL || !calleeLayout->isParameter ||
         calleeLayout->slotKind != ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT ||
         (calleeLayout->reserved0 & borrowedFlags) != borrowedFlags ||
-        calleeLayout->typeLayoutId != member->prototypeIndex || calleeLayout->byteSize != sourceLayout->byteSize ||
+        (calleeLayout->typeLayoutId != typeLayoutId && prototype->superPrototype == ZR_NULL) ||
+        calleeLayout->byteSize != sourceLayout->byteSize ||
         calleeLayout->byteAlign == 0u || calleeLayout->byteAlign > sourceLayout->byteAlign ||
         calleeLayout->byteOffset > callee->frameByteSize ||
         sizeof(SZrFunctionFrameBorrowedAliasBinding) > callee->frameByteSize - calleeLayout->byteOffset ||
