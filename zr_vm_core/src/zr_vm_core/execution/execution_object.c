@@ -499,6 +499,53 @@ static SZrObjectPrototype *find_prototype_in_entry_function(SZrState *state,
     return ZR_NULL;
 }
 
+SZrObjectPrototype *ZrCore_Execution_FindDeclaredType(SZrState *state, SZrFunction *function, SZrString *typeName) {
+    if (state == ZR_NULL || function == ZR_NULL || typeName == ZR_NULL) {
+        return ZR_NULL;
+    }
+    if (function->prototypeData == ZR_NULL || function->prototypeCount == 0u) {
+        function = execution_find_prototype_context_function(function);
+        if (function == ZR_NULL) {
+            return ZR_NULL;
+        }
+    }
+    if (function->prototypeInstances == ZR_NULL) {
+        ZrCore_Module_CreatePrototypesFromData(state, ZR_NULL, function);
+    }
+    for (TZrUInt32 index = 0u; function->prototypeInstances != ZR_NULL && index < function->prototypeInstancesLength;
+         index++) {
+        SZrObjectPrototype *prototype = function->prototypeInstances[index];
+
+        if (prototype != ZR_NULL && prototype->name != ZR_NULL &&
+            (prototype->name == typeName || ZrCore_String_Equal(prototype->name, typeName))) {
+            return prototype;
+        }
+    }
+    return ZR_NULL;
+}
+
+TZrBool ZrCore_Execution_TryGetDeclaredType(SZrState *state,
+                                            SZrFunction *function,
+                                            const SZrTypeValue *receiver,
+                                            SZrString *typeName,
+                                            SZrTypeValue *result) {
+    SZrObjectPrototype *prototype;
+    SZrTypeValue value;
+
+    if (receiver->type != ZR_VALUE_TYPE_OBJECT || state->global->zrObject.type != ZR_VALUE_TYPE_OBJECT ||
+        receiver->value.object != state->global->zrObject.value.object) {
+        return ZR_FALSE;
+    }
+    prototype = ZrCore_Execution_FindDeclaredType(state, function, typeName);
+    if (prototype == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(prototype));
+    value.type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Value_Copy(state, result, &value);
+    return ZR_TRUE;
+}
+
 SZrObjectPrototype *find_type_prototype(SZrState *state,
                                         SZrString *typeName,
                                         EZrObjectPrototypeType expectedType) {

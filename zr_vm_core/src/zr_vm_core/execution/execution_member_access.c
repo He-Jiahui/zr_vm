@@ -2366,7 +2366,14 @@ TZrBool execution_member_get_by_name(SZrState *state,
              state->global != ZR_NULL &&
              state->global->zrObject.type == ZR_VALUE_TYPE_OBJECT &&
              state->global->zrObject.value.object == receiver->value.object);
-    if (receiver->type != ZR_VALUE_TYPE_STRING &&
+    if (allowGlobalPrototypeRetry &&
+        ZrCore_Execution_TryGetDeclaredType(state,
+                                            ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, state->callInfoList),
+                                            receiver,
+                                            memberName,
+                                            result)) {
+        resolved = ZR_TRUE;
+    } else if (receiver->type != ZR_VALUE_TYPE_STRING &&
         ZrCore_Object_TryGetMemberWithKeyFastUnchecked(
                 state, receiver, memberName, ZR_NULL, result, &fastHandled)) {
         resolved = ZR_TRUE;

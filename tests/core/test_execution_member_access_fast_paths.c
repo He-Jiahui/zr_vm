@@ -1663,6 +1663,74 @@ static void test_execution_short_field_write_adds_missing_field(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* Another file has registered a type of the same name, so the global object holds that one. */
+static void test_execution_type_of_own_file_comes_before_shared_type(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrString *sharedName;
+    SZrString *otherName;
+    SZrObjectPrototype *own;
+    SZrObjectPrototype *other;
+    SZrObjectPrototype *instances[2];
+    SZrFunction *owner;
+    SZrFunction *child;
+    SZrTypeValue key;
+    SZrTypeValue value;
+    SZrTypeValue result;
+    TZrByte marker = 0u;
+
+    TEST_ASSERT_NOT_NULL(state);
+    sharedName = ZrCore_String_CreateFromNative(state, "OwnFileType");
+    otherName = ZrCore_String_CreateFromNative(state, "OtherFileType");
+    own = ZrCore_ObjectPrototype_New(state, sharedName, ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    other = ZrCore_ObjectPrototype_New(state, sharedName, ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    owner = ZrCore_Function_New(state);
+    child = ZrCore_Function_New(state);
+    TEST_ASSERT_NOT_NULL(own);
+    TEST_ASSERT_NOT_NULL(other);
+    TEST_ASSERT_NOT_NULL(owner);
+    TEST_ASSERT_NOT_NULL(child);
+    init_string_key(state, sharedName, &key);
+    ZrCore_Value_InitAsRawObject(state, &value, ZR_CAST_RAW_OBJECT_AS_SUPER(other));
+    value.type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Object_SetValue(state, ZR_CAST_OBJECT(state, state->global->zrObject.value.object), &key, &value);
+
+    /* The first type could not be created. */
+    instances[0] = ZR_NULL;
+    instances[1] = own;
+    owner->prototypeData = &marker;
+    owner->prototypeDataLength = 1u;
+    owner->prototypeCount = 2u;
+    owner->prototypeInstances = instances;
+    owner->prototypeInstancesLength = 2u;
+    child->prototypeContextFunction = owner;
+
+    TEST_ASSERT_EQUAL_PTR(own, ZrCore_Execution_FindDeclaredType(state, owner, sharedName));
+    TEST_ASSERT_EQUAL_PTR(own, ZrCore_Execution_FindDeclaredType(state, child, sharedName));
+    TEST_ASSERT_NULL(ZrCore_Execution_FindDeclaredType(state, child, otherName));
+    TEST_ASSERT_NULL(ZrCore_Execution_FindDeclaredType(state, child, ZR_NULL));
+    TEST_ASSERT_NULL(ZrCore_Execution_FindDeclaredType(state, ZR_NULL, sharedName));
+
+    ZrCore_Value_InitAsInt(state, &result, 7);
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryGetDeclaredType(state, child, &state->global->zrObject, sharedName, &result));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_OBJECT, result.type);
+    TEST_ASSERT_EQUAL_PTR(own, result.value.object);
+
+    /* Other names, and members of other objects, are read as before. */
+    ZrCore_Value_InitAsInt(state, &result, 7);
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryGetDeclaredType(state, child, &state->global->zrObject, otherName, &result));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryGetDeclaredType(state, child, &value, sharedName, &result));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryGetDeclaredType(state, child, &key, sharedName, &result));
+    TEST_ASSERT_EQUAL_INT64(7, result.value.nativeObject.nativeInt64);
+
+    owner->prototypeData = ZR_NULL;
+    owner->prototypeDataLength = 0u;
+    owner->prototypeCount = 0u;
+    owner->prototypeInstances = ZR_NULL;
+    owner->prototypeInstancesLength = 0u;
+    TEST_ASSERT_NULL(ZrCore_Execution_FindDeclaredType(state, child, sharedName));
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrMemberAccessFixture fixture;
@@ -5533,6 +5601,7 @@ int main(void) {
     RUN_TEST(test_member_set_cached_instance_field_hit_does_not_fallback_when_descriptor_index_is_missing);
     RUN_TEST(test_member_set_cached_adds_missing_field_of_new_instance);
     RUN_TEST(test_execution_short_field_write_adds_missing_field);
+    RUN_TEST(test_execution_type_of_own_file_comes_before_shared_type);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_member_name_when_descriptor_name_is_missing);
     RUN_TEST(test_member_set_cached_exact_receiver_object_hit_uses_cached_member_name_without_owner_metadata);
     RUN_TEST(test_member_set_cached_exact_receiver_object_backfills_cached_member_name_for_symbolless_followup);

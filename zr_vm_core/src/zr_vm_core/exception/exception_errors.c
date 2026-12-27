@@ -674,20 +674,28 @@ TZrBool ZrCore_Exception_NormalizeStatus(struct SZrState *state, EZrThreadStatus
     return exception_create_status_error(state, status, payload, throwCallInfo);
 }
 
+TZrBool ZrCore_Exception_IsErrorOfClass(struct SZrState *state,
+                                        const SZrTypeValue *errorValue,
+                                        SZrObjectPrototype *prototype) {
+    SZrObject *errorObject;
+
+    if (state == ZR_NULL || errorValue == ZR_NULL || prototype == ZR_NULL ||
+        !exception_value_is_error_object(state, errorValue)) {
+        return ZR_FALSE;
+    }
+    errorObject = ZR_CAST_OBJECT(state, errorValue->value.object);
+    return errorObject != ZR_NULL && errorObject->prototype != ZR_NULL &&
+           exception_prototype_inherits(errorObject->prototype, prototype);
+}
+
 /* 类型化 catch 使用原型继承关系；未知类型当前退回基础 Error。 */
 /* 只匹配 Error 继承；TODO: 未找到非空类型名时仍回退基础 Error，沿 parser catchClause.typeName 生成与校验核查未知类型准入。 */
 TZrBool ZrCore_Exception_CatchMatchesTypeName(struct SZrState *state,
                                               const SZrTypeValue *errorValue,
                                               struct SZrString *typeName) {
     SZrObjectPrototype *expectedPrototype;
-    SZrObject *errorObject;
 
-    if (state == ZR_NULL || errorValue == ZR_NULL || !exception_value_is_error_object(state, errorValue)) {
-        return ZR_FALSE;
-    }
-
-    errorObject = ZR_CAST_OBJECT(state, errorValue->value.object);
-    if (errorObject == ZR_NULL || errorObject->prototype == ZR_NULL) {
+    if (state == ZR_NULL || errorValue == ZR_NULL) {
         return ZR_FALSE;
     }
 
@@ -698,5 +706,5 @@ TZrBool ZrCore_Exception_CatchMatchesTypeName(struct SZrState *state,
         expectedPrototype = state->global->errorPrototype;
     }
 
-    return exception_prototype_inherits(errorObject->prototype, expectedPrototype);
+    return ZrCore_Exception_IsErrorOfClass(state, errorValue, expectedPrototype);
 }

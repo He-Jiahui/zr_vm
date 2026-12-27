@@ -8652,6 +8652,13 @@ TZrBool ZrLibrary_AotRuntime_GetMember(SZrState *state,
     }
 
     stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
+    if (ZrCore_Execution_TryGetDeclaredType(state,
+                                            frame->function,
+                                            &stableReceiver,
+                                            memberSymbol,
+                                            ZrCore_Stack_GetValue(destinationPointer))) {
+        return ZR_TRUE;
+    }
     if (!ZrCore_Object_GetMember(state, &stableReceiver, memberSymbol, ZrCore_Stack_GetValue(destinationPointer))) {
         return aot_runtime_raise_missing_member(state, frame, &stableReceiver, memberSymbol);
     }

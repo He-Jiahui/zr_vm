@@ -733,6 +733,14 @@ TZrBool execution_resume_pending_via_outer_finally(SZrState *state, SZrCallInfo 
     return ZR_FALSE;
 }
 
+/* A class that the file of the handler declares comes before one of the same name in another file. */
+static TZrBool execution_catch_matches(SZrState *state, SZrFunction *function, SZrString *typeName) {
+    SZrObjectPrototype *declared = ZrCore_Execution_FindDeclaredType(state, function, typeName);
+
+    return declared != ZR_NULL ? ZrCore_Exception_IsErrorOfClass(state, &state->currentException, declared)
+                               : ZrCore_Exception_CatchMatchesTypeName(state, &state->currentException, typeName);
+}
+
 TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioCallInfo) {
     SZrCallInfo *callInfo;
     TZrBool onlyGeneratedFrames = ZR_TRUE;
@@ -789,7 +797,7 @@ TZrBool execution_unwind_exception_to_handler(SZrState *state, SZrCallInfo **ioC
                 for (TZrUInt32 catchIndex = 0; catchIndex < handlerInfo->catchClauseCount; catchIndex++) {
                     SZrFunctionCatchClauseInfo *catchInfo =
                             &function->catchClauseList[handlerInfo->catchClauseStartIndex + catchIndex];
-                    if (ZrCore_Exception_CatchMatchesTypeName(state, &state->currentException, catchInfo->typeName)) {
+                    if (execution_catch_matches(state, function, catchInfo->typeName)) {
                         TZrMemoryOffset catchTarget = catchInfo->targetInstructionOffset;
                         execution_close_exception_scope_registrations(
                                 state, handlerState);

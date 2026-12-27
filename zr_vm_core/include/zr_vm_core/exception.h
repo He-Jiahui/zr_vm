@@ -10,6 +10,7 @@
 #include "zr_vm_core/conf.h"
 #include "zr_vm_core/stack.h"
 struct SZrState;
+struct SZrObjectPrototype;
 struct SZrCallInfo;
 struct SZrFunction;
 struct SZrString;
@@ -83,6 +84,11 @@ ZR_CORE_API TZrBool ZrCore_Exception_RaiseNamedRuntimeError(
         const TZrChar *prototypeName,
         const TZrChar *message,
         struct SZrCallInfo *throwCallInfo);
+
+/** @brief True when the value is an error of the class or of a class that extends it. */
+ZR_CORE_API TZrBool ZrCore_Exception_IsErrorOfClass(struct SZrState *state,
+                                                    const SZrTypeValue *errorValue,
+                                                    struct SZrObjectPrototype *prototype);
 
 /** @brief 判断当前 Error 的原型链是否匹配 catch 注解；空注解匹配基础 Error。 */
 /** @note TODO: 未解析的非空类型名也回退到基础 Error；需核对编译器是否事先拒绝未知 catch 类型。 */
