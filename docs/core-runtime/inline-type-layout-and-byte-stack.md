@@ -346,6 +346,10 @@ such an argument is compiled, the compiler steps over the slots of the struct ar
 the outer call still has to fill. This applies to functions, methods, `new`, `super(...)` and
 `init`; for `init` it concerns the temporary slots in which the arguments are evaluated.
 
+The same goes for an argument that is only read, such as the parameter `p` in `f(s, p, q)`. Its temporary
+copy is placed in a new slot when the slots after its target are already taken. Without that, the copy
+of `p` was in the slot of `q`, which has the layout of another struct, and lost its fields.
+
 ### Views as receivers
 
 A `const fn` method of a struct, and every method of a `readonly struct`, gets a view of the receiver
