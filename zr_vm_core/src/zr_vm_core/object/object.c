@@ -3235,6 +3235,30 @@ static ZR_FORCE_INLINE TZrBool object_prototype_declares_nothing(const SZrObject
                       prototype->managedFieldCount == 0u && prototype->super.nodeMap.elementCount == 0u));
 }
 
+/* `{ a: 1 }` has only the shared base prototype, which normally declares nothing. */
+static ZR_FORCE_INLINE TZrBool object_is_plain_literal(const SZrObject *object, const SZrObjectPrototype *basePrototype) {
+    return (TZrBool)(object->prototype == ZR_NULL && object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT &&
+                     object_prototype_declares_nothing(basePrototype));
+}
+
+TZrBool ZrCore_Object_TryAddLiteralMember(struct SZrState *state,
+                                          const SZrTypeValue *receiver,
+                                          struct SZrString *memberName,
+                                          const SZrTypeValue *value) {
+    SZrObject *object;
+    SZrTypeValue key;
+
+    if (receiver->type != ZR_VALUE_TYPE_OBJECT || receiver->value.object == ZR_NULL || memberName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    object = ZR_CAST(SZrObject *, receiver->value.object);
+    if (!object_is_plain_literal(object, state->global->basicTypeObjectPrototype[ZR_VALUE_TYPE_OBJECT])) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_InitAsRawObject(state, &key, ZR_CAST_RAW_OBJECT_AS_SUPER(memberName));
+    return ZrCore_Object_TryAddPlainStringEntry(state, object, &key, value);
+}
+
 static TZrBool object_try_set_member_with_key_fast_unchecked_core(struct SZrState *state,
                                                                   SZrTypeValue *receiver,
                                                                   struct SZrString *memberName,
@@ -3272,9 +3296,7 @@ static TZrBool object_try_set_member_with_key_fast_unchecked_core(struct SZrStat
                          ? (SZrObjectPrototype *)object
                          : object_value_resolve_prototype_unchecked(state, receiver);
     existingPair = object_get_own_pair_unchecked(state, object, memberKey);
-    /* `{ a: 1 }` has only the shared base prototype, which normally declares nothing. */
-    if (existingPair == ZR_NULL && object->prototype == ZR_NULL &&
-        object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT && object_prototype_declares_nothing(prototype) &&
+    if (existingPair == ZR_NULL && object_is_plain_literal(object, prototype) &&
         ZrCore_Object_TryAddPlainStringEntry(state, object, memberKey, value)) {
         *outHandled = ZR_TRUE;
         return ZR_TRUE;
