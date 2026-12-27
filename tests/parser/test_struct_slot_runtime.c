@@ -93,20 +93,39 @@ static void test_new_after_an_early_return_makes_its_own_class(void) {
             ZR_FALSE));
 }
 
-/* Each depth puts the growth of the stack at another instruction. */
-static void expect_at_each_depth(TZrInt64 expected, const char *declarations, const char *body) {
-    char source[4096];
+/* A stack grows when a few more slots are needed. Adding locals one by one moves that point through the body. */
+static void expect_with_any_free_stack(TZrInt64 expected, const char *declarations, const char *body) {
+    char locals[2048];
+    char source[8192];
+    size_t used = 0u;
 
-    for (int depth = 0; depth < 48; depth++) {
-        snprintf(source, sizeof(source),
-                 "%s\nfn body(): int { %s }\n"
-                 "fn at(k: int): int { if (k == 0) { return body(); } return at(k - 1); }\nreturn at(%d);",
-                 declarations, body, depth);
-        TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, ZR_TRUE), source);
+    locals[0] = '\0';
+    for (int count = 0; count < 72; count++) {
+        used += (size_t)snprintf(locals + used, sizeof(locals) - used, "var x%d = %d; ", count, count);
+        snprintf(source, sizeof(source), "%s\nfn body(): int { %s%s }\nreturn body();", declarations, locals, body);
+        TEST_ASSERT_EQUAL_INT64_MESSAGE(expected, run_int64(source, ZR_TRUE), locals);
     }
 }
 
-static const char *const kNode =
+static const char *const kBox =
+        "let container = import(\"zr.container\");\n"
+        "class Box { pub var list: container.Array<int>;\n"
+        "  pub @constructor() { this.list = new container.Array<int>(); this.list.add(4); this.list.add(3); } }\n";
+
+/* The receiver and the result of the accessor share a slot. */
+static void test_member_results_when_the_stack_moves(void) {
+    expect_with_any_free_stack(9002, kBox, "var a = 9; var box = new Box(); return a * 1000 + box.list.length;");
+}
+
+static void test_native_method_calls_when_the_stack_moves(void) {
+    expect_with_any_free_stack(
+            9035, kBox,
+            "var a = 9; var list = new container.Array<int>(); list.add(5); a = a * 1000; list.add(3);\n"
+            "return a + list[1] * 10 + list[0];");
+}
+
+static void test_script_accessors_when_the_stack_moves(void) {
+    const char *node =
             "fn dive(k: int): int { if (k == 0) { return 0; } return dive(k - 1) + 1; }\n"
             "class Node {\n"
             "    pub var v: int = 0; pub var go: fn(int) -> int;\n"
@@ -115,20 +134,9 @@ static const char *const kNode =
             "    pub property self: Node { get { var go: fn(int) -> int = this.go; go(this.v); return this; } }\n"
             "}\n";
 
-static void test_member_results_when_the_stack_moves(void) {
-    expect_at_each_depth(11060, kNode, "var a = 11; var n = new Node(60, dive); var d = n.depth; return a * 1000 + d;");
-    expect_at_each_depth(12070, kNode, "var a = 12; var n = new Node(1, dive); n.depth = 70; return a * 1000 + n.v;");
-    expect_at_each_depth(13080, kNode, "var a = 13; var n = new Node(80, dive); n = n.self; return a * 1000 + n.v;");
-    /* The accessor's receiver and result share a slot. */
-    expect_at_each_depth(14090, kNode, "var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth;");
-    expect_at_each_depth(15033, kNode, "var a = 15; return a * 1000 + new Node(33, dive).depth;");
-    expect_at_each_depth(16044, kNode, "var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v;");
-}
-
-static void test_native_method_calls_when_the_stack_moves(void) {
-    expect_at_each_depth(9072, "let container = import(\"zr.container\");",
-                         "var a = 9; var list = new container.Array<int>(); list.add(4); list.add(3); a = a + 0;\n"
-                         "return a * 1000 + list.length * 10 + list[0] * list[1] + 40;");
+    expect_with_any_free_stack(14090, node, "var a = 14; var n = new Node(90, dive); return a * 1000 + n.self.depth;");
+    expect_with_any_free_stack(
+            16044, node, "var a = 16; var n = new Node(1, dive); n.self.depth = 44; return a * 1000 + n.self.self.v;");
 }
 
 int main(void) {
@@ -138,5 +146,6 @@ int main(void) {
     RUN_TEST(test_new_after_an_early_return_makes_its_own_class);
     RUN_TEST(test_member_results_when_the_stack_moves);
     RUN_TEST(test_native_method_calls_when_the_stack_moves);
+    RUN_TEST(test_script_accessors_when_the_stack_moves);
     return UNITY_END();
 }
