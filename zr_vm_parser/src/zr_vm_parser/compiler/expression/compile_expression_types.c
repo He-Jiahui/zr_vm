@@ -3453,6 +3453,21 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
                                     TZrUInt32 readonlyResultSlot = currentSlot;
 
+                                    if (compiler_stack_slot_needs_struct_storage(
+                                                cs, pendingReceiverSourceSlot, rootTypeName)) {
+                                        const TZrUInt32 temporarySlot =
+                                                allocate_fresh_stack_slot_after(cs, pendingReceiverSourceSlot);
+
+                                        if (temporarySlot == ZR_PARSER_SLOT_NONE ||
+                                            !note_inline_struct_result_slot(cs, temporarySlot, rootTypeName)) {
+                                            goto cleanup;
+                                        }
+                                        emit_instruction(cs,
+                                                         create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                                              (TZrUInt16)temporarySlot,
+                                                                              (TZrInt32)pendingReceiverSourceSlot));
+                                        pendingReceiverSourceSlot = temporarySlot;
+                                    }
                                     if (pendingReceiverSourceSlot >= readonlyResultSlot) {
                                         readonlyResultSlot = allocate_fresh_stack_slot_after(
                                                 cs, pendingReceiverSourceSlot);

@@ -2027,6 +2027,21 @@ void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32
     }
 }
 
+/* Whether the slot holds a value only for this expression, such as the result of a call, and no struct storage of
+ * the given type is reserved for it. */
+TZrBool compiler_stack_slot_needs_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot, SZrString *structName) {
+    const SZrCompilerStackSlotTypeHint *hint = find_stack_slot_type_hint_for_slot(cs, stackSlot);
+
+    for (TZrSize index = cs->localVars.length; index > 0u; index--) {
+        const SZrFunctionLocalVariable *local = ZrCore_Array_Get(&cs->localVars, index - 1u);
+
+        if (local != ZR_NULL && local->stackSlot == stackSlot) return ZR_FALSE;
+    }
+    if (hint == ZR_NULL) return ZR_TRUE;
+    return (TZrBool)(!hint->isFieldAlias && !hint->isInlineReceiverArgument && !hint->isArrayElementAlias &&
+                     (hint->type.typeName == ZR_NULL || !ZrCore_String_Equal(hint->type.typeName, structName)));
+}
+
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,

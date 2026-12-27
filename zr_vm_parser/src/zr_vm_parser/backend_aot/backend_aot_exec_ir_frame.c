@@ -397,6 +397,30 @@ static TZrBool backend_aot_exec_ir_validate_receiver_role(
     return ZR_TRUE;
 }
 
+/* A method that borrows its receiver can pass it on. That argument slot shares the binding of an earlier slot. */
+static TZrBool backend_aot_exec_ir_is_forwarded_receiver(const SZrFunction *function, TZrUInt32 index) {
+    const TZrUInt16 borrowedFlags = ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS |
+                                    ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS |
+                                    ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS;
+    const SZrFunctionFrameSlotLayout *layout = &function->frameSlotLayouts[index];
+
+    if (layout->isParameter != 0u ||
+        layout->reserved0 != (borrowedFlags | ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT)) {
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 previous = 0u; previous < index; previous++) {
+        const SZrFunctionFrameSlotLayout *source = &function->frameSlotLayouts[previous];
+
+        if (source->stackSlot < layout->stackSlot && source->slotKind == layout->slotKind &&
+            source->byteOffset == layout->byteOffset && source->byteSize == layout->byteSize &&
+            source->byteAlign == layout->byteAlign && source->typeLayoutId == layout->typeLayoutId &&
+            (source->reserved0 & borrowedFlags) == borrowedFlags) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool backend_aot_exec_ir_validate_frame_layout(
         SZrState *state,
         const SZrFunction *function) {
@@ -568,7 +592,8 @@ static TZrBool backend_aot_exec_ir_validate_frame_layout(
         if ((flags & ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT) != 0u &&
             (flags & (ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS |
                       ZR_FUNCTION_FRAME_SLOT_FLAG_CONSTRUCTOR_INITIALIZATION_BITMAP |
-                      ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS)) != 0u) {
+                      ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS)) != 0u &&
+            !backend_aot_exec_ir_is_forwarded_receiver(function, index)) {
             return ZR_FALSE;
         }
         /* 借用与间接别名在帧内实际占用的是绑定记录大小，而非结构体大小。 */
@@ -578,10 +603,11 @@ static TZrBool backend_aot_exec_ir_validate_frame_layout(
                     ZR_FUNCTION_FRAME_SLOT_FLAG_INDIRECT_ALIAS |
                     ZR_FUNCTION_FRAME_SLOT_FLAG_BORROWED_ALIAS;
 
-            if ((flags & required) != required || layout->isParameter == 0u ||
-                layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT ||
-                (flags & (ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT |
-                          ZR_FUNCTION_FRAME_SLOT_FLAG_CONSTRUCTOR_INITIALIZATION_BITMAP)) != 0u) {
+            if (!backend_aot_exec_ir_is_forwarded_receiver(function, index) &&
+                ((flags & required) != required || layout->isParameter == 0u ||
+                 layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT ||
+                 (flags & (ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT |
+                           ZR_FUNCTION_FRAME_SLOT_FLAG_CONSTRUCTOR_INITIALIZATION_BITMAP)) != 0u)) {
                 return ZR_FALSE;
             }
             storageSize = (TZrUInt32)sizeof(SZrFunctionFrameBorrowedAliasBinding);
