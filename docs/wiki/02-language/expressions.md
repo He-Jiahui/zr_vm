@@ -203,6 +203,8 @@ var source: int = 0;
 fill(ref source);
 ```
 
+变量在整个生命周期内保留声明类型。赋值后编译器可以暂时使用更窄的类型（例如 `var p: A` 在 `p = new B()` 之后可以调用 `B` 的方法），但之后仍可赋任何符合声明类型的值；在某个分支中赋了其他类型的值后，分支之后重新使用声明类型。循环中不能放宽循环开始前收窄的类型，因为循环开头的代码会再次执行。
+
 `ref` expression 产生借用/引用 view，不会复制对象。`let` 绑定、readonly receiver、`in` 参数和 property getter 可能使 Place 只读；parser 不提前判断这些语义，错误会在 canonical type/loan analysis 中报告。
 
 ## 解析失败的常见形状

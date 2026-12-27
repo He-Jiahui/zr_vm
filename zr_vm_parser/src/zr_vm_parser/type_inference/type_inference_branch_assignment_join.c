@@ -506,6 +506,8 @@ static TZrBool type_inference_branch_assignment_store_replayed_binding(SZrCompil
     binding.originToken = sourceBinding->originToken;
     binding.originIndex = sourceBinding->originIndex;
     binding.syntaxContext = sourceBinding->syntaxContext;
+    binding.declaredTypeId = sourceBinding->declaredTypeId;
+    binding.narrowedAt = sourceBinding->narrowedAt;
     ZrParser_InferredType_Copy(cs->state, &binding.type, type);
     ZrCore_Array_Push(cs->state, &cs->typeEnv->variableTypes, &binding);
     return ZR_TRUE;

@@ -175,6 +175,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterVariableExWithContext(
         binding->originToken = 0u;
         binding->originIndex = 0u;
         binding->syntaxContext = syntaxContext;
+        binding->declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+        binding->narrowedAt = 0u;
         if (hasDeclarationRange) {
             binding->declarationRange = declarationRange;
             binding->hasDeclarationRange = ZR_TRUE;
@@ -205,6 +207,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterVariableExWithContext(
     binding.originToken = 0u;
     binding.originIndex = 0u;
     binding.syntaxContext = syntaxContext;
+    binding.declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+    binding.narrowedAt = 0u;
     ZrParser_InferredType_Copy(state, &binding.type, type);
 
     if (env->semanticContext != ZR_NULL) {
@@ -348,6 +352,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterCanonicalVariableWithPlace(
         existing->runtimeRootKind = ZR_SEMANTIC_RUNTIME_ROOT_NONE;
         existing->originToken = 0u;
         existing->originIndex = 0u;
+        existing->declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+        existing->narrowedAt = 0u;
         return ZR_TRUE;
     }
 
@@ -362,6 +368,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterCanonicalVariableWithPlace(
     binding.originToken = 0u;
     binding.originIndex = 0u;
     binding.syntaxContext = syntaxContext;
+    binding.declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+    binding.narrowedAt = 0u;
     ZrParser_InferredType_Copy(state, &binding.type, type);
     ZrCore_Array_Push(state, &env->variableTypes, &binding);
     return ZR_TRUE;

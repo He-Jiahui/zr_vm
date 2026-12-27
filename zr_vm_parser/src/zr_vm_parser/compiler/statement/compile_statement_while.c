@@ -80,6 +80,7 @@ void compile_while_statement(SZrCompilerState *cs, SZrAstNode *node) {
     loopLabel.breakLabelId = create_label(cs);
     loopLabel.continueLabelId = create_label(cs);
     loopLabel.targetScopeStackDepth = cs->scopeStack.length;
+    loopLabel.startInstruction = cs->instructionCount;
     loopLabel.semanticBreakBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     loopLabel.semanticContinueBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     ZrCore_Array_Push(cs->state, &cs->loopLabelStack, &loopLabel);

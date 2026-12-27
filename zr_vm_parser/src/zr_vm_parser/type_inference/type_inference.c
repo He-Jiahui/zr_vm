@@ -16,6 +16,7 @@
 #include "type_inference/type_inference_nominal_prototype.h"
 #include "type_inference/type_inference_function_type.h"
 #include "type_inference/type_inference_array_type.h"
+#include "type_inference/type_environment_context_lookup.h"
 #include "zr_vm_parser/ast.h"
 #include "type_inference/type_inference_constant_eval.h"
 #include "compiler/tool/compile_tool_binding.h"
@@ -1081,6 +1082,14 @@ static TZrBool infer_await_expression_type(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+static TZrBool type_inference_value_type_fits(SZrCompilerState *cs,
+                                              const SZrInferredType *fromType,
+                                              const SZrInferredType *toType) {
+    return (TZrBool)(ZrParser_InferredType_IsCompatible(fromType, toType) ||
+                     inferred_type_can_weaken_contiguous_view(cs, fromType, toType) ||
+                     inferred_type_can_use_named_constraint_fallback(cs, fromType, toType));
+}
+
 static TZrBool type_compatibility_check_detailed(
         SZrCompilerState *cs,
         const SZrInferredType *fromType,
@@ -1090,15 +1099,7 @@ static TZrBool type_compatibility_check_detailed(
     if (cs == ZR_NULL || fromType == ZR_NULL || toType == ZR_NULL) {
         return ZR_FALSE;
     }
-    if (ZrParser_InferredType_IsCompatible(fromType, toType)) {
-        return ZR_TRUE;
-    }
-
-    if (inferred_type_can_weaken_contiguous_view(cs, fromType, toType)) {
-        return ZR_TRUE;
-    }
-
-    if (inferred_type_can_use_named_constraint_fallback(cs, fromType, toType)) {
+    if (type_inference_value_type_fits(cs, fromType, toType)) {
         return ZR_TRUE;
     }
     // 类型不兼容，报告错误
@@ -2478,6 +2479,120 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
     return ZR_TRUE;
 }
 
+static TZrBool type_inference_value_keeps_type(SZrCompilerState *cs,
+                                               const SZrInferredType *valueType,
+                                               const SZrInferredType *variableType) {
+    return (TZrBool)(type_inference_value_type_fits(cs, valueType, variableType) &&
+                     ZrParser_InferredType_GetConversionOpcode(valueType, variableType) ==
+                             ZR_INSTRUCTION_ENUM(ENUM_MAX));
+}
+
+/* The type of a variable whose type was narrowed by an assignment before the current loop cannot be widened in the
+ * loop: the code at the start of the loop already uses the narrow type, and it runs again. */
+static const SZrInferredType *type_inference_find_declared_type(SZrCompilerState *cs, const SZrTypeBinding *binding) {
+    const SZrLoopLabel *loop;
+
+    if (cs->semanticContext == ZR_NULL || binding->declaredTypeId == ZR_SEMANTIC_ID_INVALID) {
+        return ZR_NULL;
+    }
+    if (cs->loopLabelStack.length > 0u) {
+        loop = (const SZrLoopLabel *)ZrCore_Array_Get(&cs->loopLabelStack, cs->loopLabelStack.length - 1u);
+        if (binding->narrowedAt <= loop->startInstruction) {
+            return ZR_NULL;
+        }
+    }
+    for (TZrSize index = 0; index < cs->semanticContext->types.length; index++) {
+        const SZrSemanticTypeRecord *record =
+                (const SZrSemanticTypeRecord *)ZrCore_Array_Get(&cs->semanticContext->types, index);
+
+        if (record->id == binding->declaredTypeId) {
+            /* The record has no array size, which the check needs. */
+            return record->inferredType.baseType != ZR_VALUE_TYPE_ARRAY ? &record->inferredType : ZR_NULL;
+        }
+    }
+    return ZR_NULL;
+}
+
+void type_inference_select_assignment_target_type(SZrCompilerState *cs,
+                                                  const SZrTypeBinding *binding,
+                                                  const SZrInferredType *valueType,
+                                                  SZrInferredType *targetType) {
+    const SZrInferredType *declaredType;
+
+    if (type_inference_value_keeps_type(cs, valueType, targetType)) {
+        return;
+    }
+    declaredType = type_inference_find_declared_type(cs, binding);
+    if (declaredType != ZR_NULL) {
+        ZrParser_InferredType_Free(cs->state, targetType);
+        ZrParser_InferredType_Copy(cs->state, targetType, declaredType);
+    }
+}
+
+static SZrTypeBinding *type_inference_find_binding_in_scope(SZrTypeEnvironment *env, SZrString *name) {
+    const SZrTypeBinding *binding = ZR_NULL;
+
+    return type_environment_find_current_variable_binding(env, name, ZrParser_SyntaxContext_Root(), &binding)
+                   ? (SZrTypeBinding *)binding
+                   : ZR_NULL;
+}
+
+void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, const SZrInferredType *valueType) {
+    const SZrTypeBinding *binding;
+    const SZrInferredType *declaredType;
+    SZrInferredType newType;
+    SZrTypeBinding *scopeBinding;
+    TZrTypeId declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+
+    ZrParser_InferredType_Init(cs->state, &newType, ZR_VALUE_TYPE_OBJECT);
+    ZrParser_InferredType_Copy(cs->state, &newType, valueType);
+    binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name, ZrParser_SyntaxContext_Root());
+    if (binding != ZR_NULL) {
+        SZrInferredType targetType;
+
+        declaredType = type_inference_find_declared_type(cs, binding);
+        declaredTypeId = declaredType != ZR_NULL ? binding->declaredTypeId : binding->typeId;
+        ZrParser_InferredType_Init(cs->state, &targetType, ZR_VALUE_TYPE_OBJECT);
+        ZrParser_InferredType_Copy(cs->state, &targetType, &binding->type);
+        type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
+        if (ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
+            (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
+            /* The variable holds the converted value. Null says nothing about the next value. */
+            ZrParser_InferredType_Free(cs->state, &newType);
+            ZrParser_InferredType_Copy(cs->state, &newType, &targetType);
+            newType.hasRangeConstraint = ZR_FALSE;
+            newType.minValue = newType.maxValue = 0;
+            ZrParser_InferredType_ResetRangeSegments(&newType);
+        }
+        ZrParser_InferredType_Free(cs->state, &targetType);
+    }
+
+    ZrParser_TypeEnvironment_RegisterVariable(cs->state, cs->typeEnv, name, &newType);
+    scopeBinding = type_inference_find_binding_in_scope(cs->typeEnv, name);
+    if (scopeBinding != ZR_NULL && scopeBinding->typeId != declaredTypeId) {
+        scopeBinding->declaredTypeId = declaredTypeId;
+        scopeBinding->narrowedAt = cs->instructionCount;
+    }
+
+    /* After this scope the variable may hold the new value or an older one. */
+    for (SZrTypeEnvironment *env = cs->typeEnv;
+         env->parent != ZR_NULL && (scopeBinding == ZR_NULL || !scopeBinding->hasDeclarationRange);) {
+        env = env->parent;
+        scopeBinding = type_inference_find_binding_in_scope(env, name);
+        if (scopeBinding == ZR_NULL || type_inference_value_keeps_type(cs, &newType, &scopeBinding->type)) {
+            continue;
+        }
+        declaredType = type_inference_find_declared_type(cs, scopeBinding);
+        if (declaredType != ZR_NULL) {
+            ZrParser_InferredType_Free(cs->state, &scopeBinding->type);
+            ZrParser_InferredType_Copy(cs->state, &scopeBinding->type, declaredType);
+            scopeBinding->typeId = scopeBinding->declaredTypeId;
+            scopeBinding->declaredTypeId = ZR_SEMANTIC_ID_INVALID;
+        }
+    }
+    ZrParser_InferredType_Free(cs->state, &newType);
+}
+
 // 从赋值表达式推断类型
 TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZrInferredType *result) {
     TZrBool hasLeftType = ZR_FALSE;
@@ -2497,6 +2612,7 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
     }
     // 检查与左值类型的兼容性
     // 1. 推断左值类型
+    const SZrTypeBinding *leftBinding = ZR_NULL;
     SZrInferredType leftType;
     ZrParser_InferredType_Init(cs->state, &leftType, ZR_VALUE_TYPE_OBJECT);
 
@@ -2546,6 +2662,7 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
                                                                &leftType,
                                                                leftNumericKind);
             type_inference_record_identifier_write_reference_fact(cs, assignExpr->left, binding);
+            leftBinding = binding;
             hasLeftType = ZR_TRUE;
         }
     }
@@ -2568,6 +2685,9 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
             leftType.referenceAccess != ZR_REFERENCE_ACCESS_NONE) {
             leftType.referenceAccess = ZR_REFERENCE_ACCESS_NONE;
         }
+        if (leftBinding != ZR_NULL) {
+            type_inference_select_assignment_target_type(cs, leftBinding, result, &leftType);
+        }
         if (!ZrParser_AssignmentCompatibility_CheckDetailed(
                     cs,
                     &leftType,
@@ -2576,6 +2696,15 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
                     &expectedLocation)) {
             ZrParser_InferredType_Free(cs->state, &leftType);
             return ZR_FALSE;
+        }
+        if (ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+            /* The value of the assignment is the converted value. */
+            ZrParser_InferredType_Free(cs->state, result);
+            ZrParser_InferredType_Copy(cs->state, result, &leftType);
+            result->referenceAccess = ZR_REFERENCE_ACCESS_NONE;
+            result->hasRangeConstraint = ZR_FALSE;
+            result->minValue = result->maxValue = 0;
+            ZrParser_InferredType_ResetRangeSegments(result);
         }
         ZrParser_InferredType_Free(cs->state, &leftType);
     }

@@ -1,0 +1,27 @@
+class A { pub var v: int; pub @constructor(v: int) { this.v = v; } pub virtual fn n(): int { return this.v; } }
+class B : A { pub var w: int; pub @constructor(v: int) super(v) { this.w = v * 2; } pub override fn n(): int { return this.w + 100; } pub fn only(): int { return this.w; } }
+class C : A { pub @constructor(v: int) super(v) { } }
+fn t_a1(): int { var p: A = new A(1); p = new B(2); p = new A(3); return p.n(); }
+fn t_a2(): int { var p = new A(1); p = new B(2); p = new A(3); return p.n(); }
+fn t_a3(): int { var p: A = new A(1); p = new B(2); p = new C(3); return p.n(); }
+fn t_a4(): int { var p: A? = null; p = new A(1); p = null; return p == null ? 1 : 0; }
+fn t_a5(): int { var n: int? = null; n = 5; n = null; return n == null ? 1 : 0; }
+fn t_a8(): int { var p: A = new A(1); p = new B(2); return p.only(); }
+fn t_a9(q: A): int { q = new B(2); q = new A(3); return q.n(); }
+fn t_b1(): int { var p: A = new A(1); for (var i = 0; i < 4; i = i + 1) { if (i % 2 == 0) { p = new B(i); } else { p = new A(i); } } return p.n(); }
+fn t_b4(): int { var x: object = 1; x = "s"; x = 2; return <int> x; }
+fn t_d3(c: bool): int { var p: A = new A(1); p = new B(2); if (c) { p = new A(3); } return p.n(); }
+fn t_d4(c: bool): int { var n: int? = null; n = 5; if (c) { n = null; } return n == null ? 1 : 0; }
+fn t_d8(): int { var p: A = new A(1); for (var i = 0; i < 4; i = i + 1) { p = new B(i); if (i > 1) { p = new A(i); } } p = new C(7); return p.n(); }
+fn t_d9(): int { var p: A = new A(1); p = new B(2); let g = fn(k: int): int => { p = new B(k); return p.n(); }; let r = g(5); p = new A(3); return r * 10 + p.n(); }
+fn t_e1(): float { var a: float = 1.0; var x = (a = 3); return x + a; }
+fn t_e2(): float { var a: float = 1.0; var x = (a += 3); return x + a + 1; }
+fn t_e4(): float { var a: float? = null; a = 3; return a + a; }
+fn t_e5(): float { var s: float = 0.0; for (var i = 0; i < 5; i = i + 1) { s = i; s = s + 0.5; } return s + s; }
+class K_e6 { pub var f: float; pub @constructor() { this.f = 1.0; } }
+fn t_e6(): float { var k = new K_e6(); var x = (k.f = 3); var y = (k.f += 2); return x * 100 + y * 10 + k.f; }
+fn g_e7(x: float): float { x = 2; return x + x; }
+fn t_b7(): float { var a: float = 1.5; a = 3; a += 0.5; return a; }
+fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
+fn run(): int { var r = 0; r = mix(r, t_a1()); r = mix(r, t_a2()); r = mix(r, t_a3()); r = mix(r, t_a4()); r = mix(r, t_a5()); r = mix(r, t_a8()); r = mix(r, t_a9(new A(1))); r = mix(r, t_b1()); r = mix(r, t_b4()); r = mix(r, t_d3(true) * 1000 + t_d3(false)); r = mix(r, t_d4(true) * 10 + t_d4(false)); r = mix(r, t_d8()); r = mix(r, t_d9()); r = mix(r, <int> ((t_e1()) * 2.0)); r = mix(r, <int> ((t_e2()) * 2.0)); r = mix(r, <int> ((t_e4()) * 2.0)); r = mix(r, <int> ((t_e5()) * 2.0)); r = mix(r, <int> ((t_e6()) * 2.0)); r = mix(r, <int> ((g_e7(1.0)) * 2.0)); r = mix(r, <int> ((t_b7()) * 2.0)); return r; }
+return run();

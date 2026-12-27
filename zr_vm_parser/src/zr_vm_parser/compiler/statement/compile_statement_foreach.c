@@ -232,6 +232,7 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     loopLabel.breakLabelId = create_label(cs);
     loopLabel.continueLabelId = create_label(cs);
     loopLabel.targetScopeStackDepth = cs->scopeStack.length;
+    loopLabel.startInstruction = (TZrSize)-1;
     loopLabel.semanticBreakBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     loopLabel.semanticContinueBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     ZrCore_Array_Push(cs->state, &cs->loopLabelStack, &loopLabel);
@@ -428,6 +429,8 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     loopStartLabelId = loopLabel.continueLabelId;
     loopEndLabelId = loopLabel.breakLabelId;
     resolve_label(cs, loopStartLabelId);
+    ((SZrLoopLabel *)ZrCore_Array_Get(&cs->loopLabelStack, cs->loopLabelStack.length - 1U))->startInstruction =
+            cs->instructionCount;
 
     if (hasSemanticCfg &&
         !foreach_lower_semantic_iterator_invoke(
