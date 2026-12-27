@@ -3528,6 +3528,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 TZrBool receiverBound;
                                 /* The current slot can alias a projected receiver field.
                                  * Give the callable its own slot before storing its value. */
+                                if (typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
+                                    compiler_advance_stack_to_fresh_slot(cs);
+                                }
                                 currentSlot = typeMember->isAnnounced
                                                       ? emit_load_announced_member(cs, typeMember)
                                                       : allocate_fresh_stack_slot_after(cs, currentSlot);
