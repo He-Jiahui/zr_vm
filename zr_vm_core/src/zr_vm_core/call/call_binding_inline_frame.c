@@ -50,7 +50,7 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
 
     if (diagnostic != ZR_NULL) memset(diagnostic, 0, sizeof(*diagnostic));
     if (state == ZR_NULL || callerCallInfo == ZR_NULL ||
-        state->callInfoList != callerCallInfo || !ZR_CALL_INFO_IS_VM(callerCallInfo) ||
+        state->callInfoList != callerCallInfo || !ZrCore_CallInfo_HasActiveFrameLayout(callerCallInfo) ||
         ioCallWindow == ZR_NULL || *ioCallWindow == ZR_NULL ||
         ioSourceFrame == ZR_NULL || *ioSourceFrame == ZR_NULL ||
         ioReturnDestination == ZR_NULL) {
@@ -84,12 +84,12 @@ TZrBool zr_call_binding_prepare_inline_frame_member(
     entry = ZR_NULL;
     if (ZrCore_Function_ResolvePrototypeFrameStructPrototype(state, function, typeLayoutId) == ZR_NULL)
         goto cleanup;
-    if (state->callInfoList != callerCallInfo || !ZR_CALL_INFO_IS_VM(callerCallInfo)) goto cleanup;
+    if (state->callInfoList != callerCallInfo || !ZrCore_CallInfo_HasActiveFrameLayout(callerCallInfo)) goto cleanup;
     function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callerCallInfo);
     if (function == ZR_NULL ||
         ZrCore_Function_ResolvePrototypeFrameTypeLayout(function, typeLayoutId, state) == ZR_NULL)
         goto cleanup;
-    if (state->callInfoList != callerCallInfo || !ZR_CALL_INFO_IS_VM(callerCallInfo)) goto cleanup;
+    if (state->callInfoList != callerCallInfo || !ZrCore_CallInfo_HasActiveFrameLayout(callerCallInfo)) goto cleanup;
     function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callerCallInfo);
     if (function == ZR_NULL || function->callSiteCaches == ZR_NULL ||
         cacheIndex >= function->callSiteCacheLength) goto cleanup;
@@ -168,7 +168,7 @@ cleanup:
         EZrCallBindingStatus status = diagnostic != ZR_NULL && diagnostic->status != ZR_CALL_BINDING_OK
                 ? diagnostic->status : ZR_CALL_BINDING_LAYOUT_MISMATCH;
         entry = ZR_NULL;
-        if (state->callInfoList == callerCallInfo && ZR_CALL_INFO_IS_VM(callerCallInfo)) {
+        if (state->callInfoList == callerCallInfo && ZrCore_CallInfo_HasActiveFrameLayout(callerCallInfo)) {
             function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callerCallInfo);
             if (function != ZR_NULL && function->callSiteCaches != ZR_NULL &&
                 cacheIndex < function->callSiteCacheLength)
@@ -177,4 +177,28 @@ cleanup:
         return inline_frame_member_fail(entry, diagnostic, status);
     }
     return ready;
+}
+
+TZrBool ZrCore_CallBinding_SlotIsFrameReceiver(const SZrFunction *function, TZrUInt32 slot) {
+    const TZrUInt32 receiverFlags =
+            ZR_FUNCTION_FRAME_SLOT_FLAG_ALIAS | ZR_FUNCTION_FRAME_SLOT_FLAG_INLINE_RECEIVER_ARGUMENT;
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(function, slot);
+
+    return (TZrBool)(layout != ZR_NULL && (layout->reserved0 & receiverFlags) == receiverFlags);
+}
+
+TZrBool ZrCore_CallBinding_PrepareFrameReceiver(
+        SZrState *state, SZrCallInfo *callerCallInfo, TZrUInt32 cacheIndex, TZrUInt32 receiverSlot,
+        TZrUInt32 callableSlot, SZrCallBindingDiagnostic *diagnostic) {
+    TZrStackValuePointer frameBase;
+    TZrStackValuePointer callWindow;
+    TZrStackValuePointer returnDestination = ZR_NULL;
+
+    if (callerCallInfo == ZR_NULL || callerCallInfo->functionBase.valuePointer == ZR_NULL) {
+        return inline_frame_member_fail(ZR_NULL, diagnostic, ZR_CALL_BINDING_INVALID_ARGUMENT);
+    }
+    frameBase = callerCallInfo->functionBase.valuePointer + 1;
+    callWindow = frameBase + callableSlot;
+    return zr_call_binding_prepare_inline_frame_member(
+            state, callerCallInfo, cacheIndex, receiverSlot, &callWindow, &frameBase, &returnDestination, diagnostic);
 }

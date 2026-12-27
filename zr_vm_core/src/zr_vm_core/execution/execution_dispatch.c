@@ -1049,8 +1049,9 @@ static ZR_FORCE_INLINE void execution_snapshot_frame_call_values(
         SZrTypeValue *layoutSource = execution_inline_frame_get_value_slot(state, function, frameBase, logicalSlot);
 
         ZrCore_Value_ResetAsNullNoProfile(&snapshot[offset]);
-        if (execution_frame_slot_is_borrowed_receiver_argument(
-                    function, logicalSlot)) {
+        /* The compiler can use the slot of a receiver view for a plain argument of another call. */
+        if (execution_frame_slot_is_borrowed_receiver_argument(function, logicalSlot) &&
+            ZR_VALUE_IS_TYPE_NULL(denseSource->type)) {
             continue;
         }
         /* A callable may have been installed directly in the dense window.

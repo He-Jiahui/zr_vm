@@ -200,6 +200,14 @@ ZR_CORE_API struct SZrFunction *ZrCore_CallBinding_PrototypeOwner(struct SZrFunc
 ZR_CORE_API TZrBool ZrCore_CallBinding_PrepareMember(
         struct SZrState *state, struct SZrFunction *function, TZrUInt32 cacheIndex,
         const SZrTypeValue *receiver, SZrTypeValue *callable, SZrCallBindingDiagnostic *diagnostic);
+/** @brief Selects a method that only reads its receiver, for a receiver slot that is a view of a struct in the frame.
+ * @note The receiver has no value of its own, so the site is checked against the layout of the slot. Writes the
+ * callable into callableSlot. The stack may move. */
+ZR_CORE_API TZrBool ZrCore_CallBinding_PrepareFrameReceiver(
+        struct SZrState *state, struct SZrCallInfo *callerCallInfo, TZrUInt32 cacheIndex, TZrUInt32 receiverSlot,
+        TZrUInt32 callableSlot, SZrCallBindingDiagnostic *diagnostic);
+/** @brief Whether the slot is a view of a struct that a call passes as its receiver. */
+ZR_CORE_API TZrBool ZrCore_CallBinding_SlotIsFrameReceiver(const struct SZrFunction *function, TZrUInt32 slot);
 /** @brief Selects the method of a virtual or interface site for a class of receivers that the site has seen before.
  * @note Checks what can change after the first selection: the module, the classes involved and the method. Returns
  * false with nothing changed when ZrCore_CallBinding_PrepareMember has to decide. */

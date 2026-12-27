@@ -8879,12 +8879,25 @@ static ZR_NO_INLINE TZrBool aot_runtime_get_member_slot(SZrState *state,
         cacheIndex < function->callSiteCacheLength &&
         function->callSiteCaches[cacheIndex].kind == ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_GET &&
         function->callSiteCaches[cacheIndex].binding.contract.bindingKind != ZR_CALL_BINDING_NONE) {
-        stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
-        if (!ZrCore_CallBinding_PrepareMember(state, (SZrFunction *)function, cacheIndex,
-                &stableReceiver, ZrCore_Stack_GetValue(destinationPointer), &state->lastCallBindingError)) {
+        const TZrBool receiverIsView = ZrCore_CallBinding_SlotIsFrameReceiver(function, receiverSlot);
+        TZrBool prepared;
+
+        if (receiverIsView) {
+            prepared = ZrCore_CallBinding_PrepareFrameReceiver(
+                    state, frame->callInfo, cacheIndex, receiverSlot, destinationSlot, &state->lastCallBindingError);
+        } else {
+            stableReceiver = *ZrCore_Stack_GetValue(receiverPointer);
+            prepared = ZrCore_CallBinding_PrepareMember(
+                    state, (SZrFunction *)function, cacheIndex, &stableReceiver,
+                    ZrCore_Stack_GetValue(destinationPointer), &state->lastCallBindingError);
+        }
+        if (!prepared) {
             aot_runtime_fail(state, runtimeState, "GET_MEMBER_SLOT: bound target failed (%s)",
                     ZrCore_CallBinding_StatusName(state->lastCallBindingError.status));
             return ZR_FALSE;
+        }
+        if (receiverIsView) {
+            return aot_runtime_refresh_frame_from_callinfo(state, frame, frame->callInfo);
         }
         SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[cacheIndex];
         if ((entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL ||
