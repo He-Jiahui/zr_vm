@@ -286,6 +286,55 @@ static void test_methods_change_struct_fields(void) {
             "return run();\n", 0u));
 }
 
+static void test_const_methods_view_their_struct(void) {
+    TEST_ASSERT_EQUAL_INT64(433542, run_int64(
+            "struct Z { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub const fn a(): int { return this.x + this.s.length; } pub const fn b(k: int): int { return this.a() * 10 + k; } pub const fn c(k: int): int { var r = this.b(k); return r + this.b(this.a()); } pub const fn next(): Z { return init Z(this.x + 1, this.s); } pub fn grow(k: int): int { this.x = this.x + k; return this.b(k); } }\n"
+            "readonly struct R { pub var v: int; pub @constructor(v: int) { this.v = v; } pub fn show(k: int): int { return this.v + k; } }\n"
+            "struct E { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } pub const fn sum(): int { return this.a + this.b; } }\n"
+            "struct U { pub var a: string; pub var b: int; pub var c: int; pub @constructor(a: string, b: int, c: int) { this.a = a; this.b = b; this.c = c; } pub const fn sum(): int { return this.a.length + this.b * 10 + this.c; } }\n"
+            "struct S { pub var z: Z; pub var n: int; pub @constructor(z: Z) { this.z = z; this.n = 1; } pub const fn t(): int { return this.z.a() + this.z.next().b(this.n); } }\n"
+            "class K { pub var z: Z; pub @constructor(z: Z) { this.z = z; } pub const fn part(): Z { return this.z; } pub const fn see(): int { return this.z.b(1) + this.part().a(); } }\n"
+            "fn mk(k: int): Z { return init Z(k, \"ab\"); }\n"
+            "fn f(z: Z): int { return z.x; }\n"
+            "fn e(x: E): int { return x.b; }\n"
+            "fn u(x: U): int { return x.c; }\n"
+            "fn h(s: string): int { return s.length; }\n"
+            "fn far(n: int): int { var z = mk(n); if (n == 0) { return z.a(); } return far(n - 1) + z.a(); }\n"
+            "fn pick(y: U, z: Z, k: int): int { if (k == 0) { return y.sum(); } if (k == 1) { return z.a(); } if (k == 2) { return u(y); } return f(z); }\n"
+            "fn t1(): int { var z = init Z(2, \"ab\"); return z.a(); }\n"
+            "fn t2(): int { var z = mk(3); return z.c(1) * 1000 + z.grow(5); }\n"
+            "fn t3(): int { return mk(3).next().next().c(1) + mk(1).a() + mk(2).b(mk(3).a()); }\n"
+            "fn t4(): int { var t = 0; for (var i = 0; i < 100; i = i + 1) { t = t + mk(i).next().b(i); } return t; }\n"
+            "fn t5(): int { var k = new K(mk(5)); return k.see() * 1000 + k.part().next().b(2) + k.z.c(3); }\n"
+            "fn t6(): int { var s = init S(mk(2)); return s.t() * 100 + s.z.next().a(); }\n"
+            "fn t7(): int { var r = init R(5); return r.show(2) * 10 + r.show(r.show(1)); }\n"
+            "fn t8(): int { var z = mk(2); var x = init E(3, 4); var y = init U(\"abc\", 5, 6); var r = 0; var i = 0; while (i < 3) { r = r + z.a(); r = r + f(z); r = r + x.sum(); r = r + e(x); r = r + y.sum(); r = r + u(y); r = r + h(\"abc\"); i = i + 1; } return r; }\n"
+            "fn t9(): int { var y = init U(\"abc\", 5, 6); var z = mk(2); return pick(y, z, 0) * 1000 + pick(y, z, 1) * 100 + pick(y, z, 2) * 10 + pick(y, z, 3); }\n"
+            "fn run(): int { return t1() + t2() + t3() + t4() + t5() + t6() + t7() + t8() + t9() + far(500); }\n"
+            "return run();\n", 0u));
+}
+
+static void test_generic_struct_views_and_changed_parameters(void) {
+    TEST_ASSERT_EQUAL_INT64(35096, run_int64(
+            "struct D<T, U> { pub var a: T; pub var k: int; pub var b: U; pub @constructor(a: T, b: U) { this.a = a; this.k = 1; this.b = b; } pub const fn left(): T { return this.a; } pub const fn right(): U { return this.b; } pub const fn far(): U { return this.right(); } pub fn put(a: T, b: U): int { this.a = a; this.b = b; this.k = this.k + 1; return this.k; } }\n"
+            "struct S { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub const fn sum(): int { return this.x + this.s.length; } pub const fn twice(): int { return this.later() * 2; } pub const fn later(): int { return this.sum(); } }\n"
+            "class Q { pub var n: int; pub var f: D<string, bool>; pub @constructor(n: int, s: string) { this.n = n; this.f = init D<string, bool>(s, true); } pub fn m(k: int): int { return this.n + k; } }\n"
+            "class O { pub var p: S; pub var d: D<int, string>; pub @constructor() { this.p = init S(3, \"ab\"); this.d = init D<int, string>(4, \"abc\"); } pub const fn t(): int { return this.p.sum() * 100 + this.d.left() * 10 + this.d.far().length; } }\n"
+            "fn deep(n: int): int { if (n < 1) { return 0; } return 1 + deep(n - 1); }\n"
+            "fn mk(): D<D<int, D<string, bool>>, D<int, D<string, bool>>> { return init D<D<int, D<string, bool>>, D<int, D<string, bool>>>(init D<int, D<string, bool>>(1, init D<string, bool>(\"a\", false)), init D<int, D<string, bool>>(2, init D<string, bool>(\"b\", true))); }\n"
+            "fn t1(): int { var o = new O(); return o.t() * 10 + o.p.twice(); }\n"
+            "fn t2(): int { var d = init D<S, int>(init S(1, \"a\"), 5); var e = init D<D<int, int>, int>(init D<int, int>(1, 2), 5); return d.left().sum() * 1000 + d.right() * 100 + e.left().right() * 10 + e.far(); }\n"
+            "fn t3(p: D<string, float>): int { var i = 0; while (i < 2) { i = i + 1; if (i == 1) { continue; } var w: D<string, float> = p; i = i + w.left().length; } var u: D<string, float> = p; var b = new Q(p.k, u.left()); return i * 100 + b.m(3) * 10 + b.f.left().length; }\n"
+            "fn t4(p: S): int { var q = 1; for (var i = 0; i < 2; i = i + 1) { var w: S = p; w.x = 9; q = q + ((q >= q) ? w.sum() : i); } var o = new Q(q, \"x\"); return q + o.m(p.sum()); }\n"
+            "fn t5(x: int, s: string): int { var u: D<string, S> = init D<string, S>(\"bc\", init S(x, s)); var v: D<Q, S> = init D<Q, S>(new Q(x, s), init S(u.k, s)); return v.far().sum() * 100 + v.left().m(1); }\n"
+            "fn g1(p: D<D<int, D<string, bool>>, D<int, D<string, bool>>>): int { try { var q = new Q(p.b.put(3, p.b.right()), \"\"); deep(3); var t = 0; for (var i = 0; i < 5; i = i + 1) { t = t + deep(p.b.put(p.k, q.f)); } p.k = t; } catch (e) { return -1; } return p.k * 10 + p.b.k; }\n"
+            "fn g2(p: D<D<int, D<string, bool>>, D<int, D<string, bool>>>): D<D<int, D<string, bool>>, D<int, D<string, bool>>> { p.b.put(5, init D<string, bool>(\"c\", true)); deep(2); p.b.put(6, p.b.right()); return p; }\n"
+            "fn t6(): int { var d = mk(); var r = g1(d); return r * 100 + d.b.k * 10 + d.b.a; }\n"
+            "fn t7(): int { var d = mk(); var e = g2(d); e.b.put(1, e.b.right()); return e.b.k * 100 + d.b.k * 10 + g2(e).b.k; }\n"
+            "fn run(): int { return t1() + t2() + t3(init D<string, float>(\"abc\", 1.0)) + t4(init S(3, \"abc\")) + t5(3, \"abc\") + t6() + t7(); }\n"
+            "return run();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -299,5 +348,7 @@ int main(void) {
     RUN_TEST(test_reused_slots_do_not_pass_an_old_struct);
     RUN_TEST(test_nested_calls_keep_later_struct_arguments);
     RUN_TEST(test_methods_change_struct_fields);
+    RUN_TEST(test_const_methods_view_their_struct);
+    RUN_TEST(test_generic_struct_views_and_changed_parameters);
     return UNITY_END();
 }

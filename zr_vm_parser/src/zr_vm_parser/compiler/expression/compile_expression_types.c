@@ -3453,7 +3453,28 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
                                     TZrUInt32 readonlyResultSlot = currentSlot;
 
-                                    if (pendingReceiverSourceSlot >= readonlyResultSlot) {
+                                    /* The result of a call shares its slot with the called function. */
+                                    if ((i > 0u && members->nodes[i - 1u] != ZR_NULL &&
+                                         members->nodes[i - 1u]->type == ZR_AST_FUNCTION_CALL) ||
+                                        compiler_stack_slot_needs_struct_storage(
+                                                cs, pendingReceiverSourceSlot, rootTypeName)) {
+                                        const TZrUInt32 temporarySlot =
+                                                allocate_fresh_stack_slot_after(cs, pendingReceiverSourceSlot);
+
+                                        if (temporarySlot == ZR_PARSER_SLOT_NONE ||
+                                            !note_inline_struct_result_slot(cs, temporarySlot, rootTypeName)) {
+                                            goto cleanup;
+                                        }
+                                        emit_instruction(cs,
+                                                         create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                                              (TZrUInt16)temporarySlot,
+                                                                              (TZrInt32)pendingReceiverSourceSlot));
+                                        pendingReceiverSourceSlot = temporarySlot;
+                                    }
+                                    /* The frame layout of the view holds for the whole function, so nothing
+                                     * may have used its slot before. Later code steps over it. */
+                                    if (pendingReceiverSourceSlot >= readonlyResultSlot ||
+                                        (TZrSize)readonlyResultSlot + 1u < cs->maxStackSlotCount) {
                                         readonlyResultSlot = allocate_fresh_stack_slot_after(
                                                 cs, pendingReceiverSourceSlot);
                                         if (readonlyResultSlot == ZR_PARSER_SLOT_NONE) {
@@ -3507,6 +3528,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 TZrBool receiverBound;
                                 /* The current slot can alias a projected receiver field.
                                  * Give the callable its own slot before storing its value. */
+                                if (typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
+                                    compiler_advance_stack_to_fresh_slot(cs);
+                                }
                                 currentSlot = typeMember->isAnnounced
                                                       ? emit_load_announced_member(cs, typeMember)
                                                       : allocate_fresh_stack_slot_after(cs, currentSlot);
@@ -5067,6 +5091,23 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             pendingCallResultTypeName = ZR_NULL;
             pendingCallMemberInfo = ZR_NULL;
             rootIsTypeReference = ZR_FALSE;
+
+            /* The next call in the chain would put its receiver or first argument after this result, where the view
+             * of this call is. That slot has the layout of the viewed struct. */
+            if (i + 1u < members->count &&
+                (i + 2u < members->count || members->nodes[i + 1u]->type == ZR_AST_FUNCTION_CALL) &&
+                compiler_stack_slot_is_receiver_view(cs, currentSlot + 1u) &&
+                !type_name_is_inline_struct_or_union_prototype(cs, rootTypeName)) {
+                const TZrUInt32 chainSlot = allocate_fresh_stack_slot_after(cs, currentSlot + 1u);
+
+                if (chainSlot != ZR_PARSER_SLOT_NONE) {
+                    emit_instruction(cs,
+                                     create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                          (TZrUInt16)chainSlot,
+                                                          (TZrInt32)currentSlot));
+                    currentSlot = chainSlot;
+                }
+            }
 
             if (argsToCompile != call->args && argsToCompile != ZR_NULL) {
                 ZrParser_AstNodeArray_Free(cs->state, argsToCompile);
