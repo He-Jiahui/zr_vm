@@ -251,8 +251,9 @@ static TZrBool function_type_layout_find_prototype_record(const SZrFunction *fun
     return ZR_TRUE;
 }
 
+/* A static field belongs to the type and takes no space in its values. */
 static TZrBool function_type_layout_member_is_field(const SZrCompiledMemberInfo *member) {
-    return (TZrBool)(member != ZR_NULL &&
+    return (TZrBool)(member != ZR_NULL && member->isStatic == 0u &&
                      (member->memberType == ZR_AST_CONSTANT_STRUCT_FIELD ||
                       member->memberType == ZR_AST_CONSTANT_CLASS_FIELD));
 }
