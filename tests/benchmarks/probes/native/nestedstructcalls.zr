@@ -1,0 +1,26 @@
+struct S { pub var a: int; pub var s: string; pub @constructor(a: int, s: string) { this.a = a; this.s = s; } }
+struct T { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }
+fn f(a: int, b: int): int { return a * 10 + b; }
+fn m(k: int, p: S): int { return p.a + k; }
+fn m0(p: S): int { return p.a; }
+fn n(p: T): int { return p.y; }
+fn n1(p: T, k: int): int { return p.y + k; }
+fn g(p: S, k: int, q: T): S { return init S(p.a + q.y + k, p.s); }
+fn gt(p: S, q: T): T { return init T(p.a, q.y); }
+fn w(p: S, q: T, k: int): int { return p.a * 10 + q.y + k; }
+struct N { pub var a: int; pub var k: int; pub var y: int; pub @constructor(p: S, k: int, q: T) { this.a = p.a; this.k = k; this.y = q.y; } pub fn sum(): int { return this.a * 100 + this.k * 10 + this.y; } }
+class Z { pub static fn g(p: S, k: int, q: T): S { return init S(p.a + q.y + k, p.s); } }
+class C { pub var k: int; pub @constructor(p: S, k: int, q: T) { this.k = p.a * 100 + k * 10 + q.y; } }
+class D: C { pub @constructor(s: S, t: T) super(Z.g(s, 1, t), 2, t) { } }
+class H { pub fn m(p: S, k: int, q: T): int { return p.a * 100 + k * 10 + q.y; } pub static fn z(p: S, k: int, q: T): int { return p.a * 100 + k * 10 + q.y; } pub fn d(p: S, k: int, q: T, e: int = 3): int { return p.a * 100 + k * 10 + q.y + e; } }
+fn h1(s: S, t: T): int { var c = init N(g(s, 1, t), 2, t); return c.sum(); }
+fn h2(s: S, t: T): int { var c = init N(g(init S(1, "ab"), 1, init T(1, 4)), 2, init T(1, 4)); return c.sum(); }
+fn h3(s: S, t: T): int { var c = new C(g(s, 1, t), 2, t); return c.k; }
+fn h4(s: S, t: T): int { var c = new C(g(g(s, 1, t), 1, t), 2, gt(s, t)); return c.k; }
+fn h5(s: S, t: T): int { var h = new H(); return h.m(g(s, 1, t), 2, t) + H.z(g(s, 1, t), 2, t) * 1000 + h.d(g(s, 1, t), 2, t); }
+fn h6(s: S, t: T): int { var c = new D(s, t); return c.k; }
+fn h7(s: S, t: T): int { var l = fn(p: S, k: int, q: T): int => { return p.a * 100 + k * 10 + q.y; }; return l(g(s, 1, t), 2, t); }
+fn h8(s: S, t: T): int { var c = new C(g(s, 1, t).a > 3 ? g(s, 2, t) : s, m(m(1, s), s), gt(g(s, 1, t), t)); return c.k; }
+fn h9(s: S, t: T): int { var h = new H(); return h.d(q: t, k: m0(g(s, 1, t)), p: g(s, 1, t)); }
+fn run(): int { var s = init S(1, "ab"); var t = init T(3, 4); return h1(s, t) + h2(s, t) + h3(s, t) + h4(s, t) + h5(s, t) + h6(s, t) + h7(s, t) + h8(s, t) + h9(s, t); }
+return run();
