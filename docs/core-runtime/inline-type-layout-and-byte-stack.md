@@ -322,6 +322,22 @@ Compiled prototype metadata now carries `layoutByteSize` and `layoutByteAlign` i
 
 The fields are serialized into `function->prototypeData`, imported back into parser type prototypes, copied into runtime `SZrObjectPrototype`, and surfaced through debug/intermediate prototype printing and `%type` reflection layout objects. Runtime reflection now prefers the stored whole-struct layout and only falls back to deriving layout from fields when a prototype was produced before these fields existed or comes from a source that has not supplied them yet.
 
+### Fields of generic structs
+
+The methods of a generic struct are compiled once and serve all its instances, so every instance must have the layout
+those methods were compiled for. `compiler_struct_field_select_reference_storage` therefore gives each field whose
+declared type names a type parameter (`T`, `Pair<T, int>`) a complete `SZrTypeValue` and marks it with
+`ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD`, like a field that holds a class. An instance keeps the mark: `v` in
+`Box<int>` is a value slot, not eight raw bytes. Other fields keep their own storage.
+
+Such a slot holds a struct as an object, while a local variable of a known struct type is inline.
+`execution_inline_frame_pack_slot_to_value_field` and `execution_inline_frame_unpack_value_field_to_slot` convert
+between the two, for the interpreter and for generated code. Struct objects are copied by value, so two copies of the
+outer struct do not share the inner one.
+
+A field of a finished instance, such as `p: Pair<int, int>` in an ordinary struct, stays inline and takes the size of
+that instance.
+
 ## Runtime Prototype Type Layout Resolver
 
 `ZrCore_Function_ResolvePrototypeFrameTypeLayout` is the current runtime bridge from `SZrFunctionFrameSlotLayout.typeLayoutId` to `SZrTypeLayout`. In this increment the id is still a checked prototype index, not a standalone serialized type-layout table id. The resolver reads the owning entry function's `prototypeData`, validates the encoded prototype count and byte bounds, and builds a per-function cache of layouts.
