@@ -77,19 +77,51 @@ static ZR_FORCE_INLINE TZrUInt64 layout_generations_between(const SZrObjectProto
     return 0u;
 }
 
+/* All instances of a generic class share the functions of its methods. Code inside another generic body names the
+ * class with its own parameters, such as Box<T>, while the receiver is a Box<int>, which does not inherit from it.
+ * The receiver fits when one of its classes declares the same member with the same function. */
+static TZrBool receiver_shares_member(const SZrObjectPrototype *prototype, const SZrObjectPrototype *owner,
+                                      TZrUInt32 descriptorIndex) {
+    const SZrMemberDescriptor *expected;
+    if (descriptorIndex >= owner->memberDescriptorCount) return ZR_FALSE;
+    expected = &owner->memberDescriptors[descriptorIndex];
+    if (expected->methodFunction == ZR_NULL || expected->isStatic) return ZR_FALSE;
+    for (; prototype != ZR_NULL; prototype = prototype->superPrototype) {
+        if (descriptorIndex < prototype->memberDescriptorCount &&
+            prototype->memberDescriptors[descriptorIndex].methodFunction == expected->methodFunction &&
+            prototype->memberDescriptors[descriptorIndex].virtualSlotIndex == expected->virtualSlotIndex) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* The layout generations a remembered choice depends on: up to the class that declares a virtual member, or all
+ * classes of the receiver when it only shares the member with that class. */
+static ZR_FORCE_INLINE TZrUInt64 dispatch_generations(const SZrFunctionCallSiteCacheEntry *entry,
+                                                      const SZrObjectPrototype *prototype,
+                                                      const SZrObjectPrototype *implementationOwner) {
+    TZrUInt64 sum;
+    if (entry->binding.contract.bindingKind != ZR_CALL_BINDING_VIRTUAL)
+        return layout_generations_between(prototype, implementationOwner);
+    sum = layout_generations_between(prototype, entry->picSlots[0].cachedOwnerPrototype);
+    if (ZR_UNLIKELY(sum == 0u)) {
+        for (; prototype != ZR_NULL; prototype = prototype->superPrototype) sum += prototype->layoutGeneration;
+    }
+    return sum;
+}
+
 static ZR_FORCE_INLINE const SZrFunctionCallSitePicSlot *find_known_implementation(
         const SZrFunctionCallSiteCacheEntry *entry, const SZrObject *receiver) {
     const SZrObjectPrototype *prototype = receiver->prototype;
     if (receiver->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE || prototype == ZR_NULL) return ZR_NULL;
     for (TZrUInt32 index = 1u; index < entry->picSlotCount; ++index) {
         const SZrFunctionCallSitePicSlot *slot = &entry->picSlots[index];
-        const SZrObjectPrototype *last;
         if (slot->cachedReceiverPrototype != prototype) continue;
-        last = entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL
-                       ? entry->picSlots[0].cachedOwnerPrototype : slot->cachedOwnerPrototype;
         return slot->cachedFunction != ZR_NULL &&
                slot->cachedFunction->callBindingGeneration == slot->cachedOwnerShapeGeneration &&
-               layout_generations_between(prototype, last) == slot->cachedReceiverShapeGeneration
+               dispatch_generations(entry, prototype, slot->cachedOwnerPrototype) ==
+                       slot->cachedReceiverShapeGeneration
                        ? slot : ZR_NULL;
     }
     return ZR_NULL;
@@ -100,14 +132,12 @@ static void remember_implementation(SZrState *state, SZrFunction *function, SZrF
                                     TZrUInt32 descriptorIndex, SZrFunction *implementation) {
     SZrObjectPrototype *prototype = receiver->prototype;
     SZrFunctionCallSitePicSlot *slot;
-    const SZrObjectPrototype *last = entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL
-                                             ? entry->picSlots[0].cachedOwnerPrototype : implementationOwner;
-    TZrUInt64 generations = layout_generations_between(prototype, last);
+    TZrUInt64 generations = dispatch_generations(entry, prototype, implementationOwner);
     TZrUInt32 index = 1u;
 
     if (entry->picSlotCount == 0u || generations == 0u ||
         receiver->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE ||
-        layout_generations_between(implementationOwner, last) == 0u) return;
+        dispatch_generations(entry, implementationOwner, implementationOwner) == 0u) return;
     while (index < entry->picSlotCount && entry->picSlots[index].cachedReceiverPrototype != prototype) ++index;
     if (index >= ZR_FUNCTION_CALLSITE_CACHE_PIC_CAPACITY) {
         index = 1u + entry->picNextInsertIndex % (ZR_FUNCTION_CALLSITE_CACHE_PIC_CAPACITY - 1u);
@@ -226,7 +256,8 @@ TZrBool ZrCore_CallBinding_PrepareMember(SZrState *state, SZrFunction *function,
                         ? find_known_implementation(entry, object) : ZR_NULL;
         if (entry->binding.contract.bindingKind != ZR_CALL_BINDING_INTERFACE && known == ZR_NULL) {
             while (prototype != ZR_NULL && prototype != owner) prototype = prototype->superPrototype;
-            if (prototype != owner) return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
+            if (prototype != owner && !receiver_shares_member(object->prototype, owner, guard->cachedDescriptorIndex))
+                return member_fail(entry, diagnostic, ZR_CALL_BINDING_LAYOUT_MISMATCH);
         }
         /* 多态契约固定声明时槽位，具体函数必须在当前接收者的继承/接口表中选择。 */
         if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_VIRTUAL ||
