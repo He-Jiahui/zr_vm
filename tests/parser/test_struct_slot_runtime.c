@@ -503,6 +503,63 @@ static void test_assignment_values(void) {
             "return run();\n", 0u));
 }
 
+/* The struct_slots program must not compile. */
+static void expect_rejected(const char *source) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+
+    TEST_ASSERT_NOT_NULL(state);
+    TEST_ASSERT_NULL(ZrParser_Source_Compile(
+            state, source, strlen(source), ZrCore_String_Create(state, "struct_slots.zr", strlen("struct_slots.zr"))));
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+#define CLASSES_A_B_C                                                                                                  \
+    "class A { pub var v: int; pub @constructor(v: int) { this.v = v; } pub virtual fn n(): int { return this.v; } }\n" \
+    "class B : A { pub var w: int; pub @constructor(v: int) super(v) { this.w = v * 2; } pub override fn n(): int { return this.w + 100; } pub fn only(): int { return this.w; } }\n" \
+    "class C : A { pub @constructor(v: int) super(v) { } }\n"
+
+/* A variable accepts every value of its declared type, whatever was assigned before. */
+static void test_assigned_variables_keep_their_declared_type(void) {
+    TEST_ASSERT_EQUAL_INT64(378981, run_int64(
+            CLASSES_A_B_C
+            "fn t_a1(): int { var p: A = new A(1); p = new B(2); p = new A(3); return p.n(); }\n"
+            "fn t_a2(): int { var p = new A(1); p = new B(2); p = new A(3); return p.n(); }\n"
+            "fn t_a3(): int { var p: A = new A(1); p = new B(2); p = new C(3); return p.n(); }\n"
+            "fn t_a4(): int { var p: A? = null; p = new A(1); p = null; return p == null ? 1 : 0; }\n"
+            "fn t_a5(): int { var n: int? = null; n = 5; n = null; return n == null ? 1 : 0; }\n"
+            "fn t_a8(): int { var p: A = new A(1); p = new B(2); return p.only(); }\n"
+            "fn t_a9(q: A): int { q = new B(2); q = new A(3); return q.n(); }\n"
+            "fn t_b1(): int { var p: A = new A(1); for (var i = 0; i < 4; i = i + 1) { if (i % 2 == 0) { p = new B(i); } else { p = new A(i); } } return p.n(); }\n"
+            "fn t_b4(): int { var x: object = 1; x = \"s\"; x = 2; return <int> x; }\n"
+            "fn t_d3(c: bool): int { var p: A = new A(1); p = new B(2); if (c) { p = new A(3); } return p.n(); }\n"
+            "fn t_d4(c: bool): int { var n: int? = null; n = 5; if (c) { n = null; } return n == null ? 1 : 0; }\n"
+            "fn t_d8(): int { var p: A = new A(1); for (var i = 0; i < 4; i = i + 1) { p = new B(i); if (i > 1) { p = new A(i); } } p = new C(7); return p.n(); }\n"
+            "fn t_d9(): int { var p: A = new A(1); p = new B(2); let g = fn(k: int): int => { p = new B(k); return p.n(); }; let r = g(5); p = new A(3); return r * 10 + p.n(); }\n"
+            "fn t_e1(): float { var a: float = 1.0; var x = (a = 3); return x + a; }\n"
+            "fn t_e2(): float { var a: float = 1.0; var x = (a += 3); return x + a + 1; }\n"
+            "fn t_e4(): float { var a: float? = null; a = 3; return a + a; }\n"
+            "fn t_e5(): float { var s: float = 0.0; for (var i = 0; i < 5; i = i + 1) { s = i; s = s + 0.5; } return s + s; }\n"
+            "class K_e6 { pub var f: float; pub @constructor() { this.f = 1.0; } }\n"
+            "fn t_e6(): float { var k = new K_e6(); var x = (k.f = 3); var y = (k.f += 2); return x * 100 + y * 10 + k.f; }\n"
+            "fn g_e7(x: float): float { x = 2; return x + x; }\n"
+            "fn t_b7(): float { var a: float = 1.5; a = 3; a += 0.5; return a; }\n"
+            "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
+            "fn run(): int { var r = 0; r = mix(r, t_a1()); r = mix(r, t_a2()); r = mix(r, t_a3()); r = mix(r, t_a4()); r = mix(r, t_a5()); r = mix(r, t_a8()); r = mix(r, t_a9(new A(1))); r = mix(r, t_b1()); r = mix(r, t_b4()); r = mix(r, t_d3(true) * 1000 + t_d3(false)); r = mix(r, t_d4(true) * 10 + t_d4(false)); r = mix(r, t_d8()); r = mix(r, t_d9()); r = mix(r, <int> ((t_e1()) * 2.0)); r = mix(r, <int> ((t_e2()) * 2.0)); r = mix(r, <int> ((t_e4()) * 2.0)); r = mix(r, <int> ((t_e5()) * 2.0)); r = mix(r, <int> ((t_e6()) * 2.0)); r = mix(r, <int> ((g_e7(1.0)) * 2.0)); r = mix(r, <int> ((t_b7()) * 2.0)); return r; }\n"
+            "return run();\n", 0u));
+
+    /* The start of a loop runs again after the assignment at its end. */
+    expect_rejected(CLASSES_A_B_C
+            "fn f(): int { var p: A = new A(1); p = new B(2); var s = 0; for (var i = 0; i < 3; i = i + 1) { s = s + p.only(); p = new A(3); } return s; }\n"
+            "return f();\n");
+    expect_rejected(CLASSES_A_B_C
+            "fn f(): int { var p: A = new A(1); for (p = new B(2); p.v < 9; p = new A(p.v + 1)) { p.only(); } return p.v; }\n"
+            "return f();\n");
+    /* After a branch with an A the variable is no longer known to hold a B. */
+    expect_rejected(CLASSES_A_B_C
+            "fn f(c: bool): int { var p: A = new A(1); p = new B(2); if (c) { p = new A(3); } return p.only(); }\n"
+            "return f(true);\n");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -523,5 +580,6 @@ int main(void) {
     RUN_TEST(test_methods_change_array_elements);
     RUN_TEST(test_struct_properties);
     RUN_TEST(test_assignment_values);
+    RUN_TEST(test_assigned_variables_keep_their_declared_type);
     return UNITY_END();
 }
