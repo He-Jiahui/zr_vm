@@ -2899,11 +2899,26 @@ static const SZrTypeMemberInfo *member_chain_struct_field_method(SZrCompilerStat
     return ZR_NULL;
 }
 
-/* Stores the changed receiver into its field, and each enclosing struct into its own parent. */
+/* Stores the changed receiver into its field, and each enclosing struct into its own parent. The arguments and the
+ * method can have changed other fields of the enclosing structs, so these are read again first. */
 static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
                                              const SZrMemberChainStoreBack *storeBacks,
                                              TZrUInt32 count,
                                              TZrUInt32 receiverSlot) {
+    if (count != 0u && storeBacks[0].referenceSlot != ZR_PARSER_SLOT_NONE &&
+        !compiler_property_reference_load(
+                cs, storeBacks[0].referenceSlot, storeBacks[0].parentSlot, storeBacks[0].location)) {
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 index = 0u; index + 1u < count; index++) {
+        if (!emit_member_slot_get(cs,
+                                  storeBacks[index].childSlot,
+                                  storeBacks[index].parentSlot,
+                                  storeBacks[index].memberId,
+                                  storeBacks[index].location)) {
+            return ZR_FALSE;
+        }
+    }
     for (TZrUInt32 index = count; index > 0u; index--) {
         const SZrMemberChainStoreBack *storeBack = &storeBacks[index - 1u];
 
