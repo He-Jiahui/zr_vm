@@ -2890,7 +2890,8 @@ TZrBool ZrCore_Execution_TryWriteCachedField(SZrState *state,
     if (field == ZR_NULL) {
         if (!execution_member_try_add_field_of_class(state, slot, receiver, value)) return ZR_FALSE;
     } else if ((EZrFunctionCallSitePicAccessKind)slot->cachedAccessKind !=
-               ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD) {
+                       ZR_FUNCTION_CALLSITE_PIC_ACCESS_KIND_INSTANCE_FIELD &&
+               receiver->value.object == ZR_CAST_RAW_OBJECT_AS_SUPER(slot->cachedOwnerPrototype)) {
         if (!execution_member_try_write_static_field(state, slot, field, value)) return ZR_FALSE;
     } else if ((slot->cachedIsStatic & ZR_FUNCTION_CALLSITE_PIC_SLOT_FLAG_NON_HIDDEN_STRING_PAIR_FAST_SET) == 0u ||
                !object_try_set_existing_string_pair_plain_value_assume_non_hidden_unchecked(

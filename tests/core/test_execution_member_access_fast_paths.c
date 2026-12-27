@@ -3213,6 +3213,61 @@ static void test_execution_repeated_field_paths_only_serve_the_cached_object(voi
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* A site that reads or writes a static field through its own class needs nothing else. */
+static void test_execution_cached_field_paths_serve_static_fields(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrMemberAccessFixture fixture;
+    SZrFunctionCallSitePicSlot *slot;
+    SZrMemberDescriptor *descriptor;
+    SZrTypeValue *receiver;
+    SZrTypeValue *value;
+    SZrTypeValue key;
+    SZrTypeValue stored;
+
+    TEST_ASSERT_NOT_NULL(state);
+    init_member_access_fixture(state, &fixture, 73);
+    slot = &fixture.cacheEntry.picSlots[0];
+    descriptor = &fixture.prototype->memberDescriptors[0];
+    descriptor->isStatic = ZR_TRUE;
+    init_string_key(state, fixture.memberName, &key);
+    ZrCore_Value_InitAsInt(state, &stored, 5);
+    ZrCore_Object_SetValue(state, &fixture.prototype->super, &key, &stored);
+    slot->cachedReceiverVersion = slot->cachedOwnerVersion = fixture.prototype->super.memberVersion;
+    receiver = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 1);
+    value = ZrCore_Stack_GetValue(state->stackBase.valuePointer + 2);
+    ZrCore_Value_InitAsRawObject(state, receiver, ZR_CAST_RAW_OBJECT_AS_SUPER(fixture.prototype));
+    receiver->type = ZR_VALUE_TYPE_OBJECT;
+    ZrCore_Value_ResetAsNull(value);
+
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryReadCachedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_EQUAL_INT64(5, value->value.nativeObject.nativeInt64);
+    fixture.cacheEntry.kind = ZR_FUNCTION_CALLSITE_CACHE_KIND_MEMBER_SET;
+    ZrCore_Value_InitAsInt(state, value, 6);
+    TEST_ASSERT_TRUE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, receiver, fixture.memberName, &stored));
+    TEST_ASSERT_EQUAL_INT64(6, stored.value.nativeObject.nativeInt64);
+
+    /* Constants, functions, several classes and an object of the class take the complete path. */
+    descriptor->isWritable = ZR_FALSE;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    descriptor->isWritable = ZR_TRUE;
+    ZrCore_Value_InitAsRawObject(state, value, ZR_CAST_RAW_OBJECT_AS_SUPER(ZrCore_Function_New(state)));
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    ZrCore_Value_InitAsInt(state, value, 7);
+    fixture.cacheEntry.picSlotCount = 2u;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    fixture.cacheEntry.picSlotCount = 1u;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, &fixture.receiverValue, value));
+    descriptor->isStatic = ZR_FALSE;
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    descriptor->isStatic = ZR_TRUE;
+    ZrCore_ObjectPrototype_MarkMutation(fixture.prototype);
+    TEST_ASSERT_FALSE(ZrCore_Execution_TryWriteCachedField(state, &fixture.function, 0u, receiver, value));
+    TEST_ASSERT_TRUE(ZrCore_Object_GetMember(state, receiver, fixture.memberName, &stored));
+    TEST_ASSERT_EQUAL_INT64(6, stored.value.nativeObject.nativeInt64);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 /* One site can see many objects of the classes in its cache. It must read and write the object at hand
  * and leave the cache alone. */
 static void test_execution_cached_field_paths_serve_other_objects_of_a_known_class(void) {
@@ -5725,6 +5780,7 @@ int main(void) {
     RUN_TEST(test_reserved_object_entries_come_from_one_block);
     RUN_TEST(test_plain_object_member_write_respects_base_prototype);
     RUN_TEST(test_static_field_writes_only_invalidate_caches_for_functions);
+    RUN_TEST(test_execution_cached_field_paths_serve_static_fields);
     RUN_TEST(test_object_try_add_plain_index_entry_matches_complete_write);
     RUN_TEST(test_object_try_copy_own_entry_by_index_only_takes_plain_own_entries);
     RUN_TEST(test_object_get_own_string_pair_by_name_cached_reuses_equal_long_string_cached_pair);

@@ -11,13 +11,15 @@ class Child: Counter {
     pub static var count2: int = 10;
     pub @constructor(own: int) super(own) { }
 }
+var addHundred = fn(v: int): int { return v + 100; };
+var double = fn(v: int): int { return v * 2; };
 var total = 0;
 for (var i = 0; i < 400; i = i + 1) {
     var c = new Child(i);
     Counter.count = Counter.count + 2;
     Child.count2 = Child.count2 + Counter.count % 3;
-    if (i == 150) { Counter.step = fn(v: int): int { return v + 100; }; }
-    if (i == 300) { Counter.step = fn(v: int): int { return v * 2; }; }
+    if (i == 150) { Counter.step = addHundred; }
+    if (i == 300) { Counter.step = double; }
     if (i % 50 == 0) { Counter.label = Counter.label + "b"; }
     total = (total * 3 + Counter.bump(i) + c.total() + Counter.step(i) + Child.count2) % 1000003;
 }
