@@ -360,7 +360,7 @@ static void test_struct_arguments_after_a_string(void) {
 /* Arrays from a literal hold struct objects, and arrays from a declaration without a value hold the structs in one
  * block. Both kinds must give the same results. */
 static void test_struct_arrays(void) {
-    TEST_ASSERT_EQUAL_INT64(288184, run_int64(
+    TEST_ASSERT_EQUAL_INT64(347554, run_int64(
             "struct P { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub const fn sum(): int { return this.x + this.s.length; } }\n"
             "struct N { pub var p: P; pub var f: float; pub var q: P; pub @constructor(k: int) { this.p = init P(k, \"n\" + <string> k); this.f = 0.5; this.q = init P(k + 1, \"q\"); } }\n"
             "struct D<T, U> { pub var a: T; pub var k: int; pub var b: U; pub @constructor(a: T, b: U) { this.a = a; this.k = 1; this.b = b; } pub const fn left(): T { return this.a; } }\n"
@@ -388,9 +388,16 @@ static void test_struct_arrays(void) {
             "fn t18(): int { var a = mk(1); var b = mk(5); a[0].x = 9; return a[0].x * 1000 + a[1].x * 100 + b[0].x * 10 + b[1].x + mk(3)[1].x; }\n"
             "fn t19(k: int): int { var l: P[2]; var t = 0; for (var p in l) { p.x = k; t = t + p.x + l[0].x; } return t; }\n"
             "fn t20(): int { var s = \"\"; for (var o in [init N(3), init N(5)]) { for (var p in [o.p, o.q]) { s = s + p.s + <string> p.sum(); } } return s.length; }\n"
+            "fn idx(i: int, n: int): int { return i % n; }\n"
+            "fn cut(s: string): string { return s; }\n"
+            "class Q { pub var a: int; pub @constructor(a: int, s: string) { this.a = a % 7 + s.length; } }\n"
+            "fn t21(): int { var l = [init P(1, \"a\"), init P(2, \"b\")]; var t = 0; for (var q in l) { t = t + q.x; } var c = new Q(l[idx(1, l.length)].x, cut(\"bc\" + \"a\")); for (var q in l) { t = t + q.sum(); } return t * 10 + new Q(l[0].x, l[1].s).a + c.a; }\n"
+            "fn t22(): int { var l: D<int, string>[2]; var f = fn(k: int): int => { return l[k].left() + l.length; }; l[1] = init D<int, string>(3, \"ab\"); return f(1); }\n"
             "fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }\n"
-            "fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); return r; }\n"
-            "return run();\n", 0u));
+            "fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); return r; }\n"
+            "var kept: D<int, string>[2];\n"
+            "kept[0] = init D<int, string>(3, \"ab\");\n"
+            "return mix(run(), kept[0].k + kept.length);\n", 0u));
 }
 
 int main(void) {

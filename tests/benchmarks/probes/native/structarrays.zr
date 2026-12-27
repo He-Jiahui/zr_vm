@@ -25,6 +25,13 @@ fn t17(): int { var l: P[50]; for (var i = 0; i < 50; i = i + 1) { l[i] = init P
 fn t18(): int { var a = mk(1); var b = mk(5); a[0].x = 9; return a[0].x * 1000 + a[1].x * 100 + b[0].x * 10 + b[1].x + mk(3)[1].x; }
 fn t19(k: int): int { var l: P[2]; var t = 0; for (var p in l) { p.x = k; t = t + p.x + l[0].x; } return t; }
 fn t20(): int { var s = ""; for (var o in [init N(3), init N(5)]) { for (var p in [o.p, o.q]) { s = s + p.s + <string> p.sum(); } } return s.length; }
+fn idx(i: int, n: int): int { return i % n; }
+fn cut(s: string): string { return s; }
+class Q { pub var a: int; pub @constructor(a: int, s: string) { this.a = a % 7 + s.length; } }
+fn t21(): int { var l = [init P(1, "a"), init P(2, "b")]; var t = 0; for (var q in l) { t = t + q.x; } var c = new Q(l[idx(1, l.length)].x, cut("bc" + "a")); for (var q in l) { t = t + q.sum(); } return t * 10 + new Q(l[0].x, l[1].s).a + c.a; }
+fn t22(): int { var l: D<int, string>[2]; var f = fn(k: int): int => { return l[k].left() + l.length; }; l[1] = init D<int, string>(3, "ab"); return f(1); }
 fn mix(r: int, v: int): int { return (r * 31 + v) % 1000003; }
-fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); return r; }
-return run();
+fn run(): int { var r = 0; r = mix(r, t1()); r = mix(r, t2()); r = mix(r, t3()); r = mix(r, t4()); r = mix(r, t5()); r = mix(r, t6()); r = mix(r, t7()); r = mix(r, t8()); r = mix(r, t9()); r = mix(r, t10()); r = mix(r, t11()); r = mix(r, t12()); r = mix(r, t13()); r = mix(r, t14()); r = mix(r, t15()); r = mix(r, t16()); r = mix(r, t17()); r = mix(r, t18()); r = mix(r, t19(5)); r = mix(r, t20()); r = mix(r, t21()); r = mix(r, t22()); return r; }
+var kept: D<int, string>[2];
+kept[0] = init D<int, string>(3, "ab");
+return mix(run(), kept[0].k + kept.length);
