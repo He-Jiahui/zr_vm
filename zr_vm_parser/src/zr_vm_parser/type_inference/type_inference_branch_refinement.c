@@ -527,6 +527,8 @@ static TZrBool type_inference_branch_append_refined_binding(SZrState *state,
     binding.originToken = sourceBinding->originToken;
     binding.originIndex = sourceBinding->originIndex;
     binding.syntaxContext = sourceBinding->syntaxContext;
+    binding.declaredTypeId = sourceBinding->declaredTypeId;
+    binding.narrowedAt = sourceBinding->narrowedAt;
     ZrParser_InferredType_Copy(state, &binding.type, refinedType);
     ZrCore_Array_Push(state, &env->variableTypes, &binding);
     return ZR_TRUE;

@@ -106,6 +106,10 @@ typedef struct SZrTypeBinding {
     TZrUInt32 originIndex;
     /* Original spelling remains in name; this value distinguishes hygienic bindings. */
     SZrSyntaxContext syntaxContext;
+    /* An assignment can give the variable a narrower type. Then this is the type that values must fit, and
+     * narrowedAt is the instruction count after the assignment. Otherwise declaredTypeId is invalid. */
+    TZrTypeId declaredTypeId;
+    TZrSize narrowedAt;
 } SZrTypeBinding;
 
 // 函数类型信息

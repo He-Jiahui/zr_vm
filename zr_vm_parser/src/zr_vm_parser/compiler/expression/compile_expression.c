@@ -1670,6 +1670,9 @@ static void compile_assignment(SZrCompilerState *cs,
                 (void)compiler_expression_consume_auto_loaded_property_reference(
                         right, &rightType);
             }
+            if (hasLeftType) {
+                type_inference_select_assignment_target_type(cs, &identifierWriteBinding, &rightType, &leftType);
+            }
             if (!ZrParser_AssignmentCompatibility_Check(cs, &leftType, &rightType, node->location)) {
                 ZrParser_InferredType_Free(cs->state, &leftType);
                 ZrParser_InferredType_Free(cs->state, &rightType);

@@ -5,6 +5,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compiler_call_binding.h"
 #include "compiler/compiler_native_call_binding.h"
+#include "type_inference/type_inference_internal.h"
 
 TZrBool compiler_expression_consume_auto_loaded_property_reference(
         const SZrAstNode *expression,
@@ -1752,7 +1753,7 @@ void update_identifier_assignment_type_environment(SZrCompilerState *cs,
 
     ZrParser_InferredType_Init(cs->state, &inferredType, ZR_VALUE_TYPE_OBJECT);
     if (ZrParser_ExpressionType_Infer(cs, valueExpression, &inferredType)) {
-        ZrParser_TypeEnvironment_RegisterVariable(cs->state, cs->typeEnv, name, &inferredType);
+        type_inference_note_assigned_type(cs, name, &inferredType);
     }
     ZrParser_InferredType_Free(cs->state, &inferredType);
 }

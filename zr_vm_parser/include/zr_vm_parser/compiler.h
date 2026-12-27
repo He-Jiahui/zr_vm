@@ -349,6 +349,7 @@ typedef struct SZrLoopLabel {
     TZrSize breakLabelId;               // break 目标标签 ID
     TZrSize continueLabelId;            // continue 目标标签 ID
     TZrSize targetScopeStackDepth;      // 跳转目标保留的作用域栈深度
+    TZrSize startInstruction;           // 每次迭代重新执行的第一条指令；未知时为最大值
     TZrUInt32 semanticBreakBlockId;     // pre-Semantic IR break 目标
     TZrUInt32 semanticContinueBlockId;  // pre-Semantic IR continue 目标
 } SZrLoopLabel;

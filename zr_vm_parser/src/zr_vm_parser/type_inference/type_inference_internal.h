@@ -349,6 +349,13 @@ void type_inference_record_identifier_write_reference_fact(SZrCompilerState *cs,
                                                            SZrAstNode *node,
                                                            const SZrTypeBinding *binding);
 TZrBool type_inference_record_member_write_reference_fact(SZrCompilerState *cs, SZrAstNode *node);
+/* targetType is the current type of the variable. It becomes the declared type when the value needs that. */
+void type_inference_select_assignment_target_type(SZrCompilerState *cs,
+                                                  const SZrTypeBinding *binding,
+                                                  const SZrInferredType *valueType,
+                                                  SZrInferredType *targetType);
+/* Records that the variable now holds a value of this type. */
+void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, const SZrInferredType *valueType);
 void type_inference_record_array_index_bounds_diagnostic_fact(SZrCompilerState *cs,
                                                               SZrAstNode *memberNode,
                                                               const SZrInferredType *elementType,
