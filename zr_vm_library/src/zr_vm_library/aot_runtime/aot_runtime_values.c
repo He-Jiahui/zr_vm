@@ -28,6 +28,11 @@ static TZrBool aot_runtime_value_slot_is_inline(const SZrFunctionFrameSlotLayout
     return (TZrBool)(layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
 }
 
+/* A struct slot that the compiler reused for a plain value holds it in the dense slot. */
+static TZrBool aot_runtime_value_is_plain(const SZrTypeValue *value) {
+    return (TZrBool)(!ZR_VALUE_IS_TYPE_NULL(value->type) && value->type != ZR_VALUE_TYPE_OBJECT);
+}
+
 /* lowering_values 在需要物化转移时选择 CopyStack；inline struct 使用物理布局复制，
  * 普通 VALUE 则委托 core 的 materialized ownership 赋值。 */
 /* TODO: 源为 inline struct、目标为非同布局的普通 VALUE 时会落到普通值赋值；
@@ -62,7 +67,7 @@ TZrBool ZrLibrary_AotRuntime_CopyStack(SZrState *state,
     if (destinationLayout != ZR_NULL && sourceLayout != ZR_NULL &&
         destinationLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
         sourceLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
-        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId &&
+        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId && !aot_runtime_value_is_plain(sourceValue) &&
         ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId) != ZR_NULL) {
         const SZrTypeLayout *inlineLayout =
                 ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId);
@@ -145,7 +150,7 @@ TZrBool ZrLibrary_AotRuntime_GetStack(SZrState *state,
     if (destinationLayout != ZR_NULL && sourceLayout != ZR_NULL &&
         destinationLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
         sourceLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
-        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId &&
+        destinationLayout->typeLayoutId == sourceLayout->typeLayoutId && !aot_runtime_value_is_plain(sourceValue) &&
         ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId) != ZR_NULL) {
         const SZrTypeLayout *inlineLayout =
                 ZrCore_MetadataRuntime_ResolveFunctionTypeLayout(frame->function, destinationLayout->typeLayoutId);
