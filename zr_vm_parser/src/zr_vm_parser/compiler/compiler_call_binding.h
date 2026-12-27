@@ -11,6 +11,7 @@ void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
         const SZrTypeMemberInfo *member, SZrCallBindingContract *fact);
 
 /** @brief Whether the class of the receiver selects the implementation of the member. */
+TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member, TZrUInt32 role);
 TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member);
 
 /** @brief Whether the member is a compiled method of the class being compiled, which is not generic.

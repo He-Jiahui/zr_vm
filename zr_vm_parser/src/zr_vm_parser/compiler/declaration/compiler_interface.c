@@ -414,6 +414,7 @@ void compiler_finalize_interface_decorators(
     SZrInterfaceDeclaration *declaration;
     SZrTypePrototypeInfo *info;
     SZrString *previousTypeName;
+    SZrAstNode *previousTypeNode;
 
     if (cs == ZR_NULL || node == ZR_NULL ||
         node->type != ZR_AST_INTERFACE_DECLARATION || cs->hasError) {
@@ -432,7 +433,9 @@ void compiler_finalize_interface_decorators(
         return;
     }
     previousTypeName = cs->currentTypeName;
+    previousTypeNode = cs->currentTypeNode;
     cs->currentTypeName = info->name;
+    cs->currentTypeNode = node;
     for (TZrSize index = 0U; index < info->members.length; index++) {
         SZrTypeMemberInfo *memberInfo =
                 (SZrTypeMemberInfo *)ZrCore_Array_Get(&info->members, index);
@@ -468,4 +471,5 @@ void compiler_finalize_interface_decorators(
         }
     }
     cs->currentTypeName = previousTypeName;
+    cs->currentTypeNode = previousTypeNode;
 }
