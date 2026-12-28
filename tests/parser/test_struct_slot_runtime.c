@@ -1083,9 +1083,8 @@ static void test_using_blocks_close_only_their_own_resource(void) {
 }
 
 #define FAILING_RESOURCE \
-    "let ex = import(\"zr.system.exception\");\n" \
     "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n" \
-    "    pub @close(error: object) { U.c = U.c * 10 + this.n; if (this.n == 2) { throw new ex.RuntimeError(\"closed\"); } } }\n"
+    "    pub @close(error: object) { U.c = U.c * 10 + this.n; if (this.n == 2) { this.n = 1 / (this.n - 2); } } }\n"
 
 static void test_errors_of_close_methods_can_be_caught(void) {
     /* The error ends the blocks around it, and they close their resources. */
