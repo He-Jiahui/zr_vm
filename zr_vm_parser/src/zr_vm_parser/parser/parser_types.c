@@ -741,6 +741,27 @@ SZrAstNode *parse_tuple_type(SZrParserState *ps) {
 }
 
 /* 类型前缀与后缀在同一描述中组合；调用方接管返回的 SZrType。 */
+/* The member type of `module.Name[]` was parsed with the brackets. They apply to the whole type. */
+static void take_array_suffix_of_member_type(SZrType *type) {
+    SZrType *member = type->subType;
+
+    if (member == ZR_NULL || member->dimensions == 0) {
+        return;
+    }
+    type->dimensions = member->dimensions;
+    type->hasArraySizeConstraint = member->hasArraySizeConstraint;
+    type->arrayFixedSize = member->arrayFixedSize;
+    type->arrayMinSize = member->arrayMinSize;
+    type->arrayMaxSize = member->arrayMaxSize;
+    type->arraySizeExpression = member->arraySizeExpression;
+    member->dimensions = 0;
+    member->hasArraySizeConstraint = ZR_FALSE;
+    member->arrayFixedSize = 0;
+    member->arrayMinSize = 0;
+    member->arrayMaxSize = 0;
+    member->arraySizeExpression = ZR_NULL;
+}
+
 static SZrType *parse_type_internal(SZrParserState *ps, TZrBool noGeneric) {
     SZrType *type;
     EZrOwnershipQualifier ownershipQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
@@ -915,6 +936,7 @@ static SZrType *parse_type_internal(SZrParserState *ps, TZrBool noGeneric) {
      * 需核对 hasError 在各声明消费者中是否总能阻止部分类型进入后续阶段。 */
     if (consume_token(ps, ZR_TK_DOT)) {
         type->subType = noGeneric ? parse_type_no_generic(ps) : parse_type(ps);
+        take_array_suffix_of_member_type(type);
     }
 
     while (consume_token(ps, ZR_TK_LBRACKET)) {
