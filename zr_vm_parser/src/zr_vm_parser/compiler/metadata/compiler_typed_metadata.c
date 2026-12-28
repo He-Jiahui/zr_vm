@@ -384,23 +384,7 @@ static const SZrParameter *typed_metadata_parameter_at_local_index(
     return ZR_NULL;
 }
 
-static TZrUInt32 typed_local_binding_parameter_passing_role(
-        const SZrCompilerState *cs,
-        TZrUInt32 localIndex,
-        const SZrFunctionLocalVariable *localVar) {
-    const SZrParameter *parameter;
-
-    if (cs == ZR_NULL || localVar == ZR_NULL || localVar->name == ZR_NULL ||
-        typed_local_binding_is_implicit_receiver(cs, localVar)) {
-        return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
-    }
-
-    parameter = typed_metadata_parameter_at_local_index(
-            cs, localIndex, localVar);
-    if (parameter == ZR_NULL) {
-        return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
-    }
-
+TZrUInt32 compiler_parameter_passing_role(const SZrParameter *parameter) {
     switch (parameter->sourcePassingForm) {
         case ZR_PARAMETER_SOURCE_VALUE:
             return ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_VALUE;
@@ -419,6 +403,26 @@ static TZrUInt32 typed_local_binding_parameter_passing_role(
         default:
             return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
     }
+}
+
+static TZrUInt32 typed_local_binding_parameter_passing_role(
+        const SZrCompilerState *cs,
+        TZrUInt32 localIndex,
+        const SZrFunctionLocalVariable *localVar) {
+    const SZrParameter *parameter;
+
+    if (cs == ZR_NULL || localVar == ZR_NULL || localVar->name == ZR_NULL ||
+        typed_local_binding_is_implicit_receiver(cs, localVar)) {
+        return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
+    }
+
+    parameter = typed_metadata_parameter_at_local_index(
+            cs, localIndex, localVar);
+    if (parameter == ZR_NULL) {
+        return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
+    }
+
+    return compiler_parameter_passing_role(parameter);
 }
 
 static TZrBool typed_type_ref_from_current_parameter(SZrCompilerState *cs,

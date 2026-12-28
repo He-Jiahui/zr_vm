@@ -65,6 +65,7 @@ static void typed_call_normalize_signature_type_ref(SZrFunctionTypedTypeRef *typ
 static TZrUInt64 signature_hash_with_receiver(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature,
+        const SZrAstNodeArray *declaredParameters,
         TZrBool hasReceiver,
         TZrBool describesParameters) {
     const TZrSize receiverCount = hasReceiver ? 1u : 0u;
@@ -121,6 +122,13 @@ static TZrUInt64 signature_hash_with_receiver(
                 : (*mode == ZR_PARAMETER_PASSING_MODE_OUT)
                 ? ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_OUT
                 : ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_VALUE;
+        /* The passing mode does not tell ref from ref readonly and scoped ref. */
+        if (declaredParameters != ZR_NULL && index < declaredParameters->count &&
+            declaredParameters->nodes[index] != ZR_NULL &&
+            declaredParameters->nodes[index]->type == ZR_AST_PARAMETER) {
+            locals[index].roleFlags =
+                    compiler_parameter_passing_role(&declaredParameters->nodes[index]->data.parameter);
+        }
     }
     hash = ZrCore_CallBinding_FunctionSignatureHash(&temporary);
 cleanup:
@@ -134,26 +142,31 @@ cleanup:
 TZrUInt64 compiler_typed_call_signature_hash(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature) {
-    return signature_hash_with_receiver(compiler, signature, ZR_FALSE, ZR_TRUE);
+    return signature_hash_with_receiver(compiler, signature, ZR_NULL, ZR_FALSE, ZR_TRUE);
 }
 
 TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
     SZrResolvedCallSignature signature;
+    const SZrAstNodeArray *declaredParameters;
     TZrUInt64 hash;
     TZrBool describesParameters;
 
     if (compiler == ZR_NULL || member == ZR_NULL) return 0u;
+    declaredParameters = member->declarationNode != ZR_NULL &&
+                                         member->declarationNode->type == ZR_AST_INTERFACE_METHOD_SIGNATURE
+                                 ? member->declarationNode->data.interfaceMethodSignature.params
+                                 : ZR_NULL;
     /* The value parameter of a setter is not in its source, so the function has no metadata for it. */
     describesParameters = (TZrBool)(member->accessorRole == ZR_PROPERTY_ACCESSOR_ROLE_NONE);
     signature.parameterTypes = member->parameterTypes;
     signature.parameterPassingModes = member->parameterPassingModes;
     if (member->hasStructuredReturnType) {
         signature.returnType = member->structuredReturnType;
-        return signature_hash_with_receiver(compiler, &signature, ZR_TRUE, describesParameters);
+        return signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, describesParameters);
     }
     /* A function without a declared or returned type returns null. */
     ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_NULL);
-    hash = signature_hash_with_receiver(compiler, &signature, ZR_TRUE, describesParameters);
+    hash = signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, describesParameters);
     ZrParser_InferredType_Free(compiler->state, &signature.returnType);
     return hash;
 }
