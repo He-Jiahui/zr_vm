@@ -1666,6 +1666,9 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
 typedef struct SZrCallParameterForms {
     const SZrAstNodeArray *declared;
     const SZrArray *imported; /* EZrParameterSourcePassingForm */
+    /* A function value has only its type. */
+    const SZrArray *types; /* SZrInferredType */
+    const SZrArray *modes; /* EZrParameterPassingMode */
 } SZrCallParameterForms;
 
 static EZrParameterSourcePassingForm call_parameter_source_form(SZrCallParameterForms forms, TZrSize index) {
@@ -1677,6 +1680,11 @@ static EZrParameterSourcePassingForm call_parameter_source_form(SZrCallParameter
     }
     if (forms.imported != ZR_NULL && index < forms.imported->length) {
         return *(const EZrParameterSourcePassingForm *)ZrCore_Array_Get((SZrArray *)forms.imported, index);
+    }
+    if (forms.types != ZR_NULL && forms.modes != ZR_NULL && index < forms.types->length && index < forms.modes->length) {
+        return ZrParser_InferredType_ParameterForm(
+                (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)forms.types, index),
+                *(const EZrParameterPassingMode *)ZrCore_Array_Get((SZrArray *)forms.modes, index));
     }
     return ZR_PARAMETER_SOURCE_VALUE;
 }
@@ -2049,7 +2057,9 @@ static SZrAstNodeArray *function_call_parameter_list(
 }
 
 static SZrCallParameterForms function_call_parameter_forms(const SZrFunctionTypeInfo *functionType) {
-    const SZrCallParameterForms forms = {function_call_parameter_list(functionType), ZR_NULL};
+    const SZrCallParameterForms forms = {function_call_parameter_list(functionType), ZR_NULL,
+                                         functionType != ZR_NULL ? &functionType->paramTypes : ZR_NULL,
+                                         functionType != ZR_NULL ? &functionType->parameterPassingModes : ZR_NULL};
 
     return forms;
 }
@@ -2063,7 +2073,7 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                                                          const SZrArray *parameterPassingModes,
                                                          TZrUInt32 firstArgSlot,
                                                          TZrBool markReadonlyAggregate) {
-    const SZrCallParameterForms forms = {parameterList, ZR_NULL};
+    const SZrCallParameterForms forms = {parameterList, ZR_NULL, ZR_NULL, ZR_NULL};
 
     if (cs == ZR_NULL || argsToCompile == ZR_NULL) {
         return ZR_TRUE;
@@ -2181,7 +2191,8 @@ static TZrBool member_receiver_is_struct(const SZrTypeMemberInfo *memberInfo) {
 
 static SZrCallParameterForms member_call_parameter_forms(const SZrTypeMemberInfo *memberInfo) {
     const SZrCallParameterForms forms = {member_call_parameter_list(memberInfo),
-                                         memberInfo != ZR_NULL ? &memberInfo->parameterSourceForms : ZR_NULL};
+                                         memberInfo != ZR_NULL ? &memberInfo->parameterSourceForms : ZR_NULL,
+                                         ZR_NULL, ZR_NULL};
 
     return forms;
 }

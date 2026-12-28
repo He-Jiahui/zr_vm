@@ -475,6 +475,7 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
         result->gcBridgeKind = sourceType->gcBridgeKind;
         result->referenceAccess = sourceType->referenceAccess;
         result->isReadonlyView = sourceType->isReadonlyView;
+        result->parameterForm = sourceType->parameterForm;
         result->protocolMask |= sourceType->protocolMask;
         result->isNullable = sourceType->isNullable;
         result->knownBoolValue = sourceType->knownBoolValue;
@@ -488,6 +489,7 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
     result->gcBridgeKind = sourceType->gcBridgeKind;
     result->referenceAccess = sourceType->referenceAccess;
     result->isReadonlyView = sourceType->isReadonlyView;
+    result->parameterForm = sourceType->parameterForm;
     result->protocolMask = sourceType->protocolMask;
     result->typeName = sourceType->typeName;
     result->genericArgumentKind = sourceType->genericArgumentKind;

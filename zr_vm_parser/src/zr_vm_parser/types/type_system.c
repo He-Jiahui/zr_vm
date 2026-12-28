@@ -295,6 +295,7 @@ void ZrParser_InferredType_Init(SZrState *state, SZrInferredType *type, EZrValue
     type->arrayMaxSize = 0;
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
+    type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
 }
 
 // 初始化类型（完整版本）
@@ -332,6 +333,7 @@ void ZrParser_InferredType_InitFull(SZrState *state, SZrInferredType *type, EZrV
     type->arrayMaxSize = 0;
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
+    type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
 }
 
 void ZrParser_InferredType_InitConstIntGenericArgument(
@@ -445,6 +447,27 @@ void ZrParser_InferredType_Copy(SZrState *state, SZrInferredType *dest, const SZ
     dest->arrayMaxSize = src->arrayMaxSize;
     dest->hasArraySizeConstraint = src->hasArraySizeConstraint;
     dest->hasPackedStructElements = src->hasPackedStructElements;
+    dest->parameterForm = src->parameterForm;
+}
+
+EZrParameterSourcePassingForm ZrParser_InferredType_ParameterForm(const SZrInferredType *type,
+                                                                 EZrParameterPassingMode mode) {
+    const EZrParameterSourcePassingForm form = type != ZR_NULL ? type->parameterForm : ZR_PARAMETER_SOURCE_VALUE;
+
+    switch (mode) {
+        case ZR_PARAMETER_PASSING_MODE_IN:
+            return ZR_PARAMETER_SOURCE_IN;
+        case ZR_PARAMETER_PASSING_MODE_OUT:
+            return ZR_PARAMETER_SOURCE_OUT;
+        case ZR_PARAMETER_PASSING_MODE_REF:
+            return form == ZR_PARAMETER_SOURCE_REF_READONLY || form == ZR_PARAMETER_SOURCE_SCOPED_REF ||
+                                   form == ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY
+                           ? form
+                           : ZR_PARAMETER_SOURCE_REF;
+        case ZR_PARAMETER_PASSING_MODE_VALUE:
+        default:
+            return ZR_PARAMETER_SOURCE_VALUE;
+    }
 }
 
 // 类型相等比较
@@ -1278,6 +1301,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterClosureCapture(
     binding.originIndex = captureIndex;
     binding.syntaxContext = syntaxContext;
     ZrParser_InferredType_Copy(state, &binding.type, type);
+    /* The variable of a parameter has the type of the value. */
+    binding.type.parameterForm = ZR_PARAMETER_SOURCE_VALUE;
     ZrCore_Array_Push(state, &env->variableTypes, &binding);
     return ZR_TRUE;
 }

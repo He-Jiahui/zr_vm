@@ -83,7 +83,11 @@ TZrBool compiler_register_typed_callable_annotation(SZrCompilerState *compiler,
             const EZrParameterPassingMode *right = ZrCore_Array_Get(
                     &signature.parameterPassingModes, parameter);
 
-            if (left == ZR_NULL || right == ZR_NULL || *left != *right) {
+            if (left == ZR_NULL || right == ZR_NULL || *left != *right ||
+                ZrParser_InferredType_ParameterForm(
+                        ZrCore_Array_Get(&existing->paramTypes, parameter), *left) !=
+                        ZrParser_InferredType_ParameterForm(
+                                ZrCore_Array_Get(&signature.parameterTypes, parameter), *right)) {
                 modesMatch = ZR_FALSE;
                 break;
             }
@@ -149,6 +153,19 @@ static TZrBool typed_value_type(SZrCompilerState *compiler, TZrTypeId typeId,
     }
 }
 
+/* The form of a parameter that is passed with `ref`. */
+static EZrParameterSourcePassingForm canonical_reference_form(const SZrCanonicalParameterContract *parameter) {
+    const TZrBool isScoped = (TZrBool)(parameter->escapeUpperBound == ZR_CANONICAL_ESCAPE_FUNCTION);
+
+    if (parameter->passingForm == ZR_CANONICAL_PASSING_REF_READONLY) {
+        return isScoped ? ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY : ZR_PARAMETER_SOURCE_REF_READONLY;
+    }
+    if (parameter->passingForm == ZR_CANONICAL_PASSING_REF) {
+        return isScoped ? ZR_PARAMETER_SOURCE_SCOPED_REF : ZR_PARAMETER_SOURCE_REF;
+    }
+    return ZR_PARAMETER_SOURCE_VALUE;
+}
+
 TZrBool compiler_resolve_typed_callable_value(SZrCompilerState *compiler,
         SZrString *name, SZrSyntaxContext syntaxContext,
         SZrResolvedCallSignature *signature, SZrFileRange location) {
@@ -170,20 +187,28 @@ TZrBool compiler_resolve_typed_callable_value(SZrCompilerState *compiler,
     for (TZrSize index = 0u; index < node->data.function.parameterContracts.length; ++index) {
         const SZrCanonicalParameterContract *parameter = ZrCore_Array_Get(
                 (SZrArray *)&node->data.function.parameterContracts, index);
+        const SZrCanonicalTypeNode *parameterType = ZrParser_CanonicalType_Find(
+                compiler->typeEnv->semanticContext, parameter->typeId);
         SZrInferredType type;
         EZrParameterPassingMode mode;
         switch (parameter->passingForm) {
             case ZR_CANONICAL_PASSING_VALUE: mode = ZR_PARAMETER_PASSING_MODE_VALUE; break;
             case ZR_CANONICAL_PASSING_IN: mode = ZR_PARAMETER_PASSING_MODE_IN; break;
-            case ZR_CANONICAL_PASSING_REF: mode = ZR_PARAMETER_PASSING_MODE_REF; break;
+            case ZR_CANONICAL_PASSING_REF:
+            case ZR_CANONICAL_PASSING_REF_READONLY: mode = ZR_PARAMETER_PASSING_MODE_REF; break;
             case ZR_CANONICAL_PASSING_OUT: mode = ZR_PARAMETER_PASSING_MODE_OUT; break;
             default: goto unsupported;
         }
         ZrParser_InferredType_Init(compiler->state, &type, ZR_VALUE_TYPE_OBJECT);
-        if (!typed_value_type(compiler, parameter->typeId, &type)) {
+        if (!typed_value_type(compiler,
+                    parameterType != ZR_NULL && parameterType->kind == ZR_CANONICAL_TYPE_REF
+                            ? parameterType->data.refType.pointeeTypeId
+                            : parameter->typeId,
+                    &type)) {
             ZrParser_InferredType_Free(compiler->state, &type);
             goto unsupported;
         }
+        type.parameterForm = canonical_reference_form(parameter);
         ZrCore_Array_Push(compiler->state, &signature->parameterTypes, &type);
         ZrCore_Array_Push(compiler->state, &signature->parameterPassingModes, &mode);
     }

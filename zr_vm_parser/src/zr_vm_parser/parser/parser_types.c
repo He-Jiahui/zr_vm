@@ -79,6 +79,7 @@ static SZrType *allocate_empty_type_info(SZrParserState *ps) {
     type->subType = ZR_NULL;
     type->ownershipQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
     type->referenceAccess = ZR_REFERENCE_ACCESS_NONE;
+    type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
     type->isScopedReference = ZR_FALSE;
     type->isReadonlyView = ZR_FALSE;
     type->nullableAnnotation = ZR_FALSE;
@@ -299,6 +300,9 @@ static SZrAstNode *parse_function_type_parameter(SZrParserState *ps, TZrBool noG
     node->data.parameter.decorators = ZR_NULL;
     node->data.parameter.passingMode = passingMode;
     node->data.parameter.sourcePassingForm = sourceForm;
+    if (typeInfo != ZR_NULL) {
+        typeInfo->parameterForm = sourceForm;
+    }
     node->data.parameter.passingFormLocation = passingFormLocation;
     node->data.parameter.genericKind = ZR_GENERIC_PARAMETER_TYPE;
     node->data.parameter.variance = ZR_GENERIC_VARIANCE_NONE;
@@ -1684,6 +1688,9 @@ SZrAstNode *parse_parameter(SZrParserState *ps) {
     node->data.parameter.decorators = decorators;
     node->data.parameter.passingMode = passingMode;
     node->data.parameter.sourcePassingForm = sourceForm;
+    if (typeInfo != ZR_NULL) {
+        typeInfo->parameterForm = sourceForm;
+    }
     node->data.parameter.passingFormLocation = passingFormLocation;
     node->data.parameter.genericKind = ZR_GENERIC_PARAMETER_TYPE;
     node->data.parameter.variance = ZR_GENERIC_VARIANCE_NONE;
