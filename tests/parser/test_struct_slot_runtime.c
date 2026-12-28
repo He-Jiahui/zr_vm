@@ -1186,6 +1186,25 @@ static void test_struct_slots_do_not_depend_on_the_place_of_a_return(void) {
     }
 }
 
+static void test_generic_functions_take_functions(void) {
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            "fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app<int>(fn(k: int): int { return k + 1; }, 4);\n", 0u));
+    /* The type arguments can come from the function alone. */
+    TEST_ASSERT_EQUAL_INT64(91, run_int64(
+            "fn fold<T, A>(xs: T[], a: A, f: fn(A, T) -> A): A { var r = a; for (var x in xs) { r = f(r, x); } return r; }\n"
+            "return fold([1, 2, 3], 10, fn(a: int, x: int): int { return a * 2 + x; });\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+            "fn app<T>(f: fn(int) -> T): T { return f(2); }\n"
+            "return app(fn(k: int): string { return k > 1 ? \"y\" : \"n\"; }) == \"y\" ? 1 : 0;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(21, run_int64(
+            "struct P { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "class L<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
+            "    pub fn map(f: fn(T) -> T): T { this.v = f(this.v); return this.v; } }\n"
+            "var b = new L<P>(init P(20)); return b.map(fn(p: P): P { return init P(p.a + 1); }).a;\n", 0u));
+    expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app<int>(fn(k: float): float { return k; }, 4);\n");
+    expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app(fn(k: int, j: int): int { return k; }, 4);\n");
+}
+
 static void test_break_does_not_leave_a_function(void) {
     expect_rejected("fn go(): int { while (true) { var f = fn(): int { break; return 1; }; return f(); } return 2; }\nreturn go();\n");
 }
@@ -1358,6 +1377,7 @@ int main(void) {
     RUN_TEST(test_blocks_are_left_from_the_inside_out);
     RUN_TEST(test_errors_while_blocks_are_left_reach_the_next_catch);
     RUN_TEST(test_struct_slots_do_not_depend_on_the_place_of_a_return);
+    RUN_TEST(test_generic_functions_take_functions);
     RUN_TEST(test_break_does_not_leave_a_function);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);

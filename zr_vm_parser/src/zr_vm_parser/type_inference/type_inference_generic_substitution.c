@@ -1,5 +1,6 @@
 #include "type_inference_generic_substitution.h"
 
+#include "type_inference_function_type.h"
 #include "compiler_internal.h"
 #include "type_inference_generic_prototype.h"
 #include "type_inference_internal.h"
@@ -29,6 +30,17 @@ TZrBool type_inference_append_type_text(TZrChar *buffer,
     *offset += fragmentLength;
     buffer[*offset] = '\0';
     return ZR_TRUE;
+}
+
+typedef struct SZrGenericNameSubstitution {
+    const SZrArray *genericParameters;
+    const SZrArray *argumentTypeNames;
+} SZrGenericNameSubstitution;
+
+static SZrString *substitute_function_type_part(SZrState *state, SZrString *typeName, TZrPtr userData) {
+    const SZrGenericNameSubstitution *substitution = (const SZrGenericNameSubstitution *)userData;
+
+    return substitute_generic_type_name(state, typeName, substitution->genericParameters, substitution->argumentTypeNames);
 }
 
 SZrString *substitute_generic_type_name(SZrState *state,
@@ -73,6 +85,14 @@ SZrString *substitute_generic_type_name(SZrState *state,
         }
         snprintf(buffer, sizeof(buffer), "%s[]", elementNative);
         return ZrCore_String_CreateFromNative(state, buffer);
+    }
+
+    if (type_inference_is_function_type_name(sourceTypeName)) {
+        SZrGenericNameSubstitution substitution = {genericParameters, argumentTypeNames};
+        SZrString *functionName = type_inference_replace_in_function_type_name(
+                state, sourceTypeName, substitute_function_type_part, &substitution);
+
+        return functionName != ZR_NULL ? functionName : sourceTypeName;
     }
 
     ZrCore_Array_Construct(&argumentNames);
