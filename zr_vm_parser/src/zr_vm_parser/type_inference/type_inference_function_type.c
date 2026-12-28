@@ -215,22 +215,50 @@ static TZrSize function_type_name_end(const TZrChar *text) {
     return index;
 }
 
-/* A type that is written in the source has no name for an array, only for its elements. */
-static void function_type_clear_array_names(SZrInferredType *type) {
-    while (type != ZR_NULL && type->baseType == ZR_VALUE_TYPE_ARRAY) {
-        type->typeName = ZR_NULL;
-        type = type->elementTypes.length != 0u ? (SZrInferredType *)ZrCore_Array_Get(&type->elementTypes, 0u) : ZR_NULL;
+/* The printed name of an array repeats the element: "int[]<int>". Returns the length of the part before the "<", or
+ * zero for another type. */
+static TZrSize function_type_array_prefix_length(const TZrChar *text, TZrSize length) {
+    TZrSize depth = 0u;
+
+    for (TZrSize index = length; index > 1u; index--) {
+        const TZrChar current = text[index - 1u];
+
+        if (current == '>' && text[index - 2u] != '-') {
+            depth++;
+        } else if (current == '<' && --depth == 0u) {
+            return text[index - 2u] == ']' ? index - 1u : 0u;
+        }
+        if (depth == 0u) {
+            break;
+        }
     }
+    return 0u;
 }
 
 static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text, TZrSize length,
                                        SZrInferredType *result) {
     const TZrBool isFunction = (TZrBool)(strncmp(text, "fn(", 3u) == 0);
+    const TZrSize arrayPrefix = function_type_array_prefix_length(text, length);
     TZrSize depth = 0u;
     SZrString *name;
 
     if (length == 0u || (length == 7u && memcmp(text, "unknown", 7u) == 0)) {
         return ZR_FALSE;
+    }
+    if (arrayPrefix != 0u) {
+        SZrInferredType elementType;
+
+        ZrParser_InferredType_Init(cs->state, &elementType, ZR_VALUE_TYPE_OBJECT);
+        if (text[arrayPrefix - 2u] != '[' ||
+            !function_type_name_part(cs, text + arrayPrefix + 1u, length - arrayPrefix - 2u, &elementType)) {
+            ZrParser_InferredType_Free(cs->state, &elementType);
+            return ZR_FALSE;
+        }
+        ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
+        result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
+        ZrCore_Array_Init(cs->state, &result->elementTypes, sizeof(SZrInferredType), 1u);
+        ZrCore_Array_Push(cs->state, &result->elementTypes, &elementType);
+        return ZR_TRUE;
     }
     /* A suffix can belong to the function type or to its return type. */
     if (isFunction && (text[length - 1u] == '?' || text[length - 1u] == ']')) {
@@ -257,7 +285,10 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
     if (!inferred_type_from_type_name(cs, name, result)) {
         return ZR_FALSE;
     }
-    function_type_clear_array_names(result);
+    /* A type that is written in the source has no name for an array, only for its elements. */
+    if (result->baseType == ZR_VALUE_TYPE_ARRAY) {
+        result->typeName = ZR_NULL;
+    }
     return ZR_TRUE;
 }
 
@@ -265,10 +296,17 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
                                                          SZrResolvedCallSignature *signature) {
     static const EZrParameterPassingMode modes[] = {
             ZR_PARAMETER_PASSING_MODE_IN, ZR_PARAMETER_PASSING_MODE_OUT, ZR_PARAMETER_PASSING_MODE_REF};
+    /* The type of an owner is not in its name. */
+    static const TZrChar *const ownerNames[] = {"Unique<", "Shared<", "Weak<", "Gc<", "GcBox<"};
     const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString((SZrString *)typeName) : ZR_NULL;
 
     if (cs == ZR_NULL || signature == ZR_NULL || text == ZR_NULL || strncmp(text, "fn(", 3u) != 0) {
         return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(ownerNames); index++) {
+        if (strstr(text, ownerNames[index]) != ZR_NULL) {
+            return ZR_FALSE;
+        }
     }
     ZrParser_InferredType_Init(cs->state, &signature->returnType, ZR_VALUE_TYPE_OBJECT);
     ZrCore_Array_Init(cs->state, &signature->parameterTypes, sizeof(SZrInferredType), 4u);

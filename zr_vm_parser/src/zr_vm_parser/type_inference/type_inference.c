@@ -2054,6 +2054,16 @@ static void infer_lambda_return_type_from_node(SZrCompilerState *cs,
     }
 }
 
+/* An untyped value, or an array literal with untyped elements, can have the declared type. */
+static TZrBool returned_type_is_unknown(const SZrInferredType *returned, const SZrInferredType *declared) {
+    while (returned->baseType == ZR_VALUE_TYPE_ARRAY && declared->baseType == ZR_VALUE_TYPE_ARRAY &&
+           returned->elementTypes.length != 0u && declared->elementTypes.length != 0u) {
+        returned = (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&returned->elementTypes, 0u);
+        declared = (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&declared->elementTypes, 0u);
+    }
+    return (TZrBool)(returned->baseType == ZR_VALUE_TYPE_OBJECT && returned->typeName == ZR_NULL);
+}
+
 static TZrBool infer_lambda_callable_signature(SZrCompilerState *cs,
                                                const SZrLambdaExpression *lambda,
                                                SZrArray *paramTypes,
@@ -2149,8 +2159,7 @@ static TZrBool infer_lambda_callable_signature(SZrCompilerState *cs,
 
             ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
             if (ZrParser_AstTypeToInferredType_Convert(cs, lambda->returnType, &declaredType) &&
-                (!foundReturn ||
-                 (returnType->baseType == ZR_VALUE_TYPE_OBJECT && returnType->typeName == ZR_NULL) ||
+                (!foundReturn || returned_type_is_unknown(returnType, &declaredType) ||
                  ZrParser_InferredType_IsCompatible(returnType, &declaredType))) {
                 ZrParser_InferredType_Free(cs->state, returnType);
                 ZrParser_InferredType_Init(cs->state, returnType, ZR_VALUE_TYPE_OBJECT);
