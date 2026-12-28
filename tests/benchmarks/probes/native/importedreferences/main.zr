@@ -1,0 +1,53 @@
+let lib = import("lib");
+
+class Shift : lib.Changer {
+    pub @constructor() { }
+    pub fn change(pair: ref lib.Pair, old: out int) {
+        old = pair.a;
+        var first = pair.a;
+        var next = pair.b;
+        lib.swap(ref first, ref next);
+        pair.a = first;
+        pair.b = next + 1;
+        old = next;
+    }
+    pub fn read(pair: ref readonly lib.Pair, scale: int): int { return pair.a * scale + pair.b; }
+}
+
+class Doubled : lib.Counter {
+    pub @constructor() super() { }
+    pub override fn take(pair: ref readonly lib.Pair, k: int): int { return super.take(ref pair, k * 2) + 1; }
+}
+
+fn count(counter: lib.Counter, k: int): int {
+    var pair = lib.pairOf(k, k + 2);
+    // The left side has to survive the call on the right.
+    return counter.total + counter.take(ref pair, 3);
+}
+
+fn step(k: int): int {
+    var high = 0;
+    var low = 0;
+    var values = [k, 5];
+    lib.split(k * 13, out high, out low);
+    lib.swap(ref high, ref low);
+    lib.swap(ref values[0], ref high);
+    var pair = lib.pairOf(high, low);
+    lib.Counter.move(ref pair, lib.pairOf(1, k));
+    var result = values[0] * 3 + lib.weigh(2, ref pair);
+    return result * 5 + lib.weigh(3, ref pair, k) - lib.weigh(1, ref pair);
+}
+
+fn run(): int {
+    var counter = new lib.Counter();
+    var double = new Doubled();
+    var shift = new Shift();
+    var result = 0;
+    for (var k = 0; k < 40; k = k + 1) {
+        result = (result * 31 + step(k) + count(counter, k) + count(double, k)) % 1000003;
+        result = (result * 31 + lib.drive(shift, k)) % 1000003;
+    }
+    return result;
+}
+
+return run();

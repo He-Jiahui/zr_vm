@@ -786,6 +786,33 @@ TZrBool ZrCore_PropertyReference_Load(
     }
 }
 
+/* Every module that uses a struct has its own prototype for it. */
+static TZrBool property_reference_is_same_struct(
+        const SZrObjectPrototype *left,
+        const SZrObjectPrototype *right) {
+    if (left == right) {
+        return ZR_TRUE;
+    }
+    if (left == ZR_NULL || right == ZR_NULL || left->name == ZR_NULL || right->name == ZR_NULL ||
+        left->type != right->type || left->layoutByteSize != right->layoutByteSize ||
+        left->layoutByteAlign != right->layoutByteAlign ||
+        left->memberDescriptorCount != right->memberDescriptorCount ||
+        !ZrCore_String_Equal(left->name, right->name)) {
+        return ZR_FALSE;
+    }
+    for (TZrUInt32 index = 0u; index < left->memberDescriptorCount; index++) {
+        const SZrMemberDescriptor *leftMember = &left->memberDescriptors[index];
+        const SZrMemberDescriptor *rightMember = &right->memberDescriptors[index];
+
+        if (leftMember->kind != rightMember->kind || leftMember->isStatic != rightMember->isStatic ||
+            leftMember->name == ZR_NULL || rightMember->name == ZR_NULL ||
+            !ZrCore_String_Equal(leftMember->name, rightMember->name)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 /* 复用读取时的定位规则，且在成员分支额外检查写权限。 */
 TZrBool ZrCore_PropertyReference_Store(
         SZrState *state,
@@ -841,7 +868,7 @@ TZrBool ZrCore_PropertyReference_Store(
                         state, function, layout->typeLayoutId);
                 SZrObject *object = ZR_CAST_OBJECT(state, value->value.object);
                 if (prototype == ZR_NULL || object->internalType != ZR_OBJECT_INTERNAL_TYPE_STRUCT ||
-                    object->prototype != prototype) {
+                    !property_reference_is_same_struct(object->prototype, prototype)) {
                     return ZR_FALSE;
                 }
             }

@@ -104,6 +104,10 @@ static TZrSize compiler_get_inline_stack_slot_hint_floor(const SZrCompilerState 
             if (nextSlot > floor) {
                 floor = nextSlot;
             }
+            if (hint->isReadonlyAggregateCallWindowActive &&
+                (TZrSize)hint->readonlyAggregateCallWindowCallerSlot > floor) {
+                floor = hint->readonlyAggregateCallWindowCallerSlot;
+            }
         }
     }
 

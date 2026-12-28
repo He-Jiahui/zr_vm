@@ -457,6 +457,90 @@ static const SZrIoFunction *import_io_callable_metadata_by_child_index(
     return moduleFunction->closures[callableChildIndex].subFunction;
 }
 
+static EZrParameterSourcePassingForm import_parameter_source_form(TZrUInt32 roleFlags) {
+    switch (roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) {
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_IN:
+            return ZR_PARAMETER_SOURCE_IN;
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_REF:
+            return ZR_PARAMETER_SOURCE_REF;
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_REF_READONLY:
+            return ZR_PARAMETER_SOURCE_REF_READONLY;
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_SCOPED_REF:
+            return ZR_PARAMETER_SOURCE_SCOPED_REF;
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_SCOPED_REF_READONLY:
+            return ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY;
+        case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_OUT:
+            return ZR_PARAMETER_SOURCE_OUT;
+        default:
+            return ZR_PARAMETER_SOURCE_VALUE;
+    }
+}
+
+static void import_append_parameter_passing(SZrCompilerState *cs,
+                                            SZrTypeMemberInfo *memberInfo,
+                                            EZrParameterSourcePassingForm form) {
+    const EZrParameterPassingMode mode = form == ZR_PARAMETER_SOURCE_VALUE ? ZR_PARAMETER_PASSING_MODE_VALUE
+                                         : form == ZR_PARAMETER_SOURCE_IN  ? ZR_PARAMETER_PASSING_MODE_IN
+                                         : form == ZR_PARAMETER_SOURCE_OUT ? ZR_PARAMETER_PASSING_MODE_OUT
+                                                                           : ZR_PARAMETER_PASSING_MODE_REF;
+
+    ZrCore_Array_Push(cs->state, &memberInfo->parameterPassingModes, (TZrPtr)&mode);
+    ZrCore_Array_Push(cs->state, &memberInfo->parameterSourceForms, &form);
+}
+
+/* The way a parameter is passed is stored with the locals of the function. Slot 0 is `this` in a method. */
+static void import_copy_runtime_parameter_passing(SZrCompilerState *cs,
+                                                  SZrTypeMemberInfo *memberInfo,
+                                                  const SZrFunction *function) {
+    const TZrUInt32 receiverCount = memberInfo->isStatic ? 0u : 1u;
+
+    ZrCore_Array_Init(cs->state, &memberInfo->parameterPassingModes, sizeof(EZrParameterPassingMode),
+                      function->parameterMetadataCount);
+    ZrCore_Array_Init(cs->state, &memberInfo->parameterSourceForms, sizeof(EZrParameterSourcePassingForm),
+                      function->parameterMetadataCount);
+    for (TZrUInt32 index = 0u; index < function->parameterMetadataCount; index++) {
+        EZrParameterSourcePassingForm form = ZR_PARAMETER_SOURCE_VALUE;
+
+        for (TZrUInt32 local = 0u; function->typedLocalBindings != ZR_NULL && local < function->typedLocalBindingLength;
+             local++) {
+            const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[local];
+
+            if (binding->stackSlot == index + receiverCount &&
+                (binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) != 0u) {
+                form = import_parameter_source_form(binding->roleFlags);
+                break;
+            }
+        }
+        import_append_parameter_passing(cs, memberInfo, form);
+    }
+}
+
+static void import_copy_io_parameter_passing(SZrCompilerState *cs,
+                                             SZrTypeMemberInfo *memberInfo,
+                                             const SZrIoFunction *function) {
+    const TZrUInt32 receiverCount = memberInfo->isStatic ? 0u : 1u;
+
+    ZrCore_Array_Init(cs->state, &memberInfo->parameterPassingModes, sizeof(EZrParameterPassingMode),
+                      function->parameterMetadataLength);
+    ZrCore_Array_Init(cs->state, &memberInfo->parameterSourceForms, sizeof(EZrParameterSourcePassingForm),
+                      function->parameterMetadataLength);
+    for (TZrSize index = 0u; index < function->parameterMetadataLength; index++) {
+        EZrParameterSourcePassingForm form = ZR_PARAMETER_SOURCE_VALUE;
+
+        for (TZrSize local = 0u; function->typedLocalBindings != ZR_NULL && local < function->typedLocalBindingsLength;
+             local++) {
+            const SZrIoFunctionTypedLocalBinding *binding = &function->typedLocalBindings[local];
+
+            if (binding->stackSlot == index + receiverCount &&
+                (binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) != 0u) {
+                form = import_parameter_source_form(binding->roleFlags);
+                break;
+            }
+        }
+        import_append_parameter_passing(cs, memberInfo, form);
+    }
+}
+
 static void import_copy_runtime_parameter_metadata(SZrCompilerState *cs,
                                                    SZrTypeMemberInfo *memberInfo,
                                                    const SZrFunction *function) {
@@ -504,6 +588,7 @@ static void import_copy_runtime_parameter_metadata(SZrCompilerState *cs,
         ZrCore_Array_Push(cs->state, &memberInfo->parameterHasDefaultValues, &hasDefaultValue);
         ZrCore_Array_Push(cs->state, &memberInfo->parameterDefaultValues, &defaultValue);
     }
+    import_copy_runtime_parameter_passing(cs, memberInfo, function);
 }
 
 static void import_copy_io_parameter_metadata(SZrCompilerState *cs,
@@ -554,6 +639,7 @@ static void import_copy_io_parameter_metadata(SZrCompilerState *cs,
         ZrCore_Array_Push(cs->state, &memberInfo->parameterHasDefaultValues, &hasDefaultValue);
         ZrCore_Array_Push(cs->state, &memberInfo->parameterDefaultValues, &defaultValue);
     }
+    import_copy_io_parameter_passing(cs, memberInfo, function);
 }
 
 static TZrBool import_copy_runtime_typed_export_generic_parameters(

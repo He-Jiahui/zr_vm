@@ -76,6 +76,13 @@ void compiler_type_member_free_owned_metadata(
         ZrCore_Array_Free(state, &memberInfo->parameterPassingModes);
     }
     if (memberInfo != ZR_NULL &&
+        memberInfo->parameterSourceForms.isValid &&
+        memberInfo->parameterSourceForms.head != ZR_NULL &&
+        memberInfo->parameterSourceForms.capacity > 0 &&
+        memberInfo->parameterSourceForms.elementSize > 0) {
+        ZrCore_Array_Free(state, &memberInfo->parameterSourceForms);
+    }
+    if (memberInfo != ZR_NULL &&
         memberInfo->decorators.isValid &&
         memberInfo->decorators.head != ZR_NULL &&
         memberInfo->decorators.capacity > 0 &&

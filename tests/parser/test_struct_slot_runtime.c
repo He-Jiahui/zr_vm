@@ -694,6 +694,16 @@ static void test_struct_arguments_passed_by_reference(void) {
             "return go();\n", 0u));
 }
 
+/* The left side of the addition is still needed while the arguments of the call are compiled. */
+static void test_struct_reference_call_keeps_the_enclosing_expression(void) {
+    TEST_ASSERT_EQUAL_INT64(1625, run_int64(
+            "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn weigh(k: int, x: ref readonly S): int { return x.a * k; }\n"
+            "fn add(a: int, b: int, c: int, d: int): int { return a + b + c + d; }\n"
+            "fn go(): int { var v = init S(5); var r = add(1, 2, 3, add(1, 2, 3, 4)); r = r * 100 + weigh(2, ref v); return r + weigh(3, ref v); }\n"
+            "return go();\n", 0u));
+}
+
 static void test_assigned_variables_keep_their_declared_type(void) {
     TEST_ASSERT_EQUAL_INT64(378981, run_int64(
             CLASSES_A_B_C
@@ -762,5 +772,6 @@ int main(void) {
     RUN_TEST(test_reference_parameters_in_ordinary_code);
     RUN_TEST(test_assigned_variables_keep_their_declared_type);
     RUN_TEST(test_struct_arguments_passed_by_reference);
+    RUN_TEST(test_struct_reference_call_keeps_the_enclosing_expression);
     return UNITY_END();
 }
