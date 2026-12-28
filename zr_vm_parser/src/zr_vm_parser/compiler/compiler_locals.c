@@ -127,21 +127,23 @@ TZrUInt32 compiler_get_cached_null_constant_index(SZrCompilerState *cs) {
     return cs->cachedNullConstantIndex;
 }
 
+TZrSize compiler_get_stack_trim_floor(const SZrCompilerState *cs) {
+    const TZrSize localFloor = ZrParser_Compiler_GetLocalStackFloor(cs);
+    const TZrSize inlineHintFloor = compiler_get_inline_stack_slot_hint_floor(cs);
+
+    return localFloor > inlineHintFloor ? localFloor : inlineHintFloor;
+}
+
 void ZrParser_Compiler_TrimStackToCount(SZrCompilerState *cs, TZrSize targetCount) {
-    TZrSize localFloor;
-    TZrSize inlineHintFloor;
+    TZrSize trimFloor;
 
     if (cs == ZR_NULL) {
         return;
     }
 
-    localFloor = ZrParser_Compiler_GetLocalStackFloor(cs);
-    if (targetCount < localFloor) {
-        targetCount = localFloor;
-    }
-    inlineHintFloor = compiler_get_inline_stack_slot_hint_floor(cs);
-    if (targetCount < inlineHintFloor) {
-        targetCount = inlineHintFloor;
+    trimFloor = compiler_get_stack_trim_floor(cs);
+    if (targetCount < trimFloor) {
+        targetCount = trimFloor;
     }
 
     if (cs->stackSlotCount > targetCount) {

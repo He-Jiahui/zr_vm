@@ -2355,13 +2355,17 @@ static TZrBool reserve_readonly_aggregate_call_window(
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
         TZrBool mayReuse,
+        TZrUInt32 firstCallSlot,
         TZrUInt32 *outCallableSlot,
         SZrFileRange location) {
     const TZrSize callableSlot = cs->maxStackSlotCount;
     const TZrSize windowArgumentCount = argumentCount + receiverCount;
 
-    if (mayReuse && try_acquire_readonly_aggregate_call_window(
-                            cs, forms, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
+    /* Compiling the arguments clears the slots above the window. The first slot of this call is above the trim
+     * floor when the enclosing expression keeps a value there, as in `x + call(ref y)`. */
+    if (mayReuse && (TZrSize)firstCallSlot <= compiler_get_stack_trim_floor(cs) &&
+        try_acquire_readonly_aggregate_call_window(
+                cs, forms, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
         return ZR_TRUE;
     }
     if (callableSlot > UINT16_MAX || windowArgumentCount > (TZrSize)UINT16_MAX - callableSlot) {
@@ -4603,7 +4607,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                     /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
                     cs->isInTailCallContext = ZR_FALSE;
                     if (!reserve_readonly_aggregate_call_window(cs, forms, parameterTypes,
-                                                                windowArgumentCount, argCount, !hasStructReceiver,
+                                                                windowArgumentCount, argCount, !hasStructReceiver, currentSlot,
                                                                 &windowSlot, member->location) ||
                         (hasStructReceiver &&
                          !move_struct_receiver_to_call_window(cs, pendingReceiverSourceSlot, windowSlot + 1u,

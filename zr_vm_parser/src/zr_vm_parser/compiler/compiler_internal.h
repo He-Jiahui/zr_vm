@@ -952,6 +952,8 @@ TZrUInt32 generate_function_reference_path_constant(SZrCompilerState *cs, TZrUIn
 TZrUInt32 allocate_stack_slot(SZrCompilerState *cs) ;
 
 void compiler_advance_stack_to_fresh_slot(SZrCompilerState *cs) ;
+/** @brief Slots below this count hold locals or structs and are never cleared by trimming. */
+TZrSize compiler_get_stack_trim_floor(const SZrCompilerState *cs);
 
 SZrString *extract_simple_type_name_from_type_node(SZrAstNode *typeNode) ;
 
