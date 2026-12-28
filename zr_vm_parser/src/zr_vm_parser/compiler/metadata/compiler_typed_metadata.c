@@ -2467,8 +2467,6 @@ static TZrBool compiler_instruction_requires_plain_value_slot(const TZrInstructi
         case ZR_INSTRUCTION_ENUM(JUMP_IF_NOT_EQUAL_SIGNED):
             return compiler_instruction_extra_matches_slot(instruction, slot) ||
                    compiler_instruction_const_binary_operand_matches_slot(instruction, slot);
-        case ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN):
-            return compiler_instruction_const_binary_operand_matches_slot(instruction, slot);
         default:
             return ZR_FALSE;
     }

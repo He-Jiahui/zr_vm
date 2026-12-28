@@ -1109,6 +1109,87 @@ static void test_errors_of_close_methods_can_be_caught(void) {
             "fn go(): int { try { return one(); } catch (e) { return 700 + U.c; } }\nreturn go();\n", 0u));
 }
 
+static void test_leaving_a_try_block_removes_its_handler(void) {
+    /* The later error belongs to the outer catch clause, not to the block that the loop left. */
+    TEST_ASSERT_EQUAL_INT64(110, run_int64(
+            "fn go(z: int): int { var r = 0;\n"
+            "  try { while (true) { try { r = r + 10; break; } catch (e) { r = r + 1; } } r = r + 10 / z; }\n"
+            "  catch (e) { r = r + 100; } return r; }\nreturn go(0);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(130, run_int64(
+            "fn go(z: int): int { var r = 0;\n"
+            "  try { for (var i = 0; i < 3; i = i + 1) { try { r = r + 10; continue; } catch (e) { r = r + 1; } } r = r + 10 / z; }\n"
+            "  catch (e) { r = r + 100; } return r; }\nreturn go(0);\n", 0u));
+    /* Out of a catch clause. */
+    TEST_ASSERT_EQUAL_INT64(110, run_int64(
+            "fn go(z: int): int { var r = 0;\n"
+            "  try { while (true) { try { r = r + 10 / z; } catch (e) { r = r + 10; break; } } r = r + 10 / z; }\n"
+            "  catch (e) { r = r + 100; } return r; }\nreturn go(0);\n", 0u));
+}
+
+static void test_blocks_are_left_from_the_inside_out(void) {
+    TEST_ASSERT_EQUAL_INT64(21, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; } }\n"
+            "fn go(): int { for (var i = 0; i < 3; i = i + 1) { using (new U(1)) { try { break; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  return U.c; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(2121, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; } }\n"
+            "fn go(): int { for (var i = 0; i < 2; i = i + 1) { using (new U(1)) { try { continue; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  return U.c; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(3412, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; } }\n"
+            "fn go(): int { while (true) { try { using (new U(1)) { try { using (new U(3)) { break; } }\n"
+            "  finally { U.c = U.c * 10 + 4; } } } finally { U.c = U.c * 10 + 2; } } return U.c; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(73412, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; } }\n"
+            "fn go(): int { try { using (new U(1)) { try { using (new U(3)) { return 7; } }\n"
+            "  finally { U.c = U.c * 10 + 4; } } } finally { U.c = U.c * 10 + 2; } return 8; }\nreturn go() * 10000 + U.c;\n", 0u));
+}
+
+static void test_errors_while_blocks_are_left_reach_the_next_catch(void) {
+    /* The value is on its way out when the resource between the two try statements fails to close. */
+    TEST_ASSERT_EQUAL_INT64(600297, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; U.c = U.c + 0 / (9 - this.n); } }\n"
+            "fn go(): int { try { using (new U(9)) { try { return 5; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  catch (e) { U.c = U.c * 10 + 7; } return 6; }\nreturn go() * 100000 + U.c;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(600297, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; U.c = U.c + 0 / (9 - this.n); } }\n"
+            "fn go(): int { while (true) { try { using (new U(9)) { try { break; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  catch (e) { U.c = U.c * 10 + 7; return 6; } } return 5; }\nreturn go() * 100000 + U.c;\n", 0u));
+}
+
+static void test_struct_slots_do_not_depend_on_the_place_of_a_return(void) {
+    /* The number of additions moves the place behind the finally block through the numbers of the slots that follow. */
+    for (int count = 0; count < 12; count++) {
+        char source[2048];
+        size_t length = (size_t)snprintf(
+                source, sizeof(source), "%s",
+                "struct S { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; }\n"
+                "    pub property w: int { get { return this.a - this.b; } } }\n"
+                "var m = init S(9, 2);\nfn go(k: int): int {\n");
+
+        for (int index = 0; index < count; index++) {
+            length += (size_t)snprintf(source + length, sizeof(source) - length, "  k = k + 1;\n");
+        }
+        length += (size_t)snprintf(source + length, sizeof(source) - length, "%s",
+                                   "  try { if (k > 60) { return k; } } finally { k = k + 1; }\n");
+        for (int index = 0; index < 10; index++) {
+            length += (size_t)snprintf(source + length, sizeof(source) - length, "  var v%d = m.w;\n", index);
+        }
+        (void)snprintf(source + length, sizeof(source) - length, "%s", "  return v0 + v9; }\nreturn go(0);\n");
+        TEST_ASSERT_EQUAL_INT64(14, run_int64(source, 0u));
+    }
+}
+
+static void test_break_does_not_leave_a_function(void) {
+    expect_rejected("fn go(): int { while (true) { var f = fn(): int { break; return 1; }; return f(); } return 2; }\nreturn go();\n");
+}
+
 static void test_same_constant_can_be_assigned_again(void) {
     /* A function changed the variable since it last got this constant. */
     TEST_ASSERT_EQUAL_INT64(3, run_int64(
@@ -1273,6 +1354,11 @@ int main(void) {
     RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_using_blocks_close_only_their_own_resource);
     RUN_TEST(test_errors_of_close_methods_can_be_caught);
+    RUN_TEST(test_leaving_a_try_block_removes_its_handler);
+    RUN_TEST(test_blocks_are_left_from_the_inside_out);
+    RUN_TEST(test_errors_while_blocks_are_left_reach_the_next_catch);
+    RUN_TEST(test_struct_slots_do_not_depend_on_the_place_of_a_return);
+    RUN_TEST(test_break_does_not_leave_a_function);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);

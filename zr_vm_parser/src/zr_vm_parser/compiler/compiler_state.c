@@ -103,6 +103,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
     // 初始化循环标签栈
     ZrCore_Array_Init(state, &cs->loopLabelStack, sizeof(SZrLoopLabel), ZR_PARSER_INITIAL_CAPACITY_TINY);
     ZrCore_Array_Init(state, &cs->tryContextStack, sizeof(SZrCompilerTryContext), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(state, &cs->tryExits, sizeof(SZrCompilerTryExit), ZR_PARSER_INITIAL_CAPACITY_TINY);
 
     // 初始化调试与异常元数据
     ZrCore_Array_Init(state,
@@ -357,6 +358,10 @@ void ZrParser_CompilerState_Free(SZrCompilerState *cs) {
     if (cs->tryContextStack.isValid && cs->tryContextStack.head != ZR_NULL && cs->tryContextStack.capacity > 0 &&
         cs->tryContextStack.elementSize > 0) {
         ZrCore_Array_Free(state, &cs->tryContextStack);
+    }
+    if (cs->tryExits.isValid && cs->tryExits.head != ZR_NULL && cs->tryExits.capacity > 0 &&
+        cs->tryExits.elementSize > 0) {
+        ZrCore_Array_Free(state, &cs->tryExits);
     }
 
     if (cs->executionLocations.isValid && cs->executionLocations.head != ZR_NULL &&

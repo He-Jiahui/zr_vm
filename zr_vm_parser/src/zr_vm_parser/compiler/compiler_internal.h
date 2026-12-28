@@ -1241,8 +1241,12 @@ void compiler_emit_active_scope_ownership_cleanups(SZrCompilerState *cs) ;
 TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
                                                           TZrSize targetScopeStackDepth) ;
 
-void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
-                                                        TZrSize targetScopeStackDepth) ;
+/* The scopes from scopeStackDepth down to targetScopeStackDepth, which stays open. */
+TZrBool compiler_has_scope_cleanups_between(SZrCompilerState *cs, TZrSize targetScopeStackDepth,
+                                            TZrSize scopeStackDepth);
+void compiler_emit_scope_cleanups_between(SZrCompilerState *cs, TZrSize targetScopeStackDepth,
+                                          TZrSize scopeStackDepth);
+TZrSize current_function_scope_depth(const SZrCompilerState *cs);
 
 void compiler_register_scope_cleanup_slot(SZrCompilerState *cs,
                                           TZrUInt32 slot,

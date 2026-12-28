@@ -46,6 +46,7 @@ void compile_for_statement(SZrCompilerState *cs, SZrAstNode *node) {
     loopLabel.startInstruction = (TZrSize)-1;
     loopLabel.semanticBreakBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     loopLabel.semanticContinueBlockId = ZR_PARSER_CFG_INVALID_BLOCK_ID;
+    loopLabel.function = cs->currentFunction;
     ZrCore_Array_Push(cs->state, &cs->loopLabelStack, &loopLabel);
     pushedLoopLabel = ZR_TRUE;
     conditionLabelId = create_label(cs);

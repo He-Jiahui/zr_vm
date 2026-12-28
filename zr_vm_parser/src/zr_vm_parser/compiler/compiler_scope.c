@@ -284,17 +284,17 @@ static void emit_scope_cleanup_registration(SZrCompilerState *cs,
     }
 }
 
-TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
-                                                          TZrSize targetScopeStackDepth) {
+TZrBool compiler_has_scope_cleanups_between(SZrCompilerState *cs, TZrSize targetScopeStackDepth,
+                                            TZrSize scopeStackDepth) {
     if (cs == ZR_NULL || cs->hasError) {
         return ZR_FALSE;
     }
 
-    if (targetScopeStackDepth > cs->scopeStack.length) {
-        targetScopeStackDepth = cs->scopeStack.length;
+    if (scopeStackDepth > cs->scopeStack.length) {
+        scopeStackDepth = cs->scopeStack.length;
     }
 
-    for (TZrSize scopeIndex = targetScopeStackDepth; scopeIndex < cs->scopeStack.length; scopeIndex++) {
+    for (TZrSize scopeIndex = targetScopeStackDepth; scopeIndex < scopeStackDepth; scopeIndex++) {
         SZrScope *scope = (SZrScope *)ZrCore_Array_Get(&cs->scopeStack, scopeIndex);
         if (scope == ZR_NULL || !scope->cleanupRegistrations.isValid) {
             continue;
@@ -315,8 +315,14 @@ TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
+TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
+                                                          TZrSize targetScopeStackDepth) {
+    return (TZrBool)(cs != ZR_NULL &&
+                     compiler_has_scope_cleanups_between(cs, targetScopeStackDepth, cs->scopeStack.length));
+}
+
 /* A nested function runs on its own: leaving it does not leave the scopes around its declaration. */
-static TZrSize current_function_scope_depth(const SZrCompilerState *cs) {
+TZrSize current_function_scope_depth(const SZrCompilerState *cs) {
     TZrSize depth = cs->scopeStack.length;
 
     while (depth > 0u && ((const SZrScope *)ZrCore_Array_Get((SZrArray *)&cs->scopeStack, depth - 1u))->function ==
@@ -331,17 +337,17 @@ TZrBool compiler_has_active_scope_ownership_cleanups(SZrCompilerState *cs) {
                      compiler_has_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs)));
 }
 
-void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
-                                                        TZrSize targetScopeStackDepth) {
+void compiler_emit_scope_cleanups_between(SZrCompilerState *cs, TZrSize targetScopeStackDepth,
+                                          TZrSize scopeStackDepth) {
     if (cs == ZR_NULL || cs->hasError) {
         return;
     }
 
-    if (targetScopeStackDepth > cs->scopeStack.length) {
-        targetScopeStackDepth = cs->scopeStack.length;
+    if (scopeStackDepth > cs->scopeStack.length) {
+        scopeStackDepth = cs->scopeStack.length;
     }
 
-    for (TZrSize scopeIndex = cs->scopeStack.length; scopeIndex > targetScopeStackDepth; scopeIndex--) {
+    for (TZrSize scopeIndex = scopeStackDepth; scopeIndex > targetScopeStackDepth; scopeIndex--) {
         SZrScope *scope = (SZrScope *)ZrCore_Array_Get(&cs->scopeStack, scopeIndex - 1);
         if (scope == ZR_NULL || !scope->cleanupRegistrations.isValid) {
             continue;
@@ -367,7 +373,7 @@ void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
 
 void compiler_emit_active_scope_ownership_cleanups(SZrCompilerState *cs) {
     if (cs != ZR_NULL) {
-        compiler_emit_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs));
+        compiler_emit_scope_cleanups_between(cs, current_function_scope_depth(cs), cs->scopeStack.length);
     }
 }
 
