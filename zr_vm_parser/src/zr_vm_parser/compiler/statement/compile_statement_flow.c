@@ -304,10 +304,12 @@ static void preserve_switch_subject_slot(SZrCompilerState *cs, TZrUInt32 stackSl
     }
 }
 
+/* A union is matched in the slot of its variable, except that a reference to it must be loaded first. */
 static TZrBool compile_switch_expression_slot(SZrCompilerState *cs,
                                               SZrAstNode *expr,
-                                              TZrBool preferLocalSlot,
+                                              SZrString *unionTypeName,
                                               TZrUInt32 *outSlot) {
+    const TZrBool preferLocalSlot = (TZrBool)(unionTypeName != ZR_NULL);
     TZrUInt32 localSlot;
 
     if (outSlot != ZR_NULL) {
@@ -320,7 +322,9 @@ static TZrBool compile_switch_expression_slot(SZrCompilerState *cs,
     if (preferLocalSlot && expr->type == ZR_AST_IDENTIFIER_LITERAL && expr->data.identifier.name != ZR_NULL) {
         localSlot = find_local_var_with_context(
                 cs, expr->data.identifier.name, expr->data.identifier.syntaxContext);
-        if (localSlot != ZR_PARSER_SLOT_NONE) {
+        if (localSlot != ZR_PARSER_SLOT_NONE &&
+            (!compiler_stack_slot_is_reference_parameter(cs, localSlot) ||
+             compiler_union_owns_payload(cs, unionTypeName))) {
             *outSlot = localSlot;
             cs->lastExpressionSlot = localSlot;
             return ZR_TRUE;
@@ -382,7 +386,7 @@ void compile_switch_statement(SZrCompilerState *cs, SZrAstNode *node) {
     
     // 编译 switch 表达式
     TZrUInt32 exprSlot;
-    if (!compile_switch_expression_slot(cs, switchExpr->expr, (TZrBool)(switchUnionDeclaration != ZR_NULL), &exprSlot)) {
+    if (!compile_switch_expression_slot(cs, switchExpr->expr, switchUnionTypeName, &exprSlot)) {
         ZrParser_Compiler_Error(cs, "Switch expression did not produce a value", switchExpr->expr->location);
         ZrParser_InferredType_Free(cs->state, &switchInferredType);
         return;
