@@ -396,6 +396,38 @@ static void test_closure_capture_uses_closure_escape_and_scoped_rule(void) {
             5);
 }
 
+static void test_closure_capture_rules_cover_assignments_and_heap_stores(void) {
+    assert_escape_validation(
+            "fn local(value: out int): int {\n"
+            "  value = 1;\n"
+            "  var write = fn(k: int): int { value = k; return k; };\n"
+            "  return 0;\n"
+            "}\n",
+            ZR_FALSE,
+            "cannot be captured by a closure",
+            1,
+            3);
+    assert_escape_validation(
+            "fn store(holder: object, value: ref int): void {\n"
+            "  var read = fn(): int => value;\n"
+            "  holder.read = read;\n"
+            "}\n",
+            ZR_FALSE,
+            "cannot escape to heap/static",
+            1,
+            3);
+    /* The variable is moved to the heap, so the closure can outlive the function. */
+    assert_escape_validation(
+            "fn factory(): fn() -> int {\n"
+            "  var count: int = 1;\n"
+            "  return fn(): int => next(ref count);\n"
+            "}\n",
+            ZR_TRUE,
+            ZR_NULL,
+            0,
+            0);
+}
+
 static void test_writable_capture_blocks_external_access_only_while_live(void) {
     assert_escape_validation(
             "fn invalid(value: ref int): int {\n"
@@ -535,6 +567,7 @@ int main(void) {
     RUN_TEST(test_in_out_and_scoped_ref_cannot_escape_through_return);
     RUN_TEST(test_ref_local_and_heap_container_store_obey_source_bound);
     RUN_TEST(test_closure_capture_uses_closure_escape_and_scoped_rule);
+    RUN_TEST(test_closure_capture_rules_cover_assignments_and_heap_stores);
     RUN_TEST(test_writable_capture_blocks_external_access_only_while_live);
     RUN_TEST(test_await_checks_last_use_and_binding_epoch);
     RUN_TEST(test_generator_yield_checks_reference_liveness);

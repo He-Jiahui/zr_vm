@@ -1,0 +1,43 @@
+// Closures that use reference parameters, pass captured variables by reference, or outlive the variables.
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub fn move(k: int): int { this.x = (this.x * 2 + k) % 1009; this.y = (this.y + this.x) % 1009; return this.y; }
+    pub const fn at(k: int): int { return (this.x * k + this.y) % 1009; }
+}
+fn bump(x: ref int, k: int): int { x = (x * 3 + k) % 1009; return x; }
+fn shift(p: ref Point, k: int): int { p.y = (p.y * 2 + k) % 1009; return p.move(1); }
+fn counter(x: ref int, step: int): fn(int) -> int { return fn(k: int): int { x = (x + k * step) % 1009; return x; }; }
+fn mover(p: ref Point): fn(int) -> int { return fn(k: int): int { var t = shift(ref p, k); return p.move(k) + t; }; }
+fn fresh(start: int): fn(int) -> int { var n = start; return counter(ref n, 3); }
+fn twice(x: ref int, k: int): int {
+    var add = fn(m: int): int { x = (x + m) % 1009; return x * 2; };
+    return add(k) + add(k + 1);
+}
+fn walk(p: ref Point, n: int): int {
+    var step = fn(k: int): int { p.x += k; return p.move(k) + shift(ref p, k); };
+    var total = 0;
+    for (var i = 0; i < n; i = i + 1) { total = total + step(i); }
+    return total;
+}
+fn mixed(p: ref Point, c: ref int, k: int): int { if (k > 1) { c -= k; } var r = p.at(k); return r + c; }
+fn run(rounds: int): int {
+    var count = 5;
+    var point = init Point(3, 4);
+    var next = counter(ref count, 2);
+    var go = mover(ref point);
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var own = i;
+        var inner = fn(k: int): int => bump(ref own, k) + bump(ref count, own);
+        total = total + inner(i) + own + next(i) + twice(ref count, i);
+        total = total + go(i % 7) + walk(ref point, 3) + point.at(i) + mixed(ref point, ref count, i % 5);
+        total = (total * 3 + count) % 1000003;
+    }
+    var left = fresh(1);
+    var right = fresh(rounds);
+    left(4);
+    return (total * 7 + left(5) * 3 + right(2) * 5 + point.x + point.y + count) % 1000003;
+}
+return run(60);
