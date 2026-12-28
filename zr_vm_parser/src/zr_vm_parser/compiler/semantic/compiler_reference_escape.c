@@ -1193,6 +1193,14 @@ TZrBool reference_escape_analyze_expression(
                     provenance->escapeBound = ZR_SEMANTIC_ESCAPE_HEAP_STATIC;
                     provenance->originRange = node->location;
                 }
+            } else if (node->data.structInitExpression.args != ZR_NULL) {
+                /* Another struct cannot hold a reference, so `ref` arguments only live during the call. */
+                left = *provenance;
+                reference_escape_provenance_reset(provenance);
+                provenance->isClosure = left.isClosure;
+                provenance->closureEscapeBound = left.closureEscapeBound;
+                provenance->closureWritableCaptureName = left.closureWritableCaptureName;
+                provenance->closureCaptureOriginRange = left.closureCaptureOriginRange;
             }
             return ZR_TRUE;
         case ZR_AST_IF_EXPRESSION:

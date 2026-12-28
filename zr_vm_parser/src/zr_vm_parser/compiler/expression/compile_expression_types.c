@@ -2537,6 +2537,8 @@ TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
     if (!constructor_parameter_is_reference(constructor, index)) {
         return (TZrBool)(compile_scalar_argument_into_slot(cs, argument, targetSlot) != ZR_PARSER_SLOT_NONE);
     }
+    /* A later argument must not use the slot of the reference for temporary values. */
+    compiler_ensure_stack_slot_available(cs, targetSlot);
     return (TZrBool)(compile_call_argument_into_slot(
                              cs,
                              argument,
