@@ -901,6 +901,61 @@ static void test_reference_properties_of_the_base_class(void) {
 #undef BASE_AND_CLASS
 }
 
+static void test_closures_use_reference_parameters(void) {
+#define STRUCT_AND_BUMP \
+    "struct P { pub var n: int; pub @constructor(n: int) { this.n = n; }\n" \
+    "  pub fn up(k: int): int { this.n = this.n + k; return this.n; }\n" \
+    "  pub const fn times(k: int): int { return this.n * k; } }\n" \
+    "fn bump(x: ref int): int { x = x + 1; return x; }\n"
+    TEST_ASSERT_EQUAL_INT64(70707, run_int64(
+            "fn go(x: ref int): int { var f = fn(k: int): int { x = x + k; return x; }; var t = f(2);\n"
+            "  return t * 100 + x; }\nvar a = 5; return go(ref a) * 100 + a;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(90909, run_int64(
+            STRUCT_AND_BUMP "fn go(x: ref P): int { x.n = 6; var f = fn(k: int): int { x.n += k; x.up(1); return x.n; };\n"
+            "  var t = f(2); return t * 100 + x.n; }\nvar a = init P(5); return go(ref a) * 100 + a.n;\n", 0u));
+}
+
+static void test_closures_pass_captured_variables_by_reference(void) {
+    TEST_ASSERT_EQUAL_INT64(504, run_int64(
+            STRUCT_AND_BUMP "fn go(): int { var c = 3; var f = fn(k: int): int => bump(ref c) + k; var t = f(1);\n"
+            "  return t * 100 + c; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(904, run_int64(
+            STRUCT_AND_BUMP "fn go(c: int): int { var f = fn(k: int): int {\n"
+            "    var g = fn(m: int): int => bump(ref c) + m; return g(k) + c; };\n"
+            "  var t = f(1); return t * 100 + c; }\nreturn go(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(1049, run_int64(
+            STRUCT_AND_BUMP "fn go(): int { var t = 0; for (var v in [3, 5, 8]) {\n"
+            "    var f = fn(k: int): int => bump(ref v) + k; t = t * 10 + f(1) + v; } return t; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(404, run_int64(
+            STRUCT_AND_BUMP "var c = 3;\nfn go(): int { return bump(ref c); }\nvar t = go(); return t * 100 + c;\n", 0u));
+}
+
+static void test_captured_constant_cannot_be_passed_by_reference(void) {
+    expect_rejected(
+            "fn bump(x: ref int): int { x = x + 1; return x; }\n"
+            "fn go(): int { let c = 3; var f = fn(k: int): int => bump(ref c) + k; return f(1); }\nreturn go();\n");
+}
+
+static void test_returned_functions_keep_the_variables_they_refer_to(void) {
+#define MAKE_ADDER \
+    "fn adder(x: ref int): fn(int) -> int { return fn(k: int): int { x = x + k; return x; }; }\n"
+    /* The last call replaces the frame of go. */
+    TEST_ASSERT_EQUAL_INT64(9, run_int64(
+            MAKE_ADDER "fn go(): int { var a = 5; var f = adder(ref a); a = 8; return f(1); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(79, run_int64(
+            MAKE_ADDER "fn make(): fn(int) -> int { var a = 5; return adder(ref a); }\n"
+            "var f = make(); var g = make(); f(1); return f(1) * 10 + g(4);\n", 0u));
+#undef MAKE_ADDER
+}
+
+static void test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot(void) {
+    TEST_ASSERT_EQUAL_INT64(998, run_int64(
+            STRUCT_AND_BUMP "fn go(m: ref int, k: int): int { var p = init P(5); if (k > 1) { m -= k; }\n"
+            "  var same = fn(): P => p; var r = p.times(2); return r; }\n"
+            "var c = 3; return go(ref c, 5) * 100 + c;\n", 0u));
+#undef STRUCT_AND_BUMP
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -938,5 +993,10 @@ int main(void) {
     RUN_TEST(test_methods_and_readonly_arguments_through_reference_properties);
     RUN_TEST(test_compound_assignment_through_reference_properties);
     RUN_TEST(test_reference_properties_of_the_base_class);
+    RUN_TEST(test_closures_use_reference_parameters);
+    RUN_TEST(test_closures_pass_captured_variables_by_reference);
+    RUN_TEST(test_captured_constant_cannot_be_passed_by_reference);
+    RUN_TEST(test_returned_functions_keep_the_variables_they_refer_to);
+    RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
     return UNITY_END();
 }

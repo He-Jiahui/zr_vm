@@ -424,6 +424,18 @@ void compile_literal(SZrCompilerState *cs, SZrAstNode *node) {
     }
 }
 
+static TZrBool identifier_is_struct_reference(SZrCompilerState *cs, const SZrAstNode *node, TZrUInt32 slot) {
+    const SZrTypeBinding *binding;
+
+    if (!compiler_stack_slot_is_reference_parameter(cs, slot)) {
+        return ZR_FALSE;
+    }
+    binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(
+            cs->typeEnv, node->data.identifier.name, node->data.identifier.syntaxContext);
+    return (TZrBool)(binding != ZR_NULL && compiler_find_inline_type_layout_for_inferred(
+                                                  cs, &binding->type, ZR_NULL, ZR_NULL, ZR_NULL));
+}
+
 // 编译标识符
 void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
@@ -451,7 +463,13 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
     if (localVarIndex != ZR_PARSER_SLOT_NONE) {
         // 找到局部变量：使用 GET_STACK
         // 即使这个变量名是 "zr"，也使用局部变量而不是全局 zr 对象
-        TZrUInt32 destSlot = allocate_stack_slot(cs);
+        TZrUInt32 destSlot;
+
+        if (identifier_is_struct_reference(cs, node, localVarIndex)) {
+            /* A slot has one layout for the whole function, and an earlier value can have used the next slot. */
+            compiler_advance_stack_to_fresh_slot(cs);
+        }
+        destSlot = allocate_stack_slot(cs);
         if (!compiler_semantic_ir_lower_load(
                     cs, localVarIndex, destSlot, node->location)) {
             ZrParser_Compiler_Error(

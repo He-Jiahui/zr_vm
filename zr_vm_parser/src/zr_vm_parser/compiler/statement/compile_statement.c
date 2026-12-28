@@ -2934,7 +2934,9 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
 
         if (hasInlineLocalLayout) {
             compiler_note_struct_variable(cs, varIndex, &resolvedType);
-            sharedStructSlot = compiler_share_captured_struct(
+        }
+        if (hasInlineLocalLayout || (hasResolvedType && !decl->isConst)) {
+            sharedStructSlot = compiler_share_captured_variable(
                     cs, varName, decl->pattern->data.identifier.syntaxContext, varIndex, &resolvedType, node->location);
         }
 
@@ -2945,7 +2947,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             exportedVar.stackSlot = varIndex;
             exportedVar.structSlot = ZR_PARSER_SLOT_NONE;
             exportedVar.sharedStructSlot = sharedStructSlot;
-            if (hasInlineLocalLayout) {
+            if (hasInlineLocalLayout || sharedStructSlot != ZR_PARSER_SLOT_NONE) {
                 exportedVar.structSlot = varIndex;
                 exportedVar.stackSlot = compiler_reserve_struct_export_slot(cs);
             }
