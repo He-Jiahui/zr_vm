@@ -135,6 +135,11 @@ ZR_CORE_API void ZrCore_Closure_UnlinkValue(SZrClosureValue *closureValue);
 /** @brief 将阈值以上且仍位于 stackTop 内的开放栈槽值复制到捕获单元并摘链。 */
 ZR_CORE_API void ZrCore_Closure_CloseStackValue(struct SZrState *state, TZrStackValuePointer stackPointer);
 
+/** @brief Closes the captured variables of the scope that registered a value to be closed: those of the same frame whose
+ * slot is not below the slot of the registered value.
+ * @note A variable can be in its slot or in separate storage of the frame, so their addresses do not show the order. */
+ZR_CORE_API void ZrCore_Closure_CloseScopeValues(struct SZrState *state, TZrStackValuePointer registeredPointer);
+
 /** @brief 关闭开放捕获并按逆序调用已登记值的清理逻辑。
  * @return 栈可能增长后的阈值地址；调用方继续访问栈时应使用返回值。 */
 ZR_CORE_API TZrStackValuePointer ZrCore_Closure_CloseClosure(struct SZrState *state, TZrStackValuePointer stackPointer,

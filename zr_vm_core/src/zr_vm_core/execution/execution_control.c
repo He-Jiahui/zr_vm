@@ -34,7 +34,7 @@ static void execution_close_exception_scope_registrations(
     while (state->toBeClosedValueList.valuePointer >
            ZrCore_Stack_LoadOffsetToPointer(state, boundaryOffset)) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
-        ZrCore_Closure_CloseStackValue(state, toBeClosed.valuePointer);
+        ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         if (ZrCore_Closure_CloseRegisteredValues(
                     state,
                     1U,
@@ -64,7 +64,7 @@ TZrSize close_scope_cleanup_registrations(SZrState *state, TZrSize cleanupCount)
     while (closedCount < cleanupCount &&
            state->toBeClosedValueList.valuePointer > state->stackBase.valuePointer) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
-        ZrCore_Closure_CloseStackValue(state, toBeClosed.valuePointer);
+        ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         ZrCore_Closure_CloseRegisteredValues(state, 1, ZR_THREAD_STATUS_INVALID, ZR_FALSE);
         closedCount++;
     }
