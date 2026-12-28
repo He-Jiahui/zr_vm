@@ -32,6 +32,10 @@ TZrBool compiler_type_field_capture_annotation(
         ZrParser_InferredType_Free(cs->state, &inferredType);
         return ZR_FALSE;
     }
+    /* Importers only see the name, and a function type has none in the syntax tree. */
+    if (memberInfo->fieldTypeName == ZR_NULL && inferredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
+        memberInfo->fieldTypeName = inferredType.typeName;
+    }
     compiler_type_field_move_inferred_type(cs, memberInfo, &inferredType);
     return ZR_TRUE;
 }

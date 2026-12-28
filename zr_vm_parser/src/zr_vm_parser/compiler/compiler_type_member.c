@@ -26,6 +26,10 @@ TZrBool compiler_type_member_capture_structured_return_type(
     if (!ZrParser_AstTypeToInferredType_Convert(cs, returnType, &inferredType)) {
         return ZR_FALSE;
     }
+    /* Importers only see the name, and a function type has none in the syntax tree. */
+    if (memberInfo->returnTypeName == ZR_NULL && inferredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
+        memberInfo->returnTypeName = inferredType.typeName;
+    }
     /* 成员记录接管结构化类型；hasStructuredReturnType 也决定后续契约比较与销毁是否读取它。 */
     memberInfo->structuredReturnType = inferredType;
     memberInfo->hasStructuredReturnType = ZR_TRUE;

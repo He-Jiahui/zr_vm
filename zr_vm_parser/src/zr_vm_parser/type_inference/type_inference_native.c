@@ -1762,6 +1762,11 @@ TZrBool inferred_type_from_type_name(SZrCompilerState *cs, SZrString *typeName, 
                 canonicalTypeName);
         return ZR_TRUE;
     }
+    if (nativeTypeName != ZR_NULL && strncmp(nativeTypeName, "fn(", 3u) == 0 &&
+        nativeTypeName[nativeTypeNameLength - 1] != ']') {
+        ZrParser_InferredType_InitFull(cs->state, result, ZR_VALUE_TYPE_CLOSURE, ZR_FALSE, typeName);
+        return ZR_TRUE;
+    }
     if (nativeTypeName != ZR_NULL &&
         nativeTypeNameLength > 2 &&
         nativeTypeName[nativeTypeNameLength - 1] == ']') {
@@ -4386,12 +4391,19 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 }
 
                 ZrParser_InferredType_Init(cs->state, &nextType, ZR_VALUE_TYPE_OBJECT);
-                if (nextIsFunctionCall && type_inference_function_field_type(memberInfo) != ZR_NULL) {
-                    SZrResolvedCallSignature signature = {0};
+                const TZrBool callsMember =
+                        (TZrBool)(nextIsFunctionCall && !type_inference_property_can_hold_function(memberInfo));
+                SZrResolvedCallSignature signature = {0};
+                const TZrBool hasFieldSignature =
+                        (TZrBool)(callsMember &&
+                                  type_inference_function_field_signature(
+                                          cs, memberInfo, &members->nodes[i + 1]->data.functionCall, &signature));
+
+                if (hasFieldSignature ||
+                    (callsMember && type_inference_function_field_type(memberInfo) != ZR_NULL)) {
                     SZrTypeMemberInfo callable = {0};
-                    TZrBool valid = type_inference_infer_function_type_signature(
-                            cs, type_inference_function_field_type(memberInfo),
-                            &signature.parameterTypes, &signature.parameterPassingModes, &signature.returnType);
+                    TZrBool valid = hasFieldSignature;
+
                     callable.name = memberInfo->name;
                     callable.parameterCount = (TZrUInt32)signature.parameterTypes.length;
                     callable.minArgumentCount = callable.parameterCount;
@@ -4413,7 +4425,7 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                     free_resolved_call_signature(cs->state, &signature);
                     i++;
                     nextIsPrototypeReference = ZR_FALSE;
-                } else if (nextIsFunctionCall) {
+                } else if (callsMember) {
                     SZrResolvedCallSignature resolvedMemberSignature;
                     TZrChar genericDiagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
                     TZrBool ffiHandled = ZR_FALSE;
@@ -4673,13 +4685,35 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 if (currentType.typeName != ZR_NULL) {
                     callMetaMember = find_compiler_type_meta_member_inference(cs, currentType.typeName, ZR_META_CALL);
                 }
+                memset(&resolvedCallSignature, 0, sizeof(resolvedCallSignature));
+                if (callMetaMember == ZR_NULL && currentType.baseType != ZR_VALUE_TYPE_ARRAY &&
+                    type_inference_function_signature_from_type_name(
+                            cs, currentType.typeName, &memberNode->data.functionCall, &resolvedCallSignature)) {
+                    SZrTypeMemberInfo callable = {0};
+                    TZrBool valid;
+
+                    callable.parameterCount = (TZrUInt32)resolvedCallSignature.parameterTypes.length;
+                    callable.minArgumentCount = callable.parameterCount;
+                    valid = validate_member_call_arguments(
+                            cs, &callable, &resolvedCallSignature, &memberNode->data.functionCall, memberNode->location);
+                    ZrParser_InferredType_Free(cs->state, &currentType);
+                    ZrParser_InferredType_Init(cs->state, &currentType, ZR_VALUE_TYPE_OBJECT);
+                    if (valid) {
+                        ZrParser_InferredType_Copy(cs->state, &currentType, &resolvedCallSignature.returnType);
+                    }
+                    free_resolved_call_signature(cs->state, &resolvedCallSignature);
+                    if (!valid) {
+                        ZrParser_InferredType_Free(cs->state, &currentType);
+                        return ZR_FALSE;
+                    }
+                    continue;
+                }
                 if (callMetaMember == ZR_NULL) {
                     ZrParser_InferredType_Free(cs->state, &currentType);
                     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_OBJECT);
                     return ZR_TRUE;
                 }
 
-                memset(&resolvedCallSignature, 0, sizeof(resolvedCallSignature));
                 ZrParser_InferredType_Init(cs->state, &resolvedCallSignature.returnType, ZR_VALUE_TYPE_OBJECT);
                 ZrCore_Array_Construct(&resolvedCallSignature.parameterTypes);
                 ZrCore_Array_Construct(&resolvedCallSignature.parameterPassingModes);

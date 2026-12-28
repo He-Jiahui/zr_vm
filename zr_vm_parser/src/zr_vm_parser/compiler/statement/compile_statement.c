@@ -3452,10 +3452,18 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
     ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
     ZrParser_InferredType_Init(cs->state, &actualType, ZR_VALUE_TYPE_OBJECT);
     if (ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType) &&
-        ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable &&
-        ZrParser_ExpressionType_Infer(cs, expression, &actualType) &&
-        ZR_VALUE_IS_TYPE_INT(actualType.baseType) && !actualType.isNullable) {
-        opcode = ZrParser_InferredType_GetConversionOpcode(&actualType, &declaredType);
+        ((ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable) ||
+         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE) &&
+        ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
+        if (declaredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
+            /* Calls of the returned function use the declared parameter and return types. */
+            if (actualType.baseType == ZR_VALUE_TYPE_CLOSURE && actualType.typeName != ZR_NULL &&
+                declaredType.typeName != ZR_NULL) {
+                (void)ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location);
+            }
+        } else if (ZR_VALUE_IS_TYPE_INT(actualType.baseType) && !actualType.isNullable) {
+            opcode = ZrParser_InferredType_GetConversionOpcode(&actualType, &declaredType);
+        }
     }
     ZrParser_InferredType_Free(cs->state, &actualType);
     ZrParser_InferredType_Free(cs->state, &declaredType);

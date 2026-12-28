@@ -3516,7 +3516,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 }
                 pendingCallResultTypeName =
                         nextIsFunctionCall && typeMember != ZR_NULL ? typeMember->returnTypeName : ZR_NULL;
-                pendingCallMemberInfo = nextIsFunctionCall ? typeMember : ZR_NULL;
+                pendingCallMemberInfo =
+                        nextIsFunctionCall && !type_inference_property_can_hold_function(typeMember) ? typeMember
+                                                                                                     : ZR_NULL;
                 pendingDirectMemberCallIsStructConstructor =
                         (TZrBool)(nextIsFunctionCall &&
                                   bindReceiverForCall &&
@@ -4465,6 +4467,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             SZrResolvedCallSignature resolvedMemberSignature;
             SZrInferredType contractReturnType;
             TZrBool hasResolvedFunctionSignature = ZR_FALSE;
+            TZrBool resolvedFieldSignature = ZR_FALSE;
             TZrBool hasResolvedMemberSignature = ZR_FALSE;
             TZrBool hasContractReturnType = ZR_FALSE;
             TZrBool useMetaCallOpcode = ZR_FALSE;
@@ -4583,11 +4586,12 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 }
             }
 
-            if (type_inference_function_field_type(activeCallMemberInfo) != ZR_NULL) {
-                hasResolvedFunctionSignature = type_inference_infer_function_type_signature(
-                        cs, type_inference_function_field_type(activeCallMemberInfo),
-                        &resolvedFunctionSignature.parameterTypes, &resolvedFunctionSignature.parameterPassingModes,
-                        &resolvedFunctionSignature.returnType);
+            if (activeCallMemberInfo != ZR_NULL && !hasResolvedFunctionSignature) {
+                hasResolvedFunctionSignature = type_inference_function_field_signature(
+                        cs, activeCallMemberInfo, call, &resolvedFunctionSignature);
+                resolvedFieldSignature = hasResolvedFunctionSignature;
+            }
+            if (resolvedFieldSignature || type_inference_function_field_type(activeCallMemberInfo) != ZR_NULL) {
                 if (!hasResolvedFunctionSignature) {
                     free_resolved_call_signature(cs->state, &resolvedFunctionSignature);
                     free_resolved_call_signature(cs->state, &resolvedMemberSignature);
@@ -4600,6 +4604,17 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 typedCallableValue.parameterPassingModes = resolvedFunctionSignature.parameterPassingModes;
                 resolvedFunctionType = &typedCallableValue;
                 activeCallMemberInfo = ZR_NULL;
+            }
+
+            if (!hasResolvedFunctionSignature && !hasResolvedMemberSignature && activeCallMemberInfo == ZR_NULL &&
+                !rootIsTypeReference && !cs->hasError &&
+                type_inference_function_signature_from_type_name(cs, rootTypeName, call, &resolvedFunctionSignature)) {
+                typedCallableValue.isCallableValueBinding = ZR_TRUE;
+                typedCallableValue.returnType = resolvedFunctionSignature.returnType;
+                typedCallableValue.paramTypes = resolvedFunctionSignature.parameterTypes;
+                typedCallableValue.parameterPassingModes = resolvedFunctionSignature.parameterPassingModes;
+                resolvedFunctionType = &typedCallableValue;
+                hasResolvedFunctionSignature = ZR_TRUE;
             }
 
             if (activeCallMemberInfo == ZR_NULL &&

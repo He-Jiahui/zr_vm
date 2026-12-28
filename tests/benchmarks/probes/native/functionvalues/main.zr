@@ -1,0 +1,29 @@
+// Calls of functions that are held in variables, arrays, fields, properties and results of other calls.
+let lib = import("lib");
+fn twice(k: int): int { return k * 2 % 1009; }
+fn mix(a: int, b: int): int { return (a * 7 + b) % 1009; }
+fn compose(f: fn(int) -> int, g: fn(int) -> int): fn(int) -> int { return fn(k: int): int => g(f(k)); }
+fn pick(n: int): fn(int) -> int { if (n % 3 == 0) { return twice; } if (n % 3 == 1) { return lib.adder(n); } return compose(twice, lib.adder(n)); }
+fn next(): fn(ref int) -> int { return fn(k: ref int): int { k = (k * 5 + 1) % 1009; return k; }; }
+fn nest(a: int): fn(int) -> fn(int) -> int { return fn(b: int): fn(int) -> int { return fn(c: int): int => (a * 100 + b * 10 + c) % 1009; }; }
+fn run(rounds: int): int {
+    var table = [twice, lib.adder(4), pick(5)];
+    var holder = new lib.Holder(pick(1), mix);
+    var step = next();
+    var state = 3;
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var f = pick(i);
+        total = total + f(i) + pick(i + 1)(i) + table[i % 3](i);
+        for (var g in table) { total = total + g(i) * 2; }
+        total = total + holder.give()(i) + holder.step(i, total) + holder.current(i + 2);
+        if (i % 4 == 0) { holder.current = f; }
+        total = total + step(ref state) + state;
+        var parts = lib.pair(i)(state);
+        total = total + parts[0] + parts[2] * 3 + nest(i)(2)(state);
+        var point = lib.point(i);
+        total = (total + point.f(state) + <int> (lib.scale(1.5)(2.0) * 10.0)) % 1000003;
+    }
+    return total;
+}
+return run(60);
