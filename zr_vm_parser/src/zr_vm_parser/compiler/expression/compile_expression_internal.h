@@ -96,6 +96,13 @@ TZrBool emit_super_accessor_call_from_prototype(SZrCompilerState *cs,
                                                 const TZrUInt32 *argumentSlots,
                                                 TZrUInt32 argumentCount,
                                                 SZrFileRange location);
+TZrBool emit_super_property_getter_call(SZrCompilerState *cs,
+                                        TZrUInt32 resultSlot,
+                                        TZrUInt32 prototypeSlot,
+                                        TZrUInt32 receiverSlot,
+                                        const SZrTypeMemberInfo *propertyMember,
+                                        const SZrTypeMemberInfo *getterAccessor,
+                                        SZrFileRange location);
 TZrBool emit_member_slot_get(SZrCompilerState *cs,
                              TZrUInt32 destinationSlot,
                              TZrUInt32 receiverSlot,

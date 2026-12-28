@@ -3496,13 +3496,13 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         goto cleanup;
                     }
                     if (memberUsesSuperLookup) {
-                        if (!emit_super_accessor_call_from_prototype(cs,
-                                                                     currentSlot,
-                                                                     superReceiverSlot,
-                                                                     getterAccessor->name,
-                                                                     ZR_NULL,
-                                                                     0,
-                                                                     member->location)) {
+                        if (!emit_super_property_getter_call(cs,
+                                                             currentSlot,
+                                                             currentSlot,
+                                                             superReceiverSlot,
+                                                             typeMember,
+                                                             getterAccessor,
+                                                             member->location)) {
                             goto cleanup;
                         }
                     } else {
