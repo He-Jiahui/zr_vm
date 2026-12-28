@@ -24,8 +24,11 @@ static TZrStackValuePointer aot_runtime_cleanup_registration_dense_slot(
     return frame->slotBase + logicalSlot;
 }
 
-/* 仅当物理 VALUE 槽与稠密槽分离时返回物理地址，供作用域清理维护唯一 owner。 */
+/* 仅当物理 VALUE 槽与稠密槽分离时返回物理地址，供作用域清理维护唯一 owner。
+ * All value slots need this, also those that a struct variable moved away from their direct place: registrations must
+ * have ascending addresses, and the storage of a frame is behind all its dense slots. */
 static SZrTypeValue *aot_runtime_cleanup_registration_physical_value(
+        SZrState *state,
         const ZrAotGeneratedFrame *frame,
         TZrUInt32 logicalSlot,
         TZrStackValuePointer *outDense) {
@@ -39,6 +42,16 @@ static SZrTypeValue *aot_runtime_cleanup_registration_physical_value(
         return ZR_NULL;
     }
     physical = ZrCore_Function_TryGetDirectFrameValueSlot(frame->function, frame->slotBase, logicalSlot);
+    if (physical == ZR_NULL) {
+        const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(frame->function, logicalSlot);
+        SZrStackFramePlace place;
+
+        if (layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE &&
+            layout->byteSize >= (TZrUInt32)sizeof(SZrTypeValue) &&
+            ZrCore_Function_MakeFrameSlotPlace(state, frame->function, frame->slotBase, logicalSlot, &place)) {
+            physical = (SZrTypeValue *)place.address;
+        }
+    }
     if (physical == ZR_NULL || physical == ZrCore_Stack_GetValueNoProfile(dense)) {
         return ZR_NULL;
     }
@@ -85,7 +98,7 @@ TZrBool aot_runtime_cleanup_registration_prepare(
         return ZR_FALSE;
     }
     *outRegistration = ZR_NULL;
-    physical = aot_runtime_cleanup_registration_physical_value(frame, logicalSlot, &dense);
+    physical = aot_runtime_cleanup_registration_physical_value(state, frame, logicalSlot, &dense);
     if (dense == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -111,7 +124,7 @@ void aot_runtime_cleanup_registration_clear(
         const ZrAotGeneratedFrame *frame,
         TZrUInt32 logicalSlot) {
     TZrStackValuePointer dense;
-    SZrTypeValue *physical = aot_runtime_cleanup_registration_physical_value(frame, logicalSlot, &dense);
+    SZrTypeValue *physical = aot_runtime_cleanup_registration_physical_value(state, frame, logicalSlot, &dense);
 
     if (state == ZR_NULL || dense == ZR_NULL || physical == ZR_NULL ||
         !aot_runtime_cleanup_registration_is_active(state, ZR_CAST_STACK_VALUE(physical))) {
@@ -131,7 +144,7 @@ void aot_runtime_cleanup_registration_refresh(
         const ZrAotGeneratedFrame *frame,
         TZrUInt32 logicalSlot) {
     TZrStackValuePointer dense;
-    SZrTypeValue *physical = aot_runtime_cleanup_registration_physical_value(frame, logicalSlot, &dense);
+    SZrTypeValue *physical = aot_runtime_cleanup_registration_physical_value(state, frame, logicalSlot, &dense);
     const SZrTypeValue *denseValue;
 
     if (state == ZR_NULL || dense == ZR_NULL || physical == ZR_NULL ||
