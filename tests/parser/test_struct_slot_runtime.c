@@ -948,11 +948,11 @@ static void test_returned_functions_keep_the_variables_they_refer_to(void) {
 #undef MAKE_ADDER
 }
 
-static void test_struct_reference_is_loaded_into_an_unused_slot(void) {
+static void test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot(void) {
     TEST_ASSERT_EQUAL_INT64(998, run_int64(
-            STRUCT_AND_BUMP "fn go(p: ref P, m: ref int, k: int): int { if (k > 1) { m -= k; }\n"
-            "  var r = p.times(2); return r; }\n"
-            "var s = init P(5); var c = 3; return go(ref s, ref c, 5) * 100 + c;\n", 0u));
+            STRUCT_AND_BUMP "fn go(m: ref int, k: int): int { var p = init P(5); if (k > 1) { m -= k; }\n"
+            "  var same = fn(): P => p; var r = p.times(2); return r; }\n"
+            "var c = 3; return go(ref c, 5) * 100 + c;\n", 0u));
 #undef STRUCT_AND_BUMP
 }
 
@@ -997,6 +997,6 @@ int main(void) {
     RUN_TEST(test_closures_pass_captured_variables_by_reference);
     RUN_TEST(test_captured_constant_cannot_be_passed_by_reference);
     RUN_TEST(test_returned_functions_keep_the_variables_they_refer_to);
-    RUN_TEST(test_struct_reference_is_loaded_into_an_unused_slot);
+    RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
     return UNITY_END();
 }
