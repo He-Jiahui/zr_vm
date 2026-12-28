@@ -1201,6 +1201,19 @@ static void test_generic_functions_take_functions(void) {
             "class L<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
             "    pub fn map(f: fn(T) -> T): T { this.v = f(this.v); return this.v; } }\n"
             "var b = new L<P>(init P(20)); return b.map(fn(p: P): P { return init P(p.a + 1); }).a;\n", 0u));
+    /* A generic function can return a function that uses its type parameters. */
+    TEST_ASSERT_EQUAL_INT64(7, run_int64(
+            "fn twice<T>(f: fn(T) -> T): fn(T) -> T { return fn(x: T): T { return f(f(x)); }; }\n"
+            "var g = twice<int>(twice<int>(fn(k: int): int { return k + 1; })); return g(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(21, run_int64(
+            "class B<T> { pub var f: fn(T) -> T; pub @constructor(f: fn(T) -> T) { this.f = f; } }\n"
+            "var b = new B<int>(fn(k: int): int { return k * 2; }); b.f = fn(k: int): int { return k * 3; }; return b.f(7);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(211, run_int64(
+            "fn id<T>(x: T?): int { return x == null ? 1 : 2; }\n"
+            "var a: int? = 3; var b: int? = null; return id<int>(a) * 100 + id<int>(b) * 10 + id<int>(null);\n", 0u));
+    expect_rejected("fn app<T, U>(f: fn(T) -> T, g: fn(U) -> U): int { f = g; return 1; }\n"
+                    "return app<int, float>(fn(k: int): int { return k; }, fn(k: float): float { return k; });\n");
+    expect_rejected("fn len<T>(xs: T[], ys: T[]): int { return xs.length; }\nreturn len([1, 2], [\"a\"]);\n");
     expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app<int>(fn(k: float): float { return k; }, 4);\n");
     expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app(fn(k: int, j: int): int { return k; }, 4);\n");
 }

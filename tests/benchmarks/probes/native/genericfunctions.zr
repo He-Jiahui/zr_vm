@@ -1,0 +1,73 @@
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+
+class Cell<T> {
+    pub var value: T;
+    pub var next: Cell<T>?;
+    pub var change: fn(T) -> T;
+
+    pub @constructor(value: T, change: fn(T) -> T) {
+        this.value = value;
+        this.next = null;
+        this.change = change;
+    }
+
+    pub fn step(): T {
+        this.value = this.change(this.value);
+        return this.value;
+    }
+
+    pub fn map<U>(f: fn(T) -> U): U {
+        return f(this.value);
+    }
+
+    pub fn total(f: fn(T) -> int): int {
+        var sum = f(this.value);
+        if (this.next != null) {
+            sum = sum * 3 + this.next.total(f);
+        }
+        return sum % 1000003;
+    }
+}
+
+fn fold<T, A>(items: T[], start: A, f: fn(A, T) -> A): A {
+    var result = start;
+    for (var item in items) {
+        result = f(result, item);
+    }
+    return result;
+}
+
+fn twice<T>(f: fn(T) -> T): fn(T) -> T {
+    return fn(x: T): T { return f(f(x)); };
+}
+
+fn update<T>(target: ref T, f: fn(T) -> T): int {
+    target = f(target);
+    return 1;
+}
+
+fn main(): int {
+    var check = 0;
+    var cell = new Cell<int>(1, fn(k: int): int { return (k * 31 + 7) % 10007; });
+    cell.next = new Cell<int>(5, fn(k: int): int { return k + 1; });
+    var points = new Cell<Point>(init Point(1, 2), fn(p: Point): Point { return init Point(p.y, (p.x + p.y) % 9973); });
+    var items = [3, 1, 4, 1, 5, 9, 2, 6];
+    for (var i = 0; i < 20000; i = i + 1) {
+        check = (check * 7 + cell.step() + cell.total(fn(k: int): int { return k + i % 5; })) % 1000003;
+        points.step();
+        check = check + points.map<int>(fn(p: Point): int { return p.x * 2 + p.y; });
+        if (i % 100 == 0) {
+            var add = twice<int>(fn(k: int): int { return k + i % 7; });
+            check = check + fold(items, 0, fn(a: int, k: int): int { return (a * 10 + add(k)) % 100003; });
+            var changed = update<int>(ref check, fn(k: int): int { return k % 1000003; });
+            check = check + changed;
+        }
+    }
+    return check % 1000003;
+}
+
+return main();

@@ -640,6 +640,9 @@ static TZrBool unify_generic_binding(SZrCompilerState *cs,
     }
 
     bindingIndex = find_generic_binding_index(bindings, expectedType->typeName);
+    if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->isNullable && actualType->baseType == ZR_VALUE_TYPE_NULL) {
+        return ZR_TRUE; /* null says nothing about the type argument */
+    }
     if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->elementTypes.length == 0 && expectedType->isNullable &&
         actualType->isNullable) {
         /* "T?" takes "int?" with int for T. */
