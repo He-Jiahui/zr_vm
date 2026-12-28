@@ -296,16 +296,23 @@ static TZrBool struct_field_type_is_generic(const SZrTypeMemberInfo *field) {
                      field->fieldType->referenceAccess == ZR_REFERENCE_ACCESS_NONE);
 }
 
-/* The struct instance that a field such as `p: Pair<int>` keeps inline. */
-static const SZrTypePrototypeInfo *struct_field_inline_generic_instance(SZrCompilerState *cs,
+static TZrBool struct_field_type_is_qualified(const SZrTypeMemberInfo *field) {
+    return (TZrBool)(field->fieldType != ZR_NULL && field->fieldType->subType != ZR_NULL &&
+                     field->fieldType->dimensions == 0 &&
+                     field->fieldType->referenceAccess == ZR_REFERENCE_ACCESS_NONE);
+}
+
+/* The struct that a field such as `p: Pair<int>` or `p: module.Point` keeps inline. */
+static const SZrTypePrototypeInfo *struct_field_inline_struct(SZrCompilerState *cs,
                                                                         const SZrTypeMemberInfo *field) {
     const SZrTypePrototypeInfo *prototype;
 
-    if (!struct_field_type_is_generic(field) || field->fieldTypeName == ZR_NULL) {
+    if ((!struct_field_type_is_generic(field) && !struct_field_type_is_qualified(field)) ||
+        field->fieldTypeName == ZR_NULL) {
         return ZR_NULL;
     }
     prototype = find_compiler_type_prototype(cs, field->fieldTypeName);
-    return prototype != ZR_NULL &&
+    return prototype != ZR_NULL && compiler_type_prototype_serializes_to_runtime(cs, prototype) &&
                            (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
                             prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION) &&
                            prototype->layoutByteSize > 0u && prototype->layoutByteAlign > 0u
@@ -326,9 +333,13 @@ void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTyp
     }
     if (!struct_field_type_mentions_parameter(cs->currentTypePrototypeInfo, field) &&
         !struct_field_type_is_reference(cs, field)) {
-        instance = struct_field_inline_generic_instance(cs, field);
+        instance = struct_field_inline_struct(cs, field);
         if (instance != ZR_NULL) {
             field->fieldSize = instance->layoutByteSize;
+            if (instance->importModuleName != ZR_NULL) {
+                /* The runtime finds the layout under the name of the type, without the module. */
+                field->fieldTypeName = instance->name;
+            }
             return;
         }
         if (!struct_field_type_is_generic(field)) {
@@ -348,7 +359,7 @@ TZrUInt32 compiler_struct_field_alignment(SZrCompilerState *cs, const SZrTypeMem
         (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u) {
         return (TZrUInt32)_Alignof(SZrTypeValue);
     }
-    instance = struct_field_inline_generic_instance(cs, field);
+    instance = struct_field_inline_struct(cs, field);
     if (instance != ZR_NULL) {
         return instance->layoutByteAlign;
     }
