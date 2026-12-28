@@ -17,6 +17,7 @@ typedef char ZrCompilerRefFieldModifierMustMatchCore[
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/declaration/compiler_announced_members.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
+#include "type_inference/type_inference_internal.h"
 
 SZrTypePrototypeInfo *find_compiler_type_prototype(SZrCompilerState *cs, SZrString *typeName);
 TZrBool type_name_is_explicitly_available_in_context_inference(SZrCompilerState *cs, SZrString *typeName);
@@ -795,6 +796,27 @@ static TZrBool compiler_type_requires_explicit_binding(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+static SZrString *append_array_dimensions_to_type_name(SZrCompilerState *cs,
+                                                       SZrString *typeName,
+                                                       TZrInt32 dimensions) {
+    char buffer[ZR_PARSER_DECLARATION_BUFFER_LENGTH];
+    TZrSize offset = 0;
+
+    if (dimensions == 0) {
+        return typeName;
+    }
+    buffer[0] = '\0';
+    if (!compiler_append_text_fragment(buffer, sizeof(buffer), &offset, ZrCore_String_GetNativeString(typeName))) {
+        return ZR_NULL;
+    }
+    for (TZrInt32 index = 0; index < dimensions; index++) {
+        if (!compiler_append_text_fragment(buffer, sizeof(buffer), &offset, "[]")) {
+            return ZR_NULL;
+        }
+    }
+    return ZrCore_String_Create(cs->state, buffer, offset);
+}
+
 SZrString *extract_generic_argument_name_string(SZrCompilerState *cs, SZrAstNode *node) {
     char buffer[ZR_PARSER_DECLARATION_BUFFER_LENGTH];
     TZrSize offset = 0;
@@ -813,7 +835,11 @@ SZrString *extract_generic_argument_name_string(SZrCompilerState *cs, SZrAstNode
             (node->data.type.name->type == ZR_AST_IDENTIFIER_LITERAL ||
              node->data.type.name->type == ZR_AST_GENERIC_TYPE ||
              node->data.type.name->type == ZR_AST_TUPLE_TYPE)) {
-            SZrString *displayTypeName = extract_type_name_string(cs, &node->data.type);
+            /* `module.Name` and the type itself must give the same generic instance. */
+            SZrString *moduleTypeName = type_inference_script_module_type_name(cs, &node->data.type);
+            SZrString *displayTypeName = moduleTypeName != ZR_NULL
+                    ? append_array_dimensions_to_type_name(cs, moduleTypeName, node->data.type.dimensions)
+                    : extract_type_name_string(cs, &node->data.type);
             if (displayTypeName != ZR_NULL) {
                 return displayTypeName;
             }

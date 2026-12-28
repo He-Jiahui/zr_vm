@@ -122,6 +122,35 @@ static void test_nested_struct_of_a_module_can_be_returned(void) {
             "return a.p.x * 1000 + a.p.y * 100 + b.p.x * 10 + b.p.y;", 4267);
 }
 
+static void test_array_of_module_structs(void) {
+    const char *source = POINT_SOURCE "pub fn points(x: int): Point[] { return [init Point(x), init Point(x + 1)]; } "
+            "pub fn total(points: Point[]): int { return points[0].sum() * 100 + points[1].sum(); }";
+
+    assert_module_result(source,
+            "var provider = import(\"call_binding_provider\"); "
+            "fn last(points: provider.Point[]): provider.Point { return points[points.length - 1]; } "
+            "var points: provider.Point[] = [init provider.Point(3, 4), init provider.Point(5)]; "
+            "return provider.total(points) * 10 + last(provider.points(7)).x;", 7108);
+}
+
+/* The type argument has the same name as the type of the values. */
+static void test_module_struct_is_a_type_argument(void) {
+    assert_module_result(POINT_SOURCE "pub fn points(x: int): Point[] { return [init Point(x)]; }",
+            "var provider = import(\"call_binding_provider\"); "
+            "class Box<T> { pub var items: T[]; pub @constructor(items: T[]) { this.items = items; } } "
+            "fn first(box: Box<provider.Point>): int { return box.items[0].sum(); } "
+            "return first(new Box<provider.Point>(provider.points(3)));", 8);
+}
+
+/* The method changes the element of the array, not a copy. */
+static void test_method_changes_an_array_element_of_a_module_struct(void) {
+    assert_module_result("pub struct Counter { pub var n: int; pub @constructor(n: int) { this.n = n; } "
+            "pub fn add(k: int): int { this.n = this.n + k; return this.n; } } "
+            "pub fn counters(): Counter[] { return [init Counter(1), init Counter(2)]; }",
+            "var provider = import(\"call_binding_provider\"); var items = provider.counters(); "
+            "var result = items[1].add(5); return result * 10 + items[1].n;", 77);
+}
+
 static void test_generic_module_function_infers_its_type_argument(void) {
     assert_module_call("pub fn count<T>(items: T[]): int { return items.length; }",
             "var provider = import(\"call_binding_provider\"); return provider.count([\"a\", \"b\"]);", 2);
@@ -256,6 +285,9 @@ int main(void) {
     RUN_TEST(test_module_struct_can_be_constructed);
     RUN_TEST(test_module_struct_constructor_is_checked);
     RUN_TEST(test_nested_struct_of_a_module_can_be_returned);
+    RUN_TEST(test_array_of_module_structs);
+    RUN_TEST(test_module_struct_is_a_type_argument);
+    RUN_TEST(test_method_changes_an_array_element_of_a_module_struct);
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
     RUN_TEST(test_module_function_keeps_captured_module_state);

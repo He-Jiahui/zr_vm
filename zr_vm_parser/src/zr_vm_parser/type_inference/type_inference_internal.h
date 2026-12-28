@@ -121,6 +121,8 @@ ZR_PARSER_API EZrGenericCallResolveStatus resolve_generic_constructed_type_name(
         TZrSize diagnosticBufferSize);
 /* Converts a callable annotation without letting caller aliases replace that
  * declaration's hygienically matching type parameters. NULL keeps body rules. */
+SZrString *type_inference_script_module_type_name(SZrCompilerState *cs, const SZrType *astType);
+
 TZrBool type_inference_annotation_type_convert(
         SZrCompilerState *cs,
         const SZrType *astType,

@@ -4031,6 +4031,41 @@ static TZrBool ast_type_try_resolve_qualified_inferred_type(SZrCompilerState *cs
     return ZR_TRUE;
 }
 
+/* The registered name of `module.Name` for a type of a script module, or null. */
+SZrString *type_inference_script_module_type_name(SZrCompilerState *cs, const SZrType *astType) {
+    SZrInferredType type;
+    const SZrTypePrototypeInfo *prototype;
+    SZrString *typeName = ZR_NULL;
+    TZrBool isModule;
+
+    if (cs == ZR_NULL || cs->typeEnv == ZR_NULL || astType == ZR_NULL || astType->subType == ZR_NULL ||
+        astType->name == ZR_NULL || astType->name->type != ZR_AST_IDENTIFIER_LITERAL) {
+        return ZR_NULL;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    isModule = (TZrBool)(ZrParser_TypeEnvironment_LookupVariableWithContext(
+                                 cs->state, cs->typeEnv, astType->name->data.identifier.name,
+                                 astType->name->data.identifier.syntaxContext, &type) &&
+                         type.typeName != ZR_NULL &&
+                         (type_name_is_module_prototype_inference(cs, type.typeName) ||
+                          ensure_import_module_compile_info(cs, type.typeName)) &&
+                         type_name_is_module_prototype_inference(cs, type.typeName));
+    ZrParser_InferredType_Free(cs->state, &type);
+    if (!isModule) {
+        return ZR_NULL;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    if (ast_type_try_resolve_qualified_inferred_type(cs, astType, ZR_NULL, &type)) {
+        prototype = find_compiler_type_prototype_inference(cs, type.typeName);
+        if (prototype != ZR_NULL && !prototype->isNativeRuntime &&
+            prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE) {
+            typeName = prototype->name;
+        }
+    }
+    ZrParser_InferredType_Free(cs->state, &type);
+    return typeName;
+}
+
 // 将AST类型注解转换为推断类型
 static TZrBool type_inference_convert_ast_type(
         SZrCompilerState *cs,

@@ -3220,7 +3220,8 @@ static TZrBool struct_method_may_change_receiver(SZrCompilerState *cs,
     SZrAstNode *declaration = method != ZR_NULL ? method->declarationNode : ZR_NULL;
 
     if (method == ZR_NULL || method->receiverEffect != ZR_CANONICAL_RECEIVER_MUTABLE ||
-        (!method->isAnnounced && method->compiledFunction == ZR_NULL)) {
+        (!method->isAnnounced && method->compiledFunction == ZR_NULL &&
+         !compiler_member_is_imported_struct_method(method))) {
         return ZR_FALSE;
     }
     if (declaration == ZR_NULL || declaration->type != ZR_AST_STRUCT_METHOD ||
