@@ -1,0 +1,44 @@
+pub class Counter {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub fn add(k: int): int { this.n = (this.n + k) % 1009; return this.n; }
+}
+
+pub struct Name {
+    pub var text: string;
+    pub var parts: int;
+    pub @constructor(text: string) { this.text = text; this.parts = 1; }
+    pub fn extend(part: string): int { this.text = this.text + part; this.parts = this.parts + 1; return this.parts; }
+    pub const fn matches(text: string): bool { return this.text == text; }
+}
+
+pub struct Entry {
+    pub var name: Name;
+    pub var count: Counter;
+    pub var weight: int;
+    pub @constructor(name: string, count: int, weight: int) {
+        this.name = init Name(name);
+        this.count = new Counter(count);
+        this.weight = weight;
+    }
+    pub property size: int {
+        get { return this.weight + this.name.parts; }
+        set { this.weight = value; }
+    }
+    pub fn grow(k: int): int {
+        this.weight = this.weight + k;
+        this.count.add(k);
+        return this.weight + this.name.extend("g");
+    }
+    pub const fn score(k: int): int { return this.weight * k + this.name.parts; }
+}
+
+pub fn entry(name: string, count: int, weight: int): Entry { return init Entry(name, count, weight); }
+
+pub fn reset(e: ref Entry, name: string): int {
+    e.name = init Name(name);
+    e.weight = 0;
+    return e.count.n;
+}
+
+pub fn changed(e: Entry, k: int): int { e.name.extend("c"); return e.grow(k) + e.name.parts; }

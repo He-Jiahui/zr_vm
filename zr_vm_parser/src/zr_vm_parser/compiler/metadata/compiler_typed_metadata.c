@@ -1711,7 +1711,7 @@ static TZrUInt32 compiler_serialized_type_prototype_count(SZrCompilerState *cs) 
         SZrTypePrototypeInfo *prototypeInfo =
                 (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
 
-        if (compiler_type_prototype_serializes_to_runtime(prototypeInfo)) {
+        if (compiler_type_prototype_serializes_to_runtime(cs, prototypeInfo)) {
             serializedCount++;
         }
     }
@@ -1855,7 +1855,7 @@ static TZrBool compiler_find_inline_type_layout(SZrCompilerState *cs,
             compiler_type_name_matches_inline_layout_pass(currentPrototypeInfo->name,
                                                           typeRef->typeName,
                                                           exactOnly)) {
-            if (!compiler_type_prototype_serializes_to_runtime(currentPrototypeInfo)) {
+            if (!compiler_type_prototype_serializes_to_runtime(cs, currentPrototypeInfo)) {
                 return ZR_FALSE;
             }
             if (compiler_try_use_inline_type_layout(cs,
@@ -1873,7 +1873,7 @@ static TZrBool compiler_find_inline_type_layout(SZrCompilerState *cs,
         for (TZrSize index = 0; index < cs->typePrototypes.length; index++) {
             SZrTypePrototypeInfo *prototypeInfo =
                     (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
-            if (!compiler_type_prototype_serializes_to_runtime(prototypeInfo)) {
+            if (!compiler_type_prototype_serializes_to_runtime(cs, prototypeInfo)) {
                 continue;
             }
             if (prototypeInfo == ZR_NULL ||
@@ -2504,7 +2504,7 @@ static TZrBool compiler_find_struct_field_frame_layout(SZrCompilerState *cs,
         const SZrTypePrototypeInfo *info =
                 (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
 
-        if (compiler_type_prototype_serializes_to_runtime(info) && serializedIndex++ == structLayoutId) {
+        if (compiler_type_prototype_serializes_to_runtime(cs, info) && serializedIndex++ == structLayoutId) {
             structInfo = info;
         }
     }

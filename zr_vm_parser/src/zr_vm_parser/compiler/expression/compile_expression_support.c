@@ -572,7 +572,7 @@ static TZrBool compiler_resolve_type_member_runtime_descriptor_binding(SZrCompil
         SZrTypePrototypeInfo *candidatePrototype =
                 (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, prototypeIndex);
 
-        if (!compiler_type_prototype_serializes_to_runtime(candidatePrototype)) {
+        if (!compiler_type_prototype_serializes_to_runtime(cs, candidatePrototype)) {
             continue;
         }
 
@@ -584,7 +584,7 @@ static TZrBool compiler_resolve_type_member_runtime_descriptor_binding(SZrCompil
         {
             TZrUInt32 descriptorIndex = 0u;
 
-            if (!compiler_type_prototype_serializes_to_runtime(prototypeInfo)) {
+            if (!compiler_type_prototype_serializes_to_runtime(cs, prototypeInfo)) {
                 return ZR_FALSE;
             }
 
