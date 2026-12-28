@@ -3725,6 +3725,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember != ZR_NULL &&
                                     !typeMember->isStatic &&
                                     (typeMember->isAnnounced ||
+                                     compiler_member_is_imported_struct_method(typeMember) ||
                                      (typeMember->compiledFunction != ZR_NULL &&
                                       typeMember->compiledFunction->closureValueLength == 0)) &&
                                     type_name_is_inline_struct_or_union_prototype(cs, rootTypeName);
@@ -3838,14 +3839,19 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 pendingDirectMemberCallMemberEntryIndex = memberId;
                             } else if (canUseInlineCompiledMemberCall) {
+                                const TZrBool isImportedMethod = compiler_member_is_imported_struct_method(typeMember);
                                 TZrBool receiverBound;
                                 /* The current slot can alias a projected receiver field.
                                  * Give the callable its own slot before storing its value. */
-                                if (typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
+                                if (isImportedMethod ||
+                                    typeMember->receiverEffect == ZR_CANONICAL_RECEIVER_READONLY) {
                                     compiler_advance_stack_to_fresh_slot(cs);
                                 }
                                 currentSlot = typeMember->isAnnounced
                                                       ? emit_load_announced_member(cs, typeMember)
+                                              : isImportedMethod
+                                                      ? emit_load_imported_struct_method(
+                                                                cs, rootTypeName, typeMember, member->location)
                                                       : allocate_fresh_stack_slot_after(cs, currentSlot);
                                 if (currentSlot == ZR_PARSER_SLOT_NONE) {
                                     goto cleanup;
@@ -3870,7 +3876,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                           member->location,
                                                           &pendingReceiverSlot);
                                 if (!receiverBound ||
-                                    (!typeMember->isAnnounced &&
+                                    (!typeMember->isAnnounced && !isImportedMethod &&
                                      !emit_member_function_constant_to_slot(
                                              cs, currentSlot, typeMember, member->location))) {
                                     goto cleanup;
@@ -3960,7 +3966,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 storesFieldBack =
                                         (TZrBool)(fieldMethod != ZR_NULL &&
                                                   fieldMethod->receiverEffect == ZR_CANONICAL_RECEIVER_MUTABLE &&
-                                                  (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL));
+                                                  (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL ||
+                                                   compiler_member_is_imported_struct_method(fieldMethod)));
                                 if (storesFieldBack) {
                                     TZrBool parentIsStruct =
                                             (TZrBool)(!isStaticMember &&

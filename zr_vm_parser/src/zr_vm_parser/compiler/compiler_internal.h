@@ -964,6 +964,11 @@ SZrString *compile_expression_build_qualified_module_member_type_name(SZrCompile
 SZrString *compiler_imported_type_export_name(SZrCompilerState *cs, const SZrTypePrototypeInfo *info);
 /* Load the prototype of a base class. An imported one comes from its module. */
 TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location);
+TZrBool compiler_member_is_imported_struct_method(const SZrTypeMemberInfo *member);
+TZrUInt32 emit_load_imported_struct_method(SZrCompilerState *cs,
+                                           SZrString *structName,
+                                           const SZrTypeMemberInfo *member,
+                                           SZrFileRange location);
 /* Add the default values an imported constructor has for the arguments after argCount, which includes the receiver. */
 TZrBool emit_missing_constructor_defaults(SZrCompilerState *cs,
                                           SZrString *typeName,
