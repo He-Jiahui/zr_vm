@@ -15,7 +15,8 @@ fn run(rounds: int): int {
         total = total + step(i % 50);
         var changed = lib.put<int>(ref total, total % 1000003);
         total = total + changed;
-        lib.same<Counter>(counter).n = counter.n + lib.same(i % 4);
+        var alias = lib.same<Counter>(counter);
+        alias.n = counter.n + lib.same(i % 4);
         var two = lib.pair<int>(i, i * 2);
         total = total + two[1] - two[0] + lib.either<int>(null, i % 11, false);
         var text = lib.same<string>("ab");

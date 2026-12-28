@@ -74,7 +74,9 @@ static void test_generic_module_function_can_be_called(void) {
     assert_module_call("pub fn last<T>(items: T[], f: fn(T) -> T): T { return f(items[1]); }",
             "var provider = import(\"call_binding_provider\"); "
             "return provider.last<int>([4, 7], fn(k: int): int { return k * 3; });", 21);
-    /* The type argument comes from the array. */
+}
+
+static void test_generic_module_function_infers_its_type_argument(void) {
     assert_module_call("pub fn count<T>(items: T[]): int { return items.length; }",
             "var provider = import(\"call_binding_provider\"); return provider.count([\"a\", \"b\"]);", 2);
 }
@@ -204,6 +206,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_source_module_function_is_token_bound);
     RUN_TEST(test_generic_module_function_can_be_called);
+    RUN_TEST(test_generic_module_function_infers_its_type_argument);
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
     RUN_TEST(test_module_function_keeps_captured_module_state);
