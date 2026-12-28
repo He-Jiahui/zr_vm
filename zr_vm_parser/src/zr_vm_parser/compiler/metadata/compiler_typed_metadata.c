@@ -1469,6 +1469,10 @@ TZrBool compiler_build_typed_local_bindings(SZrCompilerState *cs,
             }
         }
 
+        if (bindingIdentity != ZR_NULL && bindingIdentity->isStructVariable) {
+            bindings[index].type = bindingIdentity->structType;
+            continue;
+        }
         if (typed_local_binding_is_implicit_receiver(cs, localVar)) {
             bindings[index].roleFlags |= ZR_FUNCTION_TYPED_LOCAL_ROLE_RECEIVER;
         }
@@ -2033,6 +2037,21 @@ TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 sta
             cs != ZR_NULL && cs->stackSlotTypeHints.isValid ? find_stack_slot_type_hint_for_slot(cs, stackSlot) : ZR_NULL;
 
     return (TZrBool)(hint != ZR_NULL && hint->isInlineReceiverArgument);
+}
+
+void compiler_note_struct_variable(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type) {
+    for (TZrSize index = cs->localBindingIdentities.length; index > 0u; index--) {
+        const SZrFunctionLocalVariable *local = ZrCore_Array_Get(&cs->localVars, index - 1u);
+        SZrCompilerBindingIdentity *identity;
+
+        if (local->stackSlot != stackSlot) {
+            continue;
+        }
+        identity = ZrCore_Array_Get(&cs->localBindingIdentities, index - 1u);
+        identity->isStructVariable = ZR_TRUE;
+        typed_type_ref_from_inferred(&identity->structType, type);
+        return;
+    }
 }
 
 TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot) {

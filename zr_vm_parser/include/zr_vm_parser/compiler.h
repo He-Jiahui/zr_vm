@@ -317,6 +317,10 @@ typedef struct SZrCompilerBindingIdentity {
     SZrSyntaxContext syntaxContext;
     /* The slot holds a reference to a struct that nested functions share, see compiler_share_captured_struct. */
     TZrBool isSharedStruct;
+    /* The type of a struct variable. Its frame layout is built after its scope has closed, when the name can mean
+     * another variable. */
+    TZrBool isStructVariable;
+    SZrFunctionTypedTypeRef structType;
 } SZrCompilerBindingIdentity;
 
 // 作用域信息

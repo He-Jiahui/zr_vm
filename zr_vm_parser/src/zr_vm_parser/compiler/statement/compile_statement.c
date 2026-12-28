@@ -2933,6 +2933,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
         }
 
         if (hasInlineLocalLayout) {
+            compiler_note_struct_variable(cs, varIndex, &resolvedType);
             sharedStructSlot = compiler_share_captured_struct(
                     cs, varName, decl->pattern->data.identifier.syntaxContext, varIndex, &resolvedType, node->location);
         }
