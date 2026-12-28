@@ -2148,11 +2148,21 @@ static SZrAstNodeArray *member_call_parameter_list(const SZrTypeMemberInfo *memb
             return memberInfo->declarationNode->data.structMetaFunction.params;
         case ZR_AST_CLASS_METHOD:
             return memberInfo->declarationNode->data.classMethod.params;
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE:
+            return memberInfo->declarationNode->data.interfaceMethodSignature.params;
         case ZR_AST_CLASS_META_FUNCTION:
             return memberInfo->declarationNode->data.classMetaFunction.params;
         default:
             return ZR_NULL;
     }
+}
+
+static TZrBool member_receiver_is_struct(const SZrTypeMemberInfo *memberInfo) {
+    return (TZrBool)(memberInfo->memberType == ZR_AST_STRUCT_METHOD ||
+                     memberInfo->memberType == ZR_AST_STRUCT_META_FUNCTION ||
+                     (memberInfo->declarationNode != ZR_NULL &&
+                      (memberInfo->declarationNode->type == ZR_AST_STRUCT_METHOD ||
+                       memberInfo->declarationNode->type == ZR_AST_STRUCT_META_FUNCTION)));
 }
 
 static TZrBool parameter_uses_readonly_aggregate_storage(
@@ -2230,16 +2240,26 @@ static TZrBool readonly_call_window_matches_signature(
         const SZrCompilerStackSlotTypeHint *callableHint,
         const SZrAstNodeArray *parameterList,
         const SZrArray *parameterTypes,
-        TZrSize argumentCount) {
+        TZrSize argumentCount,
+        TZrUInt32 receiverCount) {
     if (cs == ZR_NULL || callableHint == ZR_NULL ||
         parameterList == ZR_NULL || parameterTypes == ZR_NULL ||
         !callableHint->isReadonlyAggregateCallWindowCallable ||
         callableHint->isReadonlyAggregateCallWindowActive ||
         callableHint->readonlyAggregateCallWindowArgumentCount !=
-                argumentCount ||
+                argumentCount + receiverCount ||
         argumentCount > parameterList->count ||
         argumentCount > parameterTypes->length) {
         return ZR_FALSE;
+    }
+    if (receiverCount != 0u) {
+        const SZrCompilerStackSlotTypeHint *receiverHint =
+                find_readonly_call_window_hint(cs, callableHint->stackSlot + 1u);
+
+        if (receiverHint == ZR_NULL || receiverHint->isReadonlyAggregateArgument ||
+            compiler_find_inline_type_layout_for_inferred(cs, &receiverHint->type, ZR_NULL, ZR_NULL, ZR_NULL)) {
+            return ZR_FALSE;
+        }
     }
     for (TZrSize index = 0u; index < argumentCount; index++) {
         const SZrInferredType *parameterType =
@@ -2248,7 +2268,7 @@ static TZrBool readonly_call_window_matches_signature(
         const SZrCompilerStackSlotTypeHint *argumentHint =
                 find_readonly_call_window_hint(
                         cs,
-                        callableHint->stackSlot + 1u + (TZrUInt32)index);
+                        callableHint->stackSlot + 1u + receiverCount + (TZrUInt32)index);
         TZrUInt32 expectedTypeLayoutId =
                 ZR_FUNCTION_FRAME_TYPE_LAYOUT_ID_NONE;
         TZrUInt32 actualTypeLayoutId =
@@ -2294,6 +2314,7 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
         const SZrAstNodeArray *parameterList,
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
+        TZrUInt32 receiverCount,
         TZrUInt32 *outCallableSlot) {
     if (cs == ZR_NULL || outCallableSlot == ZR_NULL ||
         !cs->stackSlotTypeHints.isValid) {
@@ -2311,7 +2332,8 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
                     hint,
                     parameterList,
                     parameterTypes,
-                    argumentCount)) {
+                    argumentCount,
+                    receiverCount)) {
             continue;
         }
         hint->isReadonlyAggregateCallWindowActive = ZR_TRUE;
@@ -2319,6 +2341,38 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
         return ZR_TRUE;
     }
     return ZR_FALSE;
+}
+
+/* A struct argument that is passed by reference needs a slot that nothing else in the function uses. Earlier
+ * temporaries may have used the ordinary call window, which gives its slots the layout of plain values. */
+static TZrBool reserve_readonly_aggregate_call_window(
+        SZrCompilerState *cs,
+        const SZrAstNodeArray *parameterList,
+        const SZrArray *parameterTypes,
+        TZrSize argumentCount,
+        TZrUInt32 receiverCount,
+        TZrUInt32 *outCallableSlot,
+        SZrFileRange location) {
+    const TZrSize callableSlot = cs->maxStackSlotCount;
+    const TZrSize windowArgumentCount = argumentCount + receiverCount;
+
+    if (try_acquire_readonly_aggregate_call_window(
+                cs, parameterList, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
+        return ZR_TRUE;
+    }
+    if (callableSlot > UINT16_MAX || windowArgumentCount > (TZrSize)UINT16_MAX - callableSlot) {
+        ZrParser_Compiler_Error(cs, "Readonly aggregate call window exceeds the stack slot limit", location);
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index <= windowArgumentCount; index++) {
+        if (!compiler_register_isolated_call_window_slot(cs, (TZrUInt32)(callableSlot + index),
+                                                         (TZrUInt32)callableSlot, (TZrUInt32)windowArgumentCount)) {
+            ZrParser_Compiler_Error(cs, "Failed to reserve readonly aggregate call window", location);
+            return ZR_FALSE;
+        }
+    }
+    *outCallableSlot = (TZrUInt32)callableSlot;
+    return ZR_TRUE;
 }
 
 static void release_readonly_aggregate_call_window(
@@ -2764,7 +2818,8 @@ static TZrBool compile_arguments_against_member_signature(SZrCompilerState *cs,
                                                           const SZrFunctionCall *call,
                                                           SZrAstNodeArray *argsToCompile,
                                                           const SZrTypeMemberInfo *memberInfo,
-                                                          TZrUInt32 firstArgSlot) {
+                                                          TZrUInt32 firstArgSlot,
+                                                          TZrBool markReadonlyAggregate) {
     return compile_arguments_against_parameter_types(cs,
                                                      call,
                                                      member_call_parameter_list(memberInfo),
@@ -2773,7 +2828,7 @@ static TZrBool compile_arguments_against_member_signature(SZrCompilerState *cs,
                                                      memberInfo != ZR_NULL ? &memberInfo->parameterTypes : ZR_NULL,
                                                      memberInfo != ZR_NULL ? &memberInfo->parameterPassingModes : ZR_NULL,
                                                      firstArgSlot,
-                                                     ZR_FALSE);
+                                                     markReadonlyAggregate);
 }
 
 static TZrBool compile_arguments_against_member_resolved_signature(SZrCompilerState *cs,
@@ -2781,7 +2836,8 @@ static TZrBool compile_arguments_against_member_resolved_signature(SZrCompilerSt
                                                                    SZrAstNodeArray *argsToCompile,
                                                                    const SZrTypeMemberInfo *memberInfo,
                                                                    const SZrResolvedCallSignature *resolvedSignature,
-                                                                   TZrUInt32 firstArgSlot) {
+                                                                   TZrUInt32 firstArgSlot,
+                                                                   TZrBool markReadonlyAggregate) {
     return compile_arguments_against_parameter_types(cs,
                                                      call,
                                                      member_call_parameter_list(memberInfo),
@@ -2792,7 +2848,7 @@ static TZrBool compile_arguments_against_member_resolved_signature(SZrCompilerSt
                                                      resolvedSignature != ZR_NULL ? &resolvedSignature->parameterPassingModes
                                                                                   : ZR_NULL,
                                                      firstArgSlot,
-                                                     ZR_FALSE);
+                                                     markReadonlyAggregate);
 }
 
 static TZrBool resolved_function_call_uses_meta_call_opcode(const SZrFunctionTypeInfo *resolvedFunctionType) {
@@ -4518,88 +4574,50 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 argCount = 1;
                 argBaseSlot = pendingReceiverSlot + 1;
             }
-            if (pendingReceiverSlot == ZR_PARSER_SLOT_NONE &&
-                activeCallMemberInfo == ZR_NULL &&
-                !hasSpreadArgument &&
-                resolvedFunctionType != ZR_NULL &&
-                argsToCompile != ZR_NULL &&
-                call_signature_has_readonly_inline_aggregate_parameter(
-                        cs,
-                        function_call_parameter_list(resolvedFunctionType),
-                        hasResolvedFunctionSignature
-                                ? &resolvedFunctionSignature.parameterTypes
-                                : &resolvedFunctionType->paramTypes,
-                        argsToCompile->count)) {
+            if (!hasSpreadArgument && argsToCompile != ZR_NULL &&
+                (activeCallMemberInfo != ZR_NULL ? !useMetaCallOpcode && pendingOptionalReceiverMemberName == ZR_NULL &&
+                                                          (pendingReceiverSlot == ZR_PARSER_SLOT_NONE ||
+                                                           !member_receiver_is_struct(activeCallMemberInfo))
+                                                 : pendingReceiverSlot == ZR_PARSER_SLOT_NONE &&
+                                                          resolvedFunctionType != ZR_NULL)) {
                 const SZrAstNodeArray *parameterList =
-                        function_call_parameter_list(resolvedFunctionType);
+                        activeCallMemberInfo != ZR_NULL ? member_call_parameter_list(activeCallMemberInfo)
+                                                        : function_call_parameter_list(resolvedFunctionType);
                 const SZrArray *parameterTypes =
-                        hasResolvedFunctionSignature
-                                ? &resolvedFunctionSignature.parameterTypes
-                                : &resolvedFunctionType->paramTypes;
-                const TZrSize windowSlotCount = argsToCompile->count + 1u;
-                TZrUInt32 isolatedCallableSlot = ZR_PARSER_SLOT_NONE;
+                        activeCallMemberInfo != ZR_NULL
+                                ? (hasResolvedMemberSignature ? &resolvedMemberSignature.parameterTypes
+                                                              : &activeCallMemberInfo->parameterTypes)
+                                : (hasResolvedFunctionSignature ? &resolvedFunctionSignature.parameterTypes
+                                                                : &resolvedFunctionType->paramTypes);
 
-                /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
-                cs->isInTailCallContext = ZR_FALSE;
-                if (!try_acquire_readonly_aggregate_call_window(
-                            cs,
-                            parameterList,
-                            parameterTypes,
-                            argsToCompile->count,
-                            &isolatedCallableSlot)) {
-                    const TZrSize newCallableSlot = cs->maxStackSlotCount;
+                if (call_signature_has_readonly_inline_aggregate_parameter(cs, parameterList, parameterTypes,
+                                                                           argsToCompile->count)) {
+                    TZrUInt32 windowSlot = ZR_PARSER_SLOT_NONE;
 
-                    if (newCallableSlot > UINT16_MAX ||
-                        windowSlotCount == 0u ||
-                        windowSlotCount - 1u >
-                                (TZrSize)UINT16_MAX - newCallableSlot) {
-                        ZrParser_Compiler_Error(
-                                cs,
-                                "Readonly aggregate call window exceeds the stack slot limit",
-                                member->location);
-                        free_resolved_call_signature(
-                                cs->state, &resolvedFunctionSignature);
-                        free_resolved_call_signature(
-                                cs->state, &resolvedMemberSignature);
-                        ZrParser_InferredType_Free(
-                                cs->state, &contractReturnType);
+                    /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
+                    cs->isInTailCallContext = ZR_FALSE;
+                    if (!reserve_readonly_aggregate_call_window(cs, parameterList, parameterTypes,
+                                                                argsToCompile->count, argCount, &windowSlot,
+                                                                member->location)) {
+                        free_resolved_call_signature(cs->state, &resolvedFunctionSignature);
+                        free_resolved_call_signature(cs->state, &resolvedMemberSignature);
+                        ZrParser_InferredType_Free(cs->state, &contractReturnType);
                         goto cleanup;
                     }
-                    isolatedCallableSlot = (TZrUInt32)newCallableSlot;
-                    for (TZrSize windowIndex = 0u;
-                         windowIndex < windowSlotCount;
-                         windowIndex++) {
-                        if (!compiler_register_isolated_call_window_slot(
-                                    cs,
-                                    isolatedCallableSlot +
-                                            (TZrUInt32)windowIndex,
-                                    isolatedCallableSlot,
-                                    (TZrUInt32)argsToCompile->count)) {
-                            ZrParser_Compiler_Error(
-                                    cs,
-                                    "Failed to reserve readonly aggregate call window",
-                                    member->location);
-                            free_resolved_call_signature(
-                                    cs->state, &resolvedFunctionSignature);
-                            free_resolved_call_signature(
-                                    cs->state, &resolvedMemberSignature);
-                            ZrParser_InferredType_Free(
-                                    cs->state, &contractReturnType);
-                            goto cleanup;
-                        }
+                    if (pendingDirectMemberCallMemberEntryIndex == ZR_PARSER_MEMBER_ID_NONE) {
+                        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)windowSlot,
+                                                                  (TZrInt32)currentSlot));
                     }
+                    if (pendingReceiverSlot != ZR_PARSER_SLOT_NONE) {
+                        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                                  (TZrUInt16)(windowSlot + 1u),
+                                                                  (TZrInt32)pendingReceiverSlot));
+                    }
+                    currentSlot = windowSlot;
+                    argBaseSlot = windowSlot + 1u + argCount;
+                    usesIsolatedReadonlyAggregateCallWindow = ZR_TRUE;
+                    isolatedReadonlyAggregateCallableSlot = windowSlot;
                 }
-                emit_instruction(
-                        cs,
-                        create_instruction_1(
-                                ZR_INSTRUCTION_ENUM(SET_STACK),
-                                (TZrUInt16)isolatedCallableSlot,
-                                (TZrInt32)currentSlot));
-                currentSlot = (TZrUInt32)isolatedCallableSlot;
-                argBaseSlot = currentSlot + 1u;
-                usesIsolatedReadonlyAggregateCallWindow = ZR_TRUE;
-                isolatedReadonlyAggregateCallableSlot =
-                        isolatedCallableSlot;
             }
 
             /* A native inline argument needs its own physical slot for the
@@ -4801,12 +4819,14 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                                             argsToCompile,
                                                                                             activeCallMemberInfo,
                                                                                             &resolvedMemberSignature,
-                                                                                            argBaseSlot)
+                                                                                            argBaseSlot,
+                                                                                            usesIsolatedReadonlyAggregateCallWindow)
                                       : compile_arguments_against_member_signature(cs,
                                                                                    call,
                                                                                    argsToCompile,
                                                                                    activeCallMemberInfo,
-                                                                                   argBaseSlot))) {
+                                                                                   argBaseSlot,
+                                                                                   usesIsolatedReadonlyAggregateCallWindow))) {
                             if (argsToCompile != call->args && argsToCompile != ZR_NULL) {
                                 ZrParser_AstNodeArray_Free(cs->state, argsToCompile);
                             }
@@ -5096,16 +5116,20 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                  ? ZR_INSTRUCTION_ENUM(KNOWN_VM_CALL)
                                                                  : ZR_INSTRUCTION_ENUM(FUNCTION_CALL))));
                 if (useKnownVmDirectMemberCallOpcode || useKnownNativeDirectMemberCallOpcode) {
+                    TZrUInt32 windowSlot;
+
                     if (pendingDirectMemberCallResultSlot != ZR_PARSER_SLOT_NONE) {
                         callResultSlot = pendingDirectMemberCallResultSlot;
                     }
+                    /* The instruction has one operand for the window and the result. */
+                    windowSlot = usesIsolatedReadonlyAggregateCallWindow ? currentSlot : callResultSlot;
                     if (!(useKnownVmDirectMemberCallOpcode
                                   ? emit_known_vm_member_call_cached(cs,
-                                                                     callResultSlot,
+                                                                     windowSlot,
                                                                      directMemberCallCacheIndex,
                                                                      member->location)
                                   : emit_known_native_member_call_cached(cs,
-                                                                         callResultSlot,
+                                                                         windowSlot,
                                                                          directMemberCallCacheIndex,
                                                                          argCount,
                                                                          member->location))) {
@@ -5116,6 +5140,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         free_resolved_call_signature(cs->state, &resolvedMemberSignature);
                         ZrParser_InferredType_Free(cs->state, &contractReturnType);
                         goto cleanup;
+                    }
+                    if (windowSlot != callResultSlot) {
+                        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                                  (TZrUInt16)callResultSlot, (TZrInt32)windowSlot));
                     }
                 } else if (pendingOptionalReceiverMemberName != ZR_NULL) {
                     TZrUInt16 optionalCacheIndex;
