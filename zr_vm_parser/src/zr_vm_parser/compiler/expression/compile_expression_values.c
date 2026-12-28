@@ -432,8 +432,8 @@ static TZrBool identifier_is_struct_reference(SZrCompilerState *cs, const SZrAst
     }
     binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(
             cs->typeEnv, node->data.identifier.name, node->data.identifier.syntaxContext);
-    return (TZrBool)(binding != ZR_NULL &&
-                     type_name_is_inline_struct_or_union_prototype(cs, binding->type.typeName));
+    return (TZrBool)(binding != ZR_NULL && compiler_find_inline_type_layout_for_inferred(
+                                                  cs, &binding->type, ZR_NULL, ZR_NULL, ZR_NULL));
 }
 
 // 编译标识符
