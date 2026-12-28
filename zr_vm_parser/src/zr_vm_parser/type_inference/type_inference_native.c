@@ -4391,14 +4391,17 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 }
 
                 ZrParser_InferredType_Init(cs->state, &nextType, ZR_VALUE_TYPE_OBJECT);
+                /* A call after a property calls the function that the property returns. */
+                const TZrBool callsMember =
+                        (TZrBool)(nextIsFunctionCall && memberInfo->memberType != ZR_AST_PROPERTY_DECLARATION);
                 SZrResolvedCallSignature signature = {0};
                 const TZrBool hasFieldSignature =
-                        (TZrBool)(nextIsFunctionCall &&
+                        (TZrBool)(callsMember &&
                                   type_inference_function_field_signature(
                                           cs, memberInfo, &members->nodes[i + 1]->data.functionCall, &signature));
 
                 if (hasFieldSignature ||
-                    (nextIsFunctionCall && type_inference_function_field_type(memberInfo) != ZR_NULL)) {
+                    (callsMember && type_inference_function_field_type(memberInfo) != ZR_NULL)) {
                     SZrTypeMemberInfo callable = {0};
                     TZrBool valid = hasFieldSignature;
 
@@ -4423,7 +4426,7 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                     free_resolved_call_signature(cs->state, &signature);
                     i++;
                     nextIsPrototypeReference = ZR_FALSE;
-                } else if (nextIsFunctionCall) {
+                } else if (callsMember) {
                     SZrResolvedCallSignature resolvedMemberSignature;
                     TZrChar genericDiagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
                     TZrBool ffiHandled = ZR_FALSE;
