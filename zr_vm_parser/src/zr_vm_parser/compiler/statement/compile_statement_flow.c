@@ -67,7 +67,7 @@ TZrUInt32 bind_existing_stack_slot_as_local_var_with_context(
 
     ZrCore_Array_Push(cs->state, &cs->localVars, &localVar);
     {
-        SZrCompilerBindingIdentity identity;
+        SZrCompilerBindingIdentity identity = {0};
         identity.syntaxContext = ZrParser_SyntaxContext_IsValid(syntaxContext)
                 ? syntaxContext
                 : ZrParser_SyntaxContext_Root();
@@ -294,6 +294,7 @@ static void compile_switch_union_variant_payload_bindings(SZrCompilerState *cs,
                                                     bindingNode->data.identifier.name,
                                                     moveBinding);
         ZrParser_Compiler_TrimStackBy(cs, needsBorrow ? 2u : 1u);
+        compiler_share_captured_binding(cs, &bindingNode->data.identifier, bindingNode->location);
     }
 }
 
@@ -1044,6 +1045,9 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
             }
             
             ZrParser_Compiler_TrimStackBy(cs, 1);
+            if (canEmitMemberSlot && bindingNode->type == ZR_AST_IDENTIFIER_LITERAL) {
+                compiler_share_captured_binding(cs, &bindingNode->data.identifier, bindingNode->location);
+            }
         }
     }
     

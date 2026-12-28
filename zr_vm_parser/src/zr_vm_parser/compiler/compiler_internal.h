@@ -1031,6 +1031,24 @@ void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *cl
 
 /* ref/out parameters carry a managed reference to caller storage. */
 TZrBool compiler_stack_slot_is_reference_parameter(SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Whether the slot holds a reference to a struct that nested functions share. */
+TZrBool compiler_local_slot_is_shared_struct(const SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Records the type of the struct variable that was just declared in the slot. */
+void compiler_note_struct_variable(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type);
+/* Call after a variable is declared in valueSlot. When a nested function uses it and it is a struct, the name stands
+ * for a shared copy from here on. Returns the slot of the reference to it, or none. */
+TZrUInt32 compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
+                                         TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location);
+/* The same for a variable whose type is already known by its name. */
+void compiler_share_captured_binding(SZrCompilerState *cs, const SZrIdentifier *name, SZrFileRange location);
+/* The same for the parameters of a function, before its body. */
+void compiler_share_captured_parameters(SZrCompilerState *cs, const SZrAstNodeArray *params);
+/* Gives each shared struct that this function captured a local, so that it is used like one of its own variables. */
+void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange location);
+/* Importing modules read an exported variable from a plain slot when the module has run. A struct variable has frame
+ * storage, or is shared, so it gets a slot of its own for that and is stored there before the module returns. */
+TZrUInt32 compiler_reserve_struct_export_slot(SZrCompilerState *cs);
+void compiler_store_struct_exports(SZrCompilerState *cs, SZrFileRange location);
 TZrUInt32 compile_property_reference_place(
         SZrCompilerState *cs, SZrAstNode *expression, SZrFileRange location);
 
@@ -1417,6 +1435,9 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_stack_slot_needs_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot, SZrString *structName);
 TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Whether the slot belongs to a variable or a field of one. Another expression can use the slot of a temporary for a
+ * different type, so nothing can refer to the storage of a temporary later. */
+TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,

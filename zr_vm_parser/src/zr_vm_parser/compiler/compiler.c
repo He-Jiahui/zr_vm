@@ -1012,6 +1012,7 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
                 if (lastInst != ZR_NULL) {
                     EZrInstructionCode lastOpcode = (EZrInstructionCode) lastInst->instruction.operationCode;
                     if (lastOpcode != ZR_INSTRUCTION_ENUM(FUNCTION_RETURN)) {
+                        compiler_store_struct_exports(cs, node->location);
                         // 添加隐式返回 null
                         TZrUInt32 resultSlot = allocate_stack_slot(cs);
                         SZrTypeValue nullValue;

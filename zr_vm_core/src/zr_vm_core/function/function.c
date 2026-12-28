@@ -3229,14 +3229,25 @@ TZrBool ZrCore_Function_TryCopyInlineFrameReturnValue(struct SZrState *state,
                                                                ZrCore_Stack_GetValue(returnSource));
     }
 
-    return ZrCore_Function_CopyFrameSlotInline(state,
-                                               sourceTypeLayout,
-                                               callerFunction,
-                                               callerFrameBase,
-                                               destinationStackSlot,
-                                               calleeFunction,
-                                               calleeFrameBase,
-                                               sourceStackSlot);
+    if (!ZrCore_Function_CopyFrameSlotInline(state,
+                                             sourceTypeLayout,
+                                             callerFunction,
+                                             callerFrameBase,
+                                             destinationStackSlot,
+                                             calleeFunction,
+                                             calleeFrameBase,
+                                             sourceStackSlot)) {
+        return ZR_FALSE;
+    }
+    /* The called function can still be in the dense slot. A later copy would take it for the value of the slot. */
+    {
+        SZrTypeValue *calledValue = ZrCore_Stack_GetValue(callerFrameBase + destinationStackSlot);
+
+        if (calledValue->type == ZR_VALUE_TYPE_FUNCTION || calledValue->type == ZR_VALUE_TYPE_CLOSURE) {
+            ZrCore_Value_ResetAsNull(calledValue);
+        }
+    }
+    return ZR_TRUE;
 }
 
 TZrBool ZrCore_Function_TryCopyObjectReturnValueToInlineDestination(struct SZrState *state,

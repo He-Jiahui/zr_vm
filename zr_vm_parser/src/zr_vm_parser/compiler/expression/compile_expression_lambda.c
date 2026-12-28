@@ -371,6 +371,7 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
         goto lambda_type_scope_cleanup;
     }
 
+    compiler_share_captured_parameters(cs, lambda->params);
     if (oldFunction != ZR_NULL && lambda->block != ZR_NULL) {
         compiler_analyze_callable_captures(cs, lambda->block,
                 savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,

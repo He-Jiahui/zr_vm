@@ -3966,6 +3966,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                   typeMember->memberType == ZR_AST_STRUCT_FIELD &&
                                                   (typeMember->modifierFlags &
                                                    ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) == 0u &&
+                                                  compiler_stack_slot_keeps_struct_storage(cs, fieldParentSlot) &&
                                                   compiler_stack_slot_has_direct_inline_frame_storage(
                                                           cs, fieldParentSlot));
                                 storesFieldBack =
