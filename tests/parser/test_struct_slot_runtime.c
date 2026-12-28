@@ -984,6 +984,20 @@ static void test_functions_in_members_have_a_typed_result(void) {
             "  return t * 100 + a.q(4) * 10 + a.q(1); }\nreturn go();\n", 0u));
 }
 
+static void test_anonymous_function_can_be_assigned(void) {
+    TEST_ASSERT_EQUAL_INT64(577, run_int64(
+            "fn go(): int { var n = 3; var f = fn(): int => n; n = 5; var a = f(); f = fn(): int { n = n + 1; return n; };\n"
+            "  f(); return a * 100 + f() * 10 + n; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(7110, run_int64(
+            "class H { pub var f: fn(int) -> int; pub @constructor(n: int) { this.f = fn(k: int): int { return k + n; }; } }\n"
+            "fn go(): int { var h = new H(4); var r = h.f(1); h.f = fn(k: int): int => k * 7; var fs = [h.f];\n"
+            "  r = r * 10 + fs[0](3); fs[0] = fn(k: int): int => k - 1; return r * 100 + fs[0](11); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(10, run_int64(
+            "fn go(): int { var f = fn(k: int): int => k; f = fn(k: int): int { if (k == 0) { return 0; } return k + f(k - 1); };\n"
+            "  return f(4); }\nreturn go();\n", 0u));
+    expect_rejected("fn go(): int { var f = fn(k: int): int => k; f = fn(k: float): float => k; return f(1); }\nreturn go();\n");
+}
+
 static void test_returned_function_has_the_declared_type(void) {
     expect_rejected(
             "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
@@ -1111,6 +1125,7 @@ int main(void) {
     RUN_TEST(test_captured_constant_cannot_be_passed_by_reference);
     RUN_TEST(test_function_values_have_a_typed_result);
     RUN_TEST(test_functions_in_members_have_a_typed_result);
+    RUN_TEST(test_anonymous_function_can_be_assigned);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_function_types_keep_how_parameters_are_passed);
