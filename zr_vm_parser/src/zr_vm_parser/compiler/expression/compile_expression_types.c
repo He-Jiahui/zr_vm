@@ -4521,7 +4521,6 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             if (pendingReceiverSlot == ZR_PARSER_SLOT_NONE &&
                 activeCallMemberInfo == ZR_NULL &&
                 !hasSpreadArgument &&
-                !cs->isInTailCallContext &&
                 resolvedFunctionType != ZR_NULL &&
                 argsToCompile != ZR_NULL &&
                 call_signature_has_readonly_inline_aggregate_parameter(
@@ -4540,6 +4539,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 const TZrSize windowSlotCount = argsToCompile->count + 1u;
                 TZrUInt32 isolatedCallableSlot = ZR_PARSER_SLOT_NONE;
 
+                /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
+                cs->isInTailCallContext = ZR_FALSE;
                 if (!try_acquire_readonly_aggregate_call_window(
                             cs,
                             parameterList,
