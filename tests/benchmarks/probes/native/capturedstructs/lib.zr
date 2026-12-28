@@ -1,0 +1,11 @@
+pub struct Counter {
+    pub var n: int;
+    pub var step: int;
+    pub @constructor(n: int, step: int) { this.n = n; this.step = step; }
+}
+
+pub var shared = init Counter(5, 2);
+pub var plain = init Counter(8, 1);
+fn advance(k: int): int { shared.n = shared.n + shared.step * k; return shared.n; }
+advance(4);
+plain.n = plain.n + 1;

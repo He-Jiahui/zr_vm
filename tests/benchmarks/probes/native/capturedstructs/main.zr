@@ -1,0 +1,77 @@
+let lib = import("lib");
+
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub property sum: int {
+        get { return this.x + this.y; }
+        set { this.x = value; }
+    }
+    pub fn move(k: int): int { this.x = this.x + k; return this.x; }
+    pub const fn dot(k: int): int { return this.x * k + this.y; }
+}
+
+struct Line {
+    pub var a: Point;
+    pub var name: string;
+    pub @constructor(x: int, name: string) { this.a = init Point(x, 1); this.name = name; }
+}
+
+var origin = init Point(1, 2);
+var line = init Line(4, "l");
+
+fn stretch(p: ref Point, k: int): int { p.y = p.y + k; return p.sum; }
+
+fn onModule(k: int): int {
+    origin.move(k);
+    line.a.y = line.a.y + 1;
+    if (line.a.y % 4 == 0) { origin = init Point(k, line.a.y % 9); line.name = "m"; }
+    return stretch(ref origin, 1) + origin.dot(2) + line.a.move(1);
+}
+
+class Tool {
+    pub var total: int;
+    pub @constructor() { this.total = 0; }
+    pub fn add(p: Point, k: int): int {
+        var grow = fn(n: int): int { p.move(n); return p.sum; };
+        grow(k);
+        this.total = this.total + grow(1) + origin.y;
+        return p.x;
+    }
+}
+
+fn onLocals(p: Point, k: int): int {
+    var total = 0;
+    var q = p;
+    var swap = fn() { var t = p; p = q; q = t; };
+    var both = fn(n: int): int {
+        var inner = fn(): int => q.move(n) + p.x;
+        return inner() + inner();
+    };
+    q.sum = k;
+    swap();
+    total = both(k % 5) * 2 + p.dot(3);
+    for (var c in [init Point(k, 1), init Point(2, k)]) {
+        var last = fn(): int => c.move(3);
+        total = total + last() + c.x;
+    }
+    if (k % 2 == 0) {
+        var copy = line;
+        total = total + copy.a.dot(copy.a.x) + (copy.name == "m" ? 1 : 2);
+    }
+    return total + q.y;
+}
+
+fn run(rounds: int): int {
+    var total = lib.shared.n * 100 + lib.plain.n;
+    var tool = new Tool();
+    for (var i = 0; i < rounds; i = i + 1) {
+        total = (total + onModule(i % 7) + onLocals(origin, i % 11) + tool.add(origin, i % 3)) % 1000003;
+        origin.y = origin.y % 50;
+        line.a.x = line.a.x % 20;
+    }
+    return total * 10 + (tool.total + origin.sum + line.a.x) % 10;
+}
+
+return run(300);
