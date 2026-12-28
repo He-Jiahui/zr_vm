@@ -1,0 +1,29 @@
+let lib = import("lib");
+
+class Box {
+    pub var point: lib.Point;
+    pub @constructor(point: lib.Point) { this.point = point; }
+    pub fn shift(k: int): int { return this.point.move(k, 1) + this.point.dot(ref this.point) % 7; }
+}
+
+fn shift(p: ref lib.Point, k: int): int { return p.move(k, 0 - k) + p.scaled(2).sum; }
+
+fn run(rounds: int): int {
+    var total = 0;
+    var a = lib.point(3, 4);
+    var box = new Box(lib.point(1, 2));
+    for (var i = 0; i < rounds; i = i + 1) {
+        var b = lib.point(i, i + 1);
+        total = total + a.dot(ref b) + a.move(i % 3, 1);
+        total = total + a.trade(ref b) * 2 + b.x;
+        a.sum = a.sum % 50 + i;
+        total = total + a.scaled(3).sum - b.scaled(2).dot(ref a) % 11;
+        total = total + shift(ref b, i % 5) + b.y;
+        total = total + box.shift(i % 4) + box.point.sum;
+        box.point.move(0 - i % 3, 0 - 1);
+        total = total % 1000003;
+    }
+    return total * 10 + a.x + a.y;
+}
+
+return run(400);
