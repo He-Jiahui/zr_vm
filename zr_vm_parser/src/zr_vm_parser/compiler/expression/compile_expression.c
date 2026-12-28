@@ -625,6 +625,8 @@ typedef struct SZrAssignmentInlineStructParentWriteback {
     const SZrTypeMemberInfo *setter;
     SZrString *setterTypeName;
     SZrString *propertyName;
+    TZrBool setsThroughSuper;
+    TZrUInt32 superReceiverSlot;
 } SZrAssignmentInlineStructParentWriteback;
 
 #define ZR_ASSIGNMENT_INLINE_STRUCT_WRITEBACK_MAX 32u
@@ -655,6 +657,24 @@ static TZrBool emit_assignment_inline_struct_writebacks(
         if (writeback->setter != ZR_NULL) {
             const TZrSize stackSlotCount = cs->stackSlotCount;
             TZrUInt32 receiverSlot = writeback->parentSlot;
+
+            if (writeback->setsThroughSuper) {
+                const TZrUInt32 callSlot = allocate_fresh_stack_slot_after(
+                        cs, writeback->childSlot > receiverSlot ? writeback->childSlot : receiverSlot);
+
+                if (callSlot == ZR_PARSER_SLOT_NONE) {
+                    return ZR_FALSE;
+                }
+                emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)callSlot,
+                                                          (TZrInt32)receiverSlot));
+                if (!emit_super_accessor_call_from_prototype(cs, callSlot, writeback->superReceiverSlot,
+                                                             writeback->setter->name, &writeback->childSlot, 1u,
+                                                             writeback->location)) {
+                    return ZR_FALSE;
+                }
+                cs->stackSlotCount = stackSlotCount;
+                continue;
+            }
 
             /* The setter of a struct changes the struct in this slot. An object is copied, because the call puts its
              * result in the slot of the receiver. */
@@ -934,13 +954,13 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     return ZR_FALSE;
                 }
                 if (usesSuperLookup && memberIndex == 0) {
-                    if (!emit_super_accessor_call_from_prototype(cs,
-                                                                 destinationSlot,
-                                                                 superReceiverSlot,
-                                                                 getterAccessor->name,
-                                                                 ZR_NULL,
-                                                                 0,
-                                                                 memberNode->location)) {
+                    if (!emit_super_property_getter_call(cs,
+                                                         destinationSlot,
+                                                         currentSlot,
+                                                         superReceiverSlot,
+                                                         typeMember,
+                                                         getterAccessor,
+                                                         memberNode->location)) {
                         return ZR_FALSE;
                     }
                 } else {
@@ -1002,7 +1022,7 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     }
                     currentSlot = valueSlot;
                 } else {
-                    if (!usesSuperLookup && writebacks != ZR_NULL && outWritebackCount != ZR_NULL &&
+                    if (writebacks != ZR_NULL && outWritebackCount != ZR_NULL &&
                         assignment_field_type_is_inline_struct(cs, rootTypeName)) {
                         /* The getter gave a copy of the struct, so the setter has to store it again. */
                         const SZrTypeMemberInfo *setter = find_hidden_property_accessor_member(
@@ -1030,7 +1050,9 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                                 .location = memberNode->location,
                                 .setter = setter,
                                 .setterTypeName = propertyOwnerTypeName,
-                                .propertyName = memberName};
+                                .propertyName = memberName,
+                                .setsThroughSuper = (TZrBool)(usesSuperLookup && memberIndex == 0),
+                                .superReceiverSlot = superReceiverSlot};
                         (*outWritebackCount)++;
                     }
                     currentSlot = destinationSlot;
@@ -1634,24 +1656,17 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
     if (propertyMember->structuredReturnType.referenceAccess !=
         ZR_REFERENCE_ACCESS_NONE) {
         referenceResultSlot = getterResultSlot;
-        getterResultSlot = allocate_stack_slot(cs);
+        getterResultSlot = ZR_PARSER_SLOT_NONE;
     }
     if (usesSuperLookup) {
-        const TZrUInt32 callSlot =
-                referenceResultSlot != ZR_PARSER_SLOT_NONE ? referenceResultSlot : getterResultSlot;
-
-        /* The call replaces the prototype by its result, and the setter needs the prototype again. */
-        emit_instruction(
-                cs,
-                create_instruction_1(
-                        ZR_INSTRUCTION_ENUM(SET_STACK), ZR_COMPILE_SLOT_U16(callSlot), (TZrInt32)objectSlot));
-        if (!emit_super_accessor_call_from_prototype(
+        /* The setter needs the prototype again. */
+        if (!emit_super_property_getter_call(
                     cs,
-                    callSlot,
+                    referenceResultSlot != ZR_PARSER_SLOT_NONE ? referenceResultSlot : getterResultSlot,
+                    objectSlot,
                     superReceiverSlot,
-                    getterAccessor->name,
-                    ZR_NULL,
-                    0u,
+                    propertyMember,
+                    getterAccessor,
                     location)) {
             return ZR_COMPOUND_PROPERTY_ERROR;
         }
@@ -1675,10 +1690,13 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
             return ZR_COMPOUND_PROPERTY_ERROR;
         }
     }
-    if (referenceResultSlot != ZR_PARSER_SLOT_NONE &&
-        !compiler_property_reference_load(
-                cs, referenceResultSlot, getterResultSlot, location)) {
-        return ZR_COMPOUND_PROPERTY_ERROR;
+    if (referenceResultSlot != ZR_PARSER_SLOT_NONE) {
+        /* The call gives back the slots after its result, so a slot reserved before it would be used again. */
+        getterResultSlot = allocate_stack_slot(cs);
+        if (!compiler_property_reference_load(
+                    cs, referenceResultSlot, getterResultSlot, location)) {
+            return ZR_COMPOUND_PROPERTY_ERROR;
+        }
     }
 
     ZrParser_Expression_Compile(cs, right);
@@ -2305,7 +2323,16 @@ static void compile_assignment(SZrCompilerState *cs,
                                                     getterAccessor)) {
                                             TZrUInt32 referenceSlot =
                                                     allocate_stack_slot(cs);
-                                            if (!emit_property_getter_call(
+                                            if (!(rootUsesSuperLookup
+                                                    ? emit_super_property_getter_call(
+                                                              cs,
+                                                              referenceSlot,
+                                                              objSlot,
+                                                              superReceiverSlot,
+                                                              propertyMember,
+                                                              getterAccessor,
+                                                              node->location)
+                                                    : emit_property_getter_call(
                                                     cs,
                                                     referenceSlot,
                                                     objSlot,
@@ -2319,7 +2346,7 @@ static void compile_assignment(SZrCompilerState *cs,
                                                     fieldName,
                                                     propertyMember,
                                                     getterAccessor,
-                                                    node->location) ||
+                                                    node->location)) ||
                                                 !compiler_property_reference_store(
                                                         cs,
                                                         referenceSlot,

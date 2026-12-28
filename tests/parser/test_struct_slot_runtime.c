@@ -868,6 +868,39 @@ static void test_methods_and_readonly_arguments_through_reference_properties(voi
 #undef COUNTER
 }
 
+static void test_compound_assignment_through_reference_properties(void) {
+#define NUMBERS \
+    "class N { var c: int; pub property r: ref int { get { return ref this.c; } }\n" \
+    "  pub @constructor() { this.c = 3; } pub fn now(): int { return this.c; } }\n"
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            NUMBERS "fn go(n: N): int { n.r += 2; return n.now(); }\nreturn go(new N());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(4141, run_int64(
+            NUMBERS "fn go(n: N): int { n.r = 8; n.r *= n.r - 2; n.r -= 8; return (n.r += 1) * 100 + n.now(); }\n"
+            "return go(new N());\n", 0u));
+#undef NUMBERS
+}
+
+static void test_reference_properties_of_the_base_class(void) {
+#define BASE_AND_CLASS(body) \
+    "struct P { pub var n: int; pub @constructor(n: int) { this.n = n; }\n" \
+    "  pub fn up(k: int): int { this.n = this.n + k; return this.n; } }\n" \
+    "class N { var p: P; pub @constructor() { this.p = init P(4); } pub fn now(): int { return this.p.n; }\n" \
+    "  pub virtual property c: ref int { get { return ref this.p.n; } }\n" \
+    "  pub virtual property r: ref P { get { return ref this.p; } }\n" \
+    "  pub virtual property q: P { get { return this.p; } set { this.p = value; } } }\n" \
+    "class M : N { var o: P; pub @constructor() super() { this.o = init P(100); }\n" \
+    "  pub override property c: ref int { get { return ref this.o.n; } }\n" \
+    "  pub override property r: ref P { get { return ref this.o; } }\n" \
+    "  pub override property q: P { get { return this.o; } set { this.o = value; } }\n" \
+    "  pub fn go(): int { " body " return this.now() * 1000 + this.o.n; } }\nreturn (new M()).go();\n"
+    TEST_ASSERT_EQUAL_INT64(9100, run_int64(BASE_AND_CLASS("super.c = 9;"), 0u));
+    TEST_ASSERT_EQUAL_INT64(7100, run_int64(BASE_AND_CLASS("super.c += 3;"), 0u));
+    TEST_ASSERT_EQUAL_INT64(13100, run_int64(BASE_AND_CLASS("super.r.n += 9;"), 0u));
+    TEST_ASSERT_EQUAL_INT64(13100, run_int64(BASE_AND_CLASS("super.q.n += 9;"), 0u));
+    TEST_ASSERT_EQUAL_INT64(9100, run_int64(BASE_AND_CLASS("super.r.up(5);"), 0u));
+#undef BASE_AND_CLASS
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -903,5 +936,7 @@ int main(void) {
     RUN_TEST(test_members_declared_after_a_property);
     RUN_TEST(test_changes_through_struct_properties);
     RUN_TEST(test_methods_and_readonly_arguments_through_reference_properties);
+    RUN_TEST(test_compound_assignment_through_reference_properties);
+    RUN_TEST(test_reference_properties_of_the_base_class);
     return UNITY_END();
 }

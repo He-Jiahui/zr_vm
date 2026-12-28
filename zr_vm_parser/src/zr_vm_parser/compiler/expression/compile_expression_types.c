@@ -3495,33 +3495,36 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 member->location)) {
                         goto cleanup;
                     }
-                    if (memberUsesSuperLookup) {
-                        if (!emit_super_accessor_call_from_prototype(cs,
-                                                                     currentSlot,
-                                                                     superReceiverSlot,
-                                                                     getterAccessor->name,
-                                                                     ZR_NULL,
-                                                                     0,
-                                                                     member->location)) {
+                    if (typeMember != ZR_NULL && typeMember->memberType == ZR_AST_PROPERTY_DECLARATION &&
+                        typeMember->structuredReturnType.referenceAccess == ZR_REFERENCE_ACCESS_WRITABLE &&
+                        type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName) &&
+                        member_chain_method_stores_receiver_back(member_chain_struct_field_method(
+                                cs, getterAccessor->returnTypeName, members, i))) {
+                        /* The result of the method must not replace the reference. */
+                        propertyReferenceSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
+                        if (propertyReferenceSlot == ZR_PARSER_SLOT_NONE) {
                             goto cleanup;
                         }
+                    }
+                    if (memberUsesSuperLookup) {
+                        const TZrUInt32 getterResultSlot =
+                                propertyReferenceSlot != ZR_PARSER_SLOT_NONE ? propertyReferenceSlot : currentSlot;
+
+                        if (!emit_super_property_getter_call(cs,
+                                                             getterResultSlot,
+                                                             currentSlot,
+                                                             superReceiverSlot,
+                                                             typeMember,
+                                                             getterAccessor,
+                                                             member->location)) {
+                            goto cleanup;
+                        }
+                        currentSlot = getterResultSlot;
                     } else {
                         TZrUInt32 getterReceiverSlot = currentSlot;
-                        TZrUInt32 getterResultSlot = currentSlot;
+                        TZrUInt32 getterResultSlot =
+                                propertyReferenceSlot != ZR_PARSER_SLOT_NONE ? propertyReferenceSlot : currentSlot;
 
-                        if (typeMember != ZR_NULL && typeMember->memberType == ZR_AST_PROPERTY_DECLARATION &&
-                            typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_NONE &&
-                            typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_READONLY &&
-                            type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName) &&
-                            member_chain_method_stores_receiver_back(member_chain_struct_field_method(
-                                    cs, getterAccessor->returnTypeName, members, i))) {
-                            /* The result of the method must not replace the reference. */
-                            getterResultSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
-                            if (getterResultSlot == ZR_PARSER_SLOT_NONE) {
-                                goto cleanup;
-                            }
-                            propertyReferenceSlot = getterResultSlot;
-                        }
                         if (!getterAccessor->isStatic &&
                             type_name_is_inline_struct_or_union_prototype(cs, rootTypeName)) {
                             TZrUInt32 localSlot = i == memberStartIndex && !currentSegmentGuarded

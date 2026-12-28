@@ -36,6 +36,14 @@ TZrBool compiler_expression_consume_auto_loaded_property_reference(
     return ZR_TRUE;
 }
 
+/* Callers stop when this fails. Without an error, the rest of the expression would be missing from the program. */
+static TZrBool property_reference_access_is_recorded(SZrCompilerState *cs, TZrBool recorded, SZrFileRange location) {
+    if (!recorded && !cs->hasError) {
+        ZrParser_Compiler_Error(cs, "Failed to record property reference access in pre-SemIR", location);
+    }
+    return recorded;
+}
+
 TZrBool compiler_property_reference_load(
         SZrCompilerState *cs,
         TZrUInt32 referenceSlot,
@@ -51,8 +59,8 @@ TZrBool compiler_property_reference_load(
                     ZR_INSTRUCTION_ENUM(PROPERTY_REF_LOAD),
                     (TZrUInt16)targetSlot,
                     (TZrInt32)referenceSlot));
-    return compiler_semantic_ir_record_property_ref_load(
-            cs, referenceSlot, targetSlot, location);
+    return property_reference_access_is_recorded(
+            cs, compiler_semantic_ir_record_property_ref_load(cs, referenceSlot, targetSlot, location), location);
 }
 
 TZrBool compiler_property_reference_store(
@@ -71,8 +79,8 @@ TZrBool compiler_property_reference_store(
                     (TZrUInt16)sourceSlot,
                     (TZrUInt16)referenceSlot,
                     0U));
-    return compiler_semantic_ir_record_property_ref_store(
-            cs, referenceSlot, sourceSlot, location);
+    return property_reference_access_is_recorded(
+            cs, compiler_semantic_ir_record_property_ref_store(cs, referenceSlot, sourceSlot, location), location);
 }
 
 void emit_constant_to_slot_local(SZrCompilerState *cs, TZrUInt32 slot, const SZrTypeValue *value,
@@ -2253,6 +2261,24 @@ static TZrBool finish_property_getter_call(SZrCompilerState *cs,
     }
     collapse_stack_to_slot(cs, resultSlot);
     return ZR_TRUE;
+}
+
+/* Calls the getter of the base class. The slot of the prototype keeps its value if the result has its own slot. */
+TZrBool emit_super_property_getter_call(SZrCompilerState *cs,
+                                        TZrUInt32 resultSlot,
+                                        TZrUInt32 prototypeSlot,
+                                        TZrUInt32 receiverSlot,
+                                        const SZrTypeMemberInfo *propertyMember,
+                                        const SZrTypeMemberInfo *getterAccessor,
+                                        SZrFileRange location) {
+    if (resultSlot != prototypeSlot) {
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
+                                                  (TZrInt32)prototypeSlot));
+    }
+    return (TZrBool)(emit_super_accessor_call_from_prototype(
+                             cs, resultSlot, receiverSlot, getterAccessor->name, ZR_NULL, 0u, location) &&
+                     finish_property_getter_call(
+                             cs, resultSlot, receiverSlot, propertyMember, getterAccessor, location));
 }
 
 /* Whether the accessor can be called with the frame storage of its struct as the receiver, like a method. */
