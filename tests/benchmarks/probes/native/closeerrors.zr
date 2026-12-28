@@ -1,0 +1,64 @@
+// Errors thrown by @close when a block ends normally, with return, break and continue, or because of another error.
+let ex = import("zr.system.exception");
+
+class Gate {
+    pub static var closed: int = 1;
+    pub var n: int;
+    pub var fails: int;
+    pub @constructor(n: int, fails: int) { this.n = n; this.fails = fails; }
+    pub @close(error: object) {
+        Gate.closed = (Gate.closed * 7 + this.n) % 10007;
+        if (this.fails > 0) { throw new ex.RuntimeError("closed"); }
+    }
+}
+
+fn once(n: int, fails: int): int {
+    var r = 0;
+    try { using (new Gate(n, fails)) { r = r + 1; } r = r + 10; } catch (e) { r = r + 100; }
+    return r;
+}
+
+fn nested(n: int, inner: int, outer: int): int {
+    var r = 0;
+    try {
+        using (new Gate(n, outer)) {
+            try { using (new Gate(n + 1, inner)) { r = r + 1; } r = r + 10; } catch (e) { r = r + 100; }
+            using (new Gate(n + 2, inner)) { r = r + 1000; }
+            r = r + 10000;
+        }
+    } catch (e) { r = r + 100000; }
+    return r;
+}
+
+fn inside(n: int, fails: int): int { using (new Gate(n, fails)) { if (n % 2 == 0) { return n; } } return n * 2; }
+
+fn caller(n: int, fails: int): int { try { return inside(n, fails); } catch (e) { return 0 - n; } }
+
+fn loops(n: int): int {
+    var r = 0;
+    var last = fn(): int => 0;
+    for (var i = 0; i < n; i = i + 1) {
+        try {
+            var k = i;
+            last = fn(): int { k = k + r; return k; };
+            using (new Gate(i, i % 3)) {
+                if (i % 4 == 1) { throw new ex.RuntimeError("body"); }
+                if (i % 5 == 2) { continue; }
+                if (i == n - 1) { break; }
+            }
+            r = r + 1;
+        } catch (e) { r = r + 10; } finally { r = (r * 3 + 1) % 10007; }
+    }
+    return r + last();
+}
+
+fn main(rounds: int): int {
+    var total = 0;
+    for (var turn = 0; turn < rounds; turn = turn + 1) {
+        total = (total * 31 + once(turn, turn % 2) + nested(turn, turn % 2, turn % 3)) % 1000003;
+        total = (total * 31 + caller(turn, turn % 3) + loops(turn % 9 + 1) + Gate.closed) % 1000003;
+    }
+    return total;
+}
+
+return main(1500);

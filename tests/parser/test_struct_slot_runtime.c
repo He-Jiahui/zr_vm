@@ -1082,6 +1082,33 @@ static void test_using_blocks_close_only_their_own_resource(void) {
             "return go(3);\n", 0u));
 }
 
+#define FAILING_RESOURCE \
+    "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n" \
+    "    pub @close(error: object) { U.c = U.c * 10 + this.n; if (this.n == 2) { this.n = 1 / (this.n - 2); } } }\n"
+
+static void test_errors_of_close_methods_can_be_caught(void) {
+    /* The error ends the blocks around it, and they close their resources. */
+    TEST_ASSERT_EQUAL_INT64(11101321, run_int64(
+            FAILING_RESOURCE "fn go(): int { var k = 0;\n"
+            "  try { using (new U(1)) { using (new U(2)) { using (new U(3)) { k = 1; } } } }\n"
+            "  catch (e) { k = k + 10; } finally { k = k + 100; } return k * 100000 + U.c; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(42101142, run_int64(
+            FAILING_RESOURCE "fn go(): int { var k = 0;\n"
+            "  try { using (new U(1)) { k = 1; } } catch (e) { k = 5; }\n"
+            "  finally { using (new U(4)) { k = k + 100; } try { using (new U(2)) { k = k + 20; } } catch (e) { k = k + 300; } }\n"
+            "  return k * 100000 + U.c; }\nreturn go();\n", 0u));
+    /* In a loop, and thrown while a value is returned. */
+    TEST_ASSERT_EQUAL_INT64(309046, run_int64(
+            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c + 10 / this.n; } }\n"
+            "fn go(n: int): int { var k = 0; for (var i = 0; i < n; i = i + 1) {\n"
+            "  try { using (new U(i % 3)) { k = k + 1; } } catch (e) { k = k + 100; } } return k * 1000 + U.c; }\nreturn go(9);\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(712, run_int64(
+            FAILING_RESOURCE "fn one(): int { using (new U(2)) { return 5; } return 6; }\n"
+            "fn go(): int { try { return one(); } catch (e) { return 700 + U.c; } }\nreturn go();\n", 0u));
+}
+
 static void test_same_constant_can_be_assigned_again(void) {
     /* A function changed the variable since it last got this constant. */
     TEST_ASSERT_EQUAL_INT64(3, run_int64(
@@ -1245,6 +1272,7 @@ int main(void) {
     RUN_TEST(test_anonymous_function_can_be_assigned);
     RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_using_blocks_close_only_their_own_resource);
+    RUN_TEST(test_errors_of_close_methods_can_be_caught);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
