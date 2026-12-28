@@ -40,9 +40,6 @@ typedef struct SZrCompilerStackSlotTypeHint {
     TZrUInt32 readonlyAggregateCallWindowArgumentCount;
     /* First slot of the call that uses the window now. The enclosing expression can hold values below it. */
     TZrUInt32 readonlyAggregateCallWindowCallerSlot;
-    /* A struct variable that a nested function uses. A closure can only refer to a plain value, so the variable holds
-     * the struct as an object. */
-    TZrBool isCapturedStruct;
 } SZrCompilerStackSlotTypeHint;
 
 // 编译器状态结构
@@ -318,6 +315,8 @@ typedef struct SZrScopeCleanupRegistration {
 /** Compiler-only hygiene identity; runtime function rows keep their wire layout. */
 typedef struct SZrCompilerBindingIdentity {
     SZrSyntaxContext syntaxContext;
+    /* The slot holds a reference to a struct that nested functions share, see compiler_share_captured_struct. */
+    TZrBool isSharedStruct;
 } SZrCompilerBindingIdentity;
 
 // 作用域信息

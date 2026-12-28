@@ -1500,12 +1500,6 @@ static TZrBool compile_statement_variable_keeps_value(SZrCompilerState *cs, SZrS
     return ZrParser_Ast_Visit(root, compile_statement_node_keeps_variable, name);
 }
 
-static TZrBool compile_statement_nested_function_uses_variable(SZrCompilerState *cs, SZrString *name) {
-    SZrAstNode *root = cs->currentFunctionNode != ZR_NULL ? cs->currentFunctionNode : cs->scriptAst;
-
-    return (TZrBool)(root != ZR_NULL && ZrParser_Ast_NestedFunctionUsesName(root, name));
-}
-
 /* Whether a declaration of this type without a value creates a packed struct array. */
 static TZrBool compile_statement_packs_struct_elements(SZrCompilerState *cs, const SZrInferredType *type) {
     TZrSize fixedSize;
@@ -2539,7 +2533,6 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
         TZrBool initializerTypeInitialized = ZR_FALSE;
         TZrBool hasResolvedType = ZR_FALSE;
         TZrBool hasInlineLocalLayout = ZR_FALSE;
-        TZrBool isCapturedStruct = ZR_FALSE;
         if (varName == ZR_NULL) {
             ZrParser_Compiler_Error(cs, "Variable name is null", node->location);
             return;
@@ -2585,8 +2578,6 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
         hasInlineLocalLayout =
                 hasResolvedType &&
                 compile_statement_type_has_inline_byte_layout(cs, &resolvedType);
-        isCapturedStruct = (TZrBool)(hasInlineLocalLayout && resolvedType.referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
-                                     compile_statement_nested_function_uses_variable(cs, varName));
 
         if (decl->typeInfo != ZR_NULL && decl->value != ZR_NULL && hasResolvedType) {
             compile_statement_trace("var decl compatibility check start");
@@ -2679,7 +2670,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 compiler_advance_stack_to_fresh_slot(cs);
             }
 
-            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION && !isCapturedStruct) {
+            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
                 valueConstructFunctionSlot = allocate_stack_slot(cs);
                 if (valueConstructFunctionSlot == ZR_PARSER_SLOT_NONE) {
                     if (initializerTypeInitialized) {
@@ -2721,10 +2712,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 return;
             }
 
-            if (isCapturedStruct && !compiler_register_captured_struct_slot(cs, reservedVarSlot, &resolvedType)) {
-                ZrParser_Compiler_Error(cs, "Failed to reserve the slot of a captured struct variable", node->location);
-            }
-            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION && !isCapturedStruct) {
+            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
                 semanticLocalPreRegistered = compile_statement_register_semantic_local(
                         cs,
                         varName,
@@ -2747,15 +2735,9 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
 
             /* A local init already owns a callable/receiver window. Keep its
              * final destination place instead of staging it as a nested value. */
-            if (isCapturedStruct) {
-                /* The struct is built in its own storage and then stored as an object. */
-                ZrParser_Expression_Compile(cs, decl->value);
-                initializerSlot = cs->lastExpressionSlot;
-            } else {
-                initializerSlot = valueConstructFunctionSlot != ZR_PARSER_SLOT_NONE
-                                          ? compile_struct_init_expression_into_slot(cs, decl->value, reservedVarSlot)
-                                          : compile_expression_into_slot(cs, decl->value, reservedVarSlot);
-            }
+            initializerSlot = valueConstructFunctionSlot != ZR_PARSER_SLOT_NONE
+                                      ? compile_struct_init_expression_into_slot(cs, decl->value, reservedVarSlot)
+                                      : compile_expression_into_slot(cs, decl->value, reservedVarSlot);
             compile_statement_trace("var decl initializer compile done hasError=%d stackCount=%llu initializerSlot=%u",
                                     (int)cs->hasError,
                                     (unsigned long long)cs->stackSlotCount,
@@ -2827,9 +2809,6 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                      decl->pattern->type == ZR_AST_IDENTIFIER_LITERAL)
                             ? decl->pattern->data.identifier.syntaxContext
                             : ZrParser_SyntaxContext_Root());
-            if (isCapturedStruct && !compiler_register_captured_struct_slot(cs, varIndex, &resolvedType)) {
-                ZrParser_Compiler_Error(cs, "Failed to reserve the slot of a captured struct variable", node->location);
-            }
             compile_statement_trace("var decl allocate local no initializer varIndex=%u", (unsigned int)varIndex);
 
             if (!compile_statement_register_semantic_local(
@@ -2968,6 +2947,10 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             } else if (decl->accessModifier == ZR_ACCESS_PROTECTED) {
                 ZrCore_Array_Push(cs->state, &cs->proVariables, &exportedVar);
             }
+        }
+        if (hasInlineLocalLayout) {
+            compiler_share_captured_struct(
+                    cs, varName, decl->pattern->data.identifier.syntaxContext, varIndex, &resolvedType, node->location);
         }
 
         if (resolvedTypeInitialized) {
@@ -3514,6 +3497,9 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
+    if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL) {
+        compiler_store_shared_struct_exports(cs, node->location);
+    }
     emit_instruction(cs,
                      create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN),
                                           (TZrUInt16)resultCount,

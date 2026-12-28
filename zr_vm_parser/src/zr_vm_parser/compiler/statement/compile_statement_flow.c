@@ -67,7 +67,7 @@ TZrUInt32 bind_existing_stack_slot_as_local_var_with_context(
 
     ZrCore_Array_Push(cs->state, &cs->localVars, &localVar);
     {
-        SZrCompilerBindingIdentity identity;
+        SZrCompilerBindingIdentity identity = {0};
         identity.syntaxContext = ZrParser_SyntaxContext_IsValid(syntaxContext)
                 ? syntaxContext
                 : ZrParser_SyntaxContext_Root();

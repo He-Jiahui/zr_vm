@@ -918,7 +918,7 @@ function_type_scope_cleanup:
         nameMap.childFunctionIndex = (TZrUInt32)(cs->childFunctions.length - 1);
         ZrCore_Array_Push(cs->state, &cs->childFunctionNameMap, &nameMap);
         {
-            SZrCompilerBindingIdentity bindingIdentity;
+            SZrCompilerBindingIdentity bindingIdentity = {0};
             bindingIdentity.syntaxContext = funcDecl->name != ZR_NULL
                                                     ? funcDecl->name->syntaxContext
                                                     : ZrParser_SyntaxContext_Root();

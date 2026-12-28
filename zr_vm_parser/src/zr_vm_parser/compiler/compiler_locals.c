@@ -46,7 +46,7 @@ TZrUInt32 allocate_local_var_with_context(
 
     ZrCore_Array_Push(cs->state, &cs->localVars, &localVar);
     {
-        SZrCompilerBindingIdentity identity;
+        SZrCompilerBindingIdentity identity = {0};
         identity.syntaxContext = syntaxContext;
         ZrCore_Array_Push(
                 cs->state, &cs->localBindingIdentities, &identity);
@@ -295,7 +295,7 @@ TZrUInt32 allocate_closure_var_with_context(
 
     ZrCore_Array_Push(cs->state, &cs->closureVars, &closureVar);
     {
-        SZrCompilerBindingIdentity identity;
+        SZrCompilerBindingIdentity identity = {0};
         identity.syntaxContext = syntaxContext;
         ZrCore_Array_Push(
                 cs->state, &cs->closureBindingIdentities, &identity);

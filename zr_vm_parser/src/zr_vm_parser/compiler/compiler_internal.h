@@ -1031,6 +1031,16 @@ void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *cl
 
 /* ref/out parameters carry a managed reference to caller storage. */
 TZrBool compiler_stack_slot_is_reference_parameter(SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Whether the slot holds a reference to a struct that nested functions share. */
+TZrBool compiler_local_slot_is_shared_struct(const SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Call after a variable is declared in valueSlot. When a nested function uses it and it is a struct, the name stands
+ * for a shared copy from here on. */
+void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
+                                    TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location);
+/* Gives each shared struct that this function captured a local, so that it is used like one of its own variables. */
+void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange location);
+/* Exports are read from the slots of the declarations when the module has run. */
+void compiler_store_shared_struct_exports(SZrCompilerState *cs, SZrFileRange location);
 TZrUInt32 compile_property_reference_place(
         SZrCompilerState *cs, SZrAstNode *expression, SZrFileRange location);
 
@@ -1417,8 +1427,6 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_stack_slot_needs_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot, SZrString *structName);
 TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 stackSlot);
-TZrBool compiler_register_captured_struct_slot(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type);
-TZrBool compiler_stack_slot_is_captured_struct(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,
