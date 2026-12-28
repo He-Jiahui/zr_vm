@@ -1,0 +1,68 @@
+// A variable of an inner block, loop, case or handler can have the name of an outer one. The outer one is back when the
+// inner one ends, with its own value and type.
+let exception = import("zr.system.exception");
+
+struct Point {
+    pub var x: int;
+    pub @constructor(x: int) { this.x = x; }
+    pub fn move(k: int): int { this.x = this.x + k; return this.x; }
+}
+
+union Shape { Size(n: int), Name(s: string), None }
+
+fn blocks(k: int): int {
+    var v = 2;
+    { var v = k; { var v = "t"; if (v == "t") { k = k + 1; } } v = v * 2; k = k + v; }
+    if (k % 2 == 0) { var v = 1.5; k = k + <int> (v * 2.0); } else { var v = init Point(k); k = v.move(3); }
+    { var late = 5; k = k + late; }
+    var late = 3;
+    return v * 1000 + k * 10 + late;
+}
+
+fn loops(k: int): int {
+    var i = "outer";
+    var total = 0;
+    for (var i = 0; i < 3; i = i + 1) { var k = i * 2; total = total + k; }
+    for (var i in [k, k + 1]) { total = total * 2 + i; }
+    while (k < 8) { var step = k; { var k = 100; step = step + k; } total = total + step; k = k + 3; }
+    return i == "outer" ? total : -1;
+}
+
+fn structs(k: int): int {
+    var p = init Point(k);
+    var outer = fn(): int => p.x;
+    var total = 0;
+    { var p = init Point(k + 1); var inner = fn(n: int): int => p.move(n); total = inner(2) * inner(1); }
+    for (var p in [init Point(1), init Point(k)]) { total = total + p.move(1); }
+    p.move(4);
+    return total * 100 + outer();
+}
+
+fn cases(shape: Shape): int {
+    var n = "n";
+    var s = 4;
+    var total = 0;
+    switch (shape) {
+        (Shape.Size(n)) { total = n * 2; }
+        (Shape.Name(s)) { total = s == "a" ? 1 : 3; }
+        () { var s = 9; total = s; }
+    }
+    return n == "n" ? total * 10 + s : -1;
+}
+
+fn handlers(k: int): int {
+    var e = 4;
+    try { var e = k; if (e % 3 == 0) { throw new exception.RuntimeError("x"); } k = k + e; } catch (e) { var k = 7; e = null; }
+    return k * 10 + e;
+}
+
+fn run(rounds: int): int {
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var shape = i % 3 == 0 ? Shape.Size(i) : i % 3 == 1 ? Shape.Name(i % 2 == 0 ? "a" : "b") : Shape.None;
+        total = (total * 3 + blocks(i % 13) + loops(i % 9) + structs(i % 11) + cases(shape) + handlers(i % 17)) % 1000003;
+    }
+    return total;
+}
+
+return run(200);

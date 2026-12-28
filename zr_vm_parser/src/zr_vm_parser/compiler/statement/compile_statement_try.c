@@ -96,9 +96,13 @@ static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
     if (body == ZR_NULL) {
         return;
     }
+    /* A parameter without a type needs a binding only to hide an outer variable of the same name. */
     if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER ||
-        parameter->data.parameter.typeInfo == ZR_NULL ||
-        parameter->data.parameter.name == ZR_NULL) {
+        parameter->data.parameter.name == ZR_NULL ||
+        (parameter->data.parameter.typeInfo == ZR_NULL &&
+         ZrParser_TypeEnvironment_FindVariableBindingWithContext(
+                 cs->typeEnv, parameter->data.parameter.name->name,
+                 parameter->data.parameter.name->syntaxContext) == ZR_NULL)) {
         ZrParser_Statement_Compile(cs, body);
         return;
     }
@@ -113,12 +117,13 @@ static void compile_typed_catch_body(SZrCompilerState *cs, SZrAstNode *clause) {
     /* Exposed runtime exception names can filter a handler without a source
      * type declaration. Resolve annotations that have a static binding before
      * invoking the converter, which reports errors for unimported names. */
-    if (annotation->isImplicitBuiltinType || annotation->subType != ZR_NULL ||
-        (annotation->name != ZR_NULL &&
-         annotation->name->type == ZR_AST_IDENTIFIER_LITERAL &&
-         type_name_is_explicitly_available_with_context_inference(
-                 cs, annotation->name->data.identifier.name,
-                 annotation->name->data.identifier.syntaxContext))) {
+    if (annotation != ZR_NULL &&
+        (annotation->isImplicitBuiltinType || annotation->subType != ZR_NULL ||
+         (annotation->name != ZR_NULL &&
+          annotation->name->type == ZR_AST_IDENTIFIER_LITERAL &&
+          type_name_is_explicitly_available_with_context_inference(
+                  cs, annotation->name->data.identifier.name,
+                  annotation->name->data.identifier.syntaxContext)))) {
         resolved = ZrParser_AstTypeToInferredType_Convert(cs, annotation, &type);
     }
     bound = resolved && ZrParser_TypeEnvironment_RegisterVariableExWithContext(
