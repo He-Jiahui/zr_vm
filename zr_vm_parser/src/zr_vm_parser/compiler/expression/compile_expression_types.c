@@ -3516,12 +3516,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 }
                 pendingCallResultTypeName =
                         nextIsFunctionCall && typeMember != ZR_NULL ? typeMember->returnTypeName : ZR_NULL;
-                /* A call after a property calls the function that the property returns. */
                 pendingCallMemberInfo =
-                        nextIsFunctionCall && typeMember != ZR_NULL &&
-                                        typeMember->memberType != ZR_AST_PROPERTY_DECLARATION
-                                ? typeMember
-                                : ZR_NULL;
+                        nextIsFunctionCall && !type_inference_property_can_hold_function(typeMember) ? typeMember
+                                                                                                     : ZR_NULL;
                 pendingDirectMemberCallIsStructConstructor =
                         (TZrBool)(nextIsFunctionCall &&
                                   bindReceiverForCall &&

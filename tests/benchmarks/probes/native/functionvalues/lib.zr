@@ -1,0 +1,17 @@
+// Function values from another module.
+pub struct Point {
+    pub var x: int;
+    pub var f: fn(int) -> int;
+    pub @constructor(x: int, f: fn(int) -> int) { this.x = x; this.f = f; }
+}
+pub class Holder {
+    var inner: fn(int) -> int;
+    pub var step: fn(int, int) -> int;
+    pub property current: fn(int) -> int { get { return this.inner; } set { this.inner = value; } }
+    pub @constructor(inner: fn(int) -> int, step: fn(int, int) -> int) { this.inner = inner; this.step = step; }
+    pub fn give(): fn(int) -> int { return this.inner; }
+}
+pub fn adder(x: int): fn(int) -> int { return fn(k: int): int { return (x * 3 + k) % 1009; }; }
+pub fn pair(x: int): fn(int) -> int[] { return fn(k: int): int[] { return [x, k, x + k]; }; }
+pub fn scale(x: float): fn(float) -> float { return fn(k: float): float { return x * k; }; }
+pub fn point(n: int): Point { return init Point(n, adder(n)); }

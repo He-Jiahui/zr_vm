@@ -956,6 +956,50 @@ static void test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot(void
 #undef STRUCT_AND_BUMP
 }
 
+static void test_function_values_have_a_typed_result(void) {
+#define ADDER "fn adder(x: int): fn(int) -> int { return fn(k: int): int { return x + k; }; }\n"
+    TEST_ASSERT_EQUAL_INT64(54, run_int64(
+            ADDER "fn go(): int { var f = adder(3); var r: int = f(2); f = adder(40); return r + f(9); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(561, run_int64(
+            ADDER "fn go(): int { var t: int = adder(3)(2); var fs = [adder(5), adder(0)]; t = t * 10 + fs[0](1);\n"
+            "  for (var f in fs) { t = t * 1 + f(0); } return t * 10 + fs[1](0) + 1 - 50; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(39, run_int64(
+            "fn pair(x: int): fn(int) -> int[] { return fn(k: int): int[] { return [x, k]; }; }\n"
+            "fn go(): int { var f = pair(3); var a = f(9); return a[0] * 10 + a[1]; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(66, run_int64(
+            "fn next(): fn(ref int) -> int { return fn(k: ref int): int { k = k + 1; return k; }; }\n"
+            "fn go(): int { var d = 5; var f = next(); var r: int = f(ref d); return r * 10 + d; }\nreturn go();\n", 0u));
+    expect_rejected(ADDER "fn go(): int { var f = adder(3); return f(\"x\"); }\nreturn go();\n");
+    expect_rejected(ADDER "fn go(): int { var f = adder(3); return f(); }\nreturn go();\n");
+#undef ADDER
+}
+
+static void test_functions_in_members_have_a_typed_result(void) {
+    TEST_ASSERT_EQUAL_INT64(482, run_int64(
+            "class A { var g: fn(int) -> int; pub @constructor(g: fn(int) -> int) { this.g = g; }\n"
+            "  pub property q: fn(int) -> int { get { return this.g; } set { this.g = value; } }\n"
+            "  pub fn give(): fn(int) -> int { return this.g; } }\n"
+            "fn two(k: int): int { return k * 2; }\n"
+            "fn go(): int { var a = new A(fn(k: int): int => k + 1); var t: int = a.give()(3); a.q = two;\n"
+            "  return t * 100 + a.q(4) * 10 + a.q(1); }\nreturn go();\n", 0u));
+}
+
+static void test_returned_function_has_the_declared_type(void) {
+    expect_rejected(
+            "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
+    TEST_ASSERT_EQUAL_INT64(4, run_int64(
+            "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "class D: C { pub @constructor(n: int) super(n) { } }\n"
+            "fn make(): fn(int) -> C { return fn(k: int): C { return new D(k); }; }\n"
+            "var f = make(); return f(4).n;\n", 0u));
+}
+
+static void test_function_value_can_take_more_arguments(void) {
+    TEST_ASSERT_EQUAL_INT64(6, run_int64(
+            "fn sum(a: int, ...b: int[]): int { var t = a; for (var x in b) { t = t + x; } return t; }\n"
+            "fn go(): int { var fs = [sum]; return <int> fs[0](1, 2, 3); }\nreturn go();\n", 0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -996,6 +1040,10 @@ int main(void) {
     RUN_TEST(test_closures_use_reference_parameters);
     RUN_TEST(test_closures_pass_captured_variables_by_reference);
     RUN_TEST(test_captured_constant_cannot_be_passed_by_reference);
+    RUN_TEST(test_function_values_have_a_typed_result);
+    RUN_TEST(test_functions_in_members_have_a_typed_result);
+    RUN_TEST(test_returned_function_has_the_declared_type);
+    RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_returned_functions_keep_the_variables_they_refer_to);
     RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
     return UNITY_END();

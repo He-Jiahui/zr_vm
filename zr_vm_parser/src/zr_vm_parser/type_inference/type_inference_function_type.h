@@ -12,6 +12,8 @@ TZrBool type_inference_infer_function_type_signature(
         SZrArray *paramTypes, SZrArray *parameterPassingModes,
         SZrInferredType *returnType);
 const SZrFunctionType *type_inference_function_field_type(const SZrTypeMemberInfo *memberInfo);
+/** Whether a call after this member calls the value of a property, and not the member itself. */
+TZrBool type_inference_property_can_hold_function(const SZrTypeMemberInfo *memberInfo);
 /** The signature for a call of a field. A field of an imported class only has the name of its type. Returns false without
  *  an error when the member is not a field with a function type. */
 TZrBool type_inference_function_field_signature(SZrCompilerState *cs, const SZrTypeMemberInfo *memberInfo,

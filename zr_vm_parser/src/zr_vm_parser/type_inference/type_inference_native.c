@@ -4391,9 +4391,8 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 }
 
                 ZrParser_InferredType_Init(cs->state, &nextType, ZR_VALUE_TYPE_OBJECT);
-                /* A call after a property calls the function that the property returns. */
                 const TZrBool callsMember =
-                        (TZrBool)(nextIsFunctionCall && memberInfo->memberType != ZR_AST_PROPERTY_DECLARATION);
+                        (TZrBool)(nextIsFunctionCall && !type_inference_property_can_hold_function(memberInfo));
                 SZrResolvedCallSignature signature = {0};
                 const TZrBool hasFieldSignature =
                         (TZrBool)(callsMember &&

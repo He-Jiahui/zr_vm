@@ -362,3 +362,10 @@ TZrBool type_inference_function_field_signature(SZrCompilerState *cs, const SZrT
                      (memberInfo->memberType == ZR_AST_CLASS_FIELD || memberInfo->memberType == ZR_AST_STRUCT_FIELD) &&
                      type_inference_function_signature_from_type_name(cs, memberInfo->fieldTypeName, call, signature));
 }
+
+TZrBool type_inference_property_can_hold_function(const SZrTypeMemberInfo *memberInfo) {
+    return (TZrBool)(memberInfo != ZR_NULL && memberInfo->memberType == ZR_AST_PROPERTY_DECLARATION &&
+                     (!memberInfo->hasStructuredReturnType ||
+                      memberInfo->structuredReturnType.baseType == ZR_VALUE_TYPE_CLOSURE ||
+                      memberInfo->structuredReturnType.baseType == ZR_VALUE_TYPE_OBJECT));
+}
