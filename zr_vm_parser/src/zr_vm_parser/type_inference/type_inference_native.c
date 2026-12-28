@@ -4673,13 +4673,34 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 if (currentType.typeName != ZR_NULL) {
                     callMetaMember = find_compiler_type_meta_member_inference(cs, currentType.typeName, ZR_META_CALL);
                 }
+                memset(&resolvedCallSignature, 0, sizeof(resolvedCallSignature));
+                if (callMetaMember == ZR_NULL && currentType.baseType != ZR_VALUE_TYPE_ARRAY &&
+                    type_inference_function_signature_from_type_name(cs, currentType.typeName, &resolvedCallSignature)) {
+                    SZrTypeMemberInfo callable = {0};
+                    TZrBool valid;
+
+                    callable.parameterCount = (TZrUInt32)resolvedCallSignature.parameterTypes.length;
+                    callable.minArgumentCount = callable.parameterCount;
+                    valid = validate_member_call_arguments(
+                            cs, &callable, &resolvedCallSignature, &memberNode->data.functionCall, memberNode->location);
+                    ZrParser_InferredType_Free(cs->state, &currentType);
+                    ZrParser_InferredType_Init(cs->state, &currentType, ZR_VALUE_TYPE_OBJECT);
+                    if (valid) {
+                        ZrParser_InferredType_Copy(cs->state, &currentType, &resolvedCallSignature.returnType);
+                    }
+                    free_resolved_call_signature(cs->state, &resolvedCallSignature);
+                    if (!valid) {
+                        ZrParser_InferredType_Free(cs->state, &currentType);
+                        return ZR_FALSE;
+                    }
+                    continue;
+                }
                 if (callMetaMember == ZR_NULL) {
                     ZrParser_InferredType_Free(cs->state, &currentType);
                     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_OBJECT);
                     return ZR_TRUE;
                 }
 
-                memset(&resolvedCallSignature, 0, sizeof(resolvedCallSignature));
                 ZrParser_InferredType_Init(cs->state, &resolvedCallSignature.returnType, ZR_VALUE_TYPE_OBJECT);
                 ZrCore_Array_Construct(&resolvedCallSignature.parameterTypes);
                 ZrCore_Array_Construct(&resolvedCallSignature.parameterPassingModes);

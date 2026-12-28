@@ -190,3 +190,114 @@ TZrBool type_inference_infer_function_type_signature(SZrCompilerState *cs,
     }
     return ZR_TRUE;
 }
+
+/* The end of the type that starts at text: a comma, a closing bracket or the end of the text. */
+static TZrSize function_type_name_end(const TZrChar *text) {
+    TZrSize depth = 0u;
+    TZrSize index;
+
+    for (index = 0u; text[index] != '\0'; index++) {
+        const TZrChar current = text[index];
+
+        if (current == '-' && text[index + 1u] == '>') {
+            index++;
+        } else if (current == '(' || current == '<' || current == '[') {
+            depth++;
+        } else if (current == ')' || current == '>' || current == ']') {
+            if (depth == 0u) {
+                break;
+            }
+            depth--;
+        } else if (current == ',' && depth == 0u) {
+            break;
+        }
+    }
+    return index;
+}
+
+static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text, TZrSize length,
+                                       SZrInferredType *result) {
+    const TZrBool isFunction = (TZrBool)(strncmp(text, "fn(", 3u) == 0);
+    TZrSize depth = 0u;
+    SZrString *name;
+
+    if (length == 0u || (length == 7u && memcmp(text, "unknown", 7u) == 0)) {
+        return ZR_FALSE;
+    }
+    /* A suffix can belong to the function type or to its return type. */
+    if (isFunction && (text[length - 1u] == '?' || text[length - 1u] == ']')) {
+        return ZR_FALSE;
+    }
+    /* A name with a word in front, such as "readonly P", has a meaning that the plain name does not have. */
+    for (TZrSize index = 0u; !isFunction && index < length; index++) {
+        if (text[index] == '<') {
+            depth++;
+        } else if (text[index] == '>') {
+            depth--;
+        } else if (text[index] == ' ' && depth == 0u) {
+            return ZR_FALSE;
+        }
+    }
+    name = ZrCore_String_Create(cs->state, (TZrNativeString)text, length);
+    if (name == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (isFunction) {
+        ZrParser_InferredType_InitFull(cs->state, result, ZR_VALUE_TYPE_CLOSURE, ZR_FALSE, name);
+        return ZR_TRUE;
+    }
+    return inferred_type_from_type_name(cs, name, result);
+}
+
+TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
+                                                         SZrResolvedCallSignature *signature) {
+    static const EZrParameterPassingMode modes[] = {
+            ZR_PARAMETER_PASSING_MODE_IN, ZR_PARAMETER_PASSING_MODE_OUT, ZR_PARAMETER_PASSING_MODE_REF};
+    const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString((SZrString *)typeName) : ZR_NULL;
+
+    if (cs == ZR_NULL || signature == ZR_NULL || text == ZR_NULL || strncmp(text, "fn(", 3u) != 0) {
+        return ZR_FALSE;
+    }
+    ZrParser_InferredType_Init(cs->state, &signature->returnType, ZR_VALUE_TYPE_OBJECT);
+    ZrCore_Array_Init(cs->state, &signature->parameterTypes, sizeof(SZrInferredType), 4u);
+    ZrCore_Array_Init(cs->state, &signature->parameterPassingModes, sizeof(EZrParameterPassingMode), 4u);
+
+    text += 3;
+    while (*text != ')') {
+        EZrParameterPassingMode mode = ZR_PARAMETER_PASSING_MODE_VALUE;
+        SZrInferredType type;
+        TZrSize length;
+
+        for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(modes); index++) {
+            const TZrChar *prefix = function_type_passing_mode_prefix(modes[index]);
+
+            if (strncmp(text, prefix, strlen(prefix)) == 0) {
+                mode = modes[index];
+                text += strlen(prefix);
+                break;
+            }
+        }
+        length = function_type_name_end(text);
+        ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+        if ((text[length] != ',' && text[length] != ')') || !function_type_name_part(cs, text, length, &type)) {
+            ZrParser_InferredType_Free(cs->state, &type);
+            goto failed;
+        }
+        ZrCore_Array_Push(cs->state, &signature->parameterTypes, &type);
+        ZrCore_Array_Push(cs->state, &signature->parameterPassingModes, &mode);
+        text += length;
+        if (strncmp(text, ", ", 2u) == 0) {
+            text += 2;
+        }
+    }
+    if (strncmp(text, ") -> ", 5u) != 0 ||
+        !function_type_name_part(cs, text + 5, strlen(text + 5), &signature->returnType)) {
+        goto failed;
+    }
+    return ZR_TRUE;
+
+failed:
+    function_type_signature_release(cs, &signature->parameterTypes, &signature->parameterPassingModes,
+                                    &signature->returnType);
+    return ZR_FALSE;
+}

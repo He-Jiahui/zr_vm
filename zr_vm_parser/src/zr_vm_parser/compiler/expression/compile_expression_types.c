@@ -4602,6 +4602,17 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 activeCallMemberInfo = ZR_NULL;
             }
 
+            if (!hasResolvedFunctionSignature && !hasResolvedMemberSignature && activeCallMemberInfo == ZR_NULL &&
+                !rootIsTypeReference && !cs->hasError &&
+                type_inference_function_signature_from_type_name(cs, rootTypeName, &resolvedFunctionSignature)) {
+                typedCallableValue.isCallableValueBinding = ZR_TRUE;
+                typedCallableValue.returnType = resolvedFunctionSignature.returnType;
+                typedCallableValue.paramTypes = resolvedFunctionSignature.parameterTypes;
+                typedCallableValue.parameterPassingModes = resolvedFunctionSignature.parameterPassingModes;
+                resolvedFunctionType = &typedCallableValue;
+                hasResolvedFunctionSignature = ZR_TRUE;
+            }
+
             if (activeCallMemberInfo == ZR_NULL &&
                 !rootIsTypeReference && rootTypeName != ZR_NULL) {
                 activeCallMemberInfo = find_compiler_type_meta_member(cs, rootTypeName, ZR_META_CALL);
