@@ -998,6 +998,40 @@ static void test_anonymous_function_can_be_assigned(void) {
     expect_rejected("fn go(): int { var f = fn(k: int): int => k; f = fn(k: float): float => k; return f(1); }\nreturn go();\n");
 }
 
+static void test_each_loop_round_has_its_own_captured_variables(void) {
+    /* One function for each round, for the three kinds of loop, with a change through the function. */
+    TEST_ASSERT_EQUAL_INT64(246, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0];\n"
+            "  for (var i = 0; i < 3; i = i + 1) { var j = i * 2; fs[i] = fn(): int { j = j + 1; return j; }; j = j + 1; }\n"
+            "  return fs[0]() * 100 + fs[1]() * 10 + fs[2](); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(123, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0]; var i = 0;\n"
+            "  for (var x in [1, 2, 3]) { fs[i] = fn(): int => x; i = i + 1; }\n"
+            "  return fs[0]() * 100 + fs[1]() * 10 + fs[2](); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(147, run_int64(
+            "var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0]; var i = 0;\n"
+            "while (i < 3) { var j = i * 3; fs[i] = fn(): int => j + 1; i = i + 1; }\n"
+            "return fs[0]() * 100 + fs[1]() * 10 + fs[2]();\n", 0u));
+    /* continue, break and return also end a round. */
+    TEST_ASSERT_EQUAL_INT64(203, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0];\n"
+            "  for (var i = 0; i < 9; i = i + 1) { var j = i + 2; fs[i] = fn(): int => j; if (i == 0) { continue; }\n"
+            "    if (i == 1) { fs[1] = fs[2]; break; } j = 9; }\n"
+            "  var z = 7; return fs[0]() * 100 + fs[1]() * 10 + z - 4; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(35, run_int64(
+            "fn make(n: int): fn() -> int { while (true) { var j = n; var f = fn(): int { j = j + 1; return j; };\n"
+            "  if (n > 1) { return f; } n = n + 1; } return fn(): int => 0; }\n"
+            "fn go(): int { var a = make(1); var b = make(4); return a() * 10 + b(); }\nreturn go();\n", 0u));
+    /* Functions of one round share its variables, and the variables outside the body stay shared by all rounds. */
+    TEST_ASSERT_EQUAL_INT64(1306, run_int64(
+            "class P { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
+            "fn go(): int { var gs = [fn(): int => 0, fn(): int => 0]; var sum = 0;\n"
+            "  for (var i = 0; i < 2; i = i + 1) { var p = new P(i); var k = i;\n"
+            "    var up = fn(): int { k = k + 1; p.x = p.x + 10; sum = sum + 1; return k; }; up(); up();\n"
+            "    gs[i] = fn(): int => k + p.x; }\n"
+            "  return gs[0]() * 50 + gs[1]() * 8 + sum + 14; }\nreturn go();\n", 0u));
+}
+
 static void test_returned_function_has_the_declared_type(void) {
     expect_rejected(
             "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
@@ -1126,6 +1160,7 @@ int main(void) {
     RUN_TEST(test_function_values_have_a_typed_result);
     RUN_TEST(test_functions_in_members_have_a_typed_result);
     RUN_TEST(test_anonymous_function_can_be_assigned);
+    RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_function_types_keep_how_parameters_are_passed);

@@ -1252,6 +1252,12 @@ void compiler_register_scope_cleanup_slot(SZrCompilerState *cs,
 TZrBool compiler_current_scope_has_cleanup_for_source(SZrCompilerState *cs,
                                                        TZrUInt32 sourceSlot) ;
 
+/* Each round of a loop has its own variables, so the functions that a round creates must not share them with the next
+ * round. When the body contains a function, reserve a slot below the variables of a round and begin each round with it.
+ * All ways out of the scope then close the captured variables. Without such a function both do nothing. */
+TZrUInt32 compiler_reserve_loop_round_slot(SZrCompilerState *cs, SZrAstNode *body);
+TZrBool compiler_begin_loop_round(SZrCompilerState *cs, TZrUInt32 roundSlot);
+
 TZrBool compiler_register_scope_close_proxy(SZrCompilerState *cs,
                                              TZrUInt32 proxySlot,
                                              TZrUInt32 sourceSlot) ;

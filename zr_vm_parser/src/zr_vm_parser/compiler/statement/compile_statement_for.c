@@ -134,7 +134,12 @@ void compile_for_statement(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     if (forLoop->block != ZR_NULL) {
+        const TZrBool inRound = compiler_begin_loop_round(cs, compiler_reserve_loop_round_slot(cs, forLoop->block));
+
         ZrParser_Statement_Compile(cs, forLoop->block);
+        if (inRound) {
+            exit_scope(cs);
+        }
         if (cs->hasError) {
             goto cleanup;
         }
