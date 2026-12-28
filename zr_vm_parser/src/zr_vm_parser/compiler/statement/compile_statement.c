@@ -2661,12 +2661,17 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             TZrUInt32 initializerSlot = ZR_PARSER_SLOT_NONE;
             TZrUInt32 activateOffset;
             TZrBool semanticLocalPreRegistered = ZR_FALSE;
+            TZrBool constructsInPlace;
 
-            if (hasInlineLocalLayout) {
+            /* A constructor needs inline storage for its receiver. A nullable variable has none, so it takes the value
+             * of a temporary struct. */
+            constructsInPlace = (TZrBool)(decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION &&
+                                          !(hasResolvedType && resolvedType.isNullable));
+            if (hasInlineLocalLayout || (hasResolvedType && resolvedType.isNullable)) {
                 compiler_advance_stack_to_fresh_slot(cs);
             }
 
-            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
+            if (constructsInPlace) {
                 valueConstructFunctionSlot = allocate_stack_slot(cs);
                 if (valueConstructFunctionSlot == ZR_PARSER_SLOT_NONE) {
                     if (initializerTypeInitialized) {
@@ -2708,7 +2713,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 return;
             }
 
-            if (decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
+            if (constructsInPlace) {
                 semanticLocalPreRegistered = compile_statement_register_semantic_local(
                         cs,
                         varName,
