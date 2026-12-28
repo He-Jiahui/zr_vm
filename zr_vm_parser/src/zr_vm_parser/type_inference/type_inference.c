@@ -1926,6 +1926,12 @@ static void infer_lambda_return_type_register_variable_declaration(SZrCompilerSt
                                               node,
                                               declaration->pattern->location);
     ZrParser_InferredType_Free(cs->state, &bindingType);
+    /* A call of a lambda in this variable has the result type of the lambda, as in the code of the function. */
+    if (declaration->typeInfo == ZR_NULL && declaration->value != ZR_NULL) {
+        ZrParser_Compiler_RegisterCallableValueBindingWithContext(
+                cs, declaration->pattern->data.identifier.name, declaration->value,
+                declaration->pattern->data.identifier.syntaxContext);
+    }
 }
 
 static void infer_lambda_return_type_predeclare_block_functions(SZrCompilerState *cs, SZrAstNodeArray *statements) {
