@@ -1917,6 +1917,17 @@ TZrBool compiler_find_inline_type_layout_for_inferred(
             cs, &typeRef, outLayoutId, outSize, outAlign, ZR_NULL);
 }
 
+TZrBool compiler_type_is_nullable_struct(SZrCompilerState *cs, const SZrInferredType *type) {
+    SZrFunctionTypedTypeRef typeRef;
+
+    if (type == ZR_NULL || !type->isNullable || type->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE) {
+        return ZR_FALSE;
+    }
+    typed_type_ref_from_inferred(&typeRef, type);
+    typeRef.isNullable = ZR_FALSE;
+    return compiler_find_inline_type_layout(cs, &typeRef, ZR_NULL, ZR_NULL, ZR_NULL, ZR_NULL);
+}
+
 TZrBool compiler_stack_slot_has_direct_inline_frame_storage(SZrCompilerState *cs, TZrUInt32 stackSlot) {
     const SZrCompilerStackSlotTypeHint *hint;
     SZrFunctionTypedTypeRef typeRef;

@@ -95,7 +95,8 @@ static TZrBool captured_variable_is_shared(SZrCompilerState *cs, SZrAstNode *roo
     if (type->referenceAccess != ZR_REFERENCE_ACCESS_NONE) {
         return ZR_FALSE;
     }
-    if (compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL)) {
+    if (compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL) ||
+        compiler_type_is_nullable_struct(cs, type)) {
         /* Unions move owned payloads when they are loaded, so these unions cannot be shared this way. */
         return (TZrBool)(prototype != ZR_NULL &&
                          (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||

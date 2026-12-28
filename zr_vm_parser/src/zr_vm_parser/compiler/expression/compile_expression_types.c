@@ -1569,6 +1569,20 @@ static TZrUInt32 primary_member_chain_direct_local_slot(SZrCompilerState *cs, SZ
             propertyNode->data.identifier.syntaxContext);
 }
 
+static TZrUInt32 nullable_struct_variable_slot(SZrCompilerState *cs, SZrAstNode *propertyNode) {
+    TZrUInt32 slot = primary_member_chain_direct_local_slot(cs, propertyNode);
+    SZrInferredType type;
+
+    if (slot != ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+        if (!ZrParser_ExpressionType_Infer(cs, propertyNode, &type) || !compiler_type_is_nullable_struct(cs, &type)) {
+            slot = ZR_PARSER_SLOT_NONE;
+        }
+        ZrParser_InferredType_Free(cs->state, &type);
+    }
+    return slot;
+}
+
 static TZrBool stage_pending_receiver_binding(SZrCompilerState *cs,
                                                TZrUInt32 receiverSourceSlot,
                                                TZrUInt32 receiverTargetSlot,
@@ -3797,6 +3811,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                     ? currentSlot : directLocalSlot;
                                 }
                             }
+                        } else if (i == memberStartIndex &&
+                                   struct_method_may_change_receiver(cs, rootTypeName, typeMember)) {
+                            /* The method changes a copy of the struct in a nullable variable. */
+                            pendingReceiverWritebackSlot = nullable_struct_variable_slot(cs, propertyNode);
                         }
                         pendingReceiverRequiresBinding = pendingReceiverSourceSlot != ZR_PARSER_SLOT_NONE;
                     } else {
