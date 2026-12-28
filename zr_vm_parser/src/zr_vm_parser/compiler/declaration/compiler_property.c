@@ -636,6 +636,9 @@ TZrBool compiler_property_bind(
                 cs, "failed to bind property value type", propertyNode->location);
         return ZR_FALSE;
     }
+    if (visible.fieldTypeName == ZR_NULL) {
+        visible.fieldTypeName = visible.returnTypeName;
+    }
     propertyValueTypeId = ZrParser_CanonicalType_FromInferred(
             cs->semanticContext, &visible.structuredReturnType);
     if (propertyValueTypeId == ZR_SEMANTIC_ID_INVALID) {
