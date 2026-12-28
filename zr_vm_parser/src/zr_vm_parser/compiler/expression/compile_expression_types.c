@@ -3155,6 +3155,13 @@ static const SZrTypeMemberInfo *member_chain_struct_field_method(SZrCompilerStat
     return ZR_NULL;
 }
 
+/* Whether a call of the method stores its receiver back into the place that it came from. */
+static TZrBool member_chain_method_stores_receiver_back(const SZrTypeMemberInfo *method) {
+    return (TZrBool)(method != ZR_NULL && method->receiverEffect == ZR_CANONICAL_RECEIVER_MUTABLE &&
+                     (method->isAnnounced || method->compiledFunction != ZR_NULL ||
+                      compiler_member_is_imported_struct_method(method)));
+}
+
 /* Whether `collection[index] = value` is possible for the expression before members[memberIndex]. */
 static TZrBool member_chain_collection_is_writable(SZrCompilerState *cs,
                                                    SZrAstNode *primaryNode,
@@ -3272,6 +3279,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     TZrBool pendingInlineCompiledMemberCall = ZR_FALSE;
     TZrBool pendingContiguousViewCall = ZR_FALSE;
     TZrBool currentSlotIsArrayElementAlias = ZR_FALSE;
+    /* The reference that a property returned, while the chain leads to a method that can change its struct. */
+    TZrUInt32 propertyReferenceSlot = ZR_PARSER_SLOT_NONE;
     TZrSize structElementMethodIndex = 0u; /* the member after an index that gave a struct, or 0 */
     SZrMemberChainStoreBack storeBacks[ZR_MEMBER_CHAIN_STORE_BACK_MAX];
     TZrUInt32 storeBackCount = 0u;
@@ -3329,7 +3338,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 segmentEnd++;
             }
             cs->isInTailCallContext =
-                    chainInTailCallContext && segmentEnd == members->count && storeBackCount == 0u;
+                    chainInTailCallContext && segmentEnd == members->count && storeBackCount == 0u &&
+                    propertyReferenceSlot == ZR_PARSER_SLOT_NONE;
         }
 
         {
@@ -3551,10 +3561,30 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         typeMember->propertyValueTypeId != ZR_SEMANTIC_ID_INVALID &&
                         typeMember->structuredReturnType.referenceAccess !=
                                 ZR_REFERENCE_ACCESS_NONE &&
-                        !(keepsPropertyReference && i + 1u == members->count) &&
-                        !compiler_property_reference_load(
-                                cs, currentSlot, currentSlot, member->location)) {
-                        goto cleanup;
+                        !(keepsPropertyReference && i + 1u == members->count)) {
+                        TZrUInt32 loadedSlot = currentSlot;
+
+                        if (typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_READONLY &&
+                            type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName) &&
+                            member_chain_method_stores_receiver_back(member_chain_struct_field_method(
+                                    cs, getterAccessor->returnTypeName, members, i))) {
+                            propertyReferenceSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
+                            loadedSlot = propertyReferenceSlot != ZR_PARSER_SLOT_NONE
+                                                 ? allocate_fresh_stack_slot_after(cs, propertyReferenceSlot)
+                                                 : ZR_PARSER_SLOT_NONE;
+                            if (loadedSlot == ZR_PARSER_SLOT_NONE ||
+                                !note_inline_struct_result_slot(cs, loadedSlot, getterAccessor->returnTypeName)) {
+                                goto cleanup;
+                            }
+                            emit_instruction(cs,
+                                             create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
+                                                                  (TZrUInt16)propertyReferenceSlot,
+                                                                  (TZrInt32)currentSlot));
+                        }
+                        if (!compiler_property_reference_load(cs, currentSlot, loadedSlot, member->location)) {
+                            goto cleanup;
+                        }
+                        currentSlot = loadedSlot;
                     }
                     pendingReceiverSlot = ZR_PARSER_SLOT_NONE;
                     pendingReceiverWritebackSlot = ZR_PARSER_SLOT_NONE;
@@ -3584,6 +3614,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 rootOwnershipQualifier,
                                 typeMember,
                                 (TZrBool)(memberUsesSuperLookup || storeBackCount != 0u ||
+                                          propertyReferenceSlot != ZR_PARSER_SLOT_NONE ||
                                           (structElementMethodIndex != 0u && structElementMethodIndex == i) ||
                                           primary_member_chain_direct_local_slot(
                                                   cs, propertyNode) !=
@@ -3616,6 +3647,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                             cs,
                                             superReceiverSlot,
                                             member->location);
+                        } else if (propertyReferenceSlot != ZR_PARSER_SLOT_NONE) {
+                            pendingReceiverWritebackSlot = propertyReferenceSlot;
                         } else if (typeMember != ZR_NULL &&
                                    i == memberStartIndex &&
                                    !currentSegmentGuarded) {
@@ -3934,7 +3967,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 TZrBool storesFieldBack = ZR_FALSE;
                                 const SZrTypeMemberInfo *fieldMethod = ZR_NULL;
                                 TZrUInt32 fieldParentSlot = currentSlot;
-                                TZrUInt32 fieldReferenceSlot = ZR_PARSER_SLOT_NONE;
+                                TZrUInt32 fieldReferenceSlot = propertyReferenceSlot;
                                 TZrUInt32 resultSlot = currentSlot;
 
                                 for (TZrSize lookahead = i + 1u;
@@ -3977,11 +4010,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                   compiler_stack_slot_keeps_struct_storage(cs, fieldParentSlot) &&
                                                   compiler_stack_slot_has_direct_inline_frame_storage(
                                                           cs, fieldParentSlot));
-                                storesFieldBack =
-                                        (TZrBool)(fieldMethod != ZR_NULL &&
-                                                  fieldMethod->receiverEffect == ZR_CANONICAL_RECEIVER_MUTABLE &&
-                                                  (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL ||
-                                                   compiler_member_is_imported_struct_method(fieldMethod)));
+                                storesFieldBack = member_chain_method_stores_receiver_back(fieldMethod);
                                 if (storesFieldBack) {
                                     TZrBool parentIsStruct =
                                             (TZrBool)(!isStaticMember &&
@@ -3990,7 +4019,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                             (TZrBool)(fieldParentSlot != currentSlot ||
                                                       fieldReferenceSlot != ZR_PARSER_SLOT_NONE);
 
-                                    if (parentIsStruct && parentIsLocal) {
+                                    if (parentIsStruct && parentIsLocal &&
+                                        propertyReferenceSlot == ZR_PARSER_SLOT_NONE) {
                                         SZrTypeMemberInfo writeContract;
 
                                         ZrCore_Memory_RawSet(&writeContract, 0, sizeof(writeContract));
@@ -4099,6 +4129,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 currentSlot = resultSlot;
                                 currentSlotIsArrayElementAlias = ZR_FALSE;
+                                propertyReferenceSlot = ZR_PARSER_SLOT_NONE;
                             } else {
                                 if (pendingReceiverRequiresBinding &&
                                     !stage_pending_receiver_binding(cs,
@@ -5377,7 +5408,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             storeBackCount = 0u;
             if (pendingReceiverSlot != ZR_PARSER_SLOT_NONE &&
                 pendingReceiverWritebackSlot != ZR_PARSER_SLOT_NONE) {
-                if (compiler_stack_slot_is_reference_parameter(cs, pendingReceiverWritebackSlot)) {
+                if (pendingReceiverWritebackSlot == propertyReferenceSlot ||
+                    compiler_stack_slot_is_reference_parameter(cs, pendingReceiverWritebackSlot)) {
                     if (!compiler_property_reference_store(cs,
                                                            pendingReceiverWritebackSlot,
                                                            pendingReceiverSlot,
@@ -5424,6 +5456,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             collapse_stack_to_slot(cs, currentSlot);
             pendingReceiverSlot = ZR_PARSER_SLOT_NONE;
             pendingReceiverWritebackSlot = ZR_PARSER_SLOT_NONE;
+            propertyReferenceSlot = ZR_PARSER_SLOT_NONE;
             pendingReceiverSourceSlot = ZR_PARSER_SLOT_NONE;
             pendingReceiverSemanticPlace = ZR_PLACE_ID_INVALID;
             currentSemanticPlace = ZR_PLACE_ID_INVALID;
