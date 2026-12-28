@@ -4249,7 +4249,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                    &pendingReceiverSlot)) {
                                     goto cleanup;
                                 }
-                                if (!note_inline_struct_member_result_slot(cs,
+                                /* Null has no struct storage. A nullable field only needs it to store a change back. */
+                                if ((storesFieldBack || typeMember == ZR_NULL || typeMember->fieldType == ZR_NULL ||
+                                     !typeMember->fieldType->nullableAnnotation) &&
+                                    !note_inline_struct_member_result_slot(cs,
                                                                            resultSlot,
                                                                            fieldTypeName)) {
                                     goto cleanup;

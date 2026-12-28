@@ -2369,7 +2369,8 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
 
         if (!emit_struct_accessor_call(cs, getterAccessor, receiverTypeName, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot,
                                        &receiverArgumentSlot, location) ||
-            !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName)) {
+            (!(propertyMember != ZR_NULL && propertyMember->structuredReturnType.isNullable) &&
+             !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName))) {
             return ZR_FALSE;
         }
         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
