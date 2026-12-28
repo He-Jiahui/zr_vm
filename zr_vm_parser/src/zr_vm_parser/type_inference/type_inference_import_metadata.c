@@ -1365,6 +1365,11 @@ static TZrBool import_publish_one_property_contract(
             &propertyType);
     import_describe_property_value_parameter(cs, setter, &propertyType);
     import_describe_property_value_parameter(cs, initializer, &propertyType);
+    if (!visible->hasStructuredReturnType && referenceAccess != ZR_REFERENCE_ACCESS_NONE) {
+        /* The compiler reads or changes the value through this reference. */
+        ZrParser_InferredType_Copy(cs->state, &visible->structuredReturnType, &propertyType);
+        visible->hasStructuredReturnType = ZR_TRUE;
+    }
     ZrParser_InferredType_Free(cs->state, &propertyType);
     if (propertyTypeId == ZR_SEMANTIC_ID_INVALID ||
         (setter != ZR_NULL &&
