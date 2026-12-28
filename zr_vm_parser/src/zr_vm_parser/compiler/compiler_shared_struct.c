@@ -45,8 +45,11 @@ TZrUInt32 compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, 
     TZrUInt32 referenceSlot;
     TZrUInt32 arraySlot;
     TZrUInt32 indexSlot;
+    const SZrTypePrototypeInfo *prototype =
+            type->typeName != ZR_NULL ? find_compiler_type_prototype(cs, type->typeName) : ZR_NULL;
 
-    if (cs->hasError || root == ZR_NULL || type->referenceAccess != ZR_REFERENCE_ACCESS_NONE ||
+    /* Unions move owned payloads when they are loaded, so they cannot be shared this way. */
+    if (cs->hasError || prototype == ZR_NULL || prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT || root == ZR_NULL || type->referenceAccess != ZR_REFERENCE_ACCESS_NONE ||
         (cs->submissionContext != ZR_NULL && cs->currentFunction == cs->submissionEntryFunction) ||
         !compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL) ||
         !ZrParser_Ast_NestedFunctionUsesName(root, name)) {

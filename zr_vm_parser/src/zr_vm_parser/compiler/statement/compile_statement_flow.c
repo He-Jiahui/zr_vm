@@ -327,8 +327,7 @@ static TZrBool compile_switch_expression_slot(SZrCompilerState *cs,
     if (preferLocalSlot && expr->type == ZR_AST_IDENTIFIER_LITERAL && expr->data.identifier.name != ZR_NULL) {
         localSlot = find_local_var_with_context(
                 cs, expr->data.identifier.name, expr->data.identifier.syntaxContext);
-        /* The slot of a reference does not hold the union itself. */
-        if (localSlot != ZR_PARSER_SLOT_NONE && !compiler_stack_slot_is_reference_parameter(cs, localSlot)) {
+        if (localSlot != ZR_PARSER_SLOT_NONE) {
             *outSlot = localSlot;
             cs->lastExpressionSlot = localSlot;
             return ZR_TRUE;
