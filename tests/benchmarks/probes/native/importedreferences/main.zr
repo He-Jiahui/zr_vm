@@ -4,14 +4,16 @@ class Shift : lib.Changer {
     pub @constructor() { }
     pub fn change(pair: ref lib.Pair, old: out int) {
         old = pair.a;
-        pair.a = pair.b;
-        lib.swap(ref pair.a, ref pair.b);
-        pair.b = pair.b + 1;
+        var next = pair.b;
+        lib.swap(ref old, ref next);
+        pair.a = old;
+        pair.b = next + 1;
+        old = next;
     }
     pub fn read(pair: ref readonly lib.Pair, scale: int): int { return pair.a * scale + pair.b; }
 }
 
-class Double : lib.Counter {
+class Doubled : lib.Counter {
     pub @constructor() super() { }
     pub override fn take(pair: ref readonly lib.Pair, k: int): int { return super.take(ref pair, k * 2) + 1; }
 }
@@ -37,7 +39,7 @@ fn step(k: int): int {
 
 fn run(): int {
     var counter = new lib.Counter();
-    var double = new Double();
+    var double = new Doubled();
     var shift = new Shift();
     var result = 0;
     for (var k = 0; k < 40; k = k + 1) {

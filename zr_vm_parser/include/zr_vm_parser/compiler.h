@@ -38,6 +38,8 @@ typedef struct SZrCompilerStackSlotTypeHint {
     TZrBool isReadonlyAggregateCallWindowCallable;
     TZrBool isReadonlyAggregateCallWindowActive;
     TZrUInt32 readonlyAggregateCallWindowArgumentCount;
+    /* First slot of the call that uses the window now. The enclosing expression can hold values below it. */
+    TZrUInt32 readonlyAggregateCallWindowCallerSlot;
 } SZrCompilerStackSlotTypeHint;
 
 // 编译器状态结构

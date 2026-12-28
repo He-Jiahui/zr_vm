@@ -104,6 +104,10 @@ static TZrSize compiler_get_inline_stack_slot_hint_floor(const SZrCompilerState 
             if (nextSlot > floor) {
                 floor = nextSlot;
             }
+            if (hint->isReadonlyAggregateCallWindowActive &&
+                (TZrSize)hint->readonlyAggregateCallWindowCallerSlot > floor) {
+                floor = hint->readonlyAggregateCallWindowCallerSlot;
+            }
         }
     }
 
@@ -127,23 +131,21 @@ TZrUInt32 compiler_get_cached_null_constant_index(SZrCompilerState *cs) {
     return cs->cachedNullConstantIndex;
 }
 
-TZrSize compiler_get_stack_trim_floor(const SZrCompilerState *cs) {
-    const TZrSize localFloor = ZrParser_Compiler_GetLocalStackFloor(cs);
-    const TZrSize inlineHintFloor = compiler_get_inline_stack_slot_hint_floor(cs);
-
-    return localFloor > inlineHintFloor ? localFloor : inlineHintFloor;
-}
-
 void ZrParser_Compiler_TrimStackToCount(SZrCompilerState *cs, TZrSize targetCount) {
-    TZrSize trimFloor;
+    TZrSize localFloor;
+    TZrSize inlineHintFloor;
 
     if (cs == ZR_NULL) {
         return;
     }
 
-    trimFloor = compiler_get_stack_trim_floor(cs);
-    if (targetCount < trimFloor) {
-        targetCount = trimFloor;
+    localFloor = ZrParser_Compiler_GetLocalStackFloor(cs);
+    if (targetCount < localFloor) {
+        targetCount = localFloor;
+    }
+    inlineHintFloor = compiler_get_inline_stack_slot_hint_floor(cs);
+    if (targetCount < inlineHintFloor) {
+        targetCount = inlineHintFloor;
     }
 
     if (cs->stackSlotCount > targetCount) {

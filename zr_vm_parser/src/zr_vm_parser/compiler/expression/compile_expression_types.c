@@ -2318,6 +2318,7 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
+        TZrUInt32 callerSlot,
         TZrUInt32 *outCallableSlot) {
     if (cs == ZR_NULL || outCallableSlot == ZR_NULL ||
         !cs->stackSlotTypeHints.isValid) {
@@ -2339,7 +2340,10 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
                     receiverCount)) {
             continue;
         }
+        /* The window can be below a value that the enclosing expression still needs, as in `x + call(ref y)`.
+         * Compiling the arguments must not clear that value. */
         hint->isReadonlyAggregateCallWindowActive = ZR_TRUE;
+        hint->readonlyAggregateCallWindowCallerSlot = callerSlot;
         *outCallableSlot = hint->stackSlot;
         return ZR_TRUE;
     }
@@ -2355,17 +2359,14 @@ static TZrBool reserve_readonly_aggregate_call_window(
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
         TZrBool mayReuse,
-        TZrUInt32 firstCallSlot,
+        TZrUInt32 callerSlot,
         TZrUInt32 *outCallableSlot,
         SZrFileRange location) {
     const TZrSize callableSlot = cs->maxStackSlotCount;
     const TZrSize windowArgumentCount = argumentCount + receiverCount;
 
-    /* Compiling the arguments clears the slots above the window. The first slot of this call is above the trim
-     * floor when the enclosing expression keeps a value there, as in `x + call(ref y)`. */
-    if (mayReuse && (TZrSize)firstCallSlot <= compiler_get_stack_trim_floor(cs) &&
-        try_acquire_readonly_aggregate_call_window(
-                cs, forms, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
+    if (mayReuse && try_acquire_readonly_aggregate_call_window(
+                cs, forms, parameterTypes, argumentCount, receiverCount, callerSlot, outCallableSlot)) {
         return ZR_TRUE;
     }
     if (callableSlot > UINT16_MAX || windowArgumentCount > (TZrSize)UINT16_MAX - callableSlot) {
