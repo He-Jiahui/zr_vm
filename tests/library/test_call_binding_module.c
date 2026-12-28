@@ -133,11 +133,13 @@ static void test_array_of_module_structs(void) {
             "return provider.total(points) * 10 + last(provider.points(7)).x;", 7108);
 }
 
-static void test_container_of_module_structs(void) {
-    assert_module_result(POINT_SOURCE "pub fn grow(p: ref Point): void { p.x = p.x + 1; }",
-            "var provider = import(\"call_binding_provider\"); var { Array } = import(\"zr.container\"); "
-            "var points = new Array<provider.Point>(); points.add(init provider.Point(3, 4)); "
-            "return points[0].sum();", 7);
+/* The type argument has the same name as the type of the values. */
+static void test_module_struct_is_a_type_argument(void) {
+    assert_module_result(POINT_SOURCE "pub fn points(x: int): Point[] { return [init Point(x)]; }",
+            "var provider = import(\"call_binding_provider\"); "
+            "class Box<T> { pub var items: T[]; pub @constructor(items: T[]) { this.items = items; } } "
+            "fn first(box: Box<provider.Point>): int { return box.items[0].sum(); } "
+            "return first(new Box<provider.Point>(provider.points(3)));", 8);
 }
 
 /* The method changes the element of the array, not a copy. */
@@ -284,7 +286,7 @@ int main(void) {
     RUN_TEST(test_module_struct_constructor_is_checked);
     RUN_TEST(test_nested_struct_of_a_module_can_be_returned);
     RUN_TEST(test_array_of_module_structs);
-    RUN_TEST(test_container_of_module_structs);
+    RUN_TEST(test_module_struct_is_a_type_argument);
     RUN_TEST(test_method_changes_an_array_element_of_a_module_struct);
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
