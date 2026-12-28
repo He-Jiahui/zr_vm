@@ -31,13 +31,13 @@ fn run(rounds: int): int {
     for (var i = 0; i < rounds; i = i + 1) {
         var own = i;
         var inner = fn(k: int): int => bump(ref own, k) + bump(ref count, own);
-        total = total + inner(i) + own + next(i) + twice(ref count, i);
-        total = total + go(i % 7) + walk(ref point, 3) + point.at(i) + mixed(ref point, ref count, i % 5);
+        total = total + inner(i) + own + <int> next(i) + twice(ref count, i);
+        total = total + <int> go(i % 7) + walk(ref point, 3) + point.at(i) + mixed(ref point, ref count, i % 5);
         total = (total * 3 + count) % 1000003;
     }
     var left = fresh(1);
     var right = fresh(rounds);
     left(4);
-    return (total * 7 + left(5) * 3 + right(2) * 5 + point.x + point.y + count) % 1000003;
+    return (total * 7 + <int> left(5) * 3 + <int> right(2) * 5 + point.x + point.y + count) % 1000003;
 }
 return run(60);
