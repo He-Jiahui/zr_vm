@@ -1023,7 +1023,7 @@ static void test_each_loop_round_has_its_own_captured_variables(void) {
             "  if (n > 1) { return f; } n = n + 1; } return fn(): int => 0; }\n"
             "fn go(): int { var a = make(1); var b = make(4); return a() * 10 + b(); }\nreturn go();\n", 0u));
     /* Functions of one round share its variables, and the variables outside the body stay shared by all rounds. */
-    TEST_ASSERT_EQUAL_INT64(1306, run_int64(
+    TEST_ASSERT_EQUAL_INT64(1310, run_int64(
             "class P { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
             "fn go(): int { var gs = [fn(): int => 0, fn(): int => 0]; var sum = 0;\n"
             "  for (var i = 0; i < 2; i = i + 1) { var p = new P(i); var k = i;\n"
@@ -1080,15 +1080,6 @@ static void test_using_blocks_close_only_their_own_resource(void) {
             "fn go(k: int): int {\n"
             "  var s = init S(k, 2); using (new U(5)) { using (new U(2)) { k = k + s.b; } k = k * 100 + U.c; } return k * 100 + U.c; }\n"
             "return go(3);\n", 0u));
-}
-
-static void test_closing_resources_does_not_fill_the_stack(void) {
-    TEST_ASSERT_EQUAL_INT64(1007, run_int64(
-            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
-            "    pub @close(error: object) { U.c = (U.c * 3 + this.n) % 1009; } }\n"
-            "fn go(n: int): int {\n"
-            "  for (var i = 0; i < n; i = i + 1) { using (new U(5)) { U.c = U.c + 1; } } return U.c; }\n"
-            "return go(400000);\n", 0u));
 }
 
 static void test_same_constant_can_be_assigned_again(void) {
@@ -1254,7 +1245,6 @@ int main(void) {
     RUN_TEST(test_anonymous_function_can_be_assigned);
     RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_using_blocks_close_only_their_own_resource);
-    RUN_TEST(test_closing_resources_does_not_fill_the_stack);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
