@@ -577,6 +577,15 @@ static TZrBool compiler_property_emit_accessor(
         member.functionConstantIndex = add_constant(cs, &functionValue);
         ZR_UNUSED_PARAMETER(compiledParameterCount);
     }
+    if (containerKind == ZR_COMPILER_PROPERTY_CONTAINER_INTERFACE) {
+        member.functionConstantIndex = (TZrUInt32)-1;
+        if (compileBodies) {
+            compiler_interface_add_signature_function(
+                    cs, &member,
+                    compile_property_accessor_function(cs, propertyNode, accessorNode, ZR_NULL, ZR_TRUE,
+                                                       member.receiverEffect, &compiledParameterCount));
+        }
+    }
     ZrCore_Array_Push(cs->state, &prototype->members, &member);
     *outAccessorSymbolId = member.symbolId;
     return ZR_TRUE;

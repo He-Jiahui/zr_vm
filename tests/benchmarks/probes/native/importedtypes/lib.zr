@@ -1,0 +1,26 @@
+// Types that main.zr implements, extends and overrides.
+pub interface Shape {
+    pub fn area(scale: int): int;
+    pub fn label(prefix: string, wide: bool): string;
+    pub property size: int { get; set; }
+}
+
+pub interface Solid : Shape {
+    pub fn volume(depth: int): int;
+}
+
+pub class Counter {
+    pub var total: int;
+    pub @constructor() { this.total = 0; }
+    pub virtual fn add(amount: int): int { this.total = this.total + amount; return this.total; }
+    pub virtual property step: int { get { return 1; } }
+}
+
+pub fn measure(shape: Shape, scale: int): int {
+    shape.size = shape.size + 1;
+    return shape.area(scale) * 10 + shape.label("ab", scale > 3).length;
+}
+
+pub fn count(counter: Counter): int {
+    return counter.add(counter.step);
+}

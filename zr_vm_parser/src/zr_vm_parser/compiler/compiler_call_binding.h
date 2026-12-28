@@ -13,6 +13,11 @@ void compiler_get_member_call_binding_fact(SZrCompilerState *compiler,
 /** @brief The hash that ZrCore_CallBinding_FunctionSignatureHash gives for a method with this declaration. */
 TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member);
 
+/** @brief Stores an empty function with the parameters and the return type of an interface member in the module.
+ *  @note An importing module reads the signature from it. It is never called, so the member keeps no compiledFunction.
+ */
+void compiler_interface_add_signature_function(SZrCompilerState *cs, SZrTypeMemberInfo *member, SZrFunction *function);
+
 /** @brief Whether the class of the receiver selects the implementation of the member. */
 TZrBool compiler_member_dispatches_on_receiver(const SZrTypeMemberInfo *member);
 

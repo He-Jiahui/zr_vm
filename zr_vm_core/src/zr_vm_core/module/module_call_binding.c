@@ -68,7 +68,10 @@ static TZrBool constant_contract(const SZrFunction *provider, const SZrMetadataT
                     (item->accessorRole == MODULE_BINDING_SETTER ||
                      item->accessorRole == MODULE_BINDING_INITIALIZER) ? ZR_CALL_BINDING_OPERATION_SET :
                     ZR_CALL_BINDING_OPERATION_CALL;
-            if (!item->isStatic && item->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
+            if (info.type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
+                contract->bindingKind = ZR_CALL_BINDING_INTERFACE;
+                contract->dispatchSlot = item->interfaceContractSlot;
+            } else if (!item->isStatic && item->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
                 (item->modifierFlags & MODULE_BINDING_VIRTUAL_MODIFIERS) != 0u) {
                 contract->bindingKind = ZR_CALL_BINDING_VIRTUAL;
                 contract->dispatchSlot = item->virtualSlotIndex;
@@ -245,7 +248,10 @@ static TZrBool imported_owner(SZrImportedBindingContext *context, SZrFunction *c
     } else {
         for (TZrUInt32 index = 0u; index < prototype->memberDescriptorCount; ++index) {
             const SZrMemberDescriptor *descriptor = &prototype->memberDescriptors[index];
-            if (descriptor->methodFunction != candidate->target.vm.function) continue;
+            /* The descriptor of an interface member has no function: the slot identifies it. */
+            if (entry->binding.contract.bindingKind == ZR_CALL_BINDING_INTERFACE
+                        ? !zr_call_binding_descriptor_matches(consumer, entry, descriptor)
+                        : descriptor->methodFunction != candidate->target.vm.function) continue;
             /* TODO: 同一函数体若由多个成员描述符共享，首个身份不匹配就拒绝会错过后续匹配；
              * 当前编译器对调用目标拒绝重复描述符，需检查载入或程序构造的 provider 可达性。 */
             if (!zr_call_binding_descriptor_matches(consumer, entry, descriptor))

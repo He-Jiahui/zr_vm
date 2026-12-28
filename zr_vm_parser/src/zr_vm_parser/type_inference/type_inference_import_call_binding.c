@@ -30,7 +30,8 @@ void import_call_binding_method(SZrTypeMemberInfo *member, const SZrFunction *pr
             (member->accessorRole == ZR_PROPERTY_ACCESSOR_ROLE_SET ||
              member->accessorRole == ZR_PROPERTY_ACCESSOR_ROLE_INIT) ? ZR_CALL_BINDING_OPERATION_SET :
             ZR_CALL_BINDING_OPERATION_CALL;
-    if (!member->isStatic && member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
+    if (member->callBindingFact.bindingKind != ZR_CALL_BINDING_INTERFACE &&
+        !member->isStatic && member->virtualSlotIndex != ZR_CALL_BINDING_SLOT_NONE &&
         (member->modifierFlags & (ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
                                   ZR_DECLARATION_MODIFIER_ABSTRACT)) != 0u) {
         member->callBindingFact.bindingKind = ZR_CALL_BINDING_VIRTUAL;

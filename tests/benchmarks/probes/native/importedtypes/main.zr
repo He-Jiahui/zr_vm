@@ -1,0 +1,59 @@
+// Classes that implement interfaces and override members of another module.
+let lib = import("lib");
+
+interface Named : lib.Shape {
+    pub fn name(): string;
+}
+
+class Square : lib.Shape {
+    pub var side: int;
+    pub @constructor(side: int) { this.side = side; }
+    pub virtual fn area(scale: int): int { return this.side * this.side * scale; }
+    pub virtual fn label(prefix: string, wide: bool): string { return wide ? prefix + "square" : prefix; }
+    pub virtual property size: int { get { return this.side; } set { this.side = value % 7; } }
+}
+
+// Lists the imported interface again, so that its members are found in two places.
+class Tile : Square, Named {
+    pub @constructor(side: int) super(side) { }
+    pub fn name(): string { return "tile"; }
+}
+
+class Cube : Tile, lib.Solid {
+    pub @constructor(side: int) super(side) { }
+    pub override fn area(scale: int): int { return super.area(scale) * 6; }
+    pub fn volume(depth: int): int { return this.side * this.side * depth; }
+}
+
+class Doubling : lib.Counter {
+    pub @constructor() super() { }
+    pub override fn add(amount: int): int { return super.add(amount * 2); }
+    pub override property step: int { get { return 3; } }
+}
+
+fn named(shape: Named, scale: int): int {
+    return shape.name().length + shape.area(scale) + shape.size;
+}
+
+fn solid(shape: lib.Solid, scale: int): int {
+    return shape.volume(scale) + shape.area(1);
+}
+
+fn run(): int {
+    var square = new Square(2);
+    var tile = new Tile(3);
+    var cube = new Cube(4);
+    var plain = new lib.Counter();
+    var doubling = new Doubling();
+    var result = 0;
+    for (var i = 0; i < 50; i = i + 1) {
+        result = (result * 31 + lib.measure(square, i % 6)) % 1000003;
+        result = (result * 31 + lib.measure(tile, i % 6)) % 1000003;
+        result = (result * 31 + lib.measure(cube, i % 6)) % 1000003;
+        result = (result * 31 + named(tile, i) + named(cube, i) + solid(cube, i)) % 1000003;
+        result = (result * 31 + lib.count(plain) * 100 + lib.count(doubling)) % 1000003;
+    }
+    return result;
+}
+
+return run();

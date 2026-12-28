@@ -304,8 +304,13 @@ static SZrTypeMemberInfo *find_compiler_type_member_recursive(
         }
     }
 
-    for (TZrSize i = 0; i < inheritsSnapshot.length; i++) {
-        SZrString **inheritTypeNamePtr = (SZrString **)ZrCore_Array_Get(&inheritsSnapshot, i);
+    /* The base class comes first: its member goes before the interface member that it implements. */
+    for (TZrSize i = 0; i < inheritsSnapshot.length * 2u; i++) {
+        SZrString **inheritTypeNamePtr =
+                (SZrString **)ZrCore_Array_Get(&inheritsSnapshot, i % inheritsSnapshot.length);
+        const SZrTypePrototypeInfo *inheritedPrototype;
+        SZrTypeMemberInfo *inheritedMember;
+
         if (inheritTypeNamePtr == ZR_NULL || *inheritTypeNamePtr == ZR_NULL) {
             continue;
         }
@@ -314,7 +319,13 @@ static SZrTypeMemberInfo *find_compiler_type_member_recursive(
             continue;
         }
 
-        SZrTypeMemberInfo *inheritedMember = find_compiler_type_member_recursive(
+        inheritedPrototype = find_compiler_type_prototype(cs, *inheritTypeNamePtr);
+        if (inheritedPrototype == ZR_NULL ||
+            (inheritedPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) != (i >= inheritsSnapshot.length)) {
+            continue;
+        }
+
+        inheritedMember = find_compiler_type_member_recursive(
                 cs,
                 *inheritTypeNamePtr,
                 memberName,

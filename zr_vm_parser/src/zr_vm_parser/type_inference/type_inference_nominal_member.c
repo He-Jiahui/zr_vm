@@ -134,41 +134,29 @@ static SZrTypeMemberInfo *find_compiler_type_member_recursive_inference(
         }
     }
 
-    for (TZrSize index = 0; index < implementsSnapshot.length; index++) {
-        SZrString **implementedName = ZrCore_Array_Get(&implementsSnapshot, index);
+    /* The base class comes first: its member goes before the interface member that it implements. */
+    for (TZrSize index = 0; index < inheritsSnapshot.length * 2u + implementsSnapshot.length; index++) {
+        TZrBool isBasePass = index < inheritsSnapshot.length;
+        TZrSize relationIndex = isBasePass ? index : index - inheritsSnapshot.length;
+        SZrString **relatedName =
+                isBasePass || relationIndex >= implementsSnapshot.length
+                        ? ZrCore_Array_Get(&inheritsSnapshot,
+                                           isBasePass ? relationIndex : relationIndex - implementsSnapshot.length)
+                        : ZrCore_Array_Get(&implementsSnapshot, relationIndex);
         SZrTypeMemberInfo *memberInfo;
         SZrTypePrototypeInfo *relatedPrototype;
 
-        if (implementedName == ZR_NULL || *implementedName == ZR_NULL) {
+        if (relatedName == ZR_NULL || *relatedName == ZR_NULL) {
             continue;
         }
-        relatedPrototype = type_inference_find_member_relation_prototype_root(cs, *implementedName);
+        relatedPrototype = type_inference_find_member_relation_prototype_root(cs, *relatedName);
         if (relatedPrototype == ZR_NULL ||
+            (relatedPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) == isBasePass ||
             type_inference_member_prototypes_have_same_identity(cs, prototype, relatedPrototype)) {
             continue;
         }
         memberInfo = find_compiler_type_member_recursive_inference(
-                cs, relatedPrototype, *implementedName, memberName, depth + 1);
-        if (memberInfo != ZR_NULL) {
-            return memberInfo;
-        }
-    }
-
-    for (TZrSize index = 0; index < inheritsSnapshot.length; index++) {
-        SZrString **inheritedName = ZrCore_Array_Get(&inheritsSnapshot, index);
-        SZrTypeMemberInfo *memberInfo;
-        SZrTypePrototypeInfo *relatedPrototype;
-
-        if (inheritedName == ZR_NULL || *inheritedName == ZR_NULL) {
-            continue;
-        }
-        relatedPrototype = type_inference_find_member_relation_prototype_root(cs, *inheritedName);
-        if (relatedPrototype == ZR_NULL ||
-            type_inference_member_prototypes_have_same_identity(cs, prototype, relatedPrototype)) {
-            continue;
-        }
-        memberInfo = find_compiler_type_member_recursive_inference(
-                cs, relatedPrototype, *inheritedName, memberName, depth + 1);
+                cs, relatedPrototype, *relatedName, memberName, depth + 1);
         if (memberInfo != ZR_NULL) {
             return memberInfo;
         }

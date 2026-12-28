@@ -376,6 +376,11 @@ static SZrFunction *compile_type_member_function(
         body = structMethod->body;
         declaredReturnType = structMethod->returnType;
         functionName = structMethod->name != ZR_NULL ? structMethod->name->name : ZR_NULL;
+    } else if (node->type == ZR_AST_INTERFACE_METHOD_SIGNATURE) {
+        SZrInterfaceMethodSignature *signature = &node->data.interfaceMethodSignature;
+        params = signature->params;
+        declaredReturnType = signature->returnType;
+        functionName = signature->name != ZR_NULL ? signature->name->name : ZR_NULL;
     } else if (node->type == ZR_AST_CLASS_DECLARATION) {
         /* An implicit constructor still evaluates per-instance initializers. */
         functionName = ZrCore_String_CreateFromNative(cs->state, "constructor");

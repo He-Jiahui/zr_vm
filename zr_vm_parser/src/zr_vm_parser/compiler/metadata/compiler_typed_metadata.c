@@ -159,6 +159,8 @@ static SZrGenericDeclaration *typed_metadata_current_generic_declaration(SZrComp
             return node->data.structMethod.generic;
         case ZR_AST_CLASS_METHOD:
             return node->data.classMethod.generic;
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE:
+            return node->data.interfaceMethodSignature.generic;
         default:
             return ZR_NULL;
     }
@@ -276,6 +278,8 @@ static SZrAstNodeArray *typed_metadata_current_parameter_list(const SZrCompilerS
             return node->data.structMetaFunction.params;
         case ZR_AST_CLASS_METHOD:
             return node->data.classMethod.params;
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE:
+            return node->data.interfaceMethodSignature.params;
         case ZR_AST_CLASS_META_FUNCTION:
             return node->data.classMetaFunction.params;
         case ZR_AST_LAMBDA_EXPRESSION:
@@ -323,6 +327,7 @@ static TZrBool typed_metadata_current_function_has_implicit_receiver(
         case ZR_AST_STRUCT_METHOD:
         case ZR_AST_STRUCT_META_FUNCTION:
         case ZR_AST_CLASS_METHOD:
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE:
         case ZR_AST_CLASS_META_FUNCTION:
         case ZR_AST_CLASS_PROPERTY:
         case ZR_AST_PROPERTY_DECLARATION:
