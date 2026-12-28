@@ -333,6 +333,11 @@ ZR_CORE_API const SZrMemberDescriptor *ZrCore_ObjectPrototype_FindMemberDescript
                                                                                     struct SZrString *memberName,
                                                                                     TZrBool includeInherited);
 
+/* Whether that descriptor exists and has the name. Compiled code refers to members by name and position. */
+ZR_CORE_API TZrBool ZrCore_ObjectPrototype_DescriptorHasName(const SZrObjectPrototype *prototype,
+                                                             TZrUInt32 descriptorIndex,
+                                                             struct SZrString *memberName);
+
 /* Returns false without changes when the prototype or a descriptor reference is outside the state's GC domain. */
 ZR_CORE_API TZrBool ZrCore_ObjectPrototype_AddMemberDescriptor(struct SZrState *state,
                                                                SZrObjectPrototype *prototype,

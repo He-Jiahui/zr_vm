@@ -280,6 +280,7 @@ TZrBool ZrCore_PropertyReference_CreateMember(
     const SZrFunctionMemberEntry *entry;
     SZrFunction *prototypeOwner;
     SZrObjectPrototype *ownerPrototype;
+    TZrUInt32 descriptorIndex;
     SZrTypeValue ownerValue;
     SZrTypeValue descriptorValue;
 
@@ -397,20 +398,26 @@ TZrBool ZrCore_PropertyReference_CreateMember(
             entry->descriptorIndex >= ownerPrototype->memberDescriptorCount) {
             return ZR_FALSE;
         }
-    } else if (entry->entryKind == ZR_FUNCTION_MEMBER_ENTRY_KIND_SYMBOL) {
-        TZrUInt32 resolvedDescriptorIndex;
+        descriptorIndex = entry->descriptorIndex;
+        if (entry->symbol != ZR_NULL &&
+            !ZrCore_ObjectPrototype_DescriptorHasName(ownerPrototype, descriptorIndex, entry->symbol)) {
+            const SZrMemberDescriptor *descriptor =
+                    ZrCore_ObjectPrototype_FindMemberDescriptor(ownerPrototype, entry->symbol, ZR_FALSE);
 
+            if (descriptor == ZR_NULL) {
+                return ZR_FALSE;
+            }
+            descriptorIndex = (TZrUInt32)(descriptor - ownerPrototype->memberDescriptors);
+        }
+    } else if (entry->entryKind == ZR_FUNCTION_MEMBER_ENTRY_KIND_SYMBOL) {
         if (!property_reference_resolve_symbol_descriptor(
                     state,
                     base,
                     entry->symbol,
                     &ownerPrototype,
-                    &resolvedDescriptorIndex)) {
+                    &descriptorIndex)) {
             return ZR_FALSE;
         }
-        entry = ZR_NULL;
-        ZrCore_Value_InitAsUInt(
-                state, &descriptorValue, (TZrUInt64)resolvedDescriptorIndex);
     } else {
         return ZR_FALSE;
     }
@@ -420,10 +427,7 @@ TZrBool ZrCore_PropertyReference_CreateMember(
     }
     ZrCore_Value_InitAsRawObject(
             state, &ownerValue, ZR_CAST_RAW_OBJECT_AS_SUPER(ownerPrototype));
-    if (entry != ZR_NULL) {
-        ZrCore_Value_InitAsUInt(
-                state, &descriptorValue, (TZrUInt64)entry->descriptorIndex);
-    }
+    ZrCore_Value_InitAsUInt(state, &descriptorValue, (TZrUInt64)descriptorIndex);
     return (TZrBool)(property_reference_set_member(
                              state,
                              result,
