@@ -162,21 +162,30 @@ TZrBool compiler_register_imported_destructured_type_aliases(
         SZrString *fieldName;
         SZrFileRange bindingLocation;
         SZrTypeMemberInfo *memberInfo;
+        const SZrTypePrototypeInfo *typePrototype;
+        SZrString *exportedTypeName;
         SZrString *qualifiedTypeName;
 
         if (!destructuring_entry_identifiers(entry, &binding, &fieldName, &bindingLocation)) {
             continue;
         }
         memberInfo = find_compiler_type_member(cs, moduleName, fieldName);
-        if (memberInfo == ZR_NULL || memberInfo->fieldTypeName == ZR_NULL ||
-            !ZrCore_String_Equal(memberInfo->fieldTypeName, fieldName) ||
-            find_compiler_type_prototype(cs, fieldName) == ZR_NULL) {
+        exportedTypeName = memberInfo != ZR_NULL ? memberInfo->fieldTypeName : ZR_NULL;
+        if (exportedTypeName == ZR_NULL || !ZrCore_String_Equal(exportedTypeName, fieldName)) {
+            continue;
+        }
+        typePrototype = find_compiler_type_prototype(cs, exportedTypeName);
+        if (typePrototype == ZR_NULL) {
             continue;
         }
         if (!register_explicit_type_name(cs, binding, bindingLocation)) {
             return ZR_FALSE;
         }
-        qualifiedTypeName = build_qualified_type_name(cs, moduleName, fieldName);
+        /* `module.Name` gives a type of a script module the name it is registered under.
+         * The destructured name must mean the same type. */
+        qualifiedTypeName = typePrototype->isNativeRuntime
+                                    ? build_qualified_type_name(cs, moduleName, fieldName)
+                                    : exportedTypeName;
         if (qualifiedTypeName != ZR_NULL) {
             register_type_alias(cs, binding, qualifiedTypeName);
         }

@@ -1,0 +1,33 @@
+let lib = import("lib");
+let { Point } = import("lib");
+
+class Holder {
+    pub var point: lib.Point;
+    pub @constructor(k: int) { this.point = init lib.Point(k, k + 1); }
+    pub fn renew(k: int): int {
+        this.point = init lib.Point(k);
+        return this.point.move(2) + this.point.y;
+    }
+}
+
+fn make(i: int): lib.Point { return init lib.Point(i, i * 2); }
+
+fn run(rounds: int): int {
+    var total = 0;
+    var count = 0;
+    var holder = new Holder(3);
+    for (var i = 0; i < rounds; i = i + 1) {
+        var p = make(i % 100);
+        total = total + p.move(i % 3) + p.y;
+        var l = init lib.Label("abc", p);
+        l.at.move(1);
+        total = total + lib.score(l) - lib.score(lib.label(i % 9));
+        var c = init lib.Counter(ref count);
+        total = total + c.n % 7 + holder.point.x + holder.renew(i % 11);
+        total = total % 1000003;
+    }
+    return total * 10 + count % 10;
+}
+
+var last = init Point(y: 2, x: 4);
+return run(3000) + last.x + last.y;

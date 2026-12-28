@@ -76,6 +76,52 @@ static void test_generic_module_function_can_be_called(void) {
             "return provider.last<int>([4, 7], fn(k: int): int { return k * 3; });", 21);
 }
 
+/* The consumer has no function of its own to bind to, so only the result counts. */
+static void assert_module_result(const char *providerSource, const char *consumer, TZrInt64 expected) {
+    SZrFunction *function;
+    TZrInt64 result = 0;
+    provider.source = providerSource;
+    function = compile_consumer(consumer);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, function, &result));
+    TEST_ASSERT_EQUAL_INT64(expected, result);
+}
+
+#define POINT_SOURCE \
+    "pub struct Point { pub var x: int; pub var y: int; " \
+    "pub @constructor(x: int, y: int = 5) { this.x = x; this.y = y; } " \
+    "pub fn sum(): int { return this.x + this.y; } } "
+
+static void test_module_struct_can_be_constructed(void) {
+    assert_module_result(POINT_SOURCE,
+            "var provider = import(\"call_binding_provider\"); return init provider.Point(3, 4).sum();", 7);
+    assert_module_result(POINT_SOURCE,
+            "var provider = import(\"call_binding_provider\"); var p = init provider.Point(3); return p.sum();", 8);
+    assert_module_result(POINT_SOURCE,
+            "var { Point } = import(\"call_binding_provider\"); var p = init Point(y: 1, x: 3); "
+            "return p.x * 10 + p.y;", 31);
+}
+
+static void test_module_struct_constructor_is_checked(void) {
+    provider.source = POINT_SOURCE "pub struct Hidden { pri @constructor(x: int) { } }";
+    TEST_ASSERT_NULL(compile_consumer("var provider = import(\"call_binding_provider\"); "
+                                      "return init provider.Point(\"a\", 4).x;"));
+    TEST_ASSERT_NULL(compile_consumer("var provider = import(\"call_binding_provider\"); "
+                                      "return init provider.Point(1, 2, 3).x;"));
+    TEST_ASSERT_NULL(compile_consumer("var provider = import(\"call_binding_provider\"); "
+                                      "var h = init provider.Hidden(3); return 1;"));
+}
+
+/* The class takes a number in the module but not in the consumer. Box and Point have other numbers there. */
+static void test_nested_struct_of_a_module_can_be_returned(void) {
+    assert_module_result("pub class First { pub var n: int; } " POINT_SOURCE
+            "pub struct Box { pub var p: Point; pub @constructor(p: Point) { this.p = p; } } "
+            "pub fn box(x: int): Box { return init Box(init Point(x, 2)); }",
+            "var provider = import(\"call_binding_provider\"); var a = provider.box(4); "
+            "var b = init provider.Box(init provider.Point(6, 7)); "
+            "return a.p.x * 1000 + a.p.y * 100 + b.p.x * 10 + b.p.y;", 4267);
+}
+
 static void test_generic_module_function_infers_its_type_argument(void) {
     assert_module_call("pub fn count<T>(items: T[]): int { return items.length; }",
             "var provider = import(\"call_binding_provider\"); return provider.count([\"a\", \"b\"]);", 2);
@@ -207,6 +253,9 @@ int main(void) {
     RUN_TEST(test_source_module_function_is_token_bound);
     RUN_TEST(test_generic_module_function_can_be_called);
     RUN_TEST(test_generic_module_function_infers_its_type_argument);
+    RUN_TEST(test_module_struct_can_be_constructed);
+    RUN_TEST(test_module_struct_constructor_is_checked);
+    RUN_TEST(test_nested_struct_of_a_module_can_be_returned);
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
     RUN_TEST(test_module_function_keeps_captured_module_state);

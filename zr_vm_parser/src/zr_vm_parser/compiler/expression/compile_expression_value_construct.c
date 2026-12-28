@@ -182,6 +182,7 @@ static TZrBool value_construct_emit_explicit_constructor(
     TZrSize parameterCount;
     TZrBool success = ZR_FALSE;
     TZrBool nativeConstructor;
+    TZrBool importedConstructor;
 
     if (cs == ZR_NULL || node == ZR_NULL || expression == ZR_NULL ||
         typeName == ZR_NULL || bound == ZR_NULL || targetSlot == 0U) {
@@ -193,17 +194,20 @@ static TZrBool value_construct_emit_explicit_constructor(
                 cs, "Resolved struct constructor declaration is unavailable", node->location);
         return ZR_FALSE;
     }
+    importedConstructor = (TZrBool)(member->compiledFunction == ZR_NULL && !member->isAnnounced &&
+                                    member->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE);
     prototype = find_compiler_type_prototype(cs, typeName);
     if (prototype == ZR_NULL ||
         prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
-        (member->compiledFunction == ZR_NULL && !member->isAnnounced && !prototype->isNativeRuntime)) {
+        (member->compiledFunction == ZR_NULL && !member->isAnnounced && !importedConstructor &&
+         !prototype->isNativeRuntime)) {
         ZrParser_Compiler_Error(
                 cs, "Resolved struct constructor target is unavailable", node->location);
         return ZR_FALSE;
     }
     /* Compiling arguments can import modules and reallocate typePrototypes.
      * Keep the decision by value; prototype is borrowed only until that point. */
-    nativeConstructor = (TZrBool)(member->compiledFunction == ZR_NULL && !member->isAnnounced);
+    nativeConstructor = (TZrBool)(member->compiledFunction == ZR_NULL && !member->isAnnounced && !importedConstructor);
     if (nativeConstructor) {
         ZrCore_Value_InitAsRawObject(
                 cs->state, &typeNameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(typeName));
@@ -329,8 +333,10 @@ static TZrBool value_construct_emit_explicit_constructor(
         }
     }
 
-    if (member->isAnnounced) {
-        const TZrUInt32 callableSlot = emit_load_announced_member(cs, member);
+    if (member->isAnnounced || importedConstructor) {
+        const TZrUInt32 callableSlot =
+                importedConstructor ? emit_load_imported_struct_method(cs, typeName, member, node->location)
+                                    : emit_load_announced_member(cs, member);
 
         if (callableSlot == ZR_PARSER_SLOT_NONE) {
             goto cleanup;

@@ -1164,7 +1164,10 @@ TZrUInt32 emit_load_imported_struct_method(SZrCompilerState *cs,
                                            const SZrTypeMemberInfo *member,
                                            SZrFileRange location) {
     const TZrUInt32 typeSlot = emit_load_base_prototype(cs, structName, location);
-    const TZrUInt32 memberId = typeSlot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, member->name)
+    SZrString *name = member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR
+                              ? ZrCore_String_CreateFromNative(cs->state, "__constructor")
+                              : member->name;
+    const TZrUInt32 memberId = typeSlot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, name)
                                                                : ZR_PARSER_MEMBER_ID_NONE;
     TZrUInt32 methodSlot;
 

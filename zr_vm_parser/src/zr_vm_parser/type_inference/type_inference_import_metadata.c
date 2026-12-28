@@ -1832,6 +1832,9 @@ static TZrBool register_runtime_prototypes(
             }
 
             type_inference_publish_property_contracts(cs, &typePrototype);
+            if (moduleName != ZR_NULL && !compiler_struct_register_imported_definition(cs, &typePrototype)) {
+                return ZR_FALSE;
+            }
 
             register_imported_type_name(cs, prototypeName);
             if (modulePrototype != ZR_NULL && typePrototype.type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE) {
