@@ -349,3 +349,16 @@ failed:
                                     &signature->returnType);
     return ZR_FALSE;
 }
+
+TZrBool type_inference_function_field_signature(SZrCompilerState *cs, const SZrTypeMemberInfo *memberInfo,
+                                                const SZrFunctionCall *call, SZrResolvedCallSignature *signature) {
+    const SZrFunctionType *functionType = type_inference_function_field_type(memberInfo);
+
+    if (functionType != ZR_NULL) {
+        return type_inference_infer_function_type_signature(
+                cs, functionType, &signature->parameterTypes, &signature->parameterPassingModes, &signature->returnType);
+    }
+    return (TZrBool)(memberInfo != ZR_NULL && memberInfo->fieldType == ZR_NULL &&
+                     (memberInfo->memberType == ZR_AST_CLASS_FIELD || memberInfo->memberType == ZR_AST_STRUCT_FIELD) &&
+                     type_inference_function_signature_from_type_name(cs, memberInfo->fieldTypeName, call, signature));
+}

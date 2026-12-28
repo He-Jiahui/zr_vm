@@ -4391,12 +4391,17 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 }
 
                 ZrParser_InferredType_Init(cs->state, &nextType, ZR_VALUE_TYPE_OBJECT);
-                if (nextIsFunctionCall && type_inference_function_field_type(memberInfo) != ZR_NULL) {
-                    SZrResolvedCallSignature signature = {0};
+                SZrResolvedCallSignature signature = {0};
+                const TZrBool hasFieldSignature =
+                        (TZrBool)(nextIsFunctionCall &&
+                                  type_inference_function_field_signature(
+                                          cs, memberInfo, &members->nodes[i + 1]->data.functionCall, &signature));
+
+                if (hasFieldSignature ||
+                    (nextIsFunctionCall && type_inference_function_field_type(memberInfo) != ZR_NULL)) {
                     SZrTypeMemberInfo callable = {0};
-                    TZrBool valid = type_inference_infer_function_type_signature(
-                            cs, type_inference_function_field_type(memberInfo),
-                            &signature.parameterTypes, &signature.parameterPassingModes, &signature.returnType);
+                    TZrBool valid = hasFieldSignature;
+
                     callable.name = memberInfo->name;
                     callable.parameterCount = (TZrUInt32)signature.parameterTypes.length;
                     callable.minArgumentCount = callable.parameterCount;
