@@ -61,14 +61,14 @@ void aot_runtime_refresh_argument_storage(SZrState *state,
         SZrStackFramePlace place;
 
         if (layout == ZR_NULL || layout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_VALUE ||
-            layout->byteSize < (TZrUInt32)sizeof(SZrTypeValue) || ZR_VALUE_IS_TYPE_NULL(dense->type) ||
+            layout->byteSize < (TZrUInt32)sizeof(SZrTypeValue) ||
             dense->ownershipKind != ZR_OWNERSHIP_VALUE_KIND_NONE ||
             !ZrCore_Function_MakeFrameSlotPlace(state, caller, callerBase, slot, &place)) {
             continue;
         }
         stored = (SZrTypeValue *)place.address;
         /* With empty storage the core reads a plain value from the dense slot, but it looks for a struct
-         * only in the storage. */
+         * only in the storage. An earlier value of the slot must also give way to null. */
         if ((!ZR_VALUE_IS_TYPE_NULL(stored->type) || aot_runtime_value_is_struct_object(state, dense)) &&
             stored->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_NONE &&
             !ZrCore_Value_SlotsOverlapNoProfile(stored, dense)) {
