@@ -654,8 +654,20 @@ static TZrBool emit_assignment_inline_struct_writebacks(
         const SZrAssignmentInlineStructParentWriteback *writeback = &writebacks[index - 1u];
         if (writeback->setter != ZR_NULL) {
             const TZrSize stackSlotCount = cs->stackSlotCount;
+            TZrUInt32 receiverSlot = writeback->parentSlot;
 
-            if (emit_property_setter_call(cs, writeback->parentSlot, writeback->setterTypeName,
+            /* The setter of a struct changes the struct in this slot. An object is copied, because the call puts its
+             * result in the slot of the receiver. */
+            if (!assignment_field_type_is_inline_struct(cs, writeback->setterTypeName)) {
+                receiverSlot = allocate_fresh_stack_slot_after(
+                        cs, writeback->childSlot > receiverSlot ? writeback->childSlot : receiverSlot);
+                if (receiverSlot == ZR_PARSER_SLOT_NONE) {
+                    return ZR_FALSE;
+                }
+                emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)receiverSlot,
+                                                          (TZrInt32)writeback->parentSlot));
+            }
+            if (emit_property_setter_call(cs, receiverSlot, writeback->setterTypeName,
                                           writeback->propertyName, writeback->setter, writeback->childSlot,
                                           writeback->location) == ZR_PARSER_SLOT_NONE) {
                 return ZR_FALSE;
