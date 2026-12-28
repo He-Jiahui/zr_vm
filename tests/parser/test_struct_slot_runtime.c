@@ -669,29 +669,29 @@ static void test_struct_arguments_passed_by_reference(void) {
             "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "fn read(x: ref readonly S): int { return x.a; }\n"
             "fn go(k: int): int { var v = init S(k); return read(ref v); }\n"
-            "return go(5);\n"));
+            "return go(5);\n", 0u));
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
             "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "interface I { pub fn t(x: ref readonly S, k: int): int; }\n"
             "class A : I { pub @constructor() { } pub fn t(x: ref readonly S, k: int): int { return x.a * k; } }\n"
             "fn go(o: I): int { var v = init S(6); return o.t(ref v, 7); }\n"
-            "return go(new A());\n"));
+            "return go(new A());\n", 0u));
     TEST_ASSERT_EQUAL_INT64(162374, run_int64(
             "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "fn add(a: int, b: int, c: int, d: int): int { return a + b + c + d; }\n"
             "struct B { pub var n: int; pub @constructor(n: int) { this.n = n; } pub fn t(x: ref readonly S): int { this.n = this.n + x.a; return this.n; } pub const fn u(x: in S): int { return this.n * 10 + x.a; } }\n"
             "fn go(): int { var v = init S(4); var b = init B(3); var r = add(1, 2, 3, add(1, 2, 3, 4)); r = r * 100 + b.t(ref v); r = r + add(1, 2, 3, add(1, 2, 3, 4)); return r * 100 + b.u(v); }\n"
-            "return go();\n"));
+            "return go();\n", 0u));
     TEST_ASSERT_EQUAL_INT64(88, run_int64(
             "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "class A { var s: S; pub @constructor() { this.s = init S(1); } pub property p: S { get { return this.s; } set { this.s = value; } } pub static fn t(x: ref readonly S): int { return x.a; } }\n"
             "fn go(): int { var o = new A(); o.p = init S(8); var w = o.p; return A.t(ref w) * 10 + o.p.a; }\n"
-            "return go();\n"));
+            "return go();\n", 0u));
     TEST_ASSERT_EQUAL_INT64(9, run_int64(
             "struct S { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "fn move(x: ref S, y: ref readonly S) { x.a = y.a; }\n"
             "fn go(): int { var v = init S(1); var w = init S(9); move(ref v, ref w); return v.a; }\n"
-            "return go();\n"));
+            "return go();\n", 0u));
 }
 
 static void test_assigned_variables_keep_their_declared_type(void) {
