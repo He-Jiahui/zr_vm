@@ -303,8 +303,7 @@ static TZrBool struct_field_type_is_qualified(const SZrTypeMemberInfo *field) {
 }
 
 /* The struct that a field such as `p: Pair<int>` or `p: module.Point` keeps inline. */
-static const SZrTypePrototypeInfo *struct_field_inline_struct(SZrCompilerState *cs,
-                                                                        const SZrTypeMemberInfo *field) {
+static const SZrTypePrototypeInfo *struct_field_inline_struct(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
     const SZrTypePrototypeInfo *prototype;
 
     if ((!struct_field_type_is_generic(field) && !struct_field_type_is_qualified(field)) ||

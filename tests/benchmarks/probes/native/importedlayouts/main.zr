@@ -1,0 +1,67 @@
+// Structs of another module whose fields are strings, objects and structs. A copy is independent of the original,
+// except for the objects that both refer to.
+let lib = import("lib");
+
+struct Pair {
+    pub var left: lib.Entry;
+    pub var right: lib.Entry;
+    pub @constructor(left: lib.Entry, right: lib.Entry) { this.left = left; this.right = right; }
+}
+
+class Box {
+    pub var entry: lib.Entry;
+    pub @constructor(entry: lib.Entry) { this.entry = entry; }
+}
+
+fn copies(k: int): int {
+    var first = lib.entry("a", k, 2);
+    var second = first;
+    var total = second.grow(k);
+    second.name.extend("b");
+    second.size = second.size + 1;
+    total = total + first.score(3) * 7 + second.score(2) + first.count.n + lib.changed(first, 3) + first.size;
+    if (first.name.matches("a")) { total = total + 1000; }
+    if (second.name.matches("agb")) { total = total + 10000; }
+    return total;
+}
+
+fn elements(k: int): int {
+    var entries = [lib.entry("p", 1, k), lib.entry("q", 2, k + 1)];
+    var taken = entries[0];
+    taken.grow(2);
+    entries[1] = taken;
+    taken.grow(1);
+    return entries[0].score(2) + entries[1].score(3) * 10 + taken.score(5) + entries[1].count.n;
+}
+
+fn fields(k: int): int {
+    var pair = init Pair(lib.entry("l", k, 1), lib.entry("r", k + 1, 2));
+    var other = pair;
+    var total = other.left.grow(k);
+    other.right = other.left;
+    total = total + lib.reset(ref other.left, "z") + pair.left.score(2) + pair.right.count.n;
+    var box = new Box(other.right);
+    other.right.name.extend("x");
+    if (box.entry.name.matches("lg") && other.right.name.matches("lgx") && other.left.name.matches("z")) {
+        total = total + 5000;
+    }
+    return total + box.entry.score(4) + other.left.score(9);
+}
+
+fn shared(k: int): int {
+    var entry = lib.entry("s", 1, k);
+    var grow = fn(n: int): int => entry.grow(n);
+    var total = grow(k) + grow(1);
+    entry = lib.entry("t", total % 10, 3);
+    return total * 3 + grow(2) + entry.score(2);
+}
+
+fn run(rounds: int): int {
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        total = (total * 3 + copies(i % 9) + elements(i % 7) * 2 + fields(i % 5) + shared(i % 11)) % 1000003;
+    }
+    return total;
+}
+
+return run(300);
