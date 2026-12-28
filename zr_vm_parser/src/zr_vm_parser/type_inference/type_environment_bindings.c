@@ -168,6 +168,7 @@ TZrBool ZrParser_TypeEnvironment_RegisterVariableExWithContext(
         // 已存在，更新类型
         ZrParser_InferredType_Free(state, &binding->type);
         ZrParser_InferredType_Copy(state, &binding->type, type);
+        binding->type.parameterForm = ZR_PARAMETER_SOURCE_VALUE;
         binding->typeId = typeId;
         binding->placeId = 0;
         binding->originKind = ZR_SEMANTIC_REFERENCE_ORIGIN_SOURCE_DECLARATION;
@@ -210,6 +211,8 @@ TZrBool ZrParser_TypeEnvironment_RegisterVariableExWithContext(
     binding.declaredTypeId = ZR_SEMANTIC_ID_INVALID;
     binding.narrowedAt = 0u;
     ZrParser_InferredType_Copy(state, &binding.type, type);
+    /* The variable of a parameter has the type of the value. */
+    binding.type.parameterForm = ZR_PARAMETER_SOURCE_VALUE;
 
     if (env->semanticContext != ZR_NULL) {
         symbolId = type_environment_register_variable_declaration(env->semanticContext,

@@ -1,0 +1,30 @@
+// Calls of functions that take ref, ref readonly, scoped ref, in and out parameters through variables, arrays and fields.
+let lib = import("lib");
+fn swap(c: scoped ref lib.Cell, k: int): int { var t = c.a; c.a = c.b; c.b = (t + k) % 1009; return t; }
+fn weigh(c: in lib.Cell): int { return c.a * 2 + c.b; }
+fn next(n: ref int): int { n = (n * 5 + 1) % 1009; return n; }
+fn peek(n: ref readonly int): int { return n * 2; }
+fn split(n: ref readonly int, high: out int): int { high = n / 100; return n % 100; }
+fn apply(f: fn(ref readonly lib.Cell, int) -> int, c: ref readonly lib.Cell, k: int): int { return f(ref c, k); }
+fn run(rounds: int): int {
+    var c = lib.cell(3, 4);
+    var steps = [lib.shift, swap];
+    var numbers = [next, next];
+    var holder = new lib.Steps(swap);
+    var measure = weigh;
+    var look = peek;
+    var cut = split;
+    var n = 7;
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var read = lib.reader(i);
+        total = total + read(ref c, i) + lib.reader(i + 1)(ref c, i) * 2 + apply(lib.read, ref c, i);
+        total = total + steps[i % 2](ref c, i) + holder.step(ref c, 1) + holder.current(ref c, 2) + holder.run(ref c, 3);
+        if (i % 5 == 0) { holder.current = steps[i % 2]; }
+        total = total + numbers[i % 2](ref n) + look(ref n) + measure(c);
+        var high = 0;
+        total = (total + cut(ref n, out high) * 3 + high + c.a - c.b) % 1000003;
+    }
+    return total;
+}
+return run(60);

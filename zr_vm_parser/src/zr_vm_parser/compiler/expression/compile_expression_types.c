@@ -1439,6 +1439,12 @@ static TZrBool member_call_requires_bound_receiver(const SZrTypeMemberInfo *memb
     return memberInfo->memberType == ZR_AST_STRUCT_METHOD || memberInfo->memberType == ZR_AST_CLASS_METHOD;
 }
 
+static TZrBool type_name_is_function(SZrString *typeName) {
+    const TZrChar *name = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+
+    return (TZrBool)(name != ZR_NULL && name[0] == 'f' && name[1] == 'n' && name[2] == '(');
+}
+
 static SZrString *primary_member_chain_recover_index_element_type(
         SZrCompilerState *cs,
         SZrAstNode *primaryNode,
@@ -1465,10 +1471,11 @@ static SZrString *primary_member_chain_recover_index_element_type(
         !compiler_find_inline_type_layout_for_inferred(
                 cs, &prefixType, ZR_NULL, ZR_NULL, ZR_NULL)) {
         SZrString *inferredName = get_type_name_from_inferred_type(cs, &prefixType);
-        /* Registered prototypes exclude modules; do not recover R7 values. */
+        /* Registered prototypes exclude modules; do not recover R7 values. A function is called with its type. */
         if (inferredName != ZR_NULL &&
-            type_name_is_registered_prototype(cs, inferredName) &&
-            !type_name_is_inline_struct_or_union_prototype(cs, inferredName)) {
+            ((type_name_is_registered_prototype(cs, inferredName) &&
+              !type_name_is_inline_struct_or_union_prototype(cs, inferredName)) ||
+             (type_name_is_function(inferredName) && !prefixType.isNullable))) {
             typeName = inferredName;
         }
     }
@@ -1666,6 +1673,9 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
 typedef struct SZrCallParameterForms {
     const SZrAstNodeArray *declared;
     const SZrArray *imported; /* EZrParameterSourcePassingForm */
+    /* A function value has only its type. */
+    const SZrArray *types; /* SZrInferredType */
+    const SZrArray *modes; /* EZrParameterPassingMode */
 } SZrCallParameterForms;
 
 static EZrParameterSourcePassingForm call_parameter_source_form(SZrCallParameterForms forms, TZrSize index) {
@@ -1677,6 +1687,11 @@ static EZrParameterSourcePassingForm call_parameter_source_form(SZrCallParameter
     }
     if (forms.imported != ZR_NULL && index < forms.imported->length) {
         return *(const EZrParameterSourcePassingForm *)ZrCore_Array_Get((SZrArray *)forms.imported, index);
+    }
+    if (forms.types != ZR_NULL && forms.modes != ZR_NULL && index < forms.types->length && index < forms.modes->length) {
+        return ZrParser_InferredType_ParameterForm(
+                (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)forms.types, index),
+                *(const EZrParameterPassingMode *)ZrCore_Array_Get((SZrArray *)forms.modes, index));
     }
     return ZR_PARAMETER_SOURCE_VALUE;
 }
@@ -2049,7 +2064,9 @@ static SZrAstNodeArray *function_call_parameter_list(
 }
 
 static SZrCallParameterForms function_call_parameter_forms(const SZrFunctionTypeInfo *functionType) {
-    const SZrCallParameterForms forms = {function_call_parameter_list(functionType), ZR_NULL};
+    const SZrCallParameterForms forms = {function_call_parameter_list(functionType), ZR_NULL,
+                                         functionType != ZR_NULL ? &functionType->paramTypes : ZR_NULL,
+                                         functionType != ZR_NULL ? &functionType->parameterPassingModes : ZR_NULL};
 
     return forms;
 }
@@ -2063,7 +2080,7 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                                                          const SZrArray *parameterPassingModes,
                                                          TZrUInt32 firstArgSlot,
                                                          TZrBool markReadonlyAggregate) {
-    const SZrCallParameterForms forms = {parameterList, ZR_NULL};
+    const SZrCallParameterForms forms = {parameterList, ZR_NULL, ZR_NULL, ZR_NULL};
 
     if (cs == ZR_NULL || argsToCompile == ZR_NULL) {
         return ZR_TRUE;
@@ -2181,7 +2198,8 @@ static TZrBool member_receiver_is_struct(const SZrTypeMemberInfo *memberInfo) {
 
 static SZrCallParameterForms member_call_parameter_forms(const SZrTypeMemberInfo *memberInfo) {
     const SZrCallParameterForms forms = {member_call_parameter_list(memberInfo),
-                                         memberInfo != ZR_NULL ? &memberInfo->parameterSourceForms : ZR_NULL};
+                                         memberInfo != ZR_NULL ? &memberInfo->parameterSourceForms : ZR_NULL,
+                                         ZR_NULL, ZR_NULL};
 
     return forms;
 }
@@ -3132,12 +3150,6 @@ static TZrBool receiver_use_reads_fields(const SZrReceiverUseScan *scan, const S
                              : ZR_NULL;
     }
     return ZR_TRUE;
-}
-
-static TZrBool type_name_is_function(SZrString *typeName) {
-    const TZrChar *name = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
-
-    return (TZrBool)(name != ZR_NULL && name[0] == 'f' && name[1] == 'n' && name[2] == '(');
 }
 
 /* Whether the call gets a reference to a variable, or to a field of a struct variable, in the frame of its caller. */

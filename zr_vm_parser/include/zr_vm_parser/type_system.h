@@ -89,6 +89,8 @@ typedef struct SZrInferredType {
     /* The value was created by a declaration such as `var a: P[2];`, which packs the structs into one block. An array
      * literal has the same type but holds struct objects. */
     TZrBool hasPackedStructElements;
+    /* How the parameter that has this type is declared. It does not take part in comparing types. */
+    EZrParameterSourcePassingForm parameterForm;
 } SZrInferredType;
 
 // 类型绑定（变量名到类型的映射）
@@ -231,6 +233,11 @@ ZR_PARSER_API void ZrParser_InferredType_Free(SZrState *state, SZrInferredType *
 
 // 复制类型
 ZR_PARSER_API void ZrParser_InferredType_Copy(SZrState *state, SZrInferredType *dest, const SZrInferredType *src);
+
+/* How a parameter with this type is declared. The passing mode alone does not tell `ref` from `ref readonly` and
+ * `scoped ref`. */
+ZR_PARSER_API EZrParameterSourcePassingForm ZrParser_InferredType_ParameterForm(const SZrInferredType *type,
+                                                                               EZrParameterPassingMode mode);
 
 // 类型相等比较
 ZR_PARSER_API TZrBool ZrParser_InferredType_Equal(const SZrInferredType *type1, const SZrInferredType *type2);

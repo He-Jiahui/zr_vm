@@ -1,0 +1,11 @@
+pub struct Cell { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } }
+pub fn cell(a: int, b: int): Cell { return init Cell(a, b); }
+pub fn read(c: ref readonly Cell, k: int): int { return (c.a * k + c.b) % 1009; }
+pub fn shift(c: scoped ref Cell, k: int): int { c.a = (c.a * 3 + k) % 1009; return c.a - c.b; }
+pub fn reader(j: int): fn(ref readonly Cell, int) -> int { if (j % 2 == 0) { return read; } return fn(c: ref readonly Cell, k: int): int => (c.b * j + k) % 1009; }
+pub class Steps {
+    pub var step: fn(scoped ref Cell, int) -> int;
+    pub @constructor(step: fn(scoped ref Cell, int) -> int) { this.step = step; }
+    pub property current: fn(scoped ref Cell, int) -> int { get { return this.step; } set { this.step = value; } }
+    pub fn run(c: scoped ref Cell, k: int): int { return this.step(ref c, k); }
+}

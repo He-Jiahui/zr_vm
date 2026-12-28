@@ -384,8 +384,8 @@ static const SZrParameter *typed_metadata_parameter_at_local_index(
     return ZR_NULL;
 }
 
-TZrUInt32 compiler_parameter_passing_role(const SZrParameter *parameter) {
-    switch (parameter->sourcePassingForm) {
+TZrUInt32 compiler_parameter_passing_role(EZrParameterSourcePassingForm form) {
+    switch (form) {
         case ZR_PARAMETER_SOURCE_VALUE:
             return ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_VALUE;
         case ZR_PARAMETER_SOURCE_IN:
@@ -422,7 +422,7 @@ static TZrUInt32 typed_local_binding_parameter_passing_role(
         return ZR_FUNCTION_TYPED_LOCAL_ROLE_NONE;
     }
 
-    return compiler_parameter_passing_role(parameter);
+    return compiler_parameter_passing_role(parameter->sourcePassingForm);
 }
 
 static TZrBool typed_type_ref_from_current_parameter(SZrCompilerState *cs,

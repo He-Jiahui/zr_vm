@@ -1425,7 +1425,7 @@ TZrBool compiler_build_typed_local_bindings(SZrCompilerState *cs,
                                             SZrFunctionTypedLocalBinding **outBindings,
                                             TZrUInt32 *outCount);
 /** @brief The ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_* flag for the way a parameter is declared. */
-TZrUInt32 compiler_parameter_passing_role(const SZrParameter *parameter);
+TZrUInt32 compiler_parameter_passing_role(EZrParameterSourcePassingForm form);
 
 void compiler_typed_type_ref_from_inferred(SZrFunctionTypedTypeRef *dest,
                                            const SZrInferredType *src);

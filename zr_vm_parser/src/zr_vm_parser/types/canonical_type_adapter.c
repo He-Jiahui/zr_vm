@@ -445,6 +445,8 @@ static TZrBool canonical_parameter_contract_from_legacy(
         TZrSize genericBindingCount,
         SZrCanonicalParameterContract *outContract) {
     const SZrCanonicalTypeNode *typeNode;
+    EZrParameterSourcePassingForm form;
+    TZrBool isReadonly;
     TZrTypeId typeId;
 
     if (context == ZR_NULL || parameterType == ZR_NULL || outContract == ZR_NULL) {
@@ -482,9 +484,16 @@ static TZrBool canonical_parameter_contract_from_legacy(
             if (typeNode != ZR_NULL && typeNode->kind == ZR_CANONICAL_TYPE_REF) {
                 typeId = typeNode->data.refType.pointeeTypeId;
             }
-            typeId = ZrParser_CanonicalType_InternRef(context, typeId, ZR_CANONICAL_REF_WRITABLE);
-            outContract->passingForm = ZR_CANONICAL_PASSING_REF;
-            outContract->escapeUpperBound = ZR_CANONICAL_ESCAPE_CALLER;
+            form = ZrParser_InferredType_ParameterForm(parameterType, passingMode);
+            isReadonly = (TZrBool)(form == ZR_PARAMETER_SOURCE_REF_READONLY ||
+                                   form == ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY);
+            typeId = ZrParser_CanonicalType_InternRef(
+                    context, typeId, isReadonly ? ZR_CANONICAL_REF_READONLY : ZR_CANONICAL_REF_WRITABLE);
+            outContract->passingForm = isReadonly ? ZR_CANONICAL_PASSING_REF_READONLY : ZR_CANONICAL_PASSING_REF;
+            outContract->escapeUpperBound =
+                    form == ZR_PARAMETER_SOURCE_SCOPED_REF || form == ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY
+                            ? ZR_CANONICAL_ESCAPE_FUNCTION
+                            : ZR_CANONICAL_ESCAPE_CALLER;
             outContract->acceptsTemporary = ZR_FALSE;
             outContract->callSiteMarker = ZR_CANONICAL_CALL_SITE_REF;
             break;

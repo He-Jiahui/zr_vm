@@ -483,7 +483,11 @@ static void import_append_parameter_passing(SZrCompilerState *cs,
                                          : form == ZR_PARAMETER_SOURCE_IN  ? ZR_PARAMETER_PASSING_MODE_IN
                                          : form == ZR_PARAMETER_SOURCE_OUT ? ZR_PARAMETER_PASSING_MODE_OUT
                                                                            : ZR_PARAMETER_PASSING_MODE_REF;
+    const TZrSize index = memberInfo->parameterPassingModes.length;
 
+    if (index < memberInfo->parameterTypes.length) {
+        ((SZrInferredType *)ZrCore_Array_Get(&memberInfo->parameterTypes, index))->parameterForm = form;
+    }
     ZrCore_Array_Push(cs->state, &memberInfo->parameterPassingModes, (TZrPtr)&mode);
     ZrCore_Array_Push(cs->state, &memberInfo->parameterSourceForms, &form);
 }

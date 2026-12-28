@@ -18,15 +18,29 @@ const SZrFunctionType *type_inference_function_field_type(const SZrTypeMemberInf
     return &memberInfo->fieldType->name->data.functionType;
 }
 
-static const TZrChar *function_type_passing_mode_prefix(EZrParameterPassingMode passingMode) {
-    switch (passingMode) {
-        case ZR_PARAMETER_PASSING_MODE_IN: return "in ";
-        case ZR_PARAMETER_PASSING_MODE_OUT: return "out ";
-        case ZR_PARAMETER_PASSING_MODE_REF: return "ref ";
-        case ZR_PARAMETER_PASSING_MODE_VALUE:
-        default:
-            return "";
+typedef struct SZrFunctionTypeParameterPrefix {
+    const TZrChar *text;
+    EZrParameterSourcePassingForm form;
+    EZrParameterPassingMode mode;
+} SZrFunctionTypeParameterPrefix;
+
+/* A text that starts with another one comes first. */
+static const SZrFunctionTypeParameterPrefix CZrFunctionTypeParameterPrefixes[] = {
+        {"in ", ZR_PARAMETER_SOURCE_IN, ZR_PARAMETER_PASSING_MODE_IN},
+        {"out ", ZR_PARAMETER_SOURCE_OUT, ZR_PARAMETER_PASSING_MODE_OUT},
+        {"scoped ref readonly ", ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY, ZR_PARAMETER_PASSING_MODE_REF},
+        {"scoped ref ", ZR_PARAMETER_SOURCE_SCOPED_REF, ZR_PARAMETER_PASSING_MODE_REF},
+        {"ref readonly ", ZR_PARAMETER_SOURCE_REF_READONLY, ZR_PARAMETER_PASSING_MODE_REF},
+        {"ref ", ZR_PARAMETER_SOURCE_REF, ZR_PARAMETER_PASSING_MODE_REF},
+};
+
+static const TZrChar *function_type_parameter_prefix(EZrParameterSourcePassingForm form) {
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(CZrFunctionTypeParameterPrefixes); index++) {
+        if (CZrFunctionTypeParameterPrefixes[index].form == form) {
+            return CZrFunctionTypeParameterPrefixes[index].text;
+        }
     }
+    return "";
 }
 
 static TZrBool function_type_name_append(TZrChar *buffer,
@@ -88,7 +102,8 @@ SZrString *type_inference_build_callable_type_name_from_signature(SZrState *stat
             if (!function_type_name_append(buffer,
                                            sizeof(buffer),
                                            &writeIndex,
-                                           function_type_passing_mode_prefix(passingMode))) {
+                                           function_type_parameter_prefix(
+                                                   ZrParser_InferredType_ParameterForm(paramType, passingMode)))) {
                 return ZR_NULL;
             }
 
@@ -290,8 +305,6 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
 TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
                                                          const SZrFunctionCall *call,
                                                          SZrResolvedCallSignature *signature) {
-    static const EZrParameterPassingMode modes[] = {
-            ZR_PARAMETER_PASSING_MODE_IN, ZR_PARAMETER_PASSING_MODE_OUT, ZR_PARAMETER_PASSING_MODE_REF};
     /* The type of an owner is not in its name. */
     static const TZrChar *const ownerNames[] = {"Unique<", "Shared<", "Weak<", "Gc<", "GcBox<"};
     const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString((SZrString *)typeName) : ZR_NULL;
@@ -312,15 +325,17 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
     text += 3;
     while (*text != ')') {
         EZrParameterPassingMode mode = ZR_PARAMETER_PASSING_MODE_VALUE;
+        EZrParameterSourcePassingForm form = ZR_PARAMETER_SOURCE_VALUE;
         SZrInferredType type;
         TZrSize length;
 
-        for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(modes); index++) {
-            const TZrChar *prefix = function_type_passing_mode_prefix(modes[index]);
+        for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(CZrFunctionTypeParameterPrefixes); index++) {
+            const SZrFunctionTypeParameterPrefix *prefix = &CZrFunctionTypeParameterPrefixes[index];
 
-            if (strncmp(text, prefix, strlen(prefix)) == 0) {
-                mode = modes[index];
-                text += strlen(prefix);
+            if (strncmp(text, prefix->text, strlen(prefix->text)) == 0) {
+                mode = prefix->mode;
+                form = prefix->form;
+                text += strlen(prefix->text);
                 break;
             }
         }
@@ -330,6 +345,7 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
             ZrParser_InferredType_Free(cs->state, &type);
             goto failed;
         }
+        type.parameterForm = form;
         ZrCore_Array_Push(cs->state, &signature->parameterTypes, &type);
         ZrCore_Array_Push(cs->state, &signature->parameterPassingModes, &mode);
         text += length;

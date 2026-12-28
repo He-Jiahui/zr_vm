@@ -115,19 +115,13 @@ static TZrUInt64 signature_hash_with_receiver(
         typed_call_normalize_signature_type_ref(&parameters[index].type);
         parameters[index].name = ZR_NULL;
         locals[index].stackSlot = (TZrUInt32)(index + receiverCount);
-        locals[index].roleFlags = (*mode == ZR_PARAMETER_PASSING_MODE_IN)
-                ? ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_IN
-                : (*mode == ZR_PARAMETER_PASSING_MODE_REF)
-                ? ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_REF
-                : (*mode == ZR_PARAMETER_PASSING_MODE_OUT)
-                ? ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_OUT
-                : ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_VALUE;
-        /* The passing mode does not tell ref from ref readonly and scoped ref. */
+        locals[index].roleFlags =
+                compiler_parameter_passing_role(ZrParser_InferredType_ParameterForm(type, *mode));
         if (declaredParameters != ZR_NULL && index < declaredParameters->count &&
             declaredParameters->nodes[index] != ZR_NULL &&
             declaredParameters->nodes[index]->type == ZR_AST_PARAMETER) {
             locals[index].roleFlags =
-                    compiler_parameter_passing_role(&declaredParameters->nodes[index]->data.parameter);
+                    compiler_parameter_passing_role(declaredParameters->nodes[index]->data.parameter.sourcePassingForm);
         }
     }
     hash = ZrCore_CallBinding_FunctionSignatureHash(&temporary);

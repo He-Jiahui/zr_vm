@@ -4160,6 +4160,7 @@ TZrBool type_inference_annotation_type_convert(
     }
     for (const SZrType *part = astType; part; part = part->subType)
         if (part->nullableAnnotation) result->isNullable = ZR_TRUE;
+    result->parameterForm = astType != ZR_NULL ? astType->parameterForm : ZR_PARAMETER_SOURCE_VALUE;
     if (cs->semanticContext != ZR_NULL && astType != ZR_NULL &&
         astType->name != ZR_NULL && astType->name->type == ZR_AST_GENERIC_TYPE) {
         (void)ZrParser_SemanticTypeUse_Publish(
