@@ -10397,7 +10397,9 @@ static TZrBool compiler_quicken_array_int_index_accesses(SZrState *state, SZrFun
             if (opcode == ZR_INSTRUCTION_ENUM(GET_CONSTANT) && destinationSlot < aliasCount) {
                 TZrUInt32 constantIndex = (TZrUInt32)instruction->instruction.operand.operand2[0];
 
-                if (constantSlotsValid[destinationSlot] && constantSlotIndices[destinationSlot] == constantIndex) {
+                /* A function with a reference to the variable can have changed it since. */
+                if (constantSlotsValid[destinationSlot] && constantSlotIndices[destinationSlot] == constantIndex &&
+                    !compiler_quickening_slot_is_captured_or_registered(function, destinationSlot)) {
                     compiler_quickening_write_nop(instruction);
                     continue;
                 }

@@ -1091,6 +1091,39 @@ static void test_closing_resources_does_not_fill_the_stack(void) {
             "return go(400000);\n", 0u));
 }
 
+static void test_same_constant_can_be_assigned_again(void) {
+    /* A function changed the variable since it last got this constant. */
+    TEST_ASSERT_EQUAL_INT64(3, run_int64(
+            "fn go(): int { var c = 3; var f = fn(): int { c = c + 5; return c; }; f(); c = 3; return c; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(83, run_int64(
+            "fn h(x: ref int, k: int): int { x = x + k; return k; }\n"
+            "fn go(): int { var c = 3; h(ref c, 5); var d = c; c = 3; return d * 10 + c; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(3, run_int64(
+            "fn h(x: ref int, k: int): int { x = x + k; return k; }\n"
+            "var c = 3;\n"
+            "h(ref c, 5);\n"
+            "c = 3;\n"
+            "return c;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(3, run_int64(
+            "var c = 3;\n"
+            "var f = fn(): int { c = c + 5; return c; };\n"
+            "f();\n"
+            "c = 3;\n"
+            "return c;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(4, run_int64(
+            "fn h(x: ref int, k: int): int { x = x + k; return k; }\n"
+            "fn go(): int { var c = 3; h(ref c, 5); c = 3; h(ref c, 1); return c; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+            "fn h(x: ref int, k: int): int { x = x + k; return k; }\n"
+            "fn go(): int {\n"
+            "  var b = true; var c = 3.5; var t = \"x\"; var r = fn(x: ref bool, y: ref float, z: ref string): int { x = false; y = 1.0; z = \"q\"; return 1; };\n"
+            "  r(ref b, ref c, ref t); b = true; c = 3.5; t = \"x\"; return b && c > 3.0 && t == \"x\" ? 1 : 0; }\n"
+            "return go();\n", 0u));
+}
+
 static void test_returned_function_has_the_declared_type(void) {
     expect_rejected(
             "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
@@ -1222,6 +1255,7 @@ int main(void) {
     RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_using_blocks_close_only_their_own_resource);
     RUN_TEST(test_closing_resources_does_not_fill_the_stack);
+    RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_function_types_keep_how_parameters_are_passed);
