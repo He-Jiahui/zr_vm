@@ -273,10 +273,14 @@ static TZrBool type_literal_probe_has_unambiguous_marker(const SZrType *typeInfo
 
     if ((typeInfo->dimensions > 0 || typeInfo->hasArraySizeConstraint) &&
         typeInfo->name != ZR_NULL &&
-        typeInfo->name->type == ZR_AST_IDENTIFIER_LITERAL &&
-        typeInfo->subType == ZR_NULL &&
-        !type_literal_probe_identifier_supports_bare_array_literal(typeInfo->name->data.identifier.name)) {
-        return ZR_FALSE;
+        typeInfo->name->type == ZR_AST_IDENTIFIER_LITERAL) {
+        /* `object.items[1]` is an element of a field. Only the member part can show that it is a type. */
+        if (typeInfo->subType != ZR_NULL) {
+            return type_literal_probe_has_unambiguous_marker(typeInfo->subType);
+        }
+        if (!type_literal_probe_identifier_supports_bare_array_literal(typeInfo->name->data.identifier.name)) {
+            return ZR_FALSE;
+        }
     }
 
     if (typeInfo->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
