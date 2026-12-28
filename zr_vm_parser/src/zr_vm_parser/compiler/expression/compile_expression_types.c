@@ -950,6 +950,7 @@ static TZrBool emit_default_constant_argument(SZrCompilerState *cs,
 TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
                                              SZrString *typeName,
                                              SZrAstNodeArray *arguments,
+                                             SZrArray *argumentMarkers,
                                              SZrFileRange location,
                                              SZrAstNodeArray **outArguments) {
     const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName);
@@ -958,6 +959,14 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
     SZrFunctionCall call;
 
     *outArguments = arguments;
+    memset(&call, 0, sizeof(call));
+    call.args = arguments;
+    call.argumentMarkers = argumentMarkers;
+    if (constructor != ZR_NULL &&
+        !compiler_validate_call_argument_passing_contract(
+                cs, &constructor->parameterPassingModes, parameters, &constructor->parameterNames, &call)) {
+        return ZR_FALSE;
+    }
     if (parameters == ZR_NULL) {
         /* An imported constructor has no declaration here, only the metadata of its parameters. */
         const TZrSize count = arguments != ZR_NULL ? arguments->count : 0U;
@@ -970,8 +979,6 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
         }
         return ZR_TRUE;
     }
-    memset(&call, 0, sizeof(call));
-    call.args = arguments;
     *outArguments = compiler_match_member_arguments(cs, &call, parameters, location);
     if (cs->hasError && *outArguments != arguments) {
         ZrParser_AstNodeArray_Free(cs->state, *outArguments);
@@ -1181,7 +1188,8 @@ static TZrBool emit_construct_seed_instance(SZrCompilerState *cs,
 }
 
 TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrChar *op, SZrString *typeName,
-                                              SZrAstNodeArray *constructorArgs, SZrFileRange location) {
+                                              SZrAstNodeArray *constructorArgs, SZrArray *argumentMarkers,
+                                              SZrFileRange location) {
     TZrUInt32 destSlot;
     TZrUInt32 resultSlot;
     SZrTypePrototypeInfo *prototypeInfo;
@@ -1300,7 +1308,8 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
             prototypeInfo != ZR_NULL &&
             prototypeInfo->isNativeRuntime;
     resultSlot = destSlot;
-    if (!compiler_match_constructor_arguments(cs, typeName, constructorArgs, location, &matchedArgs)) {
+    if (!compiler_match_constructor_arguments(
+                cs, typeName, constructorArgs, argumentMarkers, location, &matchedArgs)) {
         return ZR_PARSER_SLOT_NONE;
     }
     constructed = emit_hidden_constructor_call(cs,
@@ -1761,37 +1770,6 @@ static void compiler_step_over_later_struct_arguments(SZrCompilerState *cs,
             return;
         }
     }
-}
-
-/* Compiles the arguments of a constructor call into the slots after its receiver. */
-TZrBool compile_constructor_arguments(
-        SZrCompilerState *cs,
-        SZrString *typeName,
-        SZrAstNodeArray *constructorArgs,
-        TZrUInt32 receiverSlot) {
-    const SZrTypeMemberInfo *constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
-    const SZrArray *parameterTypes = constructorMemberInfo != ZR_NULL ? &constructorMemberInfo->parameterTypes : ZR_NULL;
-
-    reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);
-    for (TZrSize index = 0u; index < constructorArgs->count; index++) {
-        SZrAstNode *argument = constructorArgs->nodes[index];
-        TZrUInt32 argumentSlot = receiverSlot + 1u + (TZrUInt32)index;
-        const SZrInferredType *expectedType =
-                parameterTypes != ZR_NULL && index < parameterTypes->length
-                        ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)parameterTypes, index)
-                        : ZR_NULL;
-
-        compiler_step_over_later_struct_arguments(
-                cs, argument, parameterTypes, index, constructorArgs->count, receiverSlot + 1u);
-        if (argument != ZR_NULL &&
-            compile_scalar_argument_into_slot(cs, argument, argumentSlot) == ZR_PARSER_SLOT_NONE) {
-            return ZR_FALSE;
-        }
-        if (expectedType != ZR_NULL && !compiler_register_stack_slot_type_hint(cs, argumentSlot, expectedType)) {
-            return ZR_FALSE;
-        }
-    }
-    return ZR_TRUE;
 }
 
 static const SZrIdentifier *call_argument_identifier(const SZrAstNode *argument) {
@@ -2542,6 +2520,70 @@ static TZrBool emit_default_constant_argument(SZrCompilerState *cs,
     return !cs->hasError;
 }
 
+TZrBool constructor_parameter_is_reference(const SZrTypeMemberInfo *constructor, TZrSize index) {
+    const EZrParameterPassingMode mode =
+            constructor != ZR_NULL ? member_call_parameter_passing_mode_at(&constructor->parameterPassingModes, index)
+                                   : ZR_PARAMETER_PASSING_MODE_VALUE;
+
+    return (TZrBool)((mode == ZR_PARAMETER_PASSING_MODE_REF || mode == ZR_PARAMETER_PASSING_MODE_OUT) &&
+                     call_parameter_uses_managed_reference(member_call_parameter_forms(constructor), index));
+}
+
+TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
+                                               const SZrTypeMemberInfo *constructor,
+                                               TZrSize index,
+                                               SZrAstNode *argument,
+                                               TZrUInt32 targetSlot) {
+    if (!constructor_parameter_is_reference(constructor, index)) {
+        return (TZrBool)(compile_scalar_argument_into_slot(cs, argument, targetSlot) != ZR_PARSER_SLOT_NONE);
+    }
+    /* A later argument must not use the slot of the reference for temporary values. */
+    compiler_ensure_stack_slot_available(cs, targetSlot);
+    return (TZrBool)(compile_call_argument_into_slot(
+                             cs,
+                             argument,
+                             targetSlot,
+                             member_call_parameter_passing_mode_at(&constructor->parameterPassingModes, index),
+                             index < constructor->parameterTypes.length
+                                     ? (const SZrInferredType *)ZrCore_Array_Get(
+                                               (SZrArray *)&constructor->parameterTypes, index)
+                                     : ZR_NULL,
+                             ZR_TRUE) != ZR_PARSER_SLOT_NONE &&
+                     !cs->hasError);
+}
+
+/* Compiles the arguments of a constructor call into the slots after its receiver. */
+TZrBool compile_constructor_arguments(
+        SZrCompilerState *cs,
+        SZrString *typeName,
+        SZrAstNodeArray *constructorArgs,
+        TZrUInt32 receiverSlot) {
+    const SZrTypeMemberInfo *constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
+    const SZrArray *parameterTypes = constructorMemberInfo != ZR_NULL ? &constructorMemberInfo->parameterTypes : ZR_NULL;
+
+    reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);
+    for (TZrSize index = 0u; index < constructorArgs->count; index++) {
+        SZrAstNode *argument = constructorArgs->nodes[index];
+        TZrUInt32 argumentSlot = receiverSlot + 1u + (TZrUInt32)index;
+        const SZrInferredType *expectedType =
+                parameterTypes != ZR_NULL && index < parameterTypes->length
+                        ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)parameterTypes, index)
+                        : ZR_NULL;
+
+        compiler_step_over_later_struct_arguments(
+                cs, argument, parameterTypes, index, constructorArgs->count, receiverSlot + 1u);
+        if (argument != ZR_NULL && !compile_constructor_argument_into_slot(
+                                           cs, constructorMemberInfo, index, argument, argumentSlot)) {
+            return ZR_FALSE;
+        }
+        if (!constructor_parameter_is_reference(constructorMemberInfo, index) && expectedType != ZR_NULL &&
+            !compiler_register_stack_slot_type_hint(cs, argumentSlot, expectedType)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerState *cs,
                                                                   SZrFunctionCall *call,
                                                                   const SZrTypeMemberInfo *memberInfo,
@@ -3145,16 +3187,12 @@ static TZrBool receiver_use_visit(const SZrAstNode *node, void *context) {
     } else if (node->type == ZR_AST_ASSIGNMENT_EXPRESSION &&
                receiver_use_starts_at_this(node->data.assignmentExpression.left)) {
         scan->changes = ZR_TRUE;
-    } else if (node->type == ZR_AST_FUNCTION_CALL && node->data.functionCall.args != ZR_NULL &&
-               node->data.functionCall.argumentMarkers != ZR_NULL) {
-        const SZrFunctionCall *call = &node->data.functionCall;
+    } else {
+        const SZrAstNode *argument;
+        TZrSize index = 0u;
 
-        for (TZrSize index = 0u; index < call->args->count && index < call->argumentMarkers->length; index++) {
-            const SZrCallArgumentSyntax *syntax =
-                    (const SZrCallArgumentSyntax *)ZrCore_Array_Get(call->argumentMarkers, index);
-
-            if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE &&
-                receiver_use_starts_at_this(call->args->nodes[index])) {
+        while ((argument = ZrParser_Ast_NextReferenceArgument(node, &index)) != ZR_NULL) {
+            if (receiver_use_starts_at_this(argument)) {
                 scan->changes = ZR_TRUE;
             }
         }

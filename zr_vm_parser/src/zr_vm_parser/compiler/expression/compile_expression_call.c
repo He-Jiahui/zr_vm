@@ -1407,7 +1407,9 @@ static TZrUInt32 compile_construct_expression_with_target(SZrCompilerState *cs,
     }
 
     op = constructExpr->isNew ? "new" : "$";
-    if (emit_shorthand_constructor_instance(cs, op, typeName, constructExpr->args, node->location) == ZR_PARSER_SLOT_NONE &&
+    if (emit_shorthand_constructor_instance(
+                cs, op, typeName, constructExpr->args, constructExpr->argumentMarkers, node->location) ==
+                ZR_PARSER_SLOT_NONE &&
         !cs->hasError) {
         ZrParser_Compiler_Error(cs, "Failed to compile construct expression", node->location);
         return ZR_PARSER_SLOT_NONE;

@@ -816,14 +816,15 @@ static SZrFunction *compile_type_member_function(
         if (metaFunc->hasSuperCall && compiler_type_has_constructor(cs, superTypeName)) {
             type_inference_record_super_constructor_call_facts(
                     cs, node, superTypeName, metaFunc->superArgs);
-            emit_super_constructor_call(cs, superTypeName, metaFunc->superArgs);
+            emit_super_constructor_call(
+                    cs, superTypeName, metaFunc->superArgs, metaFunc->superArgumentMarkers);
         }
     }
 
     if (!cs->hasError && isConstructor && injectThis &&
         node->type == ZR_AST_CLASS_DECLARATION &&
         compiler_type_has_parameterless_constructor(cs, superTypeName)) {
-        emit_super_constructor_call(cs, superTypeName, ZR_NULL);
+        emit_super_constructor_call(cs, superTypeName, ZR_NULL, ZR_NULL);
     }
 
     if (!cs->hasError && isConstructor && injectThis) {

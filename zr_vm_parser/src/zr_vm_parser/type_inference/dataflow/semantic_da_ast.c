@@ -545,6 +545,42 @@ TZrBool ZrParser_Ast_Visit(SZrAstNode *root, TZrParserAstVisitor visitor, void *
     return root != ZR_NULL && visitor != ZR_NULL && semantic_da_ast_walk(&builder, root, ZR_NULL);
 }
 
+SZrAstNode *ZrParser_Ast_NextReferenceArgument(const SZrAstNode *node, TZrSize *index) {
+    const SZrAstNodeArray *arguments;
+    const SZrArray *markers;
+
+    switch (node->type) {
+        case ZR_AST_FUNCTION_CALL:
+            arguments = node->data.functionCall.args;
+            markers = node->data.functionCall.argumentMarkers;
+            break;
+        case ZR_AST_STRUCT_INIT_EXPRESSION:
+            arguments = node->data.structInitExpression.args;
+            markers = node->data.structInitExpression.argumentMarkers;
+            break;
+        case ZR_AST_CONSTRUCT_EXPRESSION:
+            arguments = node->data.constructExpression.args;
+            markers = node->data.constructExpression.argumentMarkers;
+            break;
+        case ZR_AST_CLASS_META_FUNCTION:
+            arguments = node->data.classMetaFunction.superArgs;
+            markers = node->data.classMetaFunction.superArgumentMarkers;
+            break;
+        default:
+            return ZR_NULL;
+    }
+    while (arguments != ZR_NULL && markers != ZR_NULL && *index < arguments->count && *index < markers->length) {
+        const SZrCallArgumentSyntax *syntax =
+                (const SZrCallArgumentSyntax *)ZrCore_Array_Get((SZrArray *)markers, *index);
+        SZrAstNode *argument = arguments->nodes[(*index)++];
+
+        if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE && argument != ZR_NULL) {
+            return argument;
+        }
+    }
+    return ZR_NULL;
+}
+
 typedef struct SZrAstNameUse {
     SZrString *name;
     const SZrAstNode *root;
@@ -560,21 +596,17 @@ static TZrBool semantic_da_ast_is_name(const SZrAstNode *node, SZrString *name) 
 }
 
 /* Whether an argument is `ref name` or `out name`. With orMember, `ref name.member` counts as well. */
-static TZrBool semantic_da_ast_passes_reference(const SZrAstNodeArray *args, const SZrArray *markers, SZrString *name,
-                                                TZrBool orMember) {
-    for (TZrSize index = 0; args != ZR_NULL && markers != ZR_NULL && index < args->count && index < markers->length;
-         index++) {
-        const SZrCallArgumentSyntax *syntax =
-                (const SZrCallArgumentSyntax *)ZrCore_Array_Get((SZrArray *)markers, index);
-        const SZrAstNode *argument = args->nodes[index];
+static TZrBool semantic_da_ast_passes_reference(const SZrAstNode *call, SZrString *name, TZrBool orMember) {
+    const SZrAstNode *argument;
+    TZrSize index = 0u;
 
-        if (argument != ZR_NULL && argument->type == ZR_AST_PRIMARY_EXPRESSION &&
+    while ((argument = ZrParser_Ast_NextReferenceArgument(call, &index)) != ZR_NULL) {
+        if (argument->type == ZR_AST_PRIMARY_EXPRESSION &&
             (orMember || argument->data.primaryExpression.members == ZR_NULL ||
              argument->data.primaryExpression.members->count == 0u)) {
             argument = argument->data.primaryExpression.property;
         }
-        if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE && argument != ZR_NULL &&
-            argument->type == ZR_AST_IDENTIFIER_LITERAL &&
+        if (argument != ZR_NULL && argument->type == ZR_AST_IDENTIFIER_LITERAL &&
             (name == ZR_NULL || semantic_da_ast_is_name(argument, name))) {
             return ZR_TRUE;
         }
@@ -598,16 +630,10 @@ static TZrBool semantic_da_ast_find_name_use(const SZrAstNode *node, void *conte
                                          ZrCore_String_Equal(node->data.parameter.name->name, use->name));
             return (TZrBool)!use->isParameter;
         case ZR_AST_FUNCTION_CALL:
-            use->used = (TZrBool)(use->byReference &&
-                                  semantic_da_ast_passes_reference(node->data.functionCall.args,
-                                                                   node->data.functionCall.argumentMarkers, use->name,
-                                                                   ZR_FALSE));
-            return (TZrBool)!use->used;
         case ZR_AST_STRUCT_INIT_EXPRESSION:
-            use->used = (TZrBool)(use->byReference &&
-                                  semantic_da_ast_passes_reference(node->data.structInitExpression.args,
-                                                                   node->data.structInitExpression.argumentMarkers,
-                                                                   use->name, ZR_FALSE));
+        case ZR_AST_CONSTRUCT_EXPRESSION:
+        case ZR_AST_CLASS_META_FUNCTION:
+            use->used = (TZrBool)(use->byReference && semantic_da_ast_passes_reference(node, use->name, ZR_FALSE));
             return (TZrBool)!use->used;
         case ZR_AST_IDENTIFIER_LITERAL:
             use->used = (TZrBool)(!use->byReference && node != use->memberName && semantic_da_ast_is_name(node, use->name));
@@ -706,8 +732,7 @@ static TZrBool semantic_da_ast_find_kept_reference(const SZrAstNode *node, void 
 
         if (member != ZR_NULL && member->type == ZR_AST_FUNCTION_CALL) {
             if (callee != ZR_NULL && callee->type == ZR_AST_IDENTIFIER_LITERAL &&
-                semantic_da_ast_passes_reference(member->data.functionCall.args,
-                                                 member->data.functionCall.argumentMarkers, use->name, ZR_TRUE)) {
+                semantic_da_ast_passes_reference(member, use->name, ZR_TRUE)) {
                 SZrAstFunctionResult result = {.name = callee->data.identifier.name};
 
                 (void)ZrParser_Ast_Visit(use->script, semantic_da_ast_find_function_result, &result);

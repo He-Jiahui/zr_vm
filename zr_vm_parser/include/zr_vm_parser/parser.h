@@ -105,6 +105,9 @@ ZR_PARSER_API SZrAstNode *ZrParser_ParseTokenStream(
  * callback refusal terminates the traversal and returns false. */
 typedef TZrBool (*TZrParserAstVisitor)(const SZrAstNode *node, void *context);
 ZR_PARSER_API TZrBool ZrParser_Ast_Visit(SZrAstNode *root, TZrParserAstVisitor visitor, void *context);
+/* The next argument that a call, a constructor call or super(...) passes with `ref` or `out`, or ZR_NULL.
+ * *index starts at 0 and is moved past the result. */
+ZR_PARSER_API SZrAstNode *ZrParser_Ast_NextReferenceArgument(const SZrAstNode *node, TZrSize *index);
 /* Whether a function inside root can use a variable of root with this name. Can also be true when the function has a
  * variable of that name itself. */
 ZR_PARSER_API TZrBool ZrParser_Ast_NestedFunctionUsesName(SZrAstNode *root, SZrString *name);

@@ -1168,8 +1168,13 @@ TZrBool reference_escape_analyze_expression(
                         &left)) {
                 return ZR_FALSE;
             }
-            return reference_escape_analyze_expression_array(
-                    context, node->data.constructExpression.args);
+            /* The new object holds no reference to a `ref` argument, so its origin does not matter afterwards. */
+            reference_escape_provenance_reset(&left);
+            return reference_escape_analyze_ref_like_arguments(
+                    context,
+                    node->data.constructExpression.args,
+                    node->data.constructExpression.argumentMarkers,
+                    &left);
         case ZR_AST_STRUCT_INIT_EXPRESSION:
             if (!reference_escape_analyze_ref_like_arguments(
                         context,
@@ -1188,6 +1193,14 @@ TZrBool reference_escape_analyze_expression(
                     provenance->escapeBound = ZR_SEMANTIC_ESCAPE_HEAP_STATIC;
                     provenance->originRange = node->location;
                 }
+            } else if (node->data.structInitExpression.args != ZR_NULL) {
+                /* Another struct cannot hold a reference, so `ref` arguments only live during the call. */
+                left = *provenance;
+                reference_escape_provenance_reset(provenance);
+                provenance->isClosure = left.isClosure;
+                provenance->closureEscapeBound = left.closureEscapeBound;
+                provenance->closureWritableCaptureName = left.closureWritableCaptureName;
+                provenance->closureCaptureOriginRange = left.closureCaptureOriginRange;
             }
             return ZR_TRUE;
         case ZR_AST_IF_EXPRESSION:

@@ -185,6 +185,7 @@ SZrAstNode *parse_construct_expression(SZrParserState *ps,
     SZrAstNode *target = ZR_NULL;
     SZrAstNodeArray *args = ZR_NULL;
     SZrArray *argNames = ZR_NULL;
+    SZrArray *argumentMarkers = ZR_NULL;
     SZrAstNode *constructNode;
     SZrFileRange fullLoc;
     SZrFileRange endLoc = startLoc;
@@ -226,10 +227,9 @@ SZrAstNode *parse_construct_expression(SZrParserState *ps,
     }
 
     if (consume_token(ps, ZR_TK_LPAREN)) {
-        args = parse_argument_list(ps, &argNames, ZR_NULL);
+        args = parse_argument_list(ps, &argNames, &argumentMarkers);
         if (args == ZR_NULL || ps->hasError) {
-            free_ast_node_array_with_elements(ps->state, args);
-            free_construct_argument_names(ps, argNames);
+            parser_call_metadata_free(ps, args, argNames, argumentMarkers);
             ZrParser_Ast_Free(ps->state, target);
             return ZR_NULL;
         }
@@ -237,13 +237,12 @@ SZrAstNode *parse_construct_expression(SZrParserState *ps,
         endLoc = get_current_token_location(ps);
         consume_token(ps, ZR_TK_RPAREN);
         if (ps->hasError) {
-            free_ast_node_array_with_elements(ps->state, args);
-            free_construct_argument_names(ps, argNames);
+            parser_call_metadata_free(ps, args, argNames, argumentMarkers);
             ZrParser_Ast_Free(ps->state, target);
             return ZR_NULL;
         }
         if (!reject_named_construct_arguments(ps, argNames, startLoc)) {
-            free_ast_node_array_with_elements(ps->state, args);
+            parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
             ZrParser_Ast_Free(ps->state, target);
             return ZR_NULL;
         }
@@ -256,7 +255,7 @@ SZrAstNode *parse_construct_expression(SZrParserState *ps,
     }
 
     if (!ZrParser_MergeLocations(ps, startLoc, endLoc, &fullLoc)) {
-        free_ast_node_array_with_elements(ps->state, args);
+        parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
@@ -269,10 +268,11 @@ SZrAstNode *parse_construct_expression(SZrParserState *ps,
                                                      builtinKind,
                                                      fullLoc);
     if (constructNode == ZR_NULL) {
-        free_ast_node_array_with_elements(ps->state, args);
+        parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
+    constructNode->data.constructExpression.argumentMarkers = argumentMarkers;
 
     return constructNode;
 }
@@ -283,6 +283,7 @@ SZrAstNode *parse_resource_own_expression(SZrParserState *ps) {
     SZrAstNode *target;
     SZrAstNodeArray *args;
     SZrArray *argNames = ZR_NULL;
+    SZrArray *argumentMarkers = ZR_NULL;
     SZrAstNode *node;
 
     if (ps == ZR_NULL || ps->lexer->t.token != ZR_TK_IDENTIFIER ||
@@ -307,10 +308,9 @@ SZrAstNode *parse_resource_own_expression(SZrParserState *ps) {
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
-    args = parse_argument_list(ps, &argNames, ZR_NULL);
+    args = parse_argument_list(ps, &argNames, &argumentMarkers);
     if (args == ZR_NULL || ps->hasError) {
-        free_ast_node_array_with_elements(ps->state, args);
-        free_construct_argument_names(ps, argNames);
+        parser_call_metadata_free(ps, args, argNames, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
@@ -318,20 +318,19 @@ SZrAstNode *parse_resource_own_expression(SZrParserState *ps) {
     SZrFileRange endLoc = get_current_token_location(ps);
     consume_token(ps, ZR_TK_RPAREN);
     if (ps->hasError) {
-        free_ast_node_array_with_elements(ps->state, args);
-        free_construct_argument_names(ps, argNames);
+        parser_call_metadata_free(ps, args, argNames, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
     if (!reject_named_construct_arguments(ps, argNames, startLoc)) {
-        free_ast_node_array_with_elements(ps->state, args);
+        parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
 
     SZrFileRange constructLocation;
     if (!ZrParser_MergeLocations(ps, startLoc, endLoc, &constructLocation)) {
-        free_ast_node_array_with_elements(ps->state, args);
+        parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
@@ -346,10 +345,11 @@ SZrAstNode *parse_resource_own_expression(SZrParserState *ps) {
             constructLocation);
     if (node == ZR_NULL) {
         /* The constructor adopts target and arguments only after allocation. */
-        free_ast_node_array_with_elements(ps->state, args);
+        parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
         ZrParser_Ast_Free(ps->state, target);
         return ZR_NULL;
     }
+    node->data.constructExpression.argumentMarkers = argumentMarkers;
     node->data.constructExpression.isResourceSurface = ZR_TRUE;
     return node;
 }

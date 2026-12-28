@@ -115,6 +115,7 @@ void type_inference_record_super_constructor_call_facts(
     }
     memset(&call, 0, sizeof(call));
     call.args = superArgs;
+    call.argumentMarkers = metaFunction->superArgumentMarkers;
     memset(&resolvedSignature, 0, sizeof(resolvedSignature));
     if (resolve_generic_member_call_signature_detailed(
                 cs,

@@ -74,18 +74,9 @@ SZrAstNode *parse_postfix_call_segment(SZrParserState *ps,
             return ZR_NULL;
         }
         argNames = ZR_NULL;
-        if (argumentMarkers != ZR_NULL) {
-            ZrCore_Array_Free(ps->state, argumentMarkers);
-            ZrCore_Memory_RawFreeWithType(
-                    ps->state->global,
-                    argumentMarkers,
-                    sizeof(SZrArray),
-                    ZR_MEMORY_NATIVE_TYPE_ARRAY);
-            argumentMarkers = ZR_NULL;
-        }
 
         if (!ZrParser_MergeLocations(ps, chainStartLoc, get_current_location(ps), &fullLoc)) {
-            parser_call_metadata_free(ps, args, ZR_NULL, ZR_NULL);
+            parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
             ZrParser_Ast_Free(ps->state, base);
             return ZR_NULL;
         }
@@ -102,9 +93,11 @@ SZrAstNode *parse_postfix_call_segment(SZrParserState *ps,
                 ZR_OWNERSHIP_BUILTIN_KIND_NONE,
                 fullLoc);
         if (constructNode == ZR_NULL) {
-            free_ast_node_array_with_elements(ps->state, args);
+            parser_call_metadata_free(ps, args, ZR_NULL, argumentMarkers);
             ZrParser_Ast_Free(ps->state, target);
+            return ZR_NULL;
         }
+        constructNode->data.constructExpression.argumentMarkers = argumentMarkers;
         return constructNode;
     }
 
