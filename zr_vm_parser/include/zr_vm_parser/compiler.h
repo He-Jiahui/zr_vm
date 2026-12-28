@@ -318,7 +318,7 @@ typedef struct SZrScopeCleanupRegistration {
 typedef struct SZrCompilerBindingIdentity {
     SZrSyntaxContext syntaxContext;
     /* The slot holds a reference to a struct that nested functions share, see compiler_share_captured_struct. */
-    TZrBool isSharedStruct;
+    TZrBool isSharedReference;
     /* The type of a struct variable. Its frame layout is built after its scope has closed, when the name can mean
      * another variable. */
     TZrBool isStructVariable;
