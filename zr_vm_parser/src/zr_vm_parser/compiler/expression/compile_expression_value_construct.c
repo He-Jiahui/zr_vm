@@ -270,7 +270,10 @@ static TZrBool value_construct_emit_explicit_constructor(
             (argument_can_contain_call(argumentNode) &&
              !value_construct_step_over_later_struct_sources(
                      cs, member, bound, index + 1U, targetSlot + 1U + (TZrUInt32)parameterCount)) ||
-            compile_expression_into_slot(cs, argumentNode, sourceSlot) == ZR_PARSER_SLOT_NONE) {
+            (constructor_parameter_is_reference(member, argument->parameterIndex)
+                     ? !compile_constructor_argument_into_slot(
+                               cs, member, argument->parameterIndex, argumentNode, sourceSlot)
+                     : compile_expression_into_slot(cs, argumentNode, sourceSlot) == ZR_PARSER_SLOT_NONE)) {
             goto cleanup;
         }
         sourceArgumentSlots[index] = sourceSlot;
@@ -297,7 +300,7 @@ static TZrBool value_construct_emit_explicit_constructor(
                                          (SZrArray *)&member->parameterTypes,
                                          argument->parameterIndex)
                                : ZR_NULL;
-        if (expectedType != ZR_NULL &&
+        if (expectedType != ZR_NULL && !constructor_parameter_is_reference(member, argument->parameterIndex) &&
             !compiler_register_stack_slot_type_hint(cs, argumentSlot, expectedType)) {
             goto cleanup;
         }
@@ -320,7 +323,7 @@ static TZrBool value_construct_emit_explicit_constructor(
             }
             argumentSlots[index] = argumentSlot;
         }
-        if (expectedType != ZR_NULL &&
+        if (expectedType != ZR_NULL && !constructor_parameter_is_reference(member, index) &&
             !compiler_register_stack_slot_type_hint(cs, argumentSlot, expectedType)) {
             goto cleanup;
         }

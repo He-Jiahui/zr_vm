@@ -579,6 +579,7 @@ typedef struct SZrPrototypeReferenceExpression {
 typedef struct SZrConstructExpression {
     SZrAstNode *target;
     SZrAstNodeArray *args; // Expression 数组，可选
+    SZrArray *argumentMarkers; // SZrCallArgumentSyntax, one for each of args, or ZR_NULL
     EZrOwnershipQualifier ownershipQualifier;
     TZrBool isUsing;
     TZrBool isNew;
@@ -861,6 +862,7 @@ typedef struct SZrClassMetaFunction {
     SZrParameter *args; // 可变参数（可选）
     TZrBool hasSuperCall; // 是否显式声明了 super(...)
     SZrAstNodeArray *superArgs; // Expression 数组（可选）
+    SZrArray *superArgumentMarkers; // SZrCallArgumentSyntax, one for each of superArgs, or ZR_NULL
     SZrFileRange superCallRange; // super(...) 的精确调用范围
     SZrType *returnType; // 可选
     SZrAstNode *body; // Block

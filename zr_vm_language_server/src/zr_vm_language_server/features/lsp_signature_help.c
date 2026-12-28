@@ -976,9 +976,11 @@ static SZrArray *signature_construct_node_argument_names(SZrAstNode *node) {
 }
 
 static SZrArray *signature_construct_node_argument_markers(SZrAstNode *node) {
-    return node != ZR_NULL && node->type == ZR_AST_STRUCT_INIT_EXPRESSION
-                   ? node->data.structInitExpression.argumentMarkers
-                   : ZR_NULL;
+    if (!signature_construct_node_is_supported(node)) {
+        return ZR_NULL;
+    }
+    return node->type == ZR_AST_STRUCT_INIT_EXPRESSION ? node->data.structInitExpression.argumentMarkers
+                                                       : node->data.constructExpression.argumentMarkers;
 }
 
 /* struct 初始化只信任精确语义事实；其类型身份不能靠旧式构造表达式推断。 */

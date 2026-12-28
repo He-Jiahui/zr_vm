@@ -203,6 +203,13 @@ TZrBool compile_constructor_arguments(
         SZrString *typeName,
         SZrAstNodeArray *constructorArgs,
         TZrUInt32 receiverSlot);
+/* Whether the argument for this parameter is a reference to the caller's variable instead of its value. */
+TZrBool constructor_parameter_is_reference(const SZrTypeMemberInfo *constructor, TZrSize index);
+TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
+                                               const SZrTypeMemberInfo *constructor,
+                                               TZrSize index,
+                                               SZrAstNode *argument,
+                                               TZrUInt32 targetSlot);
 TZrUInt32 normalize_top_result_to_slot(SZrCompilerState *cs, TZrUInt32 targetSlot);
 void compile_expression_non_tail(SZrCompilerState *cs, SZrAstNode *node);
 void compile_logical_expression(SZrCompilerState *cs, SZrAstNode *node);
@@ -308,6 +315,7 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs,
                                               const TZrChar *op,
                                               SZrString *typeName,
                                               SZrAstNodeArray *constructorArgs,
+                                              SZrArray *argumentMarkers,
                                               SZrFileRange location);
 SZrTypeMemberInfo *find_hidden_property_accessor_member(SZrCompilerState *cs,
                                                                SZrString *typeName,
@@ -391,6 +399,7 @@ SZrAstNodeArray *compiler_match_member_arguments(SZrCompilerState *cs,
 TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
                                              SZrString *typeName,
                                              SZrAstNodeArray *arguments,
+                                             SZrArray *argumentMarkers,
                                              SZrFileRange location,
                                              SZrAstNodeArray **outArguments);
 SZrAstNodeArray *match_named_arguments(SZrCompilerState *cs,

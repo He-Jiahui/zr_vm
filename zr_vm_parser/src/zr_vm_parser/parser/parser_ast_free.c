@@ -17,6 +17,13 @@ void free_type_info(SZrState *state, SZrType *type) {
     }
 }
 
+static void free_argument_markers(SZrState *state, SZrArray *markers) {
+    if (markers != ZR_NULL) {
+        ZrCore_Array_Free(state, markers);
+        ZrCore_Memory_RawFreeWithType(state->global, markers, sizeof(SZrArray), ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
+}
+
 void free_ast_node_array_with_elements(SZrState *state, SZrAstNodeArray *array) {
     if (state == ZR_NULL || array == ZR_NULL) {
         return;
@@ -360,6 +367,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
             free_ast_node_array_with_elements(state, meta->params);
             free_parameter_node_from_ptr(state, meta->args);
             free_ast_node_array_with_elements(state, meta->superArgs);
+            free_argument_markers(state, meta->superArgumentMarkers);
             free_owned_type(state, meta->returnType);
             if (meta->body != ZR_NULL) {
                 ZrParser_Ast_Free(state, meta->body);
@@ -466,11 +474,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
                 ZrCore_Memory_RawFreeWithType(state->global, call->argNames, sizeof(SZrArray),
                                               ZR_MEMORY_NATIVE_TYPE_ARRAY);
             }
-            if (call->argumentMarkers != ZR_NULL) {
-                ZrCore_Array_Free(state, call->argumentMarkers);
-                ZrCore_Memory_RawFreeWithType(state->global, call->argumentMarkers, sizeof(SZrArray),
-                                              ZR_MEMORY_NATIVE_TYPE_ARRAY);
-            }
+            free_argument_markers(state, call->argumentMarkers);
             break;
         }
         case ZR_AST_ARRAY_LITERAL: {
@@ -641,6 +645,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
                 }
                 ZrParser_AstNodeArray_Free(state, construct->args);
             }
+            free_argument_markers(state, construct->argumentMarkers);
             break;
         }
         case ZR_AST_OWNERSHIP_INTRINSIC_EXPRESSION: {
@@ -848,13 +853,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
                                               sizeof(SZrArray),
                                               ZR_MEMORY_NATIVE_TYPE_ARRAY);
             }
-            if (init->argumentMarkers != ZR_NULL) {
-                ZrCore_Array_Free(state, init->argumentMarkers);
-                ZrCore_Memory_RawFreeWithType(state->global,
-                                              init->argumentMarkers,
-                                              sizeof(SZrArray),
-                                              ZR_MEMORY_NATIVE_TYPE_ARRAY);
-            }
+            free_argument_markers(state, init->argumentMarkers);
             break;
         }
         case ZR_AST_GENERATOR_EXPRESSION: {

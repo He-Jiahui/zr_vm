@@ -1168,8 +1168,13 @@ TZrBool reference_escape_analyze_expression(
                         &left)) {
                 return ZR_FALSE;
             }
-            return reference_escape_analyze_expression_array(
-                    context, node->data.constructExpression.args);
+            /* The new object holds no reference to a `ref` argument, so its origin does not matter afterwards. */
+            reference_escape_provenance_reset(&left);
+            return reference_escape_analyze_ref_like_arguments(
+                    context,
+                    node->data.constructExpression.args,
+                    node->data.constructExpression.argumentMarkers,
+                    &left);
         case ZR_AST_STRUCT_INIT_EXPRESSION:
             if (!reference_escape_analyze_ref_like_arguments(
                         context,

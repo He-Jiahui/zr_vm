@@ -1471,17 +1471,12 @@ static TZrBool compile_statement_node_keeps_variable(const SZrAstNode *node, voi
 
     if (node->type == ZR_AST_ASSIGNMENT_EXPRESSION) {
         target = node->data.assignmentExpression.left;
-    } else if (node->type == ZR_AST_FUNCTION_CALL && node->data.functionCall.args != ZR_NULL &&
-               node->data.functionCall.argumentMarkers != ZR_NULL) {
-        const SZrFunctionCall *call = &node->data.functionCall;
+    } else {
+        const SZrAstNode *argument;
+        TZrSize index = 0u;
 
-        for (TZrSize index = 0u; index < call->args->count && index < call->argumentMarkers->length; index++) {
-            const SZrCallArgumentSyntax *syntax =
-                    (const SZrCallArgumentSyntax *)ZrCore_Array_Get(call->argumentMarkers, index);
-            const SZrAstNode *argument = call->args->nodes[index];
-
-            if (syntax != ZR_NULL && syntax->marker != ZR_CALL_ARGUMENT_MARKER_NONE && argument != ZR_NULL &&
-                argument->type == ZR_AST_IDENTIFIER_LITERAL && argument->data.identifier.name != ZR_NULL &&
+        while ((argument = ZrParser_Ast_NextReferenceArgument(node, &index)) != ZR_NULL) {
+            if (argument->type == ZR_AST_IDENTIFIER_LITERAL && argument->data.identifier.name != ZR_NULL &&
                 ZrCore_String_Equal(argument->data.identifier.name, (SZrString *)name)) {
                 return ZR_FALSE;
             }

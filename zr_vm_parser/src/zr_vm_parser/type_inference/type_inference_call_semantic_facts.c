@@ -936,6 +936,7 @@ static TZrBool type_inference_construct_call_syntax(
             return ZR_FALSE;
         }
         outCall->args = construct->args;
+        outCall->argumentMarkers = construct->argumentMarkers;
         return ZR_TRUE;
     }
     if (node->type == ZR_AST_STRUCT_INIT_EXPRESSION) {

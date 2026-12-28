@@ -166,6 +166,7 @@ SZrAstNode *parse_class_meta_function(SZrParserState *ps) {
     SZrAstNodeArray *params = ZR_NULL;
     SZrParameter *args = ZR_NULL;
     SZrAstNodeArray *superArgs = ZR_NULL;
+    SZrArray *superArgumentMarkers = ZR_NULL;
     SZrType *returnType = ZR_NULL;
     SZrAstNode *body = ZR_NULL;
     SZrAstNode *node;
@@ -215,17 +216,15 @@ SZrAstNode *parse_class_meta_function(SZrParserState *ps) {
             expect_token(ps, ZR_TK_LPAREN);
             goto failed;
         }
-        while (ps->lexer->t.token != ZR_TK_RPAREN) {
-            SZrAstNode *arg = parse_expression(ps);
-            if (arg == ZR_NULL) {
+        {
+            const TZrBool hadError = ps->hasError;
+            SZrArray *argNames = ZR_NULL;
+
+            free_ast_node_array_with_elements(ps->state, superArgs);
+            superArgs = parse_argument_list(ps, &argNames, &superArgumentMarkers);
+            if (!reject_named_construct_arguments(ps, argNames, superCallRange) || superArgs == ZR_NULL ||
+                (!hadError && ps->hasError)) {
                 goto failed;
-            }
-            if (!parser_ast_array_add(ps, superArgs, arg)) {
-                ZrParser_Ast_Free(ps->state, arg);
-                goto failed;
-            }
-            if (!consume_token(ps, ZR_TK_COMMA)) {
-                break;
             }
         }
         if (!ZrParser_MergeLocations(
@@ -271,6 +270,7 @@ SZrAstNode *parse_class_meta_function(SZrParserState *ps) {
     node->data.classMetaFunction.args = args;
     node->data.classMetaFunction.hasSuperCall = hasSuperCall;
     node->data.classMetaFunction.superArgs = superArgs;
+    node->data.classMetaFunction.superArgumentMarkers = superArgumentMarkers;
     node->data.classMetaFunction.superCallRange = superCallRange;
     node->data.classMetaFunction.returnType = returnType;
     node->data.classMetaFunction.body = body;
@@ -280,7 +280,7 @@ failed:
     ZrParser_Ast_Free(ps->state, nameNode);
     free_ast_node_array_with_elements(ps->state, params);
     free_parameter_node_from_ptr(ps->state, args);
-    free_ast_node_array_with_elements(ps->state, superArgs);
+    parser_call_metadata_free(ps, superArgs, ZR_NULL, superArgumentMarkers);
     free_owned_type(ps->state, returnType);
     ZrParser_Ast_Free(ps->state, body);
     return ZR_NULL;

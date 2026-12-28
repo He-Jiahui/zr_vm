@@ -1568,7 +1568,10 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
     emit_instruction(cs, callSuperInst);
 }
 
-void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName, SZrAstNodeArray *superArgs) {
+void emit_super_constructor_call(SZrCompilerState *cs,
+                                 SZrString *superTypeName,
+                                 SZrAstNodeArray *superArgs,
+                                 SZrArray *argumentMarkers) {
     SZrAstNodeArray *arguments;
     SZrFileRange location;
 
@@ -1582,7 +1585,8 @@ void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName,
                            ? cs->currentFunctionNode->data.classMetaFunction.superCallRange
                            : cs->currentFunctionNode->location;
     }
-    if (!compiler_match_constructor_arguments(cs, superTypeName, superArgs, location, &arguments)) {
+    if (!compiler_match_constructor_arguments(
+                cs, superTypeName, superArgs, argumentMarkers, location, &arguments)) {
         return;
     }
     emit_super_constructor_call_with_arguments(cs, superTypeName, arguments, location);

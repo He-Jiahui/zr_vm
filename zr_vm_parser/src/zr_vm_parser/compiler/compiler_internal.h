@@ -1076,7 +1076,10 @@ void compiler_type_members_restore_declaration_order(SZrArray *members) ;
 SZrString *compiler_create_hidden_property_accessor_name(SZrCompilerState *cs, SZrString *propertyName,
                                                          TZrBool isSetter) ;
 
-void emit_super_constructor_call(SZrCompilerState *cs, SZrString *superTypeName, SZrAstNodeArray *superArgs) ;
+void emit_super_constructor_call(SZrCompilerState *cs,
+                                 SZrString *superTypeName,
+                                 SZrAstNodeArray *superArgs,
+                                 SZrArray *argumentMarkers);
 
 SZrString *create_hidden_extern_local_name(SZrCompilerState *cs, const TZrChar *prefix) ;
 
