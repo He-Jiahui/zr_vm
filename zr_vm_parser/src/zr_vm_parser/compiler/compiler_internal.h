@@ -1433,6 +1433,9 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_stack_slot_needs_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot, SZrString *structName);
 TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 stackSlot);
+/* Whether the slot belongs to a variable or a field of one. Another expression can use the slot of a temporary for a
+ * different type, so nothing can refer to the storage of a temporary later. */
+TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,

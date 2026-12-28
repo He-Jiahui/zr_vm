@@ -2035,6 +2035,22 @@ TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 sta
     return (TZrBool)(hint != ZR_NULL && hint->isInlineReceiverArgument);
 }
 
+TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot) {
+    const SZrCompilerStackSlotTypeHint *hint = find_stack_slot_type_hint_for_slot(cs, stackSlot);
+
+    if (hint != ZR_NULL && (hint->isFieldAlias || hint->isInlineReceiverArgument)) {
+        return ZR_TRUE;
+    }
+    for (TZrSize index = cs->localVars.length; index > 0u; index--) {
+        const SZrFunctionLocalVariable *local = ZrCore_Array_Get(&cs->localVars, index - 1u);
+
+        if (local != ZR_NULL && local->stackSlot == stackSlot && local->offsetDead == 0) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {
     if (cs == ZR_NULL || !cs->stackSlotTypeHints.isValid) {
         return;
