@@ -990,6 +990,8 @@ function_type_scope_cleanup:
             SZrExportedVariable exportedVar;
             exportedVar.name = functionName;
             exportedVar.stackSlot = functionVarIndex;
+            exportedVar.structSlot = ZR_PARSER_SLOT_NONE;
+            exportedVar.sharedStructSlot = ZR_PARSER_SLOT_NONE;
             exportedVar.exportKind = ZR_MODULE_EXPORT_KIND_FUNCTION;
             exportedVar.readiness = ZR_MODULE_EXPORT_READY_DECLARATION;
             exportedVar.callableChildIndex = (TZrUInt32)(cs->childFunctions.length - 1);

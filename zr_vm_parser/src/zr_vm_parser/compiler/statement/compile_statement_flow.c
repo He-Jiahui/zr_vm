@@ -294,6 +294,7 @@ static void compile_switch_union_variant_payload_bindings(SZrCompilerState *cs,
                                                     bindingNode->data.identifier.name,
                                                     moveBinding);
         ZrParser_Compiler_TrimStackBy(cs, needsBorrow ? 2u : 1u);
+        compiler_share_captured_binding(cs, &bindingNode->data.identifier, bindingNode->location);
     }
 }
 
@@ -1044,6 +1045,9 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
             }
             
             ZrParser_Compiler_TrimStackBy(cs, 1);
+            if (canEmitMemberSlot && bindingNode->type == ZR_AST_IDENTIFIER_LITERAL) {
+                compiler_share_captured_binding(cs, &bindingNode->data.identifier, bindingNode->location);
+            }
         }
     }
     

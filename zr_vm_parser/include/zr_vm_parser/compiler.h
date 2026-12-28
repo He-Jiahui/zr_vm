@@ -388,6 +388,10 @@ typedef struct SZrExportedVariable {
     EZrModuleExportKind exportKind;     // 导出种类
     EZrModuleExportReadiness readiness; // 导出就绪阶段
     TZrUInt32 callableChildIndex;       // 顶层导出函数对应的 childFunction 索引
+    /* For a struct variable: its frame storage, and the reference to it when nested functions share it. The struct is
+     * then stored as an object in stackSlot, which is what importing modules read. */
+    TZrUInt32 structSlot;
+    TZrUInt32 sharedStructSlot;
 } SZrExportedVariable;
 
 // 函数名到子函数索引的映射（仅用于编译时查找，运行时不需要）

@@ -38,8 +38,8 @@ static TZrUInt32 shared_struct_declare_reference(SZrCompilerState *cs, SZrString
     return slot;
 }
 
-void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
-                                    TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location) {
+TZrUInt32 compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
+                                         TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location) {
     SZrAstNode *root = cs->currentFunctionNode != ZR_NULL ? cs->currentFunctionNode : cs->scriptAst;
     SZrTypeValue zero;
     TZrUInt32 referenceSlot;
@@ -50,14 +50,14 @@ void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSy
         (cs->submissionContext != ZR_NULL && cs->currentFunction == cs->submissionEntryFunction) ||
         !compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL) ||
         !ZrParser_Ast_NestedFunctionUsesName(root, name)) {
-        return;
+        return ZR_PARSER_SLOT_NONE;
     }
 
     referenceSlot = shared_struct_declare_reference(cs, name, syntaxContext);
     arraySlot = allocate_stack_slot(cs);
     indexSlot = allocate_stack_slot(cs);
     if (referenceSlot == ZR_PARSER_SLOT_NONE || arraySlot == ZR_PARSER_SLOT_NONE || indexSlot == ZR_PARSER_SLOT_NONE) {
-        return;
+        return ZR_PARSER_SLOT_NONE;
     }
     emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(CREATE_ARRAY), (TZrUInt16)arraySlot, 1));
     ZrCore_Value_InitAsInt(cs->state, &zero, 0);
@@ -70,27 +70,31 @@ void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSy
     ZrParser_Compiler_TrimStackToSlot(cs, referenceSlot);
     if (!compiler_semantic_ir_register_local(cs, name, syntaxContext, referenceSlot, location, ZR_TRUE)) {
         ZrParser_Compiler_Error(cs, "Failed to register a shared struct variable", location);
+        return ZR_PARSER_SLOT_NONE;
+    }
+    return referenceSlot;
+}
+
+void compiler_share_captured_binding(SZrCompilerState *cs, const SZrIdentifier *name, SZrFileRange location) {
+    const TZrUInt32 slot = find_local_var_with_context(cs, name->name, name->syntaxContext);
+    const SZrTypeBinding *binding =
+            ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name->name, name->syntaxContext);
+
+    if (slot != ZR_PARSER_SLOT_NONE && binding != ZR_NULL) {
+        const SZrInferredType type = binding->type;
+
+        (void)compiler_share_captured_struct(cs, name->name, name->syntaxContext, slot, &type, location);
     }
 }
 
 void compiler_share_captured_parameters(SZrCompilerState *cs, const SZrAstNodeArray *params) {
     for (TZrSize index = 0; params != ZR_NULL && index < params->count && !cs->hasError; index++) {
         const SZrAstNode *node = params->nodes[index];
-        const SZrIdentifier *name =
-                node != ZR_NULL && node->type == ZR_AST_PARAMETER ? node->data.parameter.name : ZR_NULL;
-        const SZrTypeBinding *binding;
-        TZrUInt32 slot;
 
-        if (name == ZR_NULL || name->name == ZR_NULL ||
-            node->data.parameter.passingMode != ZR_PARAMETER_PASSING_MODE_VALUE) {
-            continue;
-        }
-        slot = find_local_var_with_context(cs, name->name, name->syntaxContext);
-        binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name->name, name->syntaxContext);
-        if (slot != ZR_PARSER_SLOT_NONE && binding != ZR_NULL) {
-            const SZrInferredType type = binding->type;
-
-            compiler_share_captured_struct(cs, name->name, name->syntaxContext, slot, &type, node->location);
+        if (node != ZR_NULL && node->type == ZR_AST_PARAMETER && node->data.parameter.name != ZR_NULL &&
+            node->data.parameter.name->name != ZR_NULL &&
+            node->data.parameter.passingMode == ZR_PARAMETER_PASSING_MODE_VALUE) {
+            compiler_share_captured_binding(cs, node->data.parameter.name, node->location);
         }
     }
 }
@@ -124,23 +128,30 @@ void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange lo
     }
 }
 
-void compiler_store_shared_struct_exports(SZrCompilerState *cs, SZrFileRange location) {
+TZrUInt32 compiler_reserve_struct_export_slot(SZrCompilerState *cs) {
+    static const TZrChar exportName[] = "__zr_structExport";
+    SZrString *name = ZrCore_String_Create(cs->state, exportName, sizeof(exportName) - 1u);
+
+    if (name == ZR_NULL) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    compiler_advance_stack_to_fresh_slot(cs);
+    return allocate_local_var(cs, name);
+}
+
+void compiler_store_struct_exports(SZrCompilerState *cs, SZrFileRange location) {
     for (TZrSize index = 0; index < cs->proVariables.length && !cs->hasError; index++) {
         const SZrExportedVariable *exported =
                 (const SZrExportedVariable *)ZrCore_Array_Get(&cs->proVariables, index);
 
-        for (TZrSize localIndex = cs->localVars.length; localIndex > 0u; localIndex--) {
-            const SZrFunctionLocalVariable *local =
-                    (const SZrFunctionLocalVariable *)ZrCore_Array_Get(&cs->localVars, localIndex - 1u);
-
-            if (local->name == ZR_NULL || !ZrCore_String_Equal(local->name, exported->name) ||
-                !compiler_local_slot_is_shared_struct(cs, local->stackSlot)) {
-                continue;
-            }
-            if (!compiler_property_reference_load(cs, local->stackSlot, exported->stackSlot, location)) {
-                ZrParser_Compiler_Error(cs, "Failed to export a shared struct variable", location);
-            }
-            break;
+        if (exported->structSlot == ZR_PARSER_SLOT_NONE) {
+            continue;
         }
+        if (exported->sharedStructSlot != ZR_PARSER_SLOT_NONE &&
+            !compiler_property_reference_load(cs, exported->sharedStructSlot, exported->structSlot, location)) {
+            ZrParser_Compiler_Error(cs, "Failed to export a shared struct variable", location);
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)exported->stackSlot,
+                                                  (TZrInt32)exported->structSlot));
     }
 }

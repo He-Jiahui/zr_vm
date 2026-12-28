@@ -1034,15 +1034,19 @@ TZrBool compiler_stack_slot_is_reference_parameter(SZrCompilerState *cs, TZrUInt
 /* Whether the slot holds a reference to a struct that nested functions share. */
 TZrBool compiler_local_slot_is_shared_struct(const SZrCompilerState *cs, TZrUInt32 stackSlot);
 /* Call after a variable is declared in valueSlot. When a nested function uses it and it is a struct, the name stands
- * for a shared copy from here on. */
-void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
-                                    TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location);
+ * for a shared copy from here on. Returns the slot of the reference to it, or none. */
+TZrUInt32 compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
+                                         TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location);
+/* The same for a variable whose type is already known by its name. */
+void compiler_share_captured_binding(SZrCompilerState *cs, const SZrIdentifier *name, SZrFileRange location);
 /* The same for the parameters of a function, before its body. */
 void compiler_share_captured_parameters(SZrCompilerState *cs, const SZrAstNodeArray *params);
 /* Gives each shared struct that this function captured a local, so that it is used like one of its own variables. */
 void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange location);
-/* Exports are read from the slots of the declarations when the module has run. */
-void compiler_store_shared_struct_exports(SZrCompilerState *cs, SZrFileRange location);
+/* Importing modules read an exported variable from a plain slot when the module has run. A struct variable has frame
+ * storage, or is shared, so it gets a slot of its own for that and is stored there before the module returns. */
+TZrUInt32 compiler_reserve_struct_export_slot(SZrCompilerState *cs);
+void compiler_store_struct_exports(SZrCompilerState *cs, SZrFileRange location);
 TZrUInt32 compile_property_reference_place(
         SZrCompilerState *cs, SZrAstNode *expression, SZrFileRange location);
 
