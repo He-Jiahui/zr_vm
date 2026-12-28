@@ -834,6 +834,7 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
             ZrCore_Array_Construct(&copiedMember.parameterDefaultValues);
             ZrCore_Array_Construct(&copiedMember.genericParameters);
             ZrCore_Array_Construct(&copiedMember.parameterPassingModes);
+            ZrCore_Array_Construct(&copiedMember.parameterSourceForms);
             ZrCore_Array_Construct(&copiedMember.decorators);
             copiedMember.declarationNode = sourceMember->declarationNode;
             if (sourceMember->parameterTypes.length > 0) {
@@ -905,6 +906,17 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
             type_inference_copy_parameter_passing_mode_array(cs->state,
                                                              &copiedMember.parameterPassingModes,
                                                              &sourceMember->parameterPassingModes);
+            if (sourceMember->parameterSourceForms.length > 0) {
+                ZrCore_Array_Init(cs->state,
+                                  &copiedMember.parameterSourceForms,
+                                  sizeof(EZrParameterSourcePassingForm),
+                                  sourceMember->parameterSourceForms.length);
+                for (TZrSize paramIndex = 0; paramIndex < sourceMember->parameterSourceForms.length; paramIndex++) {
+                    ZrCore_Array_Push(cs->state,
+                                      &copiedMember.parameterSourceForms,
+                                      ZrCore_Array_Get(&sourceMember->parameterSourceForms, paramIndex));
+                }
+            }
             if (sourceMember->decorators.length > 0) {
                 ZrCore_Array_Init(cs->state,
                                   &copiedMember.decorators,

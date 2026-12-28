@@ -482,6 +482,7 @@ typedef struct SZrTypeMemberInfo {
     SZrArray parameterDefaultValues;      // 参数默认值数组（SZrTypeValue）
     SZrArray genericParameters;           // 泛型参数信息（SZrTypeGenericParameterInfo）
     SZrArray parameterPassingModes;       // 参数传递模式（EZrParameterPassingMode）
+    SZrArray parameterSourceForms;        // imported members only, they have no declarationNode (EZrParameterSourcePassingForm)
     SZrArray decorators;                  // 成员级 compile-time decorator 记录（SZrTypeDecoratorInfo）
     TZrBool hasDecoratorMetadata;         // 是否存在成员级 compile-time decorator metadata
     SZrTypeValue decoratorMetadataValue;  // 成员级 compile-time decorator metadata 常量值

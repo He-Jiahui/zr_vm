@@ -1651,17 +1651,30 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* Members of another module have no declaration. The importer keeps how their parameters are passed. */
+typedef struct SZrCallParameterForms {
+    const SZrAstNodeArray *declared;
+    const SZrArray *imported; /* EZrParameterSourcePassingForm */
+} SZrCallParameterForms;
+
+static EZrParameterSourcePassingForm call_parameter_source_form(SZrCallParameterForms forms, TZrSize index) {
+    if (forms.declared != ZR_NULL) {
+        const SZrAstNode *node = index < forms.declared->count ? forms.declared->nodes[index] : ZR_NULL;
+
+        return node != ZR_NULL && node->type == ZR_AST_PARAMETER ? node->data.parameter.sourcePassingForm
+                                                                 : ZR_PARAMETER_SOURCE_VALUE;
+    }
+    if (forms.imported != ZR_NULL && index < forms.imported->length) {
+        return *(const EZrParameterSourcePassingForm *)ZrCore_Array_Get((SZrArray *)forms.imported, index);
+    }
+    return ZR_PARAMETER_SOURCE_VALUE;
+}
+
 static TZrBool note_argument_stack_slot_type(SZrCompilerState *cs,
                                               TZrUInt32 argSlot,
                                               const SZrInferredType *expectedType,
-                                              const SZrAstNode *parameterNode,
+                                              EZrParameterSourcePassingForm sourcePassingForm,
                                               TZrBool markReadonlyAggregate) {
-    EZrParameterSourcePassingForm sourcePassingForm =
-            parameterNode != ZR_NULL &&
-                    parameterNode->type == ZR_AST_PARAMETER
-                    ? parameterNode->data.parameter.sourcePassingForm
-                    : ZR_PARAMETER_SOURCE_VALUE;
-
     if (expectedType == ZR_NULL) {
         return ZR_TRUE;
     }
@@ -1877,15 +1890,10 @@ static TZrBool stack_slot_is_in_active_readonly_call_window(
     return ZR_FALSE;
 }
 
-static TZrBool call_parameter_uses_managed_reference(const SZrAstNodeArray *parameters, TZrSize index) {
-    const SZrAstNode *node = parameters != ZR_NULL && index < parameters->count
-            ? parameters->nodes[index] : ZR_NULL;
-    if (node != ZR_NULL && node->type == ZR_AST_PARAMETER) {
-        EZrParameterSourcePassingForm form = node->data.parameter.sourcePassingForm;
-        return (TZrBool)(form != ZR_PARAMETER_SOURCE_REF_READONLY &&
-                         form != ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY);
-    }
-    return ZR_TRUE;
+static TZrBool call_parameter_uses_managed_reference(SZrCallParameterForms forms, TZrSize index) {
+    const EZrParameterSourcePassingForm form = call_parameter_source_form(forms, index);
+
+    return (TZrBool)(form != ZR_PARAMETER_SOURCE_REF_READONLY && form != ZR_PARAMETER_SOURCE_SCOPED_REF_READONLY);
 }
 
 static TZrUInt32 compile_call_argument_into_slot(
@@ -2040,6 +2048,12 @@ static SZrAstNodeArray *function_call_parameter_list(
     return ZR_NULL;
 }
 
+static SZrCallParameterForms function_call_parameter_forms(const SZrFunctionTypeInfo *functionType) {
+    const SZrCallParameterForms forms = {function_call_parameter_list(functionType), ZR_NULL};
+
+    return forms;
+}
+
 static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                                                          const SZrFunctionCall *call,
                                                          const SZrAstNodeArray *parameterList,
@@ -2049,6 +2063,8 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                                                          const SZrArray *parameterPassingModes,
                                                          TZrUInt32 firstArgSlot,
                                                          TZrBool markReadonlyAggregate) {
+    const SZrCallParameterForms forms = {parameterList, ZR_NULL};
+
     if (cs == ZR_NULL || argsToCompile == ZR_NULL) {
         return ZR_TRUE;
     }
@@ -2100,7 +2116,7 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                         ? *passingMode
                         : ZR_PARAMETER_PASSING_MODE_VALUE,
                 expectedType,
-                call_parameter_uses_managed_reference(parameterList, index));
+                call_parameter_uses_managed_reference(forms, index));
         if (argSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
             return ZR_FALSE;
         }
@@ -2114,7 +2130,7 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
          * the staged reference when passing a struct to a method. */
         if (passingMode != ZR_NULL &&
             (*passingMode == ZR_PARAMETER_PASSING_MODE_REF || *passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
-            call_parameter_uses_managed_reference(parameterList, index)) {
+            call_parameter_uses_managed_reference(forms, index)) {
             continue;
         }
         if (expectedType != ZR_NULL &&
@@ -2125,9 +2141,7 @@ static TZrBool compile_arguments_against_parameter_types(SZrCompilerState *cs,
                     cs,
                     argSlot,
                     expectedType,
-                    parameterList != ZR_NULL && index < parameterList->count
-                            ? parameterList->nodes[index]
-                            : ZR_NULL,
+                    call_parameter_source_form(forms, index),
                     markReadonlyAggregate)) {
             return ZR_FALSE;
         }
@@ -2165,14 +2179,16 @@ static TZrBool member_receiver_is_struct(const SZrTypeMemberInfo *memberInfo) {
                        memberInfo->declarationNode->type == ZR_AST_STRUCT_META_FUNCTION)));
 }
 
-static TZrBool parameter_uses_readonly_aggregate_storage(
-        const SZrAstNode *parameter) {
-    EZrParameterSourcePassingForm passingForm;
+static SZrCallParameterForms member_call_parameter_forms(const SZrTypeMemberInfo *memberInfo) {
+    const SZrCallParameterForms forms = {member_call_parameter_list(memberInfo),
+                                         memberInfo != ZR_NULL ? &memberInfo->parameterSourceForms : ZR_NULL};
 
-    if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER) {
-        return ZR_FALSE;
-    }
-    passingForm = parameter->data.parameter.sourcePassingForm;
+    return forms;
+}
+
+static TZrBool parameter_uses_readonly_aggregate_storage(SZrCallParameterForms forms, TZrSize index) {
+    const EZrParameterSourcePassingForm passingForm = call_parameter_source_form(forms, index);
+
     return (TZrBool)(
             passingForm == ZR_PARAMETER_SOURCE_IN ||
             passingForm == ZR_PARAMETER_SOURCE_REF_READONLY ||
@@ -2181,29 +2197,18 @@ static TZrBool parameter_uses_readonly_aggregate_storage(
 
 static TZrBool call_signature_has_readonly_inline_aggregate_parameter(
         SZrCompilerState *cs,
-        const SZrAstNodeArray *parameterList,
+        SZrCallParameterForms forms,
         const SZrArray *parameterTypes,
         TZrSize argumentCount) {
-    TZrSize checkedCount;
-
-    if (cs == ZR_NULL || parameterList == ZR_NULL ||
-        parameterTypes == ZR_NULL) {
+    if (cs == ZR_NULL || parameterTypes == ZR_NULL) {
         return ZR_FALSE;
     }
-    checkedCount = argumentCount;
-    if (checkedCount > parameterList->count) {
-        checkedCount = parameterList->count;
-    }
-    if (checkedCount > parameterTypes->length) {
-        checkedCount = parameterTypes->length;
-    }
-    for (TZrSize index = 0u; index < checkedCount; index++) {
-        const SZrAstNode *parameter = parameterList->nodes[index];
+    for (TZrSize index = 0u; index < argumentCount && index < parameterTypes->length; index++) {
         const SZrInferredType *parameterType =
                 (const SZrInferredType *)ZrCore_Array_Get(
                         (SZrArray *)parameterTypes, index);
 
-        if (!parameter_uses_readonly_aggregate_storage(parameter) ||
+        if (!parameter_uses_readonly_aggregate_storage(forms, index) ||
             parameterType == ZR_NULL) {
             continue;
         }
@@ -2238,17 +2243,16 @@ static SZrCompilerStackSlotTypeHint *find_readonly_call_window_hint(
 static TZrBool readonly_call_window_matches_signature(
         SZrCompilerState *cs,
         const SZrCompilerStackSlotTypeHint *callableHint,
-        const SZrAstNodeArray *parameterList,
+        SZrCallParameterForms forms,
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
         TZrUInt32 receiverCount) {
     if (cs == ZR_NULL || callableHint == ZR_NULL ||
-        parameterList == ZR_NULL || parameterTypes == ZR_NULL ||
+        parameterTypes == ZR_NULL ||
         !callableHint->isReadonlyAggregateCallWindowCallable ||
         callableHint->isReadonlyAggregateCallWindowActive ||
         callableHint->readonlyAggregateCallWindowArgumentCount !=
                 argumentCount + receiverCount ||
-        argumentCount > parameterList->count ||
         argumentCount > parameterTypes->length) {
         return ZR_FALSE;
     }
@@ -2296,8 +2300,7 @@ static TZrBool readonly_call_window_matches_signature(
                 ZR_NULL);
         expectedReadonly = (TZrBool)(
                 expectedInline &&
-                parameter_uses_readonly_aggregate_storage(
-                        parameterList->nodes[index]));
+                parameter_uses_readonly_aggregate_storage(forms, index));
         if (expectedInline != actualInline ||
             (expectedInline &&
              expectedTypeLayoutId != actualTypeLayoutId) ||
@@ -2311,7 +2314,7 @@ static TZrBool readonly_call_window_matches_signature(
 
 static TZrBool try_acquire_readonly_aggregate_call_window(
         SZrCompilerState *cs,
-        const SZrAstNodeArray *parameterList,
+        SZrCallParameterForms forms,
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
@@ -2330,7 +2333,7 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
         if (!readonly_call_window_matches_signature(
                     cs,
                     hint,
-                    parameterList,
+                    forms,
                     parameterTypes,
                     argumentCount,
                     receiverCount)) {
@@ -2347,7 +2350,7 @@ static TZrBool try_acquire_readonly_aggregate_call_window(
  * temporaries may have used the ordinary call window, which gives its slots the layout of plain values. */
 static TZrBool reserve_readonly_aggregate_call_window(
         SZrCompilerState *cs,
-        const SZrAstNodeArray *parameterList,
+        SZrCallParameterForms forms,
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
@@ -2358,7 +2361,7 @@ static TZrBool reserve_readonly_aggregate_call_window(
     const TZrSize windowArgumentCount = argumentCount + receiverCount;
 
     if (mayReuse && try_acquire_readonly_aggregate_call_window(
-                            cs, parameterList, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
+                            cs, forms, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
         return ZR_TRUE;
     }
     if (callableSlot > UINT16_MAX || windowArgumentCount > (TZrSize)UINT16_MAX - callableSlot) {
@@ -2518,7 +2521,9 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
                                                                   const SZrResolvedCallSignature *resolvedSignature,
                                                                   SZrFileRange callLocation,
                                                                   TZrUInt32 firstArgSlot,
+                                                                  TZrBool markReadonlyAggregate,
                                                                   TZrUInt32 *outArgCount) {
+    const SZrCallParameterForms forms = member_call_parameter_forms(memberInfo);
     const SZrArray *parameterTypes =
             resolvedSignature != ZR_NULL ? &resolvedSignature->parameterTypes
                                          : (memberInfo != ZR_NULL ? &memberInfo->parameterTypes : ZR_NULL);
@@ -2743,27 +2748,21 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
                         argSlot,
                         passingMode,
                         expectedType,
-                        call_parameter_uses_managed_reference(
-                                member_call_parameter_list(memberInfo), index)) == ZR_PARSER_SLOT_NONE ||
+                        call_parameter_uses_managed_reference(forms, index)) == ZR_PARSER_SLOT_NONE ||
                 cs->hasError) {
                 goto cleanup;
+            }
+            /* The slot holds a reference, not a value of the type it refers to. */
+            if ((passingMode == ZR_PARAMETER_PASSING_MODE_REF || passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
+                call_parameter_uses_managed_reference(forms, index)) {
+                continue;
             }
             if (expectedType != ZR_NULL && !emit_argument_conversion_if_needed(cs, argNode, argSlot, expectedType)) {
                 goto cleanup;
             }
-            {
-                SZrAstNodeArray *parameterList =
-                        member_call_parameter_list(memberInfo);
-                if (!note_argument_stack_slot_type(
-                            cs,
-                            argSlot,
-                            expectedType,
-                            parameterList != ZR_NULL && index < parameterList->count
-                                    ? parameterList->nodes[index]
-                                    : ZR_NULL,
-                            ZR_FALSE)) {
-                    goto cleanup;
-                }
+            if (!note_argument_stack_slot_type(
+                        cs, argSlot, expectedType, call_parameter_source_form(forms, index), markReadonlyAggregate)) {
+                goto cleanup;
             }
             continue;
         }
@@ -2782,19 +2781,9 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
             if (defaultValue == ZR_NULL || !emit_default_constant_argument(cs, argSlot, defaultValue)) {
                 goto cleanup;
             }
-            {
-                SZrAstNodeArray *parameterList =
-                        member_call_parameter_list(memberInfo);
-                if (!note_argument_stack_slot_type(
-                            cs,
-                            argSlot,
-                            expectedType,
-                            parameterList != ZR_NULL && index < parameterList->count
-                                    ? parameterList->nodes[index]
-                                    : ZR_NULL,
-                            ZR_FALSE)) {
-                    goto cleanup;
-                }
+            if (!note_argument_stack_slot_type(
+                        cs, argSlot, expectedType, call_parameter_source_form(forms, index), markReadonlyAggregate)) {
+                goto cleanup;
             }
             continue;
         }
@@ -2920,6 +2909,7 @@ static TZrBool compile_arguments_against_function_resolved_signature(SZrCompiler
             resolvedSignature != ZR_NULL ? &resolvedSignature->parameterTypes : ZR_NULL;
     const SZrArray *parameterPassingModes =
             resolvedSignature != ZR_NULL ? &resolvedSignature->parameterPassingModes : ZR_NULL;
+    const SZrCallParameterForms forms = function_call_parameter_forms(resolvedFunctionType);
 
     if (cs == ZR_NULL || argsToCompile == ZR_NULL) {
         return ZR_TRUE;
@@ -2972,8 +2962,7 @@ static TZrBool compile_arguments_against_function_resolved_signature(SZrCompiler
                         ? *passingMode
                         : ZR_PARAMETER_PASSING_MODE_VALUE,
                 expectedType,
-                call_parameter_uses_managed_reference(
-                        function_call_parameter_list(resolvedFunctionType), index));
+                call_parameter_uses_managed_reference(forms, index));
         if (argSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
             return ZR_FALSE;
         }
@@ -2988,16 +2977,8 @@ static TZrBool compile_arguments_against_function_resolved_signature(SZrCompiler
                                                                     argNode,
                                                                     index,
                                                                     expectedType)) {
-            SZrAstNodeArray *parameterList =
-                    function_call_parameter_list(resolvedFunctionType);
             if (!note_argument_stack_slot_type(
-                        cs,
-                        argSlot,
-                        expectedType,
-                        parameterList != ZR_NULL && index < parameterList->count
-                                ? parameterList->nodes[index]
-                                : ZR_NULL,
-                        markReadonlyAggregate)) {
+                        cs, argSlot, expectedType, call_parameter_source_form(forms, index), markReadonlyAggregate)) {
                 return ZR_FALSE;
             }
             continue;
@@ -3007,16 +2988,8 @@ static TZrBool compile_arguments_against_function_resolved_signature(SZrCompiler
             return ZR_FALSE;
         }
         {
-            SZrAstNodeArray *parameterList =
-                    function_call_parameter_list(resolvedFunctionType);
             if (!note_argument_stack_slot_type(
-                        cs,
-                        argSlot,
-                        expectedType,
-                        parameterList != ZR_NULL && index < parameterList->count
-                                ? parameterList->nodes[index]
-                                : ZR_NULL,
-                        markReadonlyAggregate)) {
+                        cs, argSlot, expectedType, call_parameter_source_form(forms, index), markReadonlyAggregate)) {
                 return ZR_FALSE;
             }
         }
@@ -4605,9 +4578,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 (activeCallMemberInfo != ZR_NULL ? !useMetaCallOpcode && pendingOptionalReceiverMemberName == ZR_NULL
                                                  : pendingReceiverSlot == ZR_PARSER_SLOT_NONE &&
                                                           resolvedFunctionType != ZR_NULL)) {
-                const SZrAstNodeArray *parameterList =
-                        activeCallMemberInfo != ZR_NULL ? member_call_parameter_list(activeCallMemberInfo)
-                                                        : function_call_parameter_list(resolvedFunctionType);
+                const SZrCallParameterForms forms =
+                        activeCallMemberInfo != ZR_NULL ? member_call_parameter_forms(activeCallMemberInfo)
+                                                        : function_call_parameter_forms(resolvedFunctionType);
                 const SZrArray *parameterTypes =
                         activeCallMemberInfo != ZR_NULL
                                 ? (hasResolvedMemberSignature ? &resolvedMemberSignature.parameterTypes
@@ -4615,16 +4588,22 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 : (hasResolvedFunctionSignature ? &resolvedFunctionSignature.parameterTypes
                                                                 : &resolvedFunctionType->paramTypes);
 
-                if (call_signature_has_readonly_inline_aggregate_parameter(cs, parameterList, parameterTypes,
-                                                                           argsToCompile->count)) {
+                /* Default arguments of an imported member are added while the arguments are compiled. */
+                const TZrSize windowArgumentCount =
+                        forms.declared == ZR_NULL && parameterTypes->length > argsToCompile->count
+                                ? parameterTypes->length
+                                : argsToCompile->count;
+
+                if (call_signature_has_readonly_inline_aggregate_parameter(cs, forms, parameterTypes,
+                                                                           windowArgumentCount)) {
                     const TZrBool hasStructReceiver =
                             pendingReceiverSlot != ZR_PARSER_SLOT_NONE && member_receiver_is_struct(activeCallMemberInfo);
                     TZrUInt32 windowSlot = ZR_PARSER_SLOT_NONE;
 
                     /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
                     cs->isInTailCallContext = ZR_FALSE;
-                    if (!reserve_readonly_aggregate_call_window(cs, parameterList, parameterTypes,
-                                                                argsToCompile->count, argCount, !hasStructReceiver,
+                    if (!reserve_readonly_aggregate_call_window(cs, forms, parameterTypes,
+                                                                windowArgumentCount, argCount, !hasStructReceiver,
                                                                 &windowSlot, member->location) ||
                         (hasStructReceiver &&
                          !move_struct_receiver_to_call_window(cs, pendingReceiverSourceSlot, windowSlot + 1u,
@@ -4797,8 +4776,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                         expectedType,
                                         call_parameter_uses_managed_reference(
                                                 resolvedFunctionType != ZR_NULL
-                                                        ? function_call_parameter_list(resolvedFunctionType)
-                                                        : member_call_parameter_list(activeCallMemberInfo), j)) == ZR_PARSER_SLOT_NONE ||
+                                                        ? function_call_parameter_forms(resolvedFunctionType)
+                                                        : member_call_parameter_forms(activeCallMemberInfo), j)) == ZR_PARSER_SLOT_NONE ||
                                 cs->hasError) {
                                 break;
                             }
@@ -4818,7 +4797,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                         cs,
                                         argSlot,
                                         expectedType,
-                                        ZR_NULL,
+                                        ZR_PARAMETER_SOURCE_VALUE,
                                         ZR_FALSE)) {
                                 break;
                             }
@@ -4873,6 +4852,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                                            : ZR_NULL,
                                                                                    member->location,
                                                                                    argBaseSlot,
+                                                                                   usesIsolatedReadonlyAggregateCallWindow,
                                                                                    &compiledMemberArgCount)) {
                         if (argsToCompile != call->args && argsToCompile != ZR_NULL) {
                             ZrParser_AstNodeArray_Free(cs->state, argsToCompile);
