@@ -1,0 +1,26 @@
+pub class Marker {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+}
+
+pub struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int = 5) { this.x = x; this.y = y; }
+    pub fn move(dx: int): int { this.x = this.x + dx; return this.x; }
+}
+
+pub struct Label {
+    pub var text: string;
+    pub var at: Point;
+    pub @constructor(text: string, at: Point) { this.text = text; this.at = at; }
+}
+
+pub struct Counter {
+    pub var n: int;
+    pub @constructor(n: ref int) { var next = n + 1; n = next; this.n = next; }
+}
+
+pub fn label(x: int): Label { return init Label("ab", init Point(x, 1)); }
+
+pub fn score(l: Label): int { return l.text.length * 100 + l.at.x * 3 + l.at.y; }
