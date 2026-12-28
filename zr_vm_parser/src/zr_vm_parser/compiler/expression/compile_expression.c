@@ -1634,7 +1634,7 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
     if (propertyMember->structuredReturnType.referenceAccess !=
         ZR_REFERENCE_ACCESS_NONE) {
         referenceResultSlot = getterResultSlot;
-        getterResultSlot = allocate_stack_slot(cs);
+        getterResultSlot = ZR_PARSER_SLOT_NONE;
     }
     if (usesSuperLookup) {
         const TZrUInt32 callSlot =
@@ -1675,10 +1675,13 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
             return ZR_COMPOUND_PROPERTY_ERROR;
         }
     }
-    if (referenceResultSlot != ZR_PARSER_SLOT_NONE &&
-        !compiler_property_reference_load(
-                cs, referenceResultSlot, getterResultSlot, location)) {
-        return ZR_COMPOUND_PROPERTY_ERROR;
+    if (referenceResultSlot != ZR_PARSER_SLOT_NONE) {
+        /* The call gives back the slots after its result, so a slot reserved before it would be used again. */
+        getterResultSlot = allocate_stack_slot(cs);
+        if (!compiler_property_reference_load(
+                    cs, referenceResultSlot, getterResultSlot, location)) {
+            return ZR_COMPOUND_PROPERTY_ERROR;
+        }
     }
 
     ZrParser_Expression_Compile(cs, right);
