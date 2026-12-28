@@ -28,7 +28,9 @@ typedef enum EZrPropertyReferenceKind {
     /* A frame that keeps the slot's value on the stack instead of in its layout storage. */
     ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT = 5,
     /* A field of a struct that another reference leads to. The base is that reference, the key the field name. */
-    ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER = 6
+    ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER = 6,
+    /* A variable that a module exports. The base is the module, the key the name. */
+    ZR_PROPERTY_REFERENCE_KIND_MODULE_MEMBER = 7
 } EZrPropertyReferenceKind;
 
 /* 从实例或原型对象取得成员搜索的起点，结果只作借用。 */
@@ -219,6 +221,20 @@ TZrBool ZrCore_PropertyReference_CreateMemberByName(
                              result));
 }
 
+static TZrBool property_reference_create_named_member(
+        SZrState *state,
+        const SZrTypeValue *base,
+        EZrPropertyReferenceKind kind,
+        SZrString *memberName,
+        SZrTypeValue *result) {
+    SZrTypeValue nameValue;
+
+    ZrCore_Value_InitAsRawObject(state, &nameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(memberName));
+    return (TZrBool)(property_reference_create_shell(state, base, kind, result) &&
+                     property_reference_set_member(
+                             state, result, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue));
+}
+
 /* Reads and writes go through the base reference, so the struct may be anywhere: in a frame, an object or an array. */
 static TZrBool property_reference_create_nested_member(
         SZrState *state,
@@ -226,20 +242,30 @@ static TZrBool property_reference_create_nested_member(
         SZrString *memberName,
         SZrTypeValue *result) {
     SZrTypeValue baseReference;
-    SZrTypeValue nameValue;
 
     if (state == ZR_NULL || base == ZR_NULL || memberName == ZR_NULL) {
         return ZR_FALSE;
     }
     baseReference = *base;
-    if (!ZrCore_PropertyReference_IsValid(state, &baseReference)) {
+    return (TZrBool)(ZrCore_PropertyReference_IsValid(state, &baseReference) &&
+                     property_reference_create_named_member(
+                             state, base, ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER, memberName, result));
+}
+
+static TZrBool property_reference_base_is_module(SZrState *state, const SZrTypeValue *base) {
+    return (TZrBool)(base != ZR_NULL && base->type == ZR_VALUE_TYPE_OBJECT && base->value.object != ZR_NULL &&
+                     ZR_CAST_OBJECT(state, base->value.object)->internalType == ZR_OBJECT_INTERNAL_TYPE_MODULE);
+}
+
+static TZrBool property_reference_get_name(SZrState *state, SZrTypeValue *reference, SZrString **memberName) {
+    SZrTypeValue nameValue;
+
+    if (!property_reference_get_member(state, reference, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue) ||
+        nameValue.type != ZR_VALUE_TYPE_STRING || nameValue.value.object == ZR_NULL) {
         return ZR_FALSE;
     }
-    ZrCore_Value_InitAsRawObject(state, &nameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(memberName));
-    return (TZrBool)(property_reference_create_shell(
-                             state, base, ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER, result) &&
-                     property_reference_set_member(
-                             state, result, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue));
+    *memberName = ZR_CAST_STRING(state, nameValue.value.object);
+    return ZR_TRUE;
 }
 
 /* 优先把内联结构字段绑定到来源帧，否则缓存静态或符号成员描述符。 */
@@ -337,6 +363,10 @@ TZrBool ZrCore_PropertyReference_CreateMember(
                                      ZR_PROPERTY_REFERENCE_FRAME_FIELD_MEMBER,
                                      &fieldValue));
         }
+    }
+    if (entry->symbol != ZR_NULL && property_reference_base_is_module(state, base)) {
+        return property_reference_create_named_member(
+                state, base, ZR_PROPERTY_REFERENCE_KIND_MODULE_MEMBER, entry->symbol, result);
     }
     /* 绑定成员在需要时物化原型实例；符号成员沿接收者原型链定位。 */
     if (entry->entryKind == ZR_FUNCTION_MEMBER_ENTRY_KIND_BOUND_DESCRIPTOR) {
@@ -573,7 +603,9 @@ static TZrBool property_reference_get_payload(
          kindValue.value.nativeObject.nativeUInt64 !=
                          (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT &&
          kindValue.value.nativeObject.nativeUInt64 !=
-                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER)) {
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER &&
+         kindValue.value.nativeObject.nativeUInt64 !=
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_MODULE_MEMBER)) {
         return ZR_FALSE;
     }
     *kind = (EZrPropertyReferenceKind)kindValue.value.nativeObject.nativeUInt64;
@@ -732,18 +764,17 @@ static TZrBool property_reference_load_nested_container(
         SZrTypeValue *container,
         SZrObjectPrototype **ownerPrototype,
         TZrUInt32 *descriptorIndex) {
-    SZrTypeValue nameValue;
+    SZrString *memberName;
 
     ZrCore_Value_ResetAsNull(container);
-    return (TZrBool)(property_reference_get_member(state, reference, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue) &&
-                     nameValue.type == ZR_VALUE_TYPE_STRING && nameValue.value.object != ZR_NULL &&
+    return (TZrBool)(property_reference_get_name(state, reference, &memberName) &&
                      ZrCore_PropertyReference_Load(state, base, container) &&
                      container->type == ZR_VALUE_TYPE_OBJECT && container->value.object != ZR_NULL &&
                      ZrCore_Gc_TemporaryRootPush(state, container->value.object) &&
                      property_reference_resolve_symbol_descriptor(
                              state,
                              container,
-                             ZR_CAST_STRING(state, nameValue.value.object),
+                             memberName,
                              ownerPrototype,
                              descriptorIndex));
 }
@@ -815,6 +846,12 @@ TZrBool ZrCore_PropertyReference_Load(
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER) {
         return property_reference_load_nested_member(state, reference, &base, result);
+    }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_MODULE_MEMBER) {
+        SZrString *memberName;
+
+        return (TZrBool)(property_reference_get_name(state, reference, &memberName) &&
+                         ZrCore_Object_GetMember(state, &base, memberName, result));
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER) {
         SZrFunction *function;
@@ -938,6 +975,12 @@ TZrBool ZrCore_PropertyReference_Store(
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER) {
         return property_reference_store_nested_member(state, reference, &base, value);
+    }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_MODULE_MEMBER) {
+        SZrString *memberName;
+
+        return (TZrBool)(property_reference_get_name(state, reference, &memberName) &&
+                         ZrCore_Object_SetMember(state, &base, memberName, value));
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER) {
         SZrFunction *function;

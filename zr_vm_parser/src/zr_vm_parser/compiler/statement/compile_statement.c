@@ -3130,21 +3130,29 @@ static TZrBool validate_return_ownership_escape(SZrCompilerState *cs, SZrAstNode
 }
 
 static TZrBool property_reference_type_is_struct(SZrCompilerState *cs, const SZrInferredType *type) {
-    const SZrTypePrototypeInfo *prototype = type->typeName != ZR_NULL && !type->isNullable
+    const SZrTypePrototypeInfo *prototype = type->typeName != ZR_NULL
                                                     ? find_compiler_type_prototype(cs, type->typeName)
                                                     : ZR_NULL;
 
     return (TZrBool)(prototype != ZR_NULL && prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT);
 }
 
-/* Whether the node ends in a field or an element. The value of a property has no place of its own. */
-static TZrBool property_reference_prefix_is_place(SZrCompilerState *cs, SZrAstNode *node) {
+/* The last member of a path like `a.b.c` or `a[i]`, and the type of what is before it. */
+typedef struct SZrPropertyReferenceStep {
+    SZrAstNode *receiver;
+    SZrString *receiverTypeName;
+    SZrString *memberName;
+    SZrTypeMemberInfo *member;
+    TZrBool isElement;
+    TZrBool receiverIsStruct;
+} SZrPropertyReferenceStep;
+
+static TZrBool property_reference_last_step(SZrCompilerState *cs, SZrAstNode *node, SZrPropertyReferenceStep *step) {
     const SZrPrimaryExpression *primary;
     const SZrMemberExpression *last;
-    const SZrTypeMemberInfo *memberInfo = ZR_NULL;
-    SZrAstNode *receiver;
     SZrInferredType receiverType;
 
+    memset(step, 0, sizeof(*step));
     if (node->type != ZR_AST_PRIMARY_EXPRESSION ||
         ZrParser_PlaceExpression_Classify(node) == ZR_PARSER_PLACE_EXPRESSION_INVALID) {
         return ZR_FALSE;
@@ -3154,24 +3162,78 @@ static TZrBool property_reference_prefix_is_place(SZrCompilerState *cs, SZrAstNo
         return ZR_FALSE;
     }
     last = &primary->members->nodes[primary->members->count - 1u]->data.memberExpression;
-    if (last->computed) {
-        return ZR_TRUE;
-    }
-    receiver = ZrParser_SemanticContext_CreatePrimaryPrefix(cs->semanticContext, node, primary->members->count - 1u);
-    if (receiver == ZR_NULL || last->property == ZR_NULL || last->property->type != ZR_AST_IDENTIFIER_LITERAL) {
+    step->receiver =
+            ZrParser_SemanticContext_CreatePrimaryPrefix(cs->semanticContext, node, primary->members->count - 1u);
+    if (step->receiver == ZR_NULL || last->property == ZR_NULL) {
         return ZR_FALSE;
     }
+    step->isElement = last->computed;
     ZrParser_InferredType_Init(cs->state, &receiverType, ZR_VALUE_TYPE_OBJECT);
-    if (ZrParser_ExpressionType_Infer(cs, receiver, &receiverType)) {
-        SZrString *typeName = get_type_name_from_inferred_type(cs, &receiverType);
-
-        memberInfo = typeName != ZR_NULL
-                             ? find_compiler_type_member(cs, typeName, last->property->data.identifier.name)
-                             : ZR_NULL;
+    if (ZrParser_ExpressionType_Infer(cs, step->receiver, &receiverType)) {
+        step->receiverTypeName = get_type_name_from_inferred_type(cs, &receiverType);
+        step->receiverIsStruct = property_reference_type_is_struct(cs, &receiverType);
     }
     ZrParser_InferredType_Free(cs->state, &receiverType);
-    return (TZrBool)(memberInfo != ZR_NULL && (memberInfo->memberType == ZR_AST_STRUCT_FIELD ||
-                                               memberInfo->memberType == ZR_AST_CLASS_FIELD));
+    if (!step->isElement && step->receiverTypeName != ZR_NULL && last->property->type == ZR_AST_IDENTIFIER_LITERAL) {
+        step->memberName = last->property->data.identifier.name;
+        step->member = find_compiler_type_member(cs, step->receiverTypeName, step->memberName);
+    }
+    return (TZrBool)(!cs->hasError && (step->isElement || step->member != ZR_NULL));
+}
+
+static TZrBool property_reference_member_returns_reference(const SZrTypeMemberInfo *member) {
+    return (TZrBool)(member->memberType == ZR_AST_PROPERTY_DECLARATION && member->hasStructuredReturnType &&
+                     member->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_NONE);
+}
+
+/* Whether the node ends in an element, a field or a property that is read and written by value. */
+static TZrBool property_reference_prefix_is_place(SZrCompilerState *cs, SZrAstNode *node) {
+    SZrPropertyReferenceStep step;
+
+    return (TZrBool)(property_reference_last_step(cs, node, &step) &&
+                     (step.isElement || step.member->memberType == ZR_AST_STRUCT_FIELD ||
+                      step.member->memberType == ZR_AST_CLASS_FIELD ||
+                      (step.member->memberType == ZR_AST_PROPERTY_DECLARATION &&
+                       !property_reference_member_returns_reference(step.member))));
+}
+
+/* A write through `ref a.b.c` also stores every struct on the way, so each of those members must be writable. */
+TZrBool compiler_check_reference_argument_is_writable(SZrCompilerState *cs, SZrAstNode *argument) {
+    SZrPropertyReferenceStep step;
+    SZrAstNode *node = argument;
+
+    while (property_reference_last_step(cs, node, &step) && !step.isElement) {
+        const TZrBool initializes = (TZrBool)(cs->initializationPhase != ZR_COMPILER_INITIALIZATION_NONE &&
+                                              step.receiver->type == ZR_AST_IDENTIFIER_LITERAL &&
+                                              step.receiver->data.identifier.name != ZR_NULL &&
+                                              strcmp(ZrCore_String_GetNativeString(step.receiver->data.identifier.name),
+                                                     "this") == 0);
+        TZrChar message[ZR_PARSER_ERROR_BUFFER_LENGTH];
+
+        if (step.member->memberType == ZR_AST_PROPERTY_DECLARATION) {
+            if (property_reference_member_returns_reference(step.member)) {
+                return ZR_TRUE;
+            }
+            if (find_hidden_property_accessor_member(
+                        cs, step.receiverTypeName, step.memberName, ZR_PROPERTY_ACCESSOR_ROLE_SET) == ZR_NULL) {
+                snprintf(message, sizeof(message),
+                         "Property '%s' has no setter, so it cannot be changed through a reference",
+                         ZrCore_String_GetNativeString(step.memberName));
+                ZrParser_Compiler_Error(cs, message, argument->location);
+                return ZR_FALSE;
+            }
+        } else if (!initializes && find_type_member_is_const(cs, step.receiverTypeName, step.memberName)) {
+            snprintf(message, sizeof(message), "Immutable field '%s' cannot be changed through a reference",
+                     ZrCore_String_GetNativeString(step.memberName));
+            ZrParser_Compiler_Error(cs, message, argument->location);
+            return ZR_FALSE;
+        }
+        if (!step.receiverIsStruct) {
+            return ZR_TRUE;
+        }
+        node = step.receiver;
+    }
+    return (TZrBool)!cs->hasError;
 }
 
 /* A reference to a field of a struct must lead to the struct itself, not to a copy of it. Gives the slot of a
