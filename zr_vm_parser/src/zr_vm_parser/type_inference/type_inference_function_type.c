@@ -215,6 +215,14 @@ static TZrSize function_type_name_end(const TZrChar *text) {
     return index;
 }
 
+/* A type that is written in the source has no name for an array, only for its elements. */
+static void function_type_clear_array_names(SZrInferredType *type) {
+    while (type != ZR_NULL && type->baseType == ZR_VALUE_TYPE_ARRAY) {
+        type->typeName = ZR_NULL;
+        type = type->elementTypes.length != 0u ? (SZrInferredType *)ZrCore_Array_Get(&type->elementTypes, 0u) : ZR_NULL;
+    }
+}
+
 static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text, TZrSize length,
                                        SZrInferredType *result) {
     const TZrBool isFunction = (TZrBool)(strncmp(text, "fn(", 3u) == 0);
@@ -246,7 +254,11 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
         ZrParser_InferredType_InitFull(cs->state, result, ZR_VALUE_TYPE_CLOSURE, ZR_FALSE, name);
         return ZR_TRUE;
     }
-    return inferred_type_from_type_name(cs, name, result);
+    if (!inferred_type_from_type_name(cs, name, result)) {
+        return ZR_FALSE;
+    }
+    function_type_clear_array_names(result);
+    return ZR_TRUE;
 }
 
 TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
