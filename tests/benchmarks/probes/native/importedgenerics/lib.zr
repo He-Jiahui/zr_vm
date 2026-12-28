@@ -1,0 +1,27 @@
+pub fn fold<T, A>(items: T[], start: A, f: fn(A, T) -> A): A {
+    var result = start;
+    for (var item in items) {
+        result = f(result, item);
+    }
+    return result;
+}
+
+pub fn twice<T>(f: fn(T) -> T): fn(T) -> T {
+    return fn(x: T): T { return f(f(x)); };
+}
+
+pub fn put<T>(target: ref T, value: T): int {
+    target = value;
+    return 1;
+}
+
+pub fn either<T>(value: T?, other: T, take: bool): T {
+    if (take || value == null) {
+        return other;
+    }
+    return other;
+}
+
+pub fn same<T>(value: T): T { return value; }
+
+pub fn pair<T>(a: T, b: T): T[] { return [a, b]; }

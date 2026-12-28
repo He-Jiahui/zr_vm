@@ -70,6 +70,15 @@ static void test_source_module_function_is_token_bound(void) {
             "var provider = import(\"call_binding_provider\"); return provider.answer();", 31);
 }
 
+static void test_generic_module_function_can_be_called(void) {
+    assert_module_call("pub fn last<T>(items: T[], f: fn(T) -> T): T { return f(items[1]); }",
+            "var provider = import(\"call_binding_provider\"); "
+            "return provider.last<int>([4, 7], fn(k: int): int { return k * 3; });", 21);
+    /* The type argument comes from the array. */
+    assert_module_call("pub fn count<T>(items: T[]): int { return items.length; }",
+            "var provider = import(\"call_binding_provider\"); return provider.count([\"a\", \"b\"]);", 2);
+}
+
 /* 静态类型方法也需保留所属 provider 的绑定身份。 */
 static void test_source_module_static_type_method_is_token_bound(void) {
     assert_module_call("pub class Math { pub static fn answer(): int { return 37; } }",
@@ -108,6 +117,7 @@ static void test_binary_provider_keeps_function_and_type_contracts(void) {
     snprintf(path, sizeof(path), "%s/call_binding_provider.zro", ZR_VM_TESTS_BINARY_DIR);
     bytes = ZrTests_Fixture_BuildBinaryFile(state,
             "pub fn answer(): int { return 7; } "
+            "pub fn last<T>(items: T[], f: fn(T) -> T): T { return f(items[1]); } "
             "pub class Math { pub static fn answer(): int { return 13; } "
             "pub @call(value: int): int { return value + 5; } }",
             path, ZR_FALSE, &provider.length);
@@ -116,11 +126,12 @@ static void test_binary_provider_keeps_function_and_type_contracts(void) {
     provider.isBinary = ZR_TRUE;
     consumer = compile_consumer("var provider = import(\"call_binding_provider\"); "
             "var callable = new provider.Math(); "
-            "return provider.answer() + provider.Math.answer() + callable(3);");
+            "return provider.answer() + provider.Math.answer() + callable(3) + "
+            "provider.last<int>([1, 2], fn(k: int): int { return k * 50; });");
     TEST_ASSERT_NOT_NULL(consumer);
     TEST_ASSERT_NOT_NULL(module_binding(consumer));
     TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(state, consumer, &result));
-    TEST_ASSERT_EQUAL_INT64(28, result);
+    TEST_ASSERT_EQUAL_INT64(128, result);
     free(bytes);
     remove(path);
 }
@@ -192,6 +203,7 @@ static void test_module_call_rejects_a_stale_target(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_source_module_function_is_token_bound);
+    RUN_TEST(test_generic_module_function_can_be_called);
     RUN_TEST(test_source_module_static_type_method_is_token_bound);
     RUN_TEST(test_source_module_call_meta_is_token_bound);
     RUN_TEST(test_module_function_keeps_captured_module_state);
