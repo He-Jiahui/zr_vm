@@ -2160,7 +2160,7 @@ static TZrBool infer_lambda_callable_signature(SZrCompilerState *cs,
             ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
             if (ZrParser_AstTypeToInferredType_Convert(cs, lambda->returnType, &declaredType) &&
                 (!foundReturn || returned_type_is_unknown(returnType, &declaredType) ||
-                 ZrParser_InferredType_IsCompatible(returnType, &declaredType))) {
+                 type_inference_value_type_fits(cs, returnType, &declaredType))) {
                 ZrParser_InferredType_Free(cs->state, returnType);
                 ZrParser_InferredType_Init(cs->state, returnType, ZR_VALUE_TYPE_OBJECT);
                 ZrParser_InferredType_Copy(cs->state, returnType, &declaredType);

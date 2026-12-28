@@ -256,6 +256,7 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
         }
         ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
         result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
+        result->typeName = ZrCore_String_Create(cs->state, (TZrNativeString)text, arrayPrefix);
         ZrCore_Array_Init(cs->state, &result->elementTypes, sizeof(SZrInferredType), 1u);
         ZrCore_Array_Push(cs->state, &result->elementTypes, &elementType);
         return ZR_TRUE;
@@ -282,14 +283,7 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
         ZrParser_InferredType_InitFull(cs->state, result, ZR_VALUE_TYPE_CLOSURE, ZR_FALSE, name);
         return ZR_TRUE;
     }
-    if (!inferred_type_from_type_name(cs, name, result)) {
-        return ZR_FALSE;
-    }
-    /* A type that is written in the source has no name for an array, only for its elements. */
-    if (result->baseType == ZR_VALUE_TYPE_ARRAY) {
-        result->typeName = ZR_NULL;
-    }
-    return ZR_TRUE;
+    return inferred_type_from_type_name(cs, name, result);
 }
 
 TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
