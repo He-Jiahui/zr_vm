@@ -400,7 +400,7 @@ TZrBool ZrCore_PropertyReference_CreateMember(
         }
         descriptorIndex = entry->descriptorIndex;
         if (entry->symbol != ZR_NULL &&
-            !ZrCore_ObjectPrototype_DescriptorHasName(ownerPrototype, descriptorIndex, entry->symbol)) {
+            !ZrCore_ObjectPrototype_DescriptorNameMatches(ownerPrototype, descriptorIndex, entry->symbol)) {
             const SZrMemberDescriptor *descriptor =
                     ZrCore_ObjectPrototype_FindMemberDescriptor(ownerPrototype, entry->symbol, ZR_FALSE);
 

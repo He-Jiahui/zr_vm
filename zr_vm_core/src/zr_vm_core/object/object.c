@@ -2368,7 +2368,7 @@ const SZrMemberDescriptor *ZrCore_ObjectPrototype_FindMemberDescriptor(SZrObject
     return ZR_NULL;
 }
 
-TZrBool ZrCore_ObjectPrototype_DescriptorHasName(const SZrObjectPrototype *prototype,
+TZrBool ZrCore_ObjectPrototype_DescriptorNameMatches(const SZrObjectPrototype *prototype,
                                                  TZrUInt32 descriptorIndex,
                                                  SZrString *memberName) {
     SZrString *name;
@@ -2378,7 +2378,7 @@ TZrBool ZrCore_ObjectPrototype_DescriptorHasName(const SZrObjectPrototype *proto
         return ZR_FALSE;
     }
     name = prototype->memberDescriptors[descriptorIndex].name;
-    return (TZrBool)(name != ZR_NULL && (name == memberName || ZrCore_String_Equal(name, memberName)));
+    return (TZrBool)(name == ZR_NULL || name == memberName || ZrCore_String_Equal(name, memberName));
 }
 
 TZrBool ZrCore_ObjectPrototype_AddMemberDescriptor(struct SZrState *state,

@@ -563,7 +563,7 @@ static TZrBool execution_member_try_resolve_bound_descriptor(SZrFunction *functi
     ownerPrototype = function->prototypeInstances[memberEntry->prototypeIndex];
     if (ownerPrototype == ZR_NULL || ownerPrototype->memberDescriptors == ZR_NULL ||
         memberEntry->descriptorIndex >= ownerPrototype->memberDescriptorCount ||
-        !ZrCore_ObjectPrototype_DescriptorHasName(ownerPrototype, memberEntry->descriptorIndex, memberEntry->symbol) ||
+        !ZrCore_ObjectPrototype_DescriptorNameMatches(ownerPrototype, memberEntry->descriptorIndex, memberEntry->symbol) ||
         !execution_member_owner_on_receiver_chain(receiverPrototype, ownerPrototype)) {
         return ZR_FALSE;
     }
