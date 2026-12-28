@@ -1000,6 +1000,38 @@ static void test_function_value_can_take_more_arguments(void) {
             "fn go(): int { var fs = [sum]; return <int> fs[0](1, 2, 3); }\nreturn go();\n", 0u));
 }
 
+#define PAIR_AND_READERS \
+    "struct P { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } }\n" \
+    "fn first(p: ref readonly P): int { return p.a; }\n" \
+    "fn grow(p: scoped ref P, k: int): int { p.a = p.a + k; return p.a; }\n" \
+    "fn sum(p: in P): int { return p.a * 10 + p.b; }\n"
+
+static void test_function_types_keep_how_parameters_are_passed(void) {
+    TEST_ASSERT_EQUAL_INT64(388084, run_int64(
+            PAIR_AND_READERS "fn use(f: fn(ref readonly P) -> int, p: ref readonly P): int { return f(ref p); }\n"
+            "fn go(): int { var p = init P(3, 4); var f = first; var g = grow; var h: fn(in P) -> int = sum;\n"
+            "  return ((f(ref p) * 10 + g(ref p, 5)) * 10 + use(first, ref p)) * 1000 + h(p); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(17, run_int64(
+            "fn make(k: int): fn(scoped ref readonly int) -> int { return fn(p: scoped ref readonly int): int => p + k; }\n"
+            "fn go(): int { var c = 3; var f = make(10); return f(ref c) + make(1)(ref c); }\nreturn go();\n", 0u));
+}
+
+static void test_functions_in_arrays_take_references(void) {
+    TEST_ASSERT_EQUAL_INT64(84, run_int64(
+            PAIR_AND_READERS "fn go(): int { var fs = [grow]; var p = init P(3, 4); fs[0](ref p, 5); return [sum][0](p); }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(44, run_int64(
+            "fn go(): int { var fs = [fn(p: ref int): int { p = p + 1; return p; }]; var c = 3; var i = 0;\n"
+            "  var r = fs[i](ref c); return r * 10 + c; }\nreturn go();\n", 0u));
+}
+
+static void test_function_types_with_other_references_do_not_match(void) {
+    expect_rejected(PAIR_AND_READERS "fn set(p: ref P): int { p.a = 9; return 1; }\n"
+                    "fn use(f: fn(ref readonly P) -> int): int { var p = init P(1, 2); return f(ref p); }\nreturn use(set);\n");
+    expect_rejected("fn set(p: scoped ref int): int { p = 9; return 1; }\nvar f: fn(ref int) -> int = set; return 1;\n");
+#undef PAIR_AND_READERS
+}
+
 #define CONSTRUCTORS_WITH_REFERENCES \
     "class K { pub var n: int; pub @constructor(x: ref int, y: int = 4) { this.n = x + y; x = x * 2; } }\n" \
     "class L: K { pub @constructor(x: ref int) super(ref x, 1) { x = x + 5; } }\n" \
@@ -1081,6 +1113,9 @@ int main(void) {
     RUN_TEST(test_functions_in_members_have_a_typed_result);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
+    RUN_TEST(test_function_types_keep_how_parameters_are_passed);
+    RUN_TEST(test_functions_in_arrays_take_references);
+    RUN_TEST(test_function_types_with_other_references_do_not_match);
     RUN_TEST(test_constructors_change_reference_arguments);
     RUN_TEST(test_constructors_fill_out_arguments);
     RUN_TEST(test_constructor_references_need_the_marker);
