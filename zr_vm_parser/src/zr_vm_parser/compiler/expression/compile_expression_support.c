@@ -1993,7 +1993,8 @@ TZrBool compile_expression_try_get_inline_union_identifier_slot_for_type(SZrComp
     name = node->data.identifier.name;
     localSlot = find_local_var_with_context(
             cs, name, node->data.identifier.syntaxContext);
-    if (localSlot == ZR_PARSER_SLOT_NONE) {
+    /* The slot of a reference does not contain the union itself. */
+    if (localSlot == ZR_PARSER_SLOT_NONE || compiler_stack_slot_is_reference_parameter(cs, localSlot)) {
         return ZR_FALSE;
     }
 
