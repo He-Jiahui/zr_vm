@@ -765,6 +765,22 @@ static void test_names_end_with_their_block(void) {
     expect_rejected("fn go(): int { for (var i = 0; i < 3; i = i + 1) { } return i; }\nreturn go();\n");
 }
 
+/* A lambda declared inside another lambda has a known result type, so its calls fit where that type is needed. */
+static void test_calls_of_lambdas_inside_lambdas(void) {
+    TEST_ASSERT_EQUAL_INT64(63, run_int64(
+            "struct Q { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "fn go(k: int): int { var f = fn(a: int): int { var g = fn(b: int): Q => init Q(b + a); var q = g(3); var r = init Q(q.n + 1); return r.n * 10 + g(1).n; }; return f(k); }\n"
+            "return go(2);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(10, run_int64(
+            "struct Q { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "fn go(k: int): int { var f = fn(a: int) { var g = fn(b: int) => b + a; var r = g(3); return r * 2; }; var v = init Q(f(k)); return v.n; }\n"
+            "return go(2);\n", 0u));
+    expect_rejected(
+            "struct Q { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "fn go(k: int): int { var f = fn(a: int): int { var g = fn(b: int): string => \"x\"; var v = init Q(g(1)); return v.n; }; return f(k); }\n"
+            "return go(2);\n");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -794,5 +810,6 @@ int main(void) {
     RUN_TEST(test_struct_arguments_passed_by_reference);
     RUN_TEST(test_struct_reference_call_keeps_the_enclosing_expression);
     RUN_TEST(test_names_end_with_their_block);
+    RUN_TEST(test_calls_of_lambdas_inside_lambdas);
     return UNITY_END();
 }
