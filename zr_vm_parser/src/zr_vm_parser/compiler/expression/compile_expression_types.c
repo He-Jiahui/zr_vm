@@ -1998,8 +1998,9 @@ static TZrUInt32 compile_call_argument_into_slot(
         oldPreservePropertyReferenceResult =
                 cs->preservePropertyReferenceResult;
         cs->preservePropertyReferenceResult =
-                passingMode == ZR_PARAMETER_PASSING_MODE_REF ||
-                passingMode == ZR_PARAMETER_PASSING_MODE_OUT;
+                createManagedLocalReference &&
+                (passingMode == ZR_PARAMETER_PASSING_MODE_REF ||
+                 passingMode == ZR_PARAMETER_PASSING_MODE_OUT);
         resultSlot = compile_scalar_argument_into_slot(
                 cs, argument, evaluationSlot);
         cs->preservePropertyReferenceResult =
@@ -3280,6 +3281,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             ioRootOwnershipQualifier != ZR_NULL ? *ioRootOwnershipQualifier : ZR_OWNERSHIP_QUALIFIER_NONE;
     TZrBool superLookupActive = rootUsesSuperLookup ? ZR_TRUE : ZR_FALSE;
     TZrBool chainInTailCallContext;
+    TZrBool keepsPropertyReference;
     SZrReceiverGuardLoweringContext receiverGuards;
 
     if (cs == ZR_NULL || ioCurrentSlot == ZR_NULL || members == ZR_NULL || cs->hasError) {
@@ -3287,6 +3289,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
     }
 
     chainInTailCallContext = cs->isInTailCallContext;
+    /* Only the last member can stay a reference. The members before it, keys and arguments are read. */
+    keepsPropertyReference = cs->preservePropertyReferenceResult;
+    cs->preservePropertyReferenceResult = ZR_FALSE;
     compiler_receiver_guard_lowering_init(
             cs, &receiverGuards, primaryNode, propertyNode, members);
     currentSlot = *ioCurrentSlot;
@@ -3546,7 +3551,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         typeMember->propertyValueTypeId != ZR_SEMANTIC_ID_INVALID &&
                         typeMember->structuredReturnType.referenceAccess !=
                                 ZR_REFERENCE_ACCESS_NONE &&
-                        !cs->preservePropertyReferenceResult &&
+                        !(keepsPropertyReference && i + 1u == members->count) &&
                         !compiler_property_reference_load(
                                 cs, currentSlot, currentSlot, member->location)) {
                         goto cleanup;
@@ -5488,5 +5493,6 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
 
 cleanup:
     cs->isInTailCallContext = chainInTailCallContext;
+    cs->preservePropertyReferenceResult = keepsPropertyReference;
     compiler_receiver_guard_lowering_free(cs, &receiverGuards);
 }
