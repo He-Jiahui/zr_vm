@@ -236,6 +236,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
     cs->isInConstructor = ZR_FALSE;
     cs->initializationPhase = ZR_COMPILER_INITIALIZATION_NONE;
     cs->currentFunctionNode = ZR_NULL;
+    cs->lambdaOwnerNode = ZR_NULL;
     cs->currentFunctionReceiverEffect = ZR_CANONICAL_RECEIVER_NONE;
     cs->preservePropertyReferenceResult = ZR_FALSE;
     cs->discardedExpression = ZR_NULL;

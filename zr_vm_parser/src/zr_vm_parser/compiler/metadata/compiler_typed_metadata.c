@@ -147,11 +147,10 @@ static TZrBool typed_metadata_parameter_borrows_inline_storage(
 static SZrGenericDeclaration *typed_metadata_current_generic_declaration(SZrCompilerState *cs) {
     SZrAstNode *node;
 
-    if (cs == ZR_NULL || cs->currentFunctionNode == ZR_NULL) {
+    node = cs != ZR_NULL ? compiler_generic_function_node(cs) : ZR_NULL;
+    if (node == ZR_NULL) {
         return ZR_NULL;
     }
-
-    node = cs->currentFunctionNode;
     switch (node->type) {
         case ZR_AST_FUNCTION_DECLARATION:
             return node->data.functionDeclaration.generic;

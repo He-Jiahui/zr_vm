@@ -444,6 +444,9 @@ typedef struct SZrMetadataTokenRecord {
  * `compiler_script_entry_metadata_hash`（zr_vm_parser/src/zr_vm_parser/compiler/metadata/compiler_script_entry_metadata.c:115）：脚本元数据 hash 只取带入口标记的 MEMBER_DEF。
  */
 #define ZR_METADATA_TOKEN_RECORD_SCRIPT_ENTRY ((TZrUInt32)6u)
+/** The signature of this function uses type parameters of the generic code around it. The compiler checked its uses,
+ *  and a call through a function value must not compare the signature with concrete types. */
+#define ZR_METADATA_TOKEN_RECORD_CALLABLE_OPEN_SIGNATURE ((TZrUInt32)7u)
 
 /**
  * ## Summary

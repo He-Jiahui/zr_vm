@@ -825,6 +825,8 @@ struct ZR_STRUCT_ALIGN SZrFunction {
     /* Runtime-only: the closure that generated code uses for this function when it captures nothing. A reader has
      * to check that it belongs to this function, because functions can be copied. */
     struct SZrClosureNative *cachedNativeClosure;
+    /* Compile-time only: the signature uses type parameters. A metadata record says so in the finished function. */
+    TZrBool hasOpenCallableSignature;
 };
 
 typedef struct SZrFunction SZrFunction;

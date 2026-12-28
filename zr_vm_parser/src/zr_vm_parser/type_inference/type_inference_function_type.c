@@ -465,6 +465,12 @@ TZrBool type_inference_function_field_signature(SZrCompilerState *cs, const SZrT
                                                 const SZrFunctionCall *call, SZrResolvedCallSignature *signature) {
     const SZrFunctionType *functionType = type_inference_function_field_type(memberInfo);
 
+    /* The declared type of a field in Box<int> still has the type parameters of Box<T>. */
+    if (functionType != ZR_NULL && memberInfo->ownerTypeName != ZR_NULL &&
+        strchr(ZrCore_String_GetNativeString(memberInfo->ownerTypeName), '<') != ZR_NULL &&
+        type_inference_function_signature_from_type_name(cs, memberInfo->fieldTypeName, ZR_NULL, signature)) {
+        return ZR_TRUE;
+    }
     if (functionType != ZR_NULL) {
         return type_inference_infer_function_type_signature(
                 cs, functionType, &signature->parameterTypes, &signature->parameterPassingModes, &signature->returnType);

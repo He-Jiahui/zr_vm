@@ -395,6 +395,7 @@ SZrFunction *ZrCore_Function_New(struct SZrState *state) {
     function->hasSourceCallableIdentity = ZR_FALSE;
     function->cachedStatelessClosure = ZR_NULL;
     function->cachedNativeClosure = ZR_NULL;
+    function->hasOpenCallableSignature = ZR_FALSE;
     return function;
 }
 

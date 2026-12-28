@@ -459,7 +459,9 @@ static TZrBool generic_arguments_match_shape(SZrState *state,
         return ZR_FALSE;
     }
 
-    if (expectedType->typeName == ZR_NULL || actualType->typeName == ZR_NULL) {
+    /* The name of an array starts with its element type, which is compared later. */
+    if (expectedType->typeName == ZR_NULL || actualType->typeName == ZR_NULL ||
+        (expectedType->baseType == ZR_VALUE_TYPE_ARRAY && expectedType->elementTypes.length == 1u)) {
         return ZR_TRUE;
     }
 
@@ -567,6 +569,9 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
             try_parse_generic_instance_type_name(state, sourceType->typeName, &baseName, &originalArgumentNames) &&
             baseName != ZR_NULL &&
             result->elementTypes.length == originalArgumentNames.length) {
+            if (result->baseType == ZR_VALUE_TYPE_ARRAY) {
+                baseName = substitute_generic_type_name_from_bindings(state, baseName, bindings);
+            }
             SZrString *canonicalName = build_generic_instance_name(state, baseName, &result->elementTypes);
             if (canonicalName != ZR_NULL) {
                 result->typeName = canonicalName;
