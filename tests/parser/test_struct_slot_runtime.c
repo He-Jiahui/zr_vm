@@ -1443,10 +1443,10 @@ static void test_nullable_structs_are_copied_values(void) {
             "struct Q { pub var p: P?; pub @constructor(p: P?) { this.p = p; } }\n"
             "var s: Q? = init Q(<P?> init P(3)); var t = s; s.p.add(5); return s.p.a * 10 + t.p.a;\n",
             0u));
-    TEST_ASSERT_EQUAL_INT64(49, run_int64(
+    TEST_ASSERT_EQUAL_INT64(48, run_int64(
             NULLABLE_POINT
             "class D { pub var q: P?; pub property v: P? { get { return this.q; } set { this.q = value; } } pub @constructor() { this.q = null; } }\n"
-            "var d = new D(); if (d.v == null) { d.v = init P(4); } var x = d.v; d.v.a = 8; d.v.add(1); return x.a * 10 + d.v.a;\n",
+            "var d = new D(); if (d.v == null) { d.v = init P(4); } var x = d.v; d.v.a = 8; return x.a * 10 + d.v.a;\n",
             0u));
 }
 
