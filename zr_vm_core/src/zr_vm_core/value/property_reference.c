@@ -1,6 +1,7 @@
 #include "zr_vm_core/property_reference.h"
 
 #include "zr_vm_core/function.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/object.h"
 #include "zr_vm_core/state.h"
@@ -25,7 +26,9 @@ typedef enum EZrPropertyReferenceKind {
     ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER = 3,
     ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT = 4,
     /* A frame that keeps the slot's value on the stack instead of in its layout storage. */
-    ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT = 5
+    ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT = 5,
+    /* A field of a struct that another reference leads to. The base is that reference, the key the field name. */
+    ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER = 6
 } EZrPropertyReferenceKind;
 
 /* 从实例或原型对象取得成员搜索的起点，结果只作借用。 */
@@ -216,6 +219,29 @@ TZrBool ZrCore_PropertyReference_CreateMemberByName(
                              result));
 }
 
+/* Reads and writes go through the base reference, so the struct may be anywhere: in a frame, an object or an array. */
+static TZrBool property_reference_create_nested_member(
+        SZrState *state,
+        const SZrTypeValue *base,
+        SZrString *memberName,
+        SZrTypeValue *result) {
+    SZrTypeValue baseReference;
+    SZrTypeValue nameValue;
+
+    if (state == ZR_NULL || base == ZR_NULL || memberName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    baseReference = *base;
+    if (!ZrCore_PropertyReference_IsValid(state, &baseReference)) {
+        return ZR_FALSE;
+    }
+    ZrCore_Value_InitAsRawObject(state, &nameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(memberName));
+    return (TZrBool)(property_reference_create_shell(
+                             state, base, ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER, result) &&
+                     property_reference_set_member(
+                             state, result, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue));
+}
+
 /* 优先把内联结构字段绑定到来源帧，否则缓存静态或符号成员描述符。 */
 TZrBool ZrCore_PropertyReference_CreateMember(
         SZrState *state,
@@ -236,6 +262,9 @@ TZrBool ZrCore_PropertyReference_CreateMember(
         return ZR_FALSE;
     }
     entry = &function->memberEntries[memberEntryIndex];
+    if ((entry->reserved0 & ZR_FUNCTION_MEMBER_ENTRY_FLAG_REFERENCE_RECEIVER) != 0u) {
+        return property_reference_create_nested_member(state, base, entry->symbol, result);
+    }
     if (entry->symbol != ZR_NULL && frameBase != ZR_NULL) {
         const SZrFunction *sourceFunction;
         SZrFunctionStackAnchor sourceFrameBase;
@@ -542,7 +571,9 @@ static TZrBool property_reference_get_payload(
          kindValue.value.nativeObject.nativeUInt64 !=
                          (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_FRAME_SLOT &&
          kindValue.value.nativeObject.nativeUInt64 !=
-                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT)) {
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_STACK_SLOT &&
+         kindValue.value.nativeObject.nativeUInt64 !=
+                         (TZrUInt64)ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER)) {
         return ZR_FALSE;
     }
     *kind = (EZrPropertyReferenceKind)kindValue.value.nativeObject.nativeUInt64;
@@ -693,6 +724,83 @@ static TZrBool property_reference_get_member_binding(
                      *descriptorIndex < (*ownerPrototype)->memberDescriptorCount);
 }
 
+/* Loads the struct that a nested member belongs to and finds the member in it. The caller restores the temporary roots. */
+static TZrBool property_reference_load_nested_container(
+        SZrState *state,
+        SZrTypeValue *reference,
+        SZrTypeValue *base,
+        SZrTypeValue *container,
+        SZrObjectPrototype **ownerPrototype,
+        TZrUInt32 *descriptorIndex) {
+    SZrTypeValue nameValue;
+
+    ZrCore_Value_ResetAsNull(container);
+    return (TZrBool)(property_reference_get_member(state, reference, ZR_PROPERTY_REFERENCE_KEY_MEMBER, &nameValue) &&
+                     nameValue.type == ZR_VALUE_TYPE_STRING && nameValue.value.object != ZR_NULL &&
+                     ZrCore_PropertyReference_Load(state, base, container) &&
+                     container->type == ZR_VALUE_TYPE_OBJECT && container->value.object != ZR_NULL &&
+                     ZrCore_Gc_TemporaryRootPush(state, container->value.object) &&
+                     property_reference_resolve_symbol_descriptor(
+                             state,
+                             container,
+                             ZR_CAST_STRING(state, nameValue.value.object),
+                             ownerPrototype,
+                             descriptorIndex));
+}
+
+static TZrBool property_reference_load_nested_member(
+        SZrState *state,
+        SZrTypeValue *reference,
+        SZrTypeValue *base,
+        SZrTypeValue *result) {
+    const TZrSize rootDepth = state->temporaryRootLength;
+    const TZrStackValuePointer resultPointer = ZR_CAST(TZrStackValuePointer, result);
+    const TZrBool resultIsOnStack = (TZrBool)(resultPointer >= state->stackBase.valuePointer &&
+                                              resultPointer < state->stackTail.valuePointer);
+    SZrFunctionStackAnchor resultAnchor;
+    SZrObjectPrototype *ownerPrototype = ZR_NULL;
+    TZrUInt32 descriptorIndex = 0u;
+    SZrTypeValue container;
+    TZrBool loaded;
+
+    /* Loading the struct may run code of an index accessor, which can move the stack. */
+    if (resultIsOnStack) {
+        ZrCore_Function_StackAnchorInit(state, resultPointer, &resultAnchor);
+    }
+    loaded = property_reference_load_nested_container(
+            state, reference, base, &container, &ownerPrototype, &descriptorIndex);
+    if (resultIsOnStack) {
+        result = &ZrCore_Function_StackAnchorRestore(state, &resultAnchor)->value;
+    }
+    loaded = (TZrBool)(loaded && ZrCore_Object_GetMemberCachedDescriptorUnchecked(
+                                         state, &container, ownerPrototype, descriptorIndex, result));
+    ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
+    return loaded;
+}
+
+/* Changes the member in the struct and stores the struct back where it came from. */
+static TZrBool property_reference_store_nested_member(
+        SZrState *state,
+        SZrTypeValue *reference,
+        SZrTypeValue *base,
+        const SZrTypeValue *value) {
+    const TZrSize rootDepth = state->temporaryRootLength;
+    const SZrTypeValue newValue = *value;
+    SZrObjectPrototype *ownerPrototype = ZR_NULL;
+    TZrUInt32 descriptorIndex = 0u;
+    SZrTypeValue container;
+    const TZrBool stored = (TZrBool)(
+            property_reference_load_nested_container(
+                    state, reference, base, &container, &ownerPrototype, &descriptorIndex) &&
+            ownerPrototype->memberDescriptors[descriptorIndex].isWritable &&
+            ZrCore_Object_SetMemberCachedDescriptorUnchecked(
+                    state, &container, ownerPrototype, descriptorIndex, &newValue) &&
+            ZrCore_PropertyReference_Store(state, base, &container));
+
+    ZrCore_Gc_TemporaryRootsRestore(state, rootDepth);
+    return stored;
+}
+
 /* 按种类分派到内联字段、帧槽、缓存描述符或动态索引读取。 */
 TZrBool ZrCore_PropertyReference_Load(
         SZrState *state,
@@ -704,6 +812,9 @@ TZrBool ZrCore_PropertyReference_Load(
     if (result == ZR_NULL ||
         !property_reference_get_payload(state, reference, &base, &kind)) {
         return ZR_FALSE;
+    }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER) {
+        return property_reference_load_nested_member(state, reference, &base, result);
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER) {
         SZrFunction *function;
@@ -824,6 +935,9 @@ TZrBool ZrCore_PropertyReference_Store(
     if (value == ZR_NULL ||
         !property_reference_get_payload(state, reference, &base, &kind)) {
         return ZR_FALSE;
+    }
+    if (kind == ZR_PROPERTY_REFERENCE_KIND_NESTED_MEMBER) {
+        return property_reference_store_nested_member(state, reference, &base, value);
     }
     if (kind == ZR_PROPERTY_REFERENCE_KIND_FRAME_MEMBER) {
         SZrFunction *function;

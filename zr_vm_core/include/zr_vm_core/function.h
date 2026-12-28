@@ -43,6 +43,8 @@ typedef struct SZrFunctionMemberEntry {
 #define ZR_FUNCTION_MEMBER_ENTRY_FLAG_STATIC_ACCESSOR ((TZrUInt8)0x01)
 #define ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE ((TZrUInt8)0x02)
 #define ZR_FUNCTION_MEMBER_ENTRY_FLAG_PROPERTY_INITIALIZER ((TZrUInt8)0x04)
+/* PROPERTY_REF_CREATE_MEMBER: the receiver slot holds a reference to the struct, not the struct. */
+#define ZR_FUNCTION_MEMBER_ENTRY_FLAG_REFERENCE_RECEIVER ((TZrUInt8)0x08)
 
 struct ZR_STRUCT_ALIGN SZrFunctionStackAnchor {
     TZrMemoryOffset offset;
