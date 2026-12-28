@@ -76,13 +76,6 @@ TZrUInt32 bind_existing_stack_slot_as_local_var_with_context(
     }
     cs->localVarCount = cs->localVars.length;
 
-    if (cs->scopeStack.length > 0) {
-        SZrScope *scope = (SZrScope *)ZrCore_Array_Get(&cs->scopeStack, cs->scopeStack.length - 1);
-        if (scope != ZR_NULL) {
-            scope->varCount++;
-        }
-    }
-
     return stackSlot;
 }
 

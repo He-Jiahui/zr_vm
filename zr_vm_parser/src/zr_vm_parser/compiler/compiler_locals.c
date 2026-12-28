@@ -58,13 +58,6 @@ TZrUInt32 allocate_local_var_with_context(
         cs->maxStackSlotCount = cs->stackSlotCount;
     }
 
-    if (cs->scopeStack.length > 0) {
-        SZrScope *scope = (SZrScope *)ZrCore_Array_Get(&cs->scopeStack, cs->scopeStack.length - 1);
-        if (scope != ZR_NULL) {
-            scope->varCount++;
-        }
-    }
-
     return stackSlot;
 }
 
@@ -197,7 +190,8 @@ TZrUInt32 find_local_var_with_context(
         // 确保索引在有效范围内
         if (index < cs->localVars.length) {
             SZrFunctionLocalVariable *var = (SZrFunctionLocalVariable *) ZrCore_Array_Get(&cs->localVars, index);
-            if (var != ZR_NULL && var->name != ZR_NULL &&
+            // 作用域已结束的变量不再可见
+            if (var != ZR_NULL && var->name != ZR_NULL && var->offsetDead == 0 &&
                 ZrCore_String_Equal(var->name, name) &&
                 index < cs->localBindingIdentities.length) {
                 const SZrCompilerBindingIdentity *identity =

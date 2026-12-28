@@ -326,7 +326,6 @@ typedef struct SZrCompilerBindingIdentity {
 // 作用域信息
 typedef struct SZrScope {
     TZrSize startVarIndex;              // 作用域开始的变量索引
-    TZrSize varCount;                   // 作用域内的变量数量
     TZrSize cleanupRegistrationCount;   // 作用域内 using 注册的清理数量
     SZrArray cleanupRegistrations;      // SZrScopeCleanupRegistration
     TZrSize typeValueAliasStartIndex;

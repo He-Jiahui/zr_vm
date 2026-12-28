@@ -868,7 +868,7 @@ TZrUInt32 find_local_var_in_current_scope_with_context(
     for (TZrSize i = cs->localVars.length; i > startIndex; i--) {
         SZrFunctionLocalVariable *var =
                 (SZrFunctionLocalVariable *)ZrCore_Array_Get(&cs->localVars, i - 1);
-        if (var != ZR_NULL && var->name != ZR_NULL &&
+        if (var != ZR_NULL && var->name != ZR_NULL && var->offsetDead == 0 &&
             ZrCore_String_Equal(var->name, name) &&
             (i - 1U) < cs->localBindingIdentities.length) {
             const SZrCompilerBindingIdentity *identity =
