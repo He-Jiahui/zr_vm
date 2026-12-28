@@ -849,6 +849,10 @@ static TZrBool reference_escape_analyze_primary(
                 return ZR_FALSE;
             }
         }
+        /* Reading a member copies its value. Only a ref struct can have a member that is a reference. */
+        if (member->type == ZR_AST_MEMBER_EXPRESSION && !wantReference && !provenance->isRefLike) {
+            reference_escape_provenance_reset(provenance);
+        }
     }
 
     if (wantReference && hasReceiverMemberCall &&
