@@ -242,6 +242,7 @@ typedef struct SZrCompilerState {
     TZrBool isInConstructor;                     // 是否在构造函数中编译
     EZrCompilerInitializationPhase initializationPhase; // structured constructor/init-accessor phase
     SZrAstNode *currentFunctionNode;          // 当前编译的函数 AST 节点（用于访问参数信息）
+    SZrAstNode *lambdaOwnerNode;              /* the function or method that contains the current lambda */
     const SZrAstNode *sharedReferenceRoot;    /* the function that the next two describe */
     TZrBool nestedFunctionPassesReference;    /* a nested function passes some variable by reference */
     TZrBool returnedFunctionKeepsReference;   /* it passes some reference to a function that can return a function */

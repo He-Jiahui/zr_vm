@@ -148,7 +148,7 @@ static SZrGenericDeclaration *generic_declaration(SZrAstNode *node) {
 static TZrBool const_parameter_identity(SZrCompilerState *cs,
         SZrString *name, SZrCanonicalGenericArgument *argument) {
     SZrSemanticContext *context = generic_semantic_context(cs);
-    SZrAstNode *owners[2] = {cs->currentFunctionNode, cs->currentTypeNode};
+    SZrAstNode *owners[2] = {compiler_generic_function_node(cs), cs->currentTypeNode};
 
     if (context == ZR_NULL || name == ZR_NULL) {
         return ZR_FALSE;
@@ -440,7 +440,7 @@ static TZrBool const_parameter_is_current(SZrCompilerState *cs, TZrSymbolId owne
             ZrParser_Semantic_FindSymbolById(generic_semantic_context(cs), ownerSymbolId);
 
     return owner != ZR_NULL && owner->astNode != ZR_NULL &&
-           (owner->astNode == cs->currentFunctionNode || owner->astNode == cs->currentTypeNode);
+           (owner->astNode == compiler_generic_function_node(cs) || owner->astNode == cs->currentTypeNode);
 }
 
 static TZrBool canonical_type_is_root_visible(

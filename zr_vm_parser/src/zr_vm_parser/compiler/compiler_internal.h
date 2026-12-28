@@ -1566,6 +1566,8 @@ ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitTypeQueryExpression(SZrCompilerSta
                                                                   SZrFileRange location);
 
 TZrUInt32 compile_scalar_argument_into_slot(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot);
+/** The function or method whose type parameters are visible, which is the containing one inside a lambda. */
+SZrAstNode *compiler_generic_function_node(const SZrCompilerState *cs);
 void compiler_typing_error(SZrCompilerState *cs, const SZrAstNode *node, const TZrChar *code,
                            const TZrChar *message, const TZrChar *help);
 TZrBool compiler_check_strict_parameters(SZrCompilerState *cs, SZrAstNode *root);

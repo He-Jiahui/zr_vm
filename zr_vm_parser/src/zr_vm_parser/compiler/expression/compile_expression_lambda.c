@@ -3,6 +3,7 @@
 //
 
 #include "compiler/expression/compile_expression_internal.h"
+#include "compiler/compiler_call_binding.h"
 #include "compiler/compiler_child_function_relocation.h"
 #include "compiler/compiler_function_parameters.h"
 #include "compiler/compiler_typed_call_binding.h"
@@ -48,6 +49,7 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
     EZrCompilerInitializationPhase oldInitializationPhase =
             cs->initializationPhase;
     SZrAstNode *oldFunctionNode = cs->currentFunctionNode;
+    SZrAstNode *oldLambdaOwnerNode = cs->lambdaOwnerNode;
     TZrSize oldConstLocalVarLength = cs->constLocalVars.length;
     TZrSize oldConstParameterLength = cs->constParameters.length;
     TZrInstruction *savedParentInstructions = ZR_NULL;
@@ -218,6 +220,7 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
     // 创建新的函数对象
     cs->isInConstructor = ZR_FALSE;
     cs->initializationPhase = ZR_COMPILER_INITIALIZATION_NONE;
+    cs->lambdaOwnerNode = compiler_generic_function_node(cs);
     cs->currentFunctionNode = node;
     cs->constLocalVars.length = 0;
     cs->constParameters.length = 0;
@@ -248,6 +251,7 @@ void compile_lambda_expression(SZrCompilerState *cs, SZrAstNode *node) {
         cs->isInConstructor = oldIsInConstructor;
         cs->initializationPhase = oldInitializationPhase;
         cs->currentFunctionNode = oldFunctionNode;
+        cs->lambdaOwnerNode = oldLambdaOwnerNode;
         cs->constLocalVars.length = oldConstLocalVarLength;
         cs->constParameters.length = oldConstParameterLength;
         compiler_restore_stack_slot_type_hint_scope(cs, oldStackSlotTypeHintScopeStart);
@@ -519,6 +523,7 @@ lambda_type_scope_cleanup:
         cs->isInConstructor = oldIsInConstructor;
         cs->initializationPhase = oldInitializationPhase;
         cs->currentFunctionNode = oldFunctionNode;
+        cs->lambdaOwnerNode = oldLambdaOwnerNode;
         cs->constLocalVars.length = oldConstLocalVarLength;
         cs->constParameters.length = oldConstParameterLength;
         compiler_restore_stack_slot_type_hint_scope(cs, oldStackSlotTypeHintScopeStart);
@@ -628,7 +633,10 @@ lambda_type_scope_cleanup:
         ZrCore_Function_Free(cs->state, newFunc);
         newFunc = ZR_NULL;
     }
-    
+    if (newFunc != ZR_NULL) {
+        compiler_mark_open_callable_signature(cs, newFunc);
+    }
+
     if (savedParentInstructions != ZR_NULL && savedParentInstructionsSize > 0) {
         memcpy(cs->instructions.head, savedParentInstructions, savedParentInstructionsSize);
         ZrCore_Memory_RawFreeWithType(cs->state->global, savedParentInstructions, savedParentInstructionsSize,
@@ -679,6 +687,7 @@ lambda_type_scope_cleanup:
     cs->isInConstructor = oldIsInConstructor;
     cs->initializationPhase = oldInitializationPhase;
     cs->currentFunctionNode = oldFunctionNode;
+    cs->lambdaOwnerNode = oldLambdaOwnerNode;
     cs->constLocalVars.length = oldConstLocalVarLength;
     cs->constParameters.length = oldConstParameterLength;
     compiler_restore_stack_slot_type_hint_scope(cs, oldStackSlotTypeHintScopeStart);

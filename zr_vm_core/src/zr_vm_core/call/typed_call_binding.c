@@ -62,6 +62,16 @@ TZrBool ZrCore_CallBinding_LinkTypedSignature(SZrFunction *function,
     return ZR_TRUE;
 }
 
+/* A function from generic code accepts the types that the compiler has checked, so only the count is compared. */
+static TZrBool typed_signature_is_open(const SZrFunction *function, TZrUInt32 argumentCount) {
+    if (function == ZR_NULL || function->parameterCount != argumentCount) return ZR_FALSE;
+    for (TZrUInt32 index = 0u; index < function->metadataTokenRecordLength; ++index) {
+        if (function->metadataTokenRecords[index].reserved0 == ZR_METADATA_TOKEN_RECORD_CALLABLE_OPEN_SIGNATURE)
+            return ZR_TRUE;
+    }
+    return ZR_FALSE;
+}
+
 /* 每次调用检查现场值的签名；缓存目标只作 GC 可见的元数据见证，不替换闭包本身。 */
 TZrBool ZrCore_CallBinding_PrepareTypedCall(SZrState *state, SZrFunction *function,
         SZrFunctionCallSiteCacheEntry *entry, const SZrTypeValue *callable,
@@ -102,7 +112,8 @@ TZrBool ZrCore_CallBinding_PrepareTypedCall(SZrState *state, SZrFunction *functi
         target.vm.function = metadata;
         target.targetGeneration = metadata->callBindingGeneration;
     }
-    if (actualHash == 0u || actualHash != entry->binding.contract.signatureHash)
+    if ((actualHash == 0u || actualHash != entry->binding.contract.signatureHash) &&
+        !typed_signature_is_open(metadata, entry->argumentCount))
         return typed_fail(entry, diagnostic, ZR_CALL_BINDING_SIGNATURE_MISMATCH,
                 entry->binding.contract.signatureHash, actualHash);
     if (previous.callableObject == callable->value.object &&

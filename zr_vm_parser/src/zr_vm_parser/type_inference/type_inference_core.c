@@ -792,6 +792,12 @@ static SZrGenericDeclaration *generic_declaration_from_type_node_inference(
     }
 }
 
+SZrAstNode *compiler_generic_function_node(const SZrCompilerState *cs) {
+    return cs->currentFunctionNode != ZR_NULL && cs->currentFunctionNode->type == ZR_AST_LAMBDA_EXPRESSION
+                   ? cs->lambdaOwnerNode
+                   : cs->currentFunctionNode;
+}
+
 TZrBool type_inference_is_const_generic_parameter_reference(
         SZrCompilerState *cs,
         SZrString *name) {
@@ -801,7 +807,7 @@ TZrBool type_inference_is_const_generic_parameter_reference(
     if (cs == ZR_NULL || name == ZR_NULL) {
         return ZR_FALSE;
     }
-    generic = generic_declaration_from_function_node_inference(cs->currentFunctionNode);
+    generic = generic_declaration_from_function_node_inference(compiler_generic_function_node(cs));
     if (generic_declaration_find_parameter_kind_inference(generic, name, &kind)) {
         return kind == ZR_GENERIC_PARAMETER_CONST_INT;
     }
@@ -833,11 +839,9 @@ TZrBool type_inference_current_generic_context_contains_type_name(SZrCompilerSta
         return ZR_FALSE;
     }
 
-    if (cs->currentFunctionNode != ZR_NULL) {
-        generic = generic_declaration_from_function_node_inference(cs->currentFunctionNode);
-        if (generic_declaration_find_parameter_kind_inference(generic, typeName, ZR_NULL)) {
-            return ZR_TRUE;
-        }
+    generic = generic_declaration_from_function_node_inference(compiler_generic_function_node(cs));
+    if (generic_declaration_find_parameter_kind_inference(generic, typeName, ZR_NULL)) {
+        return ZR_TRUE;
     }
 
     if (cs->currentTypeNode != ZR_NULL) {

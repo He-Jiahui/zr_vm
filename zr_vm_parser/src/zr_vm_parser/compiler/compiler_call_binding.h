@@ -36,6 +36,8 @@ TZrUInt64 compiler_typed_call_signature_hash(
 /** @brief 把一个解析完成的 typed callable 调用登记为待 finalize 的 cache contract。
  *  @return 参数/签名不匹配、签名哈希无效或 cache 扩展失败时返回 false。
  */
+/** Notes that the signature of a function in generic code uses type parameters. Calls with other types can reach it. */
+void compiler_mark_open_callable_signature(SZrCompilerState *compiler, SZrFunction *function);
 TZrBool compiler_record_typed_call_binding(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature,

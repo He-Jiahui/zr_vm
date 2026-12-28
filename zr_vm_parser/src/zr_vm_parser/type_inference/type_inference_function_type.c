@@ -18,6 +18,12 @@ const SZrFunctionType *type_inference_function_field_type(const SZrTypeMemberInf
     return &memberInfo->fieldType->name->data.functionType;
 }
 
+TZrBool type_inference_is_function_type_name(SZrString *typeName) {
+    const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+
+    return (TZrBool)(text != ZR_NULL && strncmp(text, "fn(", 3u) == 0);
+}
+
 typedef struct SZrFunctionTypeParameterPrefix {
     const TZrChar *text;
     EZrParameterSourcePassingForm form;
@@ -231,6 +237,45 @@ static TZrSize function_type_name_end(const TZrChar *text) {
     return index;
 }
 
+typedef struct SZrFunctionTypePart {
+    const SZrFunctionTypeParameterPrefix *prefix; /* null for a value parameter and for the return type */
+    const TZrChar *text;
+    TZrSize length;
+    TZrBool isReturnType;
+} SZrFunctionTypePart;
+
+/* Reads the parameters of a function type and then its return type. The first call gets the text behind "fn(". */
+static TZrBool function_type_next_part(const TZrChar **ioText, SZrFunctionTypePart *part) {
+    const TZrChar *text = *ioText;
+
+    memset(part, 0, sizeof(*part));
+    if (*text == ')') {
+        if (strncmp(text, ") -> ", 5u) != 0) {
+            return ZR_FALSE;
+        }
+        part->text = text + 5;
+        part->length = strlen(part->text);
+        part->isReturnType = ZR_TRUE;
+        return (TZrBool)(part->length > 0u);
+    }
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(CZrFunctionTypeParameterPrefixes) && part->prefix == ZR_NULL; index++) {
+        const SZrFunctionTypeParameterPrefix *prefix = &CZrFunctionTypeParameterPrefixes[index];
+
+        if (strncmp(text, prefix->text, strlen(prefix->text)) == 0) {
+            part->prefix = prefix;
+            text += strlen(prefix->text);
+        }
+    }
+    part->text = text;
+    part->length = function_type_name_end(text);
+    text += part->length;
+    if (part->length == 0u || (*text != ',' && *text != ')')) {
+        return ZR_FALSE;
+    }
+    *ioText = strncmp(text, ", ", 2u) == 0 ? text + 2 : text;
+    return ZR_TRUE;
+}
+
 /* The printed name of an array repeats the element: "int[]<int>". Returns the length of the part before the "<", or
  * zero for another type. */
 static TZrSize function_type_array_prefix_length(const TZrChar *text, TZrSize length) {
@@ -323,40 +368,30 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
     ZrCore_Array_Init(cs->state, &signature->parameterPassingModes, sizeof(EZrParameterPassingMode), 4u);
 
     text += 3;
-    while (*text != ')') {
-        EZrParameterPassingMode mode = ZR_PARAMETER_PASSING_MODE_VALUE;
-        EZrParameterSourcePassingForm form = ZR_PARAMETER_SOURCE_VALUE;
+    for (;;) {
+        EZrParameterPassingMode mode;
+        SZrFunctionTypePart part;
         SZrInferredType type;
-        TZrSize length;
 
-        for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(CZrFunctionTypeParameterPrefixes); index++) {
-            const SZrFunctionTypeParameterPrefix *prefix = &CZrFunctionTypeParameterPrefixes[index];
-
-            if (strncmp(text, prefix->text, strlen(prefix->text)) == 0) {
-                mode = prefix->mode;
-                form = prefix->form;
-                text += strlen(prefix->text);
-                break;
-            }
+        if (!function_type_next_part(&text, &part)) {
+            goto failed;
         }
-        length = function_type_name_end(text);
+        if (part.isReturnType) {
+            if ((call != ZR_NULL && call->args != ZR_NULL && call->args->count > signature->parameterTypes.length) ||
+                !function_type_name_part(cs, part.text, part.length, &signature->returnType)) {
+                goto failed;
+            }
+            break;
+        }
         ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
-        if ((text[length] != ',' && text[length] != ')') || !function_type_name_part(cs, text, length, &type)) {
+        if (!function_type_name_part(cs, part.text, part.length, &type)) {
             ZrParser_InferredType_Free(cs->state, &type);
             goto failed;
         }
-        type.parameterForm = form;
+        mode = part.prefix != ZR_NULL ? part.prefix->mode : ZR_PARAMETER_PASSING_MODE_VALUE;
+        type.parameterForm = part.prefix != ZR_NULL ? part.prefix->form : ZR_PARAMETER_SOURCE_VALUE;
         ZrCore_Array_Push(cs->state, &signature->parameterTypes, &type);
         ZrCore_Array_Push(cs->state, &signature->parameterPassingModes, &mode);
-        text += length;
-        if (strncmp(text, ", ", 2u) == 0) {
-            text += 2;
-        }
-    }
-    if ((call->args != ZR_NULL && call->args->count > signature->parameterTypes.length) ||
-        strncmp(text, ") -> ", 5u) != 0 ||
-        !function_type_name_part(cs, text + 5, strlen(text + 5), &signature->returnType)) {
-        goto failed;
     }
     return ZR_TRUE;
 
@@ -366,10 +401,76 @@ failed:
     return ZR_FALSE;
 }
 
+static TZrBool function_type_append_replaced(SZrState *state, TZrChar *buffer, TZrSize bufferSize, TZrSize *writeIndex,
+                                             const TZrChar *text, TZrSize length, FZrFunctionTypeNameReplace replace,
+                                             TZrPtr userData) {
+    const TZrBool isFunction = (TZrBool)(strncmp(text, "fn(", 3u) == 0);
+    const TZrSize arrayPrefix = isFunction ? 0u : function_type_array_prefix_length(text, length);
+    SZrString *name;
+
+    if (arrayPrefix > 2u && text[arrayPrefix - 2u] == '[') {
+        const TZrChar *element = text + arrayPrefix + 1u;
+        const TZrSize elementLength = length - arrayPrefix - 2u;
+
+        return (TZrBool)(function_type_append_replaced(state, buffer, bufferSize, writeIndex, element, elementLength,
+                                                       replace, userData) &&
+                         function_type_name_append(buffer, bufferSize, writeIndex, "[]<") &&
+                         function_type_append_replaced(state, buffer, bufferSize, writeIndex, element, elementLength,
+                                                       replace, userData) &&
+                         function_type_name_append(buffer, bufferSize, writeIndex, ">"));
+    }
+    if (!isFunction && length > 1u && text[length - 1u] == '?') {
+        return (TZrBool)(function_type_append_replaced(state, buffer, bufferSize, writeIndex, text, length - 1u, replace,
+                                                       userData) &&
+                         function_type_name_append(buffer, bufferSize, writeIndex, "?"));
+    }
+    name = ZrCore_String_Create(state, (TZrNativeString)text, length);
+    name = name != ZR_NULL ? replace(state, name, userData) : ZR_NULL;
+    return (TZrBool)(name != ZR_NULL &&
+                     function_type_name_append(buffer, bufferSize, writeIndex, ZrCore_String_GetNativeString(name)));
+}
+
+SZrString *type_inference_replace_in_function_type_name(SZrState *state, SZrString *typeName,
+                                                        FZrFunctionTypeNameReplace replace, TZrPtr userData) {
+    TZrChar buffer[ZR_PARSER_DETAIL_BUFFER_LENGTH];
+    TZrSize writeIndex = 0u;
+    TZrBool isFirst = ZR_TRUE;
+    const TZrChar *text;
+
+    if (state == ZR_NULL || replace == ZR_NULL || !type_inference_is_function_type_name(typeName) ||
+        !function_type_name_append(buffer, sizeof(buffer), &writeIndex, "fn(")) {
+        return ZR_NULL;
+    }
+    text = ZrCore_String_GetNativeString(typeName) + 3;
+    for (;;) {
+        SZrFunctionTypePart part;
+
+        if (!function_type_next_part(&text, &part) ||
+            !function_type_name_append(buffer, sizeof(buffer), &writeIndex,
+                                       part.isReturnType ? ") -> " : isFirst ? "" : ", ") ||
+            !function_type_name_append(buffer, sizeof(buffer), &writeIndex,
+                                       part.prefix != ZR_NULL ? part.prefix->text : "") ||
+            !function_type_append_replaced(state, buffer, sizeof(buffer), &writeIndex, part.text, part.length, replace,
+                                           userData)) {
+            return ZR_NULL;
+        }
+        if (part.isReturnType) {
+            return ZrCore_String_Create(state, buffer, writeIndex);
+        }
+        isFirst = ZR_FALSE;
+    }
+}
+
 TZrBool type_inference_function_field_signature(SZrCompilerState *cs, const SZrTypeMemberInfo *memberInfo,
                                                 const SZrFunctionCall *call, SZrResolvedCallSignature *signature) {
     const SZrFunctionType *functionType = type_inference_function_field_type(memberInfo);
 
+    /* The declared type of a field in Box<int> still has the type parameters of Box<T>. */
+    if (functionType != ZR_NULL && memberInfo->ownerTypeName != ZR_NULL &&
+        strchr(ZrCore_String_GetNativeString(memberInfo->ownerTypeName), '<') != ZR_NULL &&
+        type_inference_function_signature_from_type_name(cs, memberInfo->fieldTypeName, ZR_NULL, signature)) {
+        return ZR_TRUE;
+    }
     if (functionType != ZR_NULL) {
         return type_inference_infer_function_type_signature(
                 cs, functionType, &signature->parameterTypes, &signature->parameterPassingModes, &signature->returnType);

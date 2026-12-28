@@ -4,6 +4,7 @@
 
 #include "type_inference_internal.h"
 #include "compiler_internal.h"
+#include "type_inference_function_type.h"
 
 #include "zr_vm_core/array.h"
 #include "zr_vm_core/string.h"
@@ -173,6 +174,30 @@ static SZrString *binding_type_name_for_substitution(SZrState *state, const SZrG
 
 static SZrString *substitute_generic_type_name_from_bindings(SZrState *state,
                                                              SZrString *sourceTypeName,
+                                                             const SZrArray *bindings);
+
+static TZrInt32 find_generic_binding_index(const SZrArray *bindings, SZrString *typeName);
+
+static SZrString *substitute_function_type_part_from_bindings(SZrState *state, SZrString *typeName, TZrPtr userData) {
+    const SZrArray *bindings = (const SZrArray *)userData;
+    const TZrInt32 index = find_generic_binding_index(bindings, typeName);
+
+    if (index != ZR_PARSER_I32_NONE) {
+        const SZrGenericCallBinding *binding =
+                (const SZrGenericCallBinding *)ZrCore_Array_Get((SZrArray *)bindings, (TZrSize)index);
+        TZrChar buffer[ZR_PARSER_TEXT_BUFFER_LENGTH];
+        /* The name of a function type has the printed names of its parts. */
+        const TZrChar *text = binding->isBound
+                                      ? ZrParser_TypeNameString_Get(state, &binding->inferredType, buffer, sizeof(buffer))
+                                      : ZR_NULL;
+
+        return text != ZR_NULL ? ZrCore_String_CreateFromNative(state, (TZrNativeString)text) : typeName;
+    }
+    return substitute_generic_type_name_from_bindings(state, typeName, bindings);
+}
+
+static SZrString *substitute_generic_type_name_from_bindings(SZrState *state,
+                                                             SZrString *sourceTypeName,
                                                              const SZrArray *bindings) {
     SZrString *baseName = ZR_NULL;
     SZrArray argumentNames;
@@ -217,6 +242,13 @@ static SZrString *substitute_generic_type_name_from_bindings(SZrState *state,
 
         snprintf(buffer, sizeof(buffer), "%s[]", elementNative);
         return ZrCore_String_CreateFromNative(state, buffer);
+    }
+
+    if (type_inference_is_function_type_name(sourceTypeName)) {
+        SZrString *functionName = type_inference_replace_in_function_type_name(
+                state, sourceTypeName, substitute_function_type_part_from_bindings, (TZrPtr)bindings);
+
+        return functionName != ZR_NULL ? functionName : sourceTypeName;
     }
 
     ZrCore_Array_Construct(&argumentNames);
@@ -427,7 +459,9 @@ static TZrBool generic_arguments_match_shape(SZrState *state,
         return ZR_FALSE;
     }
 
-    if (expectedType->typeName == ZR_NULL || actualType->typeName == ZR_NULL) {
+    /* The name of an array starts with its element type, which is compared later. */
+    if (expectedType->typeName == ZR_NULL || actualType->typeName == ZR_NULL ||
+        (expectedType->baseType == ZR_VALUE_TYPE_ARRAY && expectedType->elementTypes.length == 1u)) {
         return ZR_TRUE;
     }
 
@@ -505,6 +539,9 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
     result->arrayMaxSize = sourceType->arrayMaxSize;
     result->hasArraySizeConstraint = sourceType->hasArraySizeConstraint;
 
+    if (sourceType->elementTypes.length == 0u && type_inference_is_function_type_name(sourceType->typeName)) {
+        result->typeName = substitute_generic_type_name_from_bindings(state, sourceType->typeName, bindings);
+    }
     if (sourceType->elementTypes.length > 0) {
         SZrString *baseName = ZR_NULL;
         SZrArray originalArgumentNames;
@@ -532,6 +569,9 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
             try_parse_generic_instance_type_name(state, sourceType->typeName, &baseName, &originalArgumentNames) &&
             baseName != ZR_NULL &&
             result->elementTypes.length == originalArgumentNames.length) {
+            if (result->baseType == ZR_VALUE_TYPE_ARRAY) {
+                baseName = substitute_generic_type_name_from_bindings(state, baseName, bindings);
+            }
             SZrString *canonicalName = build_generic_instance_name(state, baseName, &result->elementTypes);
             if (canonicalName != ZR_NULL) {
                 result->typeName = canonicalName;
@@ -545,12 +585,54 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
     return ZR_TRUE;
 }
 
-static TZrBool unify_generic_binding(SZrState *state,
+static TZrBool unify_generic_binding(SZrCompilerState *cs,
+                                     SZrArray *bindings,
+                                     const SZrInferredType *expectedType,
+                                     const SZrInferredType *actualType,
+                                     TZrChar *diagnosticBuffer,
+                                     TZrSize diagnosticBufferSize);
+
+/* Finds type arguments in the parameters and the return type of a function. The check of the call after the substitution
+ * reports functions that do not match. */
+static TZrBool unify_function_type_bindings(SZrCompilerState *cs,
+                                            SZrArray *bindings,
+                                            const SZrInferredType *expectedType,
+                                            const SZrInferredType *actualType,
+                                            TZrChar *diagnosticBuffer,
+                                            TZrSize diagnosticBufferSize) {
+    SZrResolvedCallSignature expected;
+    SZrResolvedCallSignature actual;
+    TZrBool success = ZR_TRUE;
+
+    if (!type_inference_function_signature_from_type_name(cs, expectedType->typeName, ZR_NULL, &expected)) {
+        return ZR_TRUE;
+    }
+    if (!type_inference_function_signature_from_type_name(cs, actualType->typeName, ZR_NULL, &actual)) {
+        free_resolved_call_signature(cs->state, &expected);
+        return ZR_TRUE;
+    }
+    if (expected.parameterTypes.length == actual.parameterTypes.length) {
+        for (TZrSize index = 0u; success && index < expected.parameterTypes.length; index++) {
+            success = unify_generic_binding(cs, bindings,
+                                            (const SZrInferredType *)ZrCore_Array_Get(&expected.parameterTypes, index),
+                                            (const SZrInferredType *)ZrCore_Array_Get(&actual.parameterTypes, index),
+                                            diagnosticBuffer, diagnosticBufferSize);
+        }
+        success = (TZrBool)(success && unify_generic_binding(cs, bindings, &expected.returnType, &actual.returnType,
+                                                             diagnosticBuffer, diagnosticBufferSize));
+    }
+    free_resolved_call_signature(cs->state, &expected);
+    free_resolved_call_signature(cs->state, &actual);
+    return success;
+}
+
+static TZrBool unify_generic_binding(SZrCompilerState *cs,
                                      SZrArray *bindings,
                                      const SZrInferredType *expectedType,
                                      const SZrInferredType *actualType,
                                      TZrChar *diagnosticBuffer,
                                      TZrSize diagnosticBufferSize) {
+    SZrState *state = cs != ZR_NULL ? cs->state : ZR_NULL;
     TZrInt32 bindingIndex;
 
     if (state == ZR_NULL || bindings == ZR_NULL || expectedType == ZR_NULL || actualType == ZR_NULL) {
@@ -558,6 +640,21 @@ static TZrBool unify_generic_binding(SZrState *state,
     }
 
     bindingIndex = find_generic_binding_index(bindings, expectedType->typeName);
+    if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->isNullable && actualType->baseType == ZR_VALUE_TYPE_NULL) {
+        return ZR_TRUE; /* null says nothing about the type argument */
+    }
+    if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->elementTypes.length == 0 && expectedType->isNullable &&
+        actualType->isNullable) {
+        /* "T?" takes "int?" with int for T. */
+        SZrInferredType valueType;
+        TZrBool success;
+
+        ZrParser_InferredType_Copy(state, &valueType, actualType);
+        valueType.isNullable = ZR_FALSE;
+        success = unify_generic_binding(cs, bindings, expectedType, &valueType, diagnosticBuffer, diagnosticBufferSize);
+        ZrParser_InferredType_Free(state, &valueType);
+        return success;
+    }
     if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->elementTypes.length == 0) {
         SZrGenericCallBinding *binding =
                 (SZrGenericCallBinding *)ZrCore_Array_Get(bindings, (TZrSize)bindingIndex);
@@ -603,6 +700,12 @@ static TZrBool unify_generic_binding(SZrState *state,
         return ZR_TRUE;
     }
 
+    if (expectedType->elementTypes.length == 0u && actualType->elementTypes.length == 0u &&
+        type_inference_is_function_type_name(expectedType->typeName) &&
+        type_inference_is_function_type_name(actualType->typeName)) {
+        return unify_function_type_bindings(cs, bindings, expectedType, actualType, diagnosticBuffer,
+                                            diagnosticBufferSize);
+    }
     if (!generic_arguments_match_shape(state, expectedType, actualType)) {
         return ZR_FALSE;
     }
@@ -616,7 +719,7 @@ static TZrBool unify_generic_binding(SZrState *state,
             if (expectedElement == ZR_NULL || actualElement == ZR_NULL) {
                 return ZR_FALSE;
             }
-            if (!unify_generic_binding(state,
+            if (!unify_generic_binding(cs,
                                        bindings,
                                        expectedElement,
                                        actualElement,
@@ -1072,13 +1175,13 @@ static EZrGenericCallResolveStatus build_substituted_member_signature(
 }
 
 static EZrGenericCallResolveStatus resolve_generic_bindings_from_arguments(
-        SZrState *state,
+        SZrCompilerState *cs,
         const SZrArray *parameterTypes,
         const SZrArray *argumentTypes,
         SZrArray *bindings,
         TZrChar *diagnosticBuffer,
         TZrSize diagnosticBufferSize) {
-    if (state == ZR_NULL || parameterTypes == ZR_NULL || argumentTypes == ZR_NULL || bindings == ZR_NULL) {
+    if (cs == ZR_NULL || parameterTypes == ZR_NULL || argumentTypes == ZR_NULL || bindings == ZR_NULL) {
         return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
     }
 
@@ -1094,7 +1197,7 @@ static EZrGenericCallResolveStatus resolve_generic_bindings_from_arguments(
             return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
         }
 
-        if (!unify_generic_binding(state,
+        if (!unify_generic_binding(cs,
                                    bindings,
                                    parameterType,
                                    argumentType,
@@ -1115,7 +1218,8 @@ static TZrBool generic_type_references_bindings(const SZrArray *bindings,
         return ZR_FALSE;
     }
     if (type->elementTypes.length == 0u &&
-        find_generic_binding_index(bindings, type->typeName) != ZR_PARSER_I32_NONE) {
+        (find_generic_binding_index(bindings, type->typeName) != ZR_PARSER_I32_NONE ||
+         type_inference_is_function_type_name(type->typeName))) {
         return ZR_TRUE;
     }
     for (TZrSize index = 0u; index < type->elementTypes.length; ++index) {
@@ -1183,7 +1287,7 @@ static EZrGenericCallResolveStatus infer_generic_rest_argument_bindings(
     if (generic_type_references_bindings(bindings, elementType)) {
         for (TZrSize index = 0u; index < argumentTypes->length; ++index) {
             const SZrInferredType *actual = ZrCore_Array_Get(argumentTypes, index);
-            if (!unify_generic_binding(cs->state, bindings, elementType, actual,
+            if (!unify_generic_binding(cs, bindings, elementType, actual,
                                        diagnosticBuffer, diagnosticBufferSize)) {
                 status = diagnosticBuffer != ZR_NULL && diagnosticBuffer[0] != '\0'
                         ? ZR_GENERIC_CALL_RESOLVE_CONFLICTING_INFERENCE : ZR_GENERIC_CALL_RESOLVE_CONFLICT;
@@ -1321,7 +1425,7 @@ ZR_PARSER_API EZrGenericCallResolveStatus resolve_generic_constructed_type_name(
         }
     }
 
-    status = resolve_generic_bindings_from_arguments(cs->state,
+    status = resolve_generic_bindings_from_arguments(cs,
                                                      parameterTypes,
                                                      &argumentTypes,
                                                      &bindings,
@@ -1426,7 +1530,7 @@ EZrGenericCallResolveStatus resolve_generic_function_call_signature_detailed(
     }
 
     if (!mismatch) {
-        status = resolve_generic_bindings_from_arguments(cs->state,
+        status = resolve_generic_bindings_from_arguments(cs,
                                                          &funcType->paramTypes,
                                                          &argumentTypes,
                                                          &bindings,
@@ -1571,7 +1675,7 @@ EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
     }
 
     if (!mismatch) {
-        status = resolve_generic_bindings_from_arguments(cs->state,
+        status = resolve_generic_bindings_from_arguments(cs,
                                                          &memberInfo->parameterTypes,
                                                          &argumentTypes,
                                                          &bindings,

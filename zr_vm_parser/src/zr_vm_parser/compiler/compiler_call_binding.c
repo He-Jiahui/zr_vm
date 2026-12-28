@@ -165,17 +165,47 @@ TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, co
     return hash;
 }
 
+static TZrBool typed_type_ref_is_open(SZrCompilerState *compiler, const SZrFunctionTypedTypeRef *type) {
+    return (TZrBool)(type_inference_type_name_is_open(compiler, type->typeName) ||
+                     type_inference_type_name_is_open(compiler, type->elementTypeName));
+}
+
+void compiler_mark_open_callable_signature(SZrCompilerState *compiler, SZrFunction *function) {
+    function->hasOpenCallableSignature =
+            (TZrBool)(function->hasCallableReturnType && typed_type_ref_is_open(compiler, &function->callableReturnType));
+    for (TZrUInt32 index = 0u; !function->hasOpenCallableSignature && index < function->parameterMetadataCount; index++) {
+        function->hasOpenCallableSignature =
+                typed_type_ref_is_open(compiler, &function->parameterMetadata[index].type);
+    }
+}
+
+static TZrBool signature_is_open(SZrCompilerState *compiler, const SZrResolvedCallSignature *signature) {
+    if (type_inference_type_name_is_open(compiler, signature->returnType.typeName)) {
+        return ZR_TRUE;
+    }
+    for (TZrSize index = 0u; index < signature->parameterTypes.length; index++) {
+        const SZrInferredType *type =
+                (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&signature->parameterTypes, index);
+
+        if (type != ZR_NULL && type_inference_type_name_is_open(compiler, type->typeName)) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 /** @brief 为 typed-call cache 发布可由后续运行时校验的签名 token。
  *  @pre entry 已包含非零 signatureHash；function 的 token 记录由函数图持有。
  *  @note 先复制并扩展记录数组，再替换旧数组；分配或 RID 越界时返回 false，旧数组仍由 function 持有。
  */
-static TZrBool binding_publish_typed_signature(SZrCompilerState *compiler,
-                                               SZrFunction *function,
-                                               SZrFunctionCallSiteCacheEntry *entry) {
+static TZrBool binding_publish_signature_record(SZrCompilerState *compiler,
+                                                SZrFunction *function,
+                                                TZrUInt64 signatureHash,
+                                                TZrUInt32 marker,
+                                                TZrUInt32 *outToken) {
     TZrUInt32 rid;
     SZrMetadataTokenRecord *records;
     TZrSize oldSize;
-    if (entry->binding.contract.signatureToken != 0u) return ZR_TRUE;
     rid = binding_next_rid(function, ZR_METADATA_TABLE_SIGNATURE);
     if (rid > ZR_METADATA_TOKEN_RID_MASK) return ZR_FALSE;
     oldSize = sizeof(*records) * function->metadataTokenRecordLength;
@@ -186,15 +216,24 @@ static TZrBool binding_publish_typed_signature(SZrCompilerState *compiler,
     memset(&records[function->metadataTokenRecordLength], 0, sizeof(*records));
     records[function->metadataTokenRecordLength].token = ZR_METADATA_TOKEN_MAKE(
             ZR_METADATA_TABLE_SIGNATURE, rid);
-    records[function->metadataTokenRecordLength].signatureHash = entry->binding.contract.signatureHash;
-    records[function->metadataTokenRecordLength].reserved0 = ZR_METADATA_TOKEN_RECORD_CALLABLE_SIGNATURE;
+    records[function->metadataTokenRecordLength].signatureHash = signatureHash;
+    records[function->metadataTokenRecordLength].reserved0 = marker;
     records[function->metadataTokenRecordLength].ownerIndex = ZR_CALL_BINDING_SLOT_NONE;
-    entry->binding.contract.signatureToken = records[function->metadataTokenRecordLength].token;
+    if (outToken != ZR_NULL) *outToken = records[function->metadataTokenRecordLength].token;
     if (oldSize != 0u) ZrCore_Memory_RawFreeWithType(compiler->state->global,
             function->metadataTokenRecords, oldSize, ZR_MEMORY_NATIVE_TYPE_FUNCTION);
     function->metadataTokenRecords = records;
     ++function->metadataTokenRecordLength;
     return ZR_TRUE;
+}
+
+static TZrBool binding_publish_typed_signature(SZrCompilerState *compiler,
+                                               SZrFunction *function,
+                                               SZrFunctionCallSiteCacheEntry *entry) {
+    return (TZrBool)(entry->binding.contract.signatureToken != 0u ||
+                     binding_publish_signature_record(compiler, function, entry->binding.contract.signatureHash,
+                                                      ZR_METADATA_TOKEN_RECORD_CALLABLE_SIGNATURE,
+                                                      &entry->binding.contract.signatureToken));
 }
 
 /** @brief 将已解析的 callable 值调用记录为待 finalize 的结构签名约束。
@@ -210,6 +249,8 @@ TZrBool compiler_record_typed_call_binding(SZrCompilerState *compiler,
     TZrUInt64 signatureHash;
     if (compiler == ZR_NULL || compiler->currentFunction == ZR_NULL || signature == ZR_NULL ||
         argumentCount != signature->parameterTypes.length) return ZR_FALSE;
+    /* Shared generic code gets functions of many types, so one signature can not describe them. */
+    if (signature_is_open(compiler, signature)) return ZR_TRUE;
     signatureHash = compiler_typed_call_signature_hash(compiler, signature);
     if (signatureHash == 0u) {
         ZrParser_Compiler_Error(compiler, "Typed callable has no complete structural signature", location);
@@ -495,6 +536,13 @@ static TZrBool binding_finalize_function(SZrFunction *function, void *data) {
     SZrCompilerState *compiler = context->compiler;
     if (function->moduleSignatureHash == 0u)
         function->moduleSignatureHash = context->moduleSignatureHash;
+    if (function->hasOpenCallableSignature) {
+        function->hasOpenCallableSignature = ZR_FALSE; /* the record says it from here on */
+        if (!binding_publish_signature_record(compiler, function, ZrCore_CallBinding_FunctionSignatureHash(function),
+                                              ZR_METADATA_TOKEN_RECORD_CALLABLE_OPEN_SIGNATURE, ZR_NULL)) {
+            return ZR_FALSE;
+        }
+    }
     for (TZrUInt32 index = 0u; index < function->callSiteCacheLength; ++index) {
         SZrFunctionCallSiteCacheEntry *entry = &function->callSiteCaches[index];
         SZrFunction *target = ZR_NULL;

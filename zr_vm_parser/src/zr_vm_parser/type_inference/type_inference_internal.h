@@ -85,6 +85,8 @@ TZrBool type_inference_bind_nominal_identity(SZrCompilerState *cs,
         SZrString *typeName, SZrSyntaxContext syntaxContext, SZrInferredType *result);
 TZrBool type_inference_current_generic_context_contains_type_name(
         SZrCompilerState *cs, SZrString *typeName);
+/** Tells whether a type uses a type parameter of the code that is compiled, for example "T[]" or "fn(T) -> int". */
+TZrBool type_inference_type_name_is_open(SZrCompilerState *cs, SZrString *typeName);
 TZrBool type_inference_is_const_generic_parameter_reference(
         SZrCompilerState *cs,
         SZrString *name);

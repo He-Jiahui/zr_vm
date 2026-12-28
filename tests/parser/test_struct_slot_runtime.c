@@ -1186,6 +1186,38 @@ static void test_struct_slots_do_not_depend_on_the_place_of_a_return(void) {
     }
 }
 
+static void test_generic_functions_take_functions(void) {
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            "fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app<int>(fn(k: int): int { return k + 1; }, 4);\n", 0u));
+    /* The type arguments can come from the function alone. */
+    TEST_ASSERT_EQUAL_INT64(91, run_int64(
+            "fn fold<T, A>(xs: T[], a: A, f: fn(A, T) -> A): A { var r = a; for (var x in xs) { r = f(r, x); } return r; }\n"
+            "return fold([1, 2, 3], 10, fn(a: int, x: int): int { return a * 2 + x; });\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+            "fn app<T>(f: fn(int) -> T): T { return f(2); }\n"
+            "return app(fn(k: int): string { return k > 1 ? \"y\" : \"n\"; }) == \"y\" ? 1 : 0;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(21, run_int64(
+            "struct P { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "class L<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
+            "    pub fn map(f: fn(T) -> T): T { this.v = f(this.v); return this.v; } }\n"
+            "var b = new L<P>(init P(20)); return b.map(fn(p: P): P { return init P(p.a + 1); }).a;\n", 0u));
+    /* A generic function can return a function that uses its type parameters. */
+    TEST_ASSERT_EQUAL_INT64(7, run_int64(
+            "fn twice<T>(f: fn(T) -> T): fn(T) -> T { return fn(x: T): T { return f(f(x)); }; }\n"
+            "var g = twice<int>(twice<int>(fn(k: int): int { return k + 1; })); return g(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(21, run_int64(
+            "class B<T> { pub var f: fn(T) -> T; pub @constructor(f: fn(T) -> T) { this.f = f; } }\n"
+            "var b = new B<int>(fn(k: int): int { return k * 2; }); b.f = fn(k: int): int { return k * 3; }; return b.f(7);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(211, run_int64(
+            "fn id<T>(x: T?): int { return x == null ? 1 : 2; }\n"
+            "var a: int? = 3; var b: int? = null; return id<int>(a) * 100 + id<int>(b) * 10 + id<int>(null);\n", 0u));
+    expect_rejected("fn app<T, U>(f: fn(T) -> T, g: fn(U) -> U): int { f = g; return 1; }\n"
+                    "return app<int, float>(fn(k: int): int { return k; }, fn(k: float): float { return k; });\n");
+    expect_rejected("fn len<T>(xs: T[], ys: T[]): int { return xs.length; }\nreturn len([1, 2], [\"a\"]);\n");
+    expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app<int>(fn(k: float): float { return k; }, 4);\n");
+    expect_rejected("fn app<T>(f: fn(T) -> T, x: T): T { return f(x); }\nreturn app(fn(k: int, j: int): int { return k; }, 4);\n");
+}
+
 static void test_break_does_not_leave_a_function(void) {
     expect_rejected("fn go(): int { while (true) { var f = fn(): int { break; return 1; }; return f(); } return 2; }\nreturn go();\n");
 }
@@ -1358,6 +1390,7 @@ int main(void) {
     RUN_TEST(test_blocks_are_left_from_the_inside_out);
     RUN_TEST(test_errors_while_blocks_are_left_reach_the_next_catch);
     RUN_TEST(test_struct_slots_do_not_depend_on_the_place_of_a_return);
+    RUN_TEST(test_generic_functions_take_functions);
     RUN_TEST(test_break_does_not_leave_a_function);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);

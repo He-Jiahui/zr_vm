@@ -49,7 +49,7 @@ static const SZrGenericDeclaration *array_type_owner_generic(
 
 static TZrBool array_type_can_defer_extent(
         SZrCompilerState *cs, const SZrAstNode *expression, TZrBool *canDefer) {
-    const SZrAstNode *owners[2] = {cs->currentFunctionNode, cs->currentTypeNode};
+    const SZrAstNode *owners[2] = {compiler_generic_function_node(cs), cs->currentTypeNode};
     const SZrIdentifier *identifier;
 
     *canDefer = ZR_FALSE;

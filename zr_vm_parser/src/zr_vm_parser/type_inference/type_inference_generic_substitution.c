@@ -1,5 +1,6 @@
 #include "type_inference_generic_substitution.h"
 
+#include "type_inference_function_type.h"
 #include "compiler_internal.h"
 #include "type_inference_generic_prototype.h"
 #include "type_inference_internal.h"
@@ -29,6 +30,17 @@ TZrBool type_inference_append_type_text(TZrChar *buffer,
     *offset += fragmentLength;
     buffer[*offset] = '\0';
     return ZR_TRUE;
+}
+
+typedef struct SZrGenericNameSubstitution {
+    const SZrArray *genericParameters;
+    const SZrArray *argumentTypeNames;
+} SZrGenericNameSubstitution;
+
+static SZrString *substitute_function_type_part(SZrState *state, SZrString *typeName, TZrPtr userData) {
+    const SZrGenericNameSubstitution *substitution = (const SZrGenericNameSubstitution *)userData;
+
+    return substitute_generic_type_name(state, typeName, substitution->genericParameters, substitution->argumentTypeNames);
 }
 
 SZrString *substitute_generic_type_name(SZrState *state,
@@ -73,6 +85,14 @@ SZrString *substitute_generic_type_name(SZrState *state,
         }
         snprintf(buffer, sizeof(buffer), "%s[]", elementNative);
         return ZrCore_String_CreateFromNative(state, buffer);
+    }
+
+    if (type_inference_is_function_type_name(sourceTypeName)) {
+        SZrGenericNameSubstitution substitution = {genericParameters, argumentTypeNames};
+        SZrString *functionName = type_inference_replace_in_function_type_name(
+                state, sourceTypeName, substitute_function_type_part, &substitution);
+
+        return functionName != ZR_NULL ? functionName : sourceTypeName;
     }
 
     ZrCore_Array_Construct(&argumentNames);
@@ -430,4 +450,52 @@ void finalize_generic_instance_inline_layout(SZrCompilerState *cs,
 
     prototypeInfo->layoutByteAlign = maxAlign;
     prototypeInfo->layoutByteSize = maxAlign > 0u ? align_offset(currentOffset, maxAlign) : 0u;
+}
+
+typedef struct SZrOpenTypeSearch {
+    SZrCompilerState *cs;
+    TZrBool found;
+} SZrOpenTypeSearch;
+
+static SZrString *open_type_search_part(SZrState *state, SZrString *typeName, TZrPtr userData) {
+    SZrOpenTypeSearch *search = (SZrOpenTypeSearch *)userData;
+
+    ZR_UNUSED_PARAMETER(state);
+    search->found = (TZrBool)(search->found || type_inference_type_name_is_open(search->cs, typeName));
+    return typeName;
+}
+
+TZrBool type_inference_type_name_is_open(SZrCompilerState *cs, SZrString *typeName) {
+    const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+    TZrSize length = text != ZR_NULL ? strlen(text) : 0u;
+    SZrOpenTypeSearch search = {cs, ZR_FALSE};
+    SZrString *baseName = ZR_NULL;
+    SZrArray argumentNames;
+
+    if (cs == ZR_NULL || length == 0u) {
+        return ZR_FALSE;
+    }
+    if (type_inference_current_generic_context_contains_type_name(cs, typeName)) {
+        return ZR_TRUE;
+    }
+    if (type_inference_is_function_type_name(typeName)) {
+        type_inference_replace_in_function_type_name(cs->state, typeName, open_type_search_part, &search);
+        return search.found;
+    }
+    if (text[length - 1u] == '?' || text[length - 1u] == ']') {
+        length--;
+        while (length > 0u && text[length] != '?' && text[length] != '[') {
+            length--;
+        }
+        return (TZrBool)(length > 0u && type_inference_type_name_is_open(
+                                                cs, ZrCore_String_Create(cs->state, (TZrNativeString)text, length)));
+    }
+    ZrCore_Array_Construct(&argumentNames);
+    if (try_parse_generic_instance_type_name(cs->state, typeName, &baseName, &argumentNames)) {
+        for (TZrSize index = 0u; !search.found && index < argumentNames.length; index++) {
+            open_type_search_part(cs->state, *(SZrString **)ZrCore_Array_Get(&argumentNames, index), &search);
+        }
+        ZrCore_Array_Free(cs->state, &argumentNames);
+    }
+    return search.found;
 }
