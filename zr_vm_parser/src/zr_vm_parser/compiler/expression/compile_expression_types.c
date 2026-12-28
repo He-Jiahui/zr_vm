@@ -502,7 +502,9 @@ TZrBool note_inline_struct_result_slot(SZrCompilerState *cs,
         return ZR_TRUE;
     }
 
-    ZrParser_InferredType_InitFull(cs->state, &resultType, ZR_VALUE_TYPE_OBJECT, ZR_FALSE, typeName);
+    /* The layout of an imported type is stored under the name of the type, without the module. */
+    ZrParser_InferredType_InitFull(cs->state, &resultType, ZR_VALUE_TYPE_OBJECT, ZR_FALSE,
+                                   prototypeInfo->importModuleName != ZR_NULL ? prototypeInfo->name : typeName);
     ok = compiler_register_stack_slot_type_hint(cs, stackSlot, &resultType);
     ZrParser_InferredType_Free(cs->state, &resultType);
     return ok;
@@ -3725,6 +3727,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     typeMember != ZR_NULL &&
                                     !typeMember->isStatic &&
                                     (typeMember->isAnnounced ||
+                                     compiler_member_is_imported_struct_method(typeMember) ||
                                      (typeMember->compiledFunction != ZR_NULL &&
                                       typeMember->compiledFunction->closureValueLength == 0)) &&
                                     type_name_is_inline_struct_or_union_prototype(cs, rootTypeName);
@@ -3838,6 +3841,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 pendingDirectMemberCallMemberEntryIndex = memberId;
                             } else if (canUseInlineCompiledMemberCall) {
+                                const TZrBool isImportedMethod = compiler_member_is_imported_struct_method(typeMember);
                                 TZrBool receiverBound;
                                 /* The current slot can alias a projected receiver field.
                                  * Give the callable its own slot before storing its value. */
@@ -3846,6 +3850,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 currentSlot = typeMember->isAnnounced
                                                       ? emit_load_announced_member(cs, typeMember)
+                                              : isImportedMethod
+                                                      ? emit_load_imported_struct_method(
+                                                                cs, rootTypeName, typeMember, member->location)
                                                       : allocate_fresh_stack_slot_after(cs, currentSlot);
                                 if (currentSlot == ZR_PARSER_SLOT_NONE) {
                                     goto cleanup;
@@ -3870,9 +3877,13 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                           member->location,
                                                           &pendingReceiverSlot);
                                 if (!receiverBound ||
-                                    (!typeMember->isAnnounced &&
+                                    (!typeMember->isAnnounced && !isImportedMethod &&
                                      !emit_member_function_constant_to_slot(
                                              cs, currentSlot, typeMember, member->location))) {
+                                    if (!cs->hasError) {
+                                        ZrParser_Compiler_Error(cs, "Failed to pass the struct to its method",
+                                                                member->location);
+                                    }
                                     goto cleanup;
                                 }
                                 pendingInlineCompiledMemberCall = ZR_TRUE;
@@ -3960,7 +3971,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 storesFieldBack =
                                         (TZrBool)(fieldMethod != ZR_NULL &&
                                                   fieldMethod->receiverEffect == ZR_CANONICAL_RECEIVER_MUTABLE &&
-                                                  (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL));
+                                                  (fieldMethod->isAnnounced || fieldMethod->compiledFunction != ZR_NULL ||
+                                                   compiler_member_is_imported_struct_method(fieldMethod)));
                                 if (storesFieldBack) {
                                     TZrBool parentIsStruct =
                                             (TZrBool)(!isStaticMember &&

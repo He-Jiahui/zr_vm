@@ -1,0 +1,24 @@
+pub struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub property sum: int {
+        get { return this.x + this.y; }
+        set { this.x = value - this.y; }
+    }
+    pub fn move(dx: int, dy: int): int {
+        this.x = this.x + dx;
+        this.y = this.y + dy;
+        return this.x;
+    }
+    pub fn trade(other: ref Point): int {
+        var x = this.x;
+        this.x = other.x;
+        other.x = x;
+        return this.y;
+    }
+    pub const fn scaled(k: int): Point { return init Point(this.x * k, this.y * k); }
+    pub const fn dot(other: ref readonly Point): int { return this.x * other.x + this.y * other.y; }
+}
+
+pub fn point(x: int, y: int): Point { return init Point(x, y); }

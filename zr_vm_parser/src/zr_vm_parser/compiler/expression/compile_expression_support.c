@@ -2250,9 +2250,10 @@ static TZrBool finish_property_getter_call(SZrCompilerState *cs,
 
 /* Whether the accessor can be called with the frame storage of its struct as the receiver, like a method. */
 static TZrBool struct_accessor_is_direct_call(const SZrTypeMemberInfo *accessor) {
-    return (TZrBool)(accessor != ZR_NULL && accessor->memberType == ZR_AST_STRUCT_METHOD && !accessor->isStatic &&
-                     accessor->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
-                     accessor->compiledFunction != ZR_NULL && accessor->compiledFunction->closureValueLength == 0u);
+    return (TZrBool)(compiler_member_is_imported_struct_method(accessor) ||
+                     (accessor != ZR_NULL && accessor->memberType == ZR_AST_STRUCT_METHOD && !accessor->isStatic &&
+                      accessor->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+                      accessor->compiledFunction != ZR_NULL && accessor->compiledFunction->closureValueLength == 0u));
 }
 
 /* Calls a struct accessor with a copy of the receiver. The result is in outCallSlot, and the copy, which a setter
@@ -2270,8 +2271,18 @@ static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
     const TZrUInt32 receiverArgumentSlot = allocate_stack_slot(cs);
     const TZrUInt32 valueArgumentSlot = hasAssignedValue ? allocate_stack_slot(cs) : ZR_PARSER_SLOT_NONE;
 
-    if (cs->hasError || !note_inline_struct_result_slot(cs, receiverArgumentSlot, structName) ||
-        !emit_member_function_constant_to_slot(cs, callSlot, accessor, location)) {
+    if (cs->hasError || !note_inline_struct_result_slot(cs, receiverArgumentSlot, structName)) {
+        return ZR_FALSE;
+    }
+    if (compiler_member_is_imported_struct_method(accessor)) {
+        const TZrUInt32 accessorSlot = emit_load_imported_struct_method(cs, structName, accessor, location);
+
+        if (accessorSlot == ZR_PARSER_SLOT_NONE) {
+            return ZR_FALSE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)callSlot,
+                                                  (TZrInt32)accessorSlot));
+    } else if (!emit_member_function_constant_to_slot(cs, callSlot, accessor, location)) {
         return ZR_FALSE;
     }
     emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)receiverArgumentSlot,

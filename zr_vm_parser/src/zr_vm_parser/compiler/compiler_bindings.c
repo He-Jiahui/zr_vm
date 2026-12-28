@@ -1151,6 +1151,33 @@ TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZ
     return slot;
 }
 
+TZrBool compiler_member_is_imported_struct_method(const SZrTypeMemberInfo *member) {
+    return (TZrBool)(member != ZR_NULL && !member->isStatic && !member->isMetaMethod &&
+                     member->memberType == ZR_AST_STRUCT_METHOD && member->compiledFunction == ZR_NULL &&
+                     member->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE);
+}
+
+/* A struct in the frame is not an object, so its method cannot be looked up on it. The type has the method.
+ * The slots after the method take the receiver and the arguments, so nothing else may have used them. */
+TZrUInt32 emit_load_imported_struct_method(SZrCompilerState *cs,
+                                           SZrString *structName,
+                                           const SZrTypeMemberInfo *member,
+                                           SZrFileRange location) {
+    const TZrUInt32 typeSlot = emit_load_base_prototype(cs, structName, location);
+    const TZrUInt32 memberId = typeSlot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, member->name)
+                                                               : ZR_PARSER_MEMBER_ID_NONE;
+    TZrUInt32 methodSlot;
+
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    compiler_advance_stack_to_fresh_slot(cs);
+    methodSlot = allocate_stack_slot(cs);
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(GET_MEMBER), (TZrUInt16)methodSlot,
+                                              (TZrUInt16)typeSlot, (TZrUInt16)memberId));
+    return cs->hasError ? ZR_PARSER_SLOT_NONE : methodSlot;
+}
+
 ZR_PARSER_API TZrUInt32 ZrParser_Compiler_EmitImportGuardModuleExpression(SZrCompilerState *cs,
                                                                           SZrString *moduleName,
                                                                           SZrFileRange location) {
