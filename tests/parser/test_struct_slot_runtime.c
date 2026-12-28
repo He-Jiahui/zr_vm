@@ -817,6 +817,57 @@ static void test_references_need_writable_members(void) {
             "fn go(k: K): int { return bump(ref k.q.c); }\nreturn go(new K());\n");
 }
 
+#define PROPERTY_STRUCTS \
+    NESTED_STRUCTS \
+    "class J { var m: P; pub var first: int; pub property r: ref P { get { return ref this.m; } }\n" \
+    "  pub property v: P { get { return this.m; } set { this.m = value; } } pub var last: int;\n" \
+    "  pub @constructor() { this.first = 1; this.m = init P(5); this.last = 7; } }\n"
+
+static void test_members_declared_after_a_property(void) {
+    TEST_ASSERT_EQUAL_INT64(881, run_int64(
+            PROPERTY_STRUCTS "fn go(j: J): int { return bump(ref j.last) * 100 + j.last * 10 + j.first; }\n"
+            "return go(new J());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(271, run_int64(
+            PROPERTY_STRUCTS "var j = new J(); var t = 0;\n"
+            "for (var i = 0; i < 3; i = i + 1) { j.last = j.last + 1; t = t + j.last; }\n"
+            "return t * 10 + j.first;\n", 0u));
+}
+
+static void test_changes_through_struct_properties(void) {
+    TEST_ASSERT_EQUAL_INT64(4305, run_int64(
+            PROPERTY_STRUCTS "fn go(j: J): int { j.v.a.n = 41; j.v.c = 5; j.v.a.n += 2; return j.v.a.n * 100 + j.v.c; }\n"
+            "return go(new J());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(4305, run_int64(
+            PROPERTY_STRUCTS "fn go(j: J): int { j.r.a.n = 41; j.r.c = 5; j.r.a.n += 2; return j.r.a.n * 100 + j.r.c; }\n"
+            "return go(new J());\n", 0u));
+    expect_rejected(
+            NESTED_STRUCTS "class K { var m: P; pub @constructor() { this.m = init P(5); }\n"
+            "  pub property q: P { get { return this.m; } } }\n"
+            "fn go(k: K): int { k.q.c = 9; return k.q.c; }\nreturn go(new K());\n");
+}
+
+static void test_methods_and_readonly_arguments_through_reference_properties(void) {
+#define COUNTER \
+    "struct A { pub var n: int; pub @constructor(n: int) { this.n = n; }\n" \
+    "  pub fn up(k: int): int { this.n = this.n + k; return this.n; } }\n" \
+    "struct B { pub var a: A; pub @constructor(n: int) { this.a = init A(n); } }\n" \
+    "class J { var a: A; var b: B; pub property r: ref A { get { return ref this.a; } }\n" \
+    "  pub property s: ref B { get { return ref this.b; } }\n" \
+    "  pub @constructor() { this.a = init A(5); this.b = init B(6); } }\n" \
+    "fn seen(a: ref readonly A): int { return a.n * 7; }\nfn copied(a: A): int { return a.n * 3; }\n"
+    TEST_ASSERT_EQUAL_INT64(8008, run_int64(
+            COUNTER "fn go(j: J): int { var t = j.r.up(3); return t * 1000 + j.r.n; }\nreturn go(new J());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(10010, run_int64(
+            COUNTER "fn go(j: J): int { return j.s.a.up(4); }\nvar j = new J(); return go(j) * 1000 + j.s.a.n;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(35, run_int64(
+            COUNTER "fn go(j: J): int { return seen(ref j.r); }\nreturn go(new J());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            COUNTER "fn go(j: J): int { return seen(ref j.s.a); }\nreturn go(new J());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(15, run_int64(
+            COUNTER "fn go(j: J): int { return copied(j.r); }\nreturn go(new J());\n", 0u));
+#undef COUNTER
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -849,5 +900,8 @@ int main(void) {
     RUN_TEST(test_calls_of_lambdas_inside_lambdas);
     RUN_TEST(test_references_to_fields_of_nested_structs);
     RUN_TEST(test_references_need_writable_members);
+    RUN_TEST(test_members_declared_after_a_property);
+    RUN_TEST(test_changes_through_struct_properties);
+    RUN_TEST(test_methods_and_readonly_arguments_through_reference_properties);
     return UNITY_END();
 }
