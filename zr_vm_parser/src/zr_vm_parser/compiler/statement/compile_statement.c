@@ -3726,6 +3726,7 @@ static void compile_using_statement(SZrCompilerState *cs, SZrAstNode *node) {
     SZrUsingStatement *stmt;
     TZrUInt32 resourceSlot = 0;
     TZrUInt32 proxySlot;
+    TZrBool resourceIsStruct = ZR_FALSE;
     EZrOwnershipQualifier cleanupOwnershipQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
     EZrOwnershipBuiltinKind cleanupBuiltinKind = ZR_OWNERSHIP_BUILTIN_KIND_NONE;
 
@@ -3761,6 +3762,8 @@ static void compile_using_statement(SZrCompilerState *cs, SZrAstNode *node) {
         if (hasResourceType) {
             cleanupOwnershipQualifier = resourceType.ownershipQualifier;
             cleanupBuiltinKind = ZrParser_SemanticMetadata_UsingCleanupBuiltin(cleanupOwnershipQualifier);
+            resourceIsStruct = (TZrBool)(!resourceType.isNullable && compiler_find_inline_type_layout_for_inferred(
+                                                                             cs, &resourceType, ZR_NULL, ZR_NULL, ZR_NULL));
         }
         ZrParser_SemanticMetadata_RecordUsingCleanup(
                 cs, node, hasResourceType ? &resourceType : ZR_NULL);
@@ -3802,7 +3805,8 @@ static void compile_using_statement(SZrCompilerState *cs, SZrAstNode *node) {
                     return;
                 }
             }
-        } else {
+        } else if (!resourceIsStruct) {
+            /* A struct is not a value that a slot can register, and there is nothing to close. */
             compiler_register_scope_cleanup_slot(
                     cs, resourceSlot, cleanupBuiltinKind, ZR_PARSER_SLOT_NONE);
         }

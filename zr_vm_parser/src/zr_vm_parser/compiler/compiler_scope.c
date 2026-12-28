@@ -240,7 +240,8 @@ void compiler_register_inferred_close_cleanup_slot(
         return;
     }
 
-    if (compiler_inferred_type_requires_scope_cleanup(cs, typeInfo)) {
+    if (compiler_inferred_type_requires_scope_cleanup(cs, typeInfo) &&
+        !compiler_find_inline_type_layout_for_inferred(cs, typeInfo, ZR_NULL, ZR_NULL, ZR_NULL)) {
         compiler_register_scope_cleanup_slot(
                 cs,
                 slot,

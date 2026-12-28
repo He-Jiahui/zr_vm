@@ -486,26 +486,6 @@ void ZrCore_Closure_PropagateEscapeFromObject(SZrState *state,
     }
 }
 
-/* 待关闭登记接受所有权值，其他值需要具备 CLOSE 元方法。 */
-static TZrBool closure_value_check_close_meta(struct SZrState *state, TZrStackValuePointer stackPointer) {
-    SZrTypeValue *stackValue = ZrCore_Stack_GetValue(stackPointer);
-    TZrMemoryOffset ignoredSourceOffset;
-
-    if (ZrCore_ClosureProxyToken_GetSourceOffset(state, stackPointer, &ignoredSourceOffset)) {
-        return ZR_TRUE;
-    }
-    if (stackValue != ZR_NULL &&
-        (stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_WEAK ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_LOANED)) {
-        return ZR_TRUE;
-    }
-    // todo: if it is a basic type
-    SZrMeta *meta = ZrCore_Value_GetMeta(state, stackValue, ZR_META_CLOSE);
-    return meta != ZR_NULL;
-}
-
 /* 先释放镜像帧的物理 owner，再处理登记槽；普通值调用 CLOSE 元方法。 */
 static void closure_value_call_close_meta(SZrState *state,
                                           TZrStackPointer stackPointer,
@@ -668,13 +648,8 @@ static void closure_value_pre_call_close_meta(SZrState *state, TZrStackPointer s
 /* 长跨度以零 offset 桥接，非零 offset 指向前一登记值。 */
 void ZrCore_Closure_ToBeClosedValueClosureNew(struct SZrState *state, TZrStackValuePointer stackPointer) {
     ZR_ASSERT(stackPointer > state->toBeClosedValueList.valuePointer);
-    SZrTypeValue *stackValue = ZrCore_Stack_GetValue(stackPointer);
-    if (!ZR_VALUE_IS_TYPE_NULL(stackValue->type) &&
-        !closure_value_check_close_meta(state, stackPointer)) {
-        return;
-    }
-
-
+    /* A value without cleanup is registered as well, because CLOSE_SCOPE counts it: without its own entry, leaving the
+     * scope would close the value of an outer scope. */
     // extends to be closed value list
     while ((TZrSize)(stackPointer - state->toBeClosedValueList.valuePointer) > (TZrSize)MAX_DELTA) {
         state->toBeClosedValueList.valuePointer += MAX_DELTA;

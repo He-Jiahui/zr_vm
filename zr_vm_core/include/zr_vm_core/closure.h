@@ -116,7 +116,7 @@ ZR_CORE_API TZrBool ZrCore_Closure_HasOpenStackValueInRange(const struct SZrStat
                                                             TZrStackValuePointer stackStart,
                                                             TZrStackValuePointer stackEnd);
 
-/** @brief 将具备所有权清理或 CLOSE 元方法的栈槽登记为待关闭值。 */
+/** @brief 将栈槽登记为待关闭值。 A value without cleanup counts as a registration too, and closing it does nothing. */
 ZR_CORE_API void ZrCore_Closure_ToBeClosedValueClosureNew(struct SZrState *state, TZrStackValuePointer stackPointer);
 
 /** @brief 为已存在的 local 登记更高的关闭代理，使内层 using 无需复制资源。
