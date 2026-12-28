@@ -155,6 +155,7 @@ typedef struct SZrCompilerState {
     // 循环标签栈（用于 break/continue）
     SZrArray loopLabelStack;            // 循环标签栈（SZrLoopLabel）
     SZrArray tryContextStack;           // try/finally 上下文栈（SZrCompilerTryContext）
+    SZrArray tryExits;                  // SZrCompilerTryExit: exits that go on after the finally block
 
     // 调试与异常元数据
     SZrArray executionLocations;        // 指令到源码行映射（SZrFunctionExecutionLocationInfo）
@@ -363,6 +364,7 @@ typedef struct SZrLoopLabel {
     TZrSize startInstruction;           // 每次迭代重新执行的第一条指令；未知时为最大值
     TZrUInt32 semanticBreakBlockId;     // pre-Semantic IR break 目标
     TZrUInt32 semanticContinueBlockId;  // pre-Semantic IR continue 目标
+    SZrFunction *function;              // the function that contains the loop
 } SZrLoopLabel;
 
 typedef struct SZrCompilerCatchClauseInfo {
@@ -383,9 +385,33 @@ typedef struct SZrCompilerExceptionHandlerInfo {
 typedef struct SZrCompilerTryContext {
     SZrFunction *function;              // the function that contains the try statement
     TZrUInt32 handlerIndex;
-    TZrSize finallyLabelId;
+    TZrSize finallyLabelId;             // ZR_PARSER_LABEL_ID_NONE without a finally block
     TZrSize scopeStackDepth;
+    TZrUInt32 returnSlot;               // keeps a returned value while this finally block and outer ones run
 } SZrCompilerTryContext;
+
+/* A way out of the blocks between a statement and a loop, or out of the function. */
+typedef enum EZrCompilerExitKind {
+    ZR_COMPILER_EXIT_BREAK = 0,
+    ZR_COMPILER_EXIT_CONTINUE,
+    ZR_COMPILER_EXIT_RETURN,
+} EZrCompilerExitKind;
+
+typedef struct SZrCompilerExit {
+    EZrCompilerExitKind kind;
+    TZrSize targetScopeStackDepth;      // the scopes that stay open
+    TZrSize targetLabelId;              // break and continue
+    TZrUInt32 resultCount;              // return
+    TZrUInt32 resultSlot;               // return
+    SZrFileRange location;
+} SZrCompilerExit;
+
+typedef struct SZrCompilerTryExit {
+    SZrCompilerExit exit;
+    SZrFunction *function;
+    TZrUInt32 handlerIndex;             // the try statement whose finally block comes first
+    TZrSize labelId;                    // the exit goes on here, behind that statement
+} SZrCompilerTryExit;
 
 // 导出变量信息（用于模块导出）
 typedef struct SZrExportedVariable {

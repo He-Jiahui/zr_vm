@@ -168,7 +168,8 @@ void compile_try_catch_finally_statement(
     TZrSize finallyLabelId;
     TZrSize afterFinallyLabelId;
     TZrBool hasFinally;
-    TZrBool pushedTryContext = ZR_FALSE;
+    SZrCompilerTryContext tryContext;
+    SZrCompilerTryContext outerFinally;
     TZrBool hasSemanticCatch = ZR_FALSE;
     TZrBool hasSemanticFinally = ZR_FALSE;
     TZrBool isolateSemanticCatchBodies = ZR_FALSE;
@@ -244,6 +245,13 @@ void compile_try_catch_finally_statement(
     handlerInfo.hasFinally = hasFinally;
     handlerInfo.function = cs->currentFunction;
     handlerIndex = next_exception_handler_index(cs);
+    tryContext.returnSlot = ZR_PARSER_SLOT_NONE;
+    if (hasFinally && try_context_find_innermost_finally(cs, &outerFinally)) {
+        compiler_advance_stack_to_fresh_slot(cs);
+        tryContext.returnSlot = allocate_local_var(
+                cs, ZrCore_String_CreateFromNative(cs->state, "__zr_returnValue"));
+        handlerInfo.protectedStartInstructionOffset = (TZrMemoryOffset)cs->instructionCount;
+    }
     ZrCore_Array_Push(
             cs->state, &cs->exceptionHandlerInfos, &handlerInfo);
 
@@ -252,17 +260,11 @@ void compile_try_catch_finally_statement(
             create_instruction_0(
                     ZR_INSTRUCTION_ENUM(TRY), (TZrUInt16)handlerIndex));
 
-    if (hasFinally) {
-        SZrCompilerTryContext tryContext;
-
-        tryContext.function = cs->currentFunction;
-        tryContext.handlerIndex = handlerIndex;
-        tryContext.finallyLabelId = finallyLabelId;
-        tryContext.scopeStackDepth = cs->scopeStack.length;
-        ZrCore_Array_Push(
-                cs->state, &cs->tryContextStack, &tryContext);
-        pushedTryContext = ZR_TRUE;
-    }
+    tryContext.function = cs->currentFunction;
+    tryContext.handlerIndex = handlerIndex;
+    tryContext.finallyLabelId = finallyLabelId;
+    tryContext.scopeStackDepth = cs->scopeStack.length;
+    ZrCore_Array_Push(cs->state, &cs->tryContextStack, &tryContext);
 
     if (stmt->block != ZR_NULL) {
         ZrParser_Statement_Compile(cs, stmt->block);
@@ -388,7 +390,7 @@ void compile_try_catch_finally_statement(
         }
     }
 
-    if (pushedTryContext && cs->tryContextStack.length > 0U) {
+    if (cs->tryContextStack.length > 0U) {
         cs->tryContextStack.length--;
     }
 
@@ -411,4 +413,5 @@ void compile_try_catch_finally_statement(
     }
 
     resolve_label(cs, afterFinallyLabelId);
+    compiler_emit_exits_behind_try(cs, handlerIndex);
 }

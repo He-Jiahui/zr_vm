@@ -3477,6 +3477,7 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
     SZrCompilerSemanticIrIsolation semanticIrIsolation;
     TZrBool hasSemanticIrIsolation = ZR_FALSE;
     TZrBool hasSemanticFinallyReturn = ZR_FALSE;
+    SZrCompilerExit exit = {0};
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -3643,33 +3644,12 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
-    if (hasFinallyContext) {
-        TZrSize resumeLabelId = create_label(cs);
-        TZrInstruction pendingInst =
-                create_instruction_1(ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN), (TZrUInt16)resultSlot, 0);
-        TZrSize pendingIndex = cs->instructionCount;
-
-        emit_instruction(cs, pendingInst);
-        add_pending_absolute_patch(cs, pendingIndex, resumeLabelId);
-        emit_jump_to_label(cs, finallyContext.finallyLabelId);
-        resolve_label(cs, resumeLabelId);
-    }
-
-    if (hasOwnershipCleanupContext) {
-        compiler_emit_active_scope_ownership_cleanups(cs);
-        if (cs->hasError) {
-            return;
-        }
-    }
-
-    if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL) {
-        compiler_store_struct_exports(cs, node->location);
-    }
-    emit_instruction(cs,
-                     create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN),
-                                          (TZrUInt16)resultCount,
-                                          (TZrUInt16)resultSlot,
-                                          0));
+    exit.kind = ZR_COMPILER_EXIT_RETURN;
+    exit.targetScopeStackDepth = current_function_scope_depth(cs);
+    exit.resultCount = resultCount;
+    exit.resultSlot = resultSlot;
+    exit.location = node->location;
+    compiler_emit_exit(cs, &exit);
 }
 
 // 编译块语句

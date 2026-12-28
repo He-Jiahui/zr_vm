@@ -539,6 +539,7 @@ void compile_break_continue_statement(SZrCompilerState *cs, SZrAstNode *node) {
     TZrUInt32 semanticTargetBlockId;
     TZrBool hasOwnershipCleanupContext;
     TZrBool hasSemanticFinallyLoopTransfer = ZR_FALSE;
+    SZrCompilerExit exit = {0};
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -563,6 +564,13 @@ void compile_break_continue_statement(SZrCompilerState *cs, SZrAstNode *node) {
         ZrParser_Compiler_Error(cs, "Invalid loop label stack", node->location);
         return;
     }
+    if (loopLabel->function != cs->currentFunction) {
+        ZrParser_Compiler_Error(cs,
+                                stmt->isBreak ? "break statement cannot leave the function inside the loop"
+                                              : "continue statement cannot leave the function inside the loop",
+                                node->location);
+        return;
+    }
 
     targetLabelId = stmt->isBreak ? loopLabel->breakLabelId : loopLabel->continueLabelId;
     semanticTargetBlockId = stmt->isBreak
@@ -581,9 +589,11 @@ void compile_break_continue_statement(SZrCompilerState *cs, SZrAstNode *node) {
         return;
     }
 
+    /* A handler to remove is a cleanup as well. */
     hasOwnershipCleanupContext =
-            compiler_has_scope_ownership_cleanups_above_depth(
-                    cs, loopLabel->targetScopeStackDepth);
+            (TZrBool)(compiler_has_scope_ownership_cleanups_above_depth(
+                              cs, loopLabel->targetScopeStackDepth) ||
+                      (!hasFinallyContext && compiler_exit_leaves_try(cs, loopLabel->targetScopeStackDepth)));
     hasSemanticFinallyLoopTransfer = (TZrBool)(
             hasFinallyContext &&
             !hasOwnershipCleanupContext &&
@@ -640,27 +650,11 @@ void compile_break_continue_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
-    if (hasOwnershipCleanupContext) {
-        compiler_emit_scope_ownership_cleanups_above_depth(cs, loopLabel->targetScopeStackDepth);
-        if (cs->hasError) {
-            return;
-        }
-    }
-
-    if (hasFinallyContext) {
-        TZrInstruction pendingInst =
-                create_instruction_1(stmt->isBreak ? ZR_INSTRUCTION_ENUM(SET_PENDING_BREAK)
-                                                   : ZR_INSTRUCTION_ENUM(SET_PENDING_CONTINUE),
-                                     0,
-                                     0);
-        TZrSize pendingIndex = cs->instructionCount;
-        emit_instruction(cs, pendingInst);
-        add_pending_absolute_patch(cs, pendingIndex, targetLabelId);
-        emit_jump_to_label(cs, finallyContext.finallyLabelId);
-        return;
-    }
-
-    emit_jump_to_label(cs, targetLabelId);
+    exit.kind = stmt->isBreak ? ZR_COMPILER_EXIT_BREAK : ZR_COMPILER_EXIT_CONTINUE;
+    exit.targetScopeStackDepth = loopLabel->targetScopeStackDepth;
+    exit.targetLabelId = targetLabelId;
+    exit.location = node->location;
+    compiler_emit_exit(cs, &exit);
 }
 
 // 编译 OUT 语句（用于生成器表达式）

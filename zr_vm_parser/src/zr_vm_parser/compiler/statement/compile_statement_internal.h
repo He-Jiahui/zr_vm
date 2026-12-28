@@ -24,6 +24,12 @@ TZrBool compile_statement_register_semantic_local(SZrCompilerState *cs,
                                                    SZrFileRange sourceRange,
                                                    TZrBool initialized);
 TZrBool try_context_find_innermost_finally(const SZrCompilerState *cs, SZrCompilerTryContext *outContext);
+/* Leaves the blocks up to the target of the exit: ends their scopes, removes their handlers and runs their finally blocks,
+ * each in its turn from the inside to the outside. */
+void compiler_emit_exit(SZrCompilerState *cs, const SZrCompilerExit *exit);
+/* The rest of the exits that had to run the finally block of this try statement first. Call it behind the statement. */
+void compiler_emit_exits_behind_try(SZrCompilerState *cs, TZrUInt32 handlerIndex);
+TZrBool compiler_exit_leaves_try(SZrCompilerState *cs, TZrSize targetScopeStackDepth);
 TZrUInt32 bind_existing_stack_slot_as_local_var(SZrCompilerState *cs,
                                                 SZrString *name,
                                                 TZrUInt32 stackSlot,
