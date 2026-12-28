@@ -55,6 +55,34 @@ void compiler_register_scope_cleanup_slot(
     scope->cleanupRegistrationCount++;
 }
 
+static TZrBool find_function_in_loop(const SZrAstNode *node, void *context) {
+    ZR_UNUSED_PARAMETER(context);
+    return (TZrBool)(node->type != ZR_AST_LAMBDA_EXPRESSION && node->type != ZR_AST_FUNCTION_DECLARATION);
+}
+
+TZrUInt32 compiler_reserve_loop_round_slot(SZrCompilerState *cs, SZrAstNode *body) {
+    static const TZrChar roundName[] = "__zr_loopRound";
+    SZrString *name;
+
+    if (cs->hasError || body == ZR_NULL || ZrParser_Ast_Visit(body, find_function_in_loop, ZR_NULL)) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    name = ZrCore_String_Create(cs->state, roundName, sizeof(roundName) - 1u);
+    compiler_advance_stack_to_fresh_slot(cs);
+    return allocate_local_var(cs, name);
+}
+
+TZrBool compiler_begin_loop_round(SZrCompilerState *cs, TZrUInt32 roundSlot) {
+    if (cs->hasError || roundSlot == ZR_PARSER_SLOT_NONE) {
+        return ZR_FALSE;
+    }
+    enter_scope(cs);
+    emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), (TZrUInt16)roundSlot,
+                                              (TZrInt32)compiler_get_cached_null_constant_index(cs)));
+    compiler_register_scope_cleanup_slot(cs, roundSlot, ZR_OWNERSHIP_BUILTIN_KIND_NONE, ZR_PARSER_SLOT_NONE);
+    return ZR_TRUE;
+}
+
 TZrBool compiler_current_scope_has_cleanup_for_source(
         SZrCompilerState *cs,
         TZrUInt32 sourceSlot) {
@@ -212,7 +240,8 @@ void compiler_register_inferred_close_cleanup_slot(
         return;
     }
 
-    if (compiler_inferred_type_requires_scope_cleanup(cs, typeInfo)) {
+    if (compiler_inferred_type_requires_scope_cleanup(cs, typeInfo) &&
+        !compiler_find_inline_type_layout_for_inferred(cs, typeInfo, ZR_NULL, ZR_NULL, ZR_NULL)) {
         compiler_register_scope_cleanup_slot(
                 cs,
                 slot,
@@ -286,8 +315,20 @@ TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
+/* A nested function runs on its own: leaving it does not leave the scopes around its declaration. */
+static TZrSize current_function_scope_depth(const SZrCompilerState *cs) {
+    TZrSize depth = cs->scopeStack.length;
+
+    while (depth > 0u && ((const SZrScope *)ZrCore_Array_Get((SZrArray *)&cs->scopeStack, depth - 1u))->function ==
+                                 cs->currentFunction) {
+        depth--;
+    }
+    return depth;
+}
+
 TZrBool compiler_has_active_scope_ownership_cleanups(SZrCompilerState *cs) {
-    return compiler_has_scope_ownership_cleanups_above_depth(cs, 0);
+    return (TZrBool)(cs != ZR_NULL &&
+                     compiler_has_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs)));
 }
 
 void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
@@ -325,7 +366,9 @@ void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
 }
 
 void compiler_emit_active_scope_ownership_cleanups(SZrCompilerState *cs) {
-    compiler_emit_scope_ownership_cleanups_above_depth(cs, 0);
+    if (cs != ZR_NULL) {
+        compiler_emit_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs));
+    }
 }
 
 void enter_scope(SZrCompilerState *cs) {
@@ -347,6 +390,7 @@ void enter_scope(SZrCompilerState *cs) {
     // 如果当前编译器有父编译器，则新作用域的父编译器就是当前编译器
     // 否则，如果当前编译器是顶层编译器，其父编译器为NULL
     scope.parentCompiler = cs->currentFunction != ZR_NULL ? cs : ZR_NULL;
+    scope.function = cs->currentFunction;
 
     ZrCore_Array_Push(cs->state, &cs->scopeStack, &scope);
 }

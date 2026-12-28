@@ -1,0 +1,60 @@
+// Functions that are created in a loop, and scopes that close values while functions hold their variables.
+class Gate {
+    pub static var log: int = 1;
+    pub var id: int;
+    pub @constructor(id: int) { this.id = id; }
+    pub @close(error: object) { Gate.log = (Gate.log * 7 + this.id) % 100003; }
+}
+struct Pair { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } }
+
+fn rounds(n: int): int {
+    var fs = [fn(k: int): int => k, fn(k: int): int => k, fn(k: int): int => k, fn(k: int): int => k];
+    for (var i = 0; i < n; i = i + 1) {
+        var count = i * 10;
+        var pair = init Pair(i, n);
+        if (i % 5 == 4) { continue; }
+        fs[i % 4] = fn(k: int): int { count = count + k; pair.a = pair.a + 1; return count * 3 + pair.a * pair.b; };
+        count = count + 1;
+        if (i > n - 2) { break; }
+    }
+    return ((fs[0](1) * 31 + fs[1](2)) * 31 + fs[2](3)) * 31 + fs[3](4) + fs[0](5);
+}
+
+fn items(n: int): int {
+    var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0];
+    var at = 0;
+    for (var value in [n, n + 3, n * 2]) { fs[at] = fn(): int { value = value + 1; return value; }; at = at + 1; }
+    var left = 3;
+    while (left > 0) {
+        left = left - 1;
+        var old = fs[left];
+        var weight = left + 2;
+        fs[left] = fn(): int => old() * weight;
+    }
+    return (fs[0]() * 101 + fs[1]()) * 101 + fs[2]() + fs[0]();
+}
+
+fn scopes(n: int): int {
+    var total = n;
+    var read = fn(): int => total;
+    for (var i = 0; i < 4; i = i + 1) {
+        using (new Gate(i + 2)) {
+            var pair = init Pair(i, total);
+            var early = fn(k: int): int { if (k > 1) { return pair.a + k; } return pair.b; };
+            total = (total + early(i) * 5 + Gate.log) % 100003;
+            using ("text") { total = total + 1; }
+            using (init Pair(1, 2)) { total = total + 2; }
+            for (var part in [1, 2]) { using (new Gate(part)) { var step = fn(): int => part * i; total = total + step(); } }
+            if (i == 2) { continue; }
+            total = (total * 3 + read()) % 100003;
+        }
+    }
+    return (read() * 11 + Gate.log) % 1000003;
+}
+
+var sum = 0;
+for (var turn = 1; turn < 40; turn = turn + 1) {
+    var kept = fn(k: int): int => turn * k;
+    sum = (sum * 17 + rounds(turn % 9 + 2) + items(turn) * 3 + scopes(turn) * 5 + kept(turn)) % 1000003;
+}
+return sum;

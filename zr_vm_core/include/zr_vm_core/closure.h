@@ -116,7 +116,7 @@ ZR_CORE_API TZrBool ZrCore_Closure_HasOpenStackValueInRange(const struct SZrStat
                                                             TZrStackValuePointer stackStart,
                                                             TZrStackValuePointer stackEnd);
 
-/** @brief 将具备所有权清理或 CLOSE 元方法的栈槽登记为待关闭值。 */
+/** @brief 将栈槽登记为待关闭值。 A value without cleanup counts as a registration too, and closing it does nothing. */
 ZR_CORE_API void ZrCore_Closure_ToBeClosedValueClosureNew(struct SZrState *state, TZrStackValuePointer stackPointer);
 
 /** @brief 为已存在的 local 登记更高的关闭代理，使内层 using 无需复制资源。
@@ -134,6 +134,11 @@ ZR_CORE_API void ZrCore_Closure_UnlinkValue(SZrClosureValue *closureValue);
 
 /** @brief 将阈值以上且仍位于 stackTop 内的开放栈槽值复制到捕获单元并摘链。 */
 ZR_CORE_API void ZrCore_Closure_CloseStackValue(struct SZrState *state, TZrStackValuePointer stackPointer);
+
+/** @brief Closes the captured variables of the scope that registered a value to be closed: those of the same frame whose
+ * slot is not below the slot of the registered value.
+ * @note A variable can be in its slot or in separate storage of the frame, so their addresses do not show the order. */
+ZR_CORE_API void ZrCore_Closure_CloseScopeValues(struct SZrState *state, TZrStackValuePointer registeredPointer);
 
 /** @brief 关闭开放捕获并按逆序调用已登记值的清理逻辑。
  * @return 栈可能增长后的阈值地址；调用方继续访问栈时应使用返回值。 */

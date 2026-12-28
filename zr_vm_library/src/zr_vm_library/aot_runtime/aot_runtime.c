@@ -6804,7 +6804,7 @@ static TZrSize aot_runtime_close_scope_registrations(SZrState *state, TZrSize cl
     while (closedCount < cleanupCount &&
            state->toBeClosedValueList.valuePointer > state->stackBase.valuePointer) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
-        ZrCore_Closure_CloseStackValue(state, toBeClosed.valuePointer);
+        ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         ZrCore_Closure_CloseRegisteredValues(state, 1, ZR_THREAD_STATUS_INVALID, ZR_FALSE);
         closedCount++;
     }

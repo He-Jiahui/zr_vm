@@ -998,6 +998,90 @@ static void test_anonymous_function_can_be_assigned(void) {
     expect_rejected("fn go(): int { var f = fn(k: int): int => k; f = fn(k: float): float => k; return f(1); }\nreturn go();\n");
 }
 
+static void test_each_loop_round_has_its_own_captured_variables(void) {
+    /* One function for each round, for the three kinds of loop, with a change through the function. */
+    TEST_ASSERT_EQUAL_INT64(246, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0];\n"
+            "  for (var i = 0; i < 3; i = i + 1) { var j = i * 2; fs[i] = fn(): int { j = j + 1; return j; }; j = j + 1; }\n"
+            "  return fs[0]() * 100 + fs[1]() * 10 + fs[2](); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(123, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0]; var i = 0;\n"
+            "  for (var x in [1, 2, 3]) { fs[i] = fn(): int => x; i = i + 1; }\n"
+            "  return fs[0]() * 100 + fs[1]() * 10 + fs[2](); }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(147, run_int64(
+            "var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0]; var i = 0;\n"
+            "while (i < 3) { var j = i * 3; fs[i] = fn(): int => j + 1; i = i + 1; }\n"
+            "return fs[0]() * 100 + fs[1]() * 10 + fs[2]();\n", 0u));
+    /* continue, break and return also end a round. */
+    TEST_ASSERT_EQUAL_INT64(203, run_int64(
+            "fn go(): int { var fs = [fn(): int => 0, fn(): int => 0, fn(): int => 0];\n"
+            "  for (var i = 0; i < 9; i = i + 1) { var j = i + 2; fs[i] = fn(): int => j; if (i == 0) { continue; }\n"
+            "    if (i == 1) { fs[1] = fs[2]; break; } j = 9; }\n"
+            "  var z = 7; return fs[0]() * 100 + fs[1]() * 10 + z - 4; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(35, run_int64(
+            "fn make(n: int): fn() -> int { while (true) { var j = n; var f = fn(): int { j = j + 1; return j; };\n"
+            "  if (n > 1) { return f; } n = n + 1; } return fn(): int => 0; }\n"
+            "fn go(): int { var a = make(1); var b = make(4); return a() * 10 + b(); }\nreturn go();\n", 0u));
+    /* Functions of one round share its variables, and the variables outside the body stay shared by all rounds. */
+    TEST_ASSERT_EQUAL_INT64(1310, run_int64(
+            "class P { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
+            "fn go(): int { var gs = [fn(): int => 0, fn(): int => 0]; var sum = 0;\n"
+            "  for (var i = 0; i < 2; i = i + 1) { var p = new P(i); var k = i;\n"
+            "    var up = fn(): int { k = k + 1; p.x = p.x + 10; sum = sum + 1; return k; }; up(); up();\n"
+            "    gs[i] = fn(): int => k + p.x; }\n"
+            "  return gs[0]() * 50 + gs[1]() * 8 + sum + 14; }\nreturn go();\n", 0u));
+}
+
+static void test_using_blocks_close_only_their_own_resource(void) {
+    /* Functions keep their variables when a block that uses a resource ends. */
+    TEST_ASSERT_EQUAL_INT64(99, run_int64(
+            "class R { pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { this.n = 0; } }\n"
+            "fn go(): int {\n"
+            "  var n = 1; var f = fn(): int => n; using (new R(3)) { n = 4; } n = n + 5; return f() * 10 + n; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(1515, run_int64(
+            "class R { pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { this.n = 0; } }\n"
+            "fn go(): int {\n"
+            "  var n = 1; var f = fn(): int { n = n + 1; return n; }; for (var i = 0; i < 2; i = i + 1) { using (new R(3)) { n = n + 3; f(); } } n = n + 5; return f() * 100 + n; }\n"
+            "return go();\n", 0u));
+    /* A function that is called inside the block does not close the resource. */
+    TEST_ASSERT_EQUAL_INT64(3, run_int64(
+            "class R { pub static var closed: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { R.closed = R.closed * 10 + this.n; } }\n"
+            "fn go(): int {\n"
+            "  var a = 0; using (new R(3)) { var f = fn(): int => 1; f(); a = R.closed; } return a * 100 + R.closed; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(443, run_int64(
+            "class R { pub static var closed: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { R.closed = R.closed * 10 + this.n; } }\n"
+            "fn go(): int {\n"
+            "  var a = 0; using (new R(3)) { var f = fn(k: int): int { using (new R(4)) { return k; } }; f(1); a = R.closed; } return a * 100 + R.closed; }\n"
+            "return go();\n", 0u));
+    /* Nested blocks: a string, a struct, and a resource after a struct variable. */
+    TEST_ASSERT_EQUAL_INT64(40108, run_int64(
+            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = (U.c * 3 + this.n) % 1009; } }\n"
+            "fn go(k: int): int {\n"
+            "  using (new U(5)) { using (\"x\") { k = k + 1; } k = k * 100 + U.c; } return k * 100 + U.c; }\n"
+            "return go(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(40108, run_int64(
+            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = (U.c * 3 + this.n) % 1009; } }\n"
+            "struct R { pub var n: int; pub var m: int; pub @constructor(n: int) { this.n = n; this.m = 1; } }\n"
+            "fn go(k: int): int {\n"
+            "  using (new U(5)) { using (init R(2)) { k = k + 1; } k = k * 100 + U.c; } return k * 100 + U.c; }\n"
+            "return go(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(50520, run_int64(
+            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = (U.c * 3 + this.n) % 1009; } }\n"
+            "struct S { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } }\n"
+            "fn go(k: int): int {\n"
+            "  var s = init S(k, 2); using (new U(5)) { using (new U(2)) { k = k + s.b; } k = k * 100 + U.c; } return k * 100 + U.c; }\n"
+            "return go(3);\n", 0u));
+}
+
 static void test_returned_function_has_the_declared_type(void) {
     expect_rejected(
             "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
@@ -1126,6 +1210,8 @@ int main(void) {
     RUN_TEST(test_function_values_have_a_typed_result);
     RUN_TEST(test_functions_in_members_have_a_typed_result);
     RUN_TEST(test_anonymous_function_can_be_assigned);
+    RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
+    RUN_TEST(test_using_blocks_close_only_their_own_resource);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_function_types_keep_how_parameters_are_passed);

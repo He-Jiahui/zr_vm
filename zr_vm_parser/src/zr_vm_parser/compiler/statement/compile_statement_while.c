@@ -147,7 +147,12 @@ void compile_while_statement(SZrCompilerState *cs, SZrAstNode *node) {
     add_pending_jump(cs, instructionIndex, loopEndLabelId);
 
     if (whileLoop->block != ZR_NULL) {
+        const TZrBool inRound = compiler_begin_loop_round(cs, compiler_reserve_loop_round_slot(cs, whileLoop->block));
+
         ZrParser_Statement_Compile(cs, whileLoop->block);
+        if (inRound) {
+            exit_scope(cs);
+        }
     }
     if (cs->hasError) {
         goto cleanup;

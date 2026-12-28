@@ -25,16 +25,20 @@ static TZrStackValuePointer execution_resolve_meta_scratch_base(TZrStackValuePoi
 static void execution_close_exception_scope_registrations(
         SZrState *state,
         const SZrVmExceptionHandlerState *handlerState) {
+    SZrCallInfo *callInfo;
     TZrMemoryOffset boundaryOffset;
+    TZrMemoryOffset frameTopOffset;
 
     if (state == ZR_NULL || handlerState == ZR_NULL) {
         return;
     }
+    callInfo = handlerState->callInfo;
     boundaryOffset = handlerState->toBeClosedBoundaryOffset;
+    frameTopOffset = handlerState->frameTopOffset;
     while (state->toBeClosedValueList.valuePointer >
            ZrCore_Stack_LoadOffsetToPointer(state, boundaryOffset)) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
-        ZrCore_Closure_CloseStackValue(state, toBeClosed.valuePointer);
+        ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         if (ZrCore_Closure_CloseRegisteredValues(
                     state,
                     1U,
@@ -43,6 +47,8 @@ static void execution_close_exception_scope_registrations(
             break;
         }
     }
+    /* A cleanup that threw did not give back the stack slots of its call. */
+    callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTopOffset);
 }
 
 TZrSize close_scope_cleanup_registrations(SZrState *state, TZrSize cleanupCount) {
@@ -64,7 +70,7 @@ TZrSize close_scope_cleanup_registrations(SZrState *state, TZrSize cleanupCount)
     while (closedCount < cleanupCount &&
            state->toBeClosedValueList.valuePointer > state->stackBase.valuePointer) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
-        ZrCore_Closure_CloseStackValue(state, toBeClosed.valuePointer);
+        ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         ZrCore_Closure_CloseRegisteredValues(state, 1, ZR_THREAD_STATUS_INVALID, ZR_FALSE);
         closedCount++;
     }
@@ -367,6 +373,7 @@ TZrBool execution_push_exception_handler(SZrState *state, SZrCallInfo *callInfo,
     handlerState->toBeClosedBoundaryOffset =
             ZrCore_Stack_SavePointerAsOffset(
                     state, state->toBeClosedValueList.valuePointer);
+    handlerState->frameTopOffset = ZrCore_Stack_SavePointerAsOffset(state, callInfo->functionTop.valuePointer);
     return ZR_TRUE;
 }
 

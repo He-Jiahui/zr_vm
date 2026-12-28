@@ -206,6 +206,8 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     TZrBool hasSemanticSlotSnapshot = ZR_FALSE;
     TZrBool previousSemanticCfgStartupSuppressed = ZR_FALSE;
     TZrBool restoreSemanticCfgStartupSuppression = ZR_FALSE;
+    TZrUInt32 roundSlot;
+    TZrBool inRound = ZR_FALSE;
     TZrSize oldConstLocalVarLength;
     TZrTypeId iteratorTypeId = ZR_SEMANTIC_ID_INVALID;
     TZrTypeId moveNextTypeId = ZR_SEMANTIC_ID_INVALID;
@@ -390,6 +392,7 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
                                 foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL && !bindingType.isNullable &&
                                 compiler_find_inline_type_layout_for_inferred(
                                         cs, &bindingType, ZR_NULL, ZR_NULL, ZR_NULL));
+    roundSlot = compiler_reserve_loop_round_slot(cs, foreachLoop->block);
     if (bindingIsStruct) {
         /* A slot has one layout in the whole function, so struct storage needs a slot without another use. */
         compiler_advance_stack_to_fresh_slot(cs);
@@ -527,6 +530,7 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
+    inRound = compiler_begin_loop_round(cs, roundSlot);
     {
         /* A loop variable of a struct type has struct storage, so the element is read next to it and then copied. */
         TZrUInt32 elementSlot = currentValueSlot;
@@ -583,6 +587,10 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
             goto foreach_cleanup;
         }
     }
+    if (inRound) {
+        exit_scope(cs);
+        inRound = ZR_FALSE;
+    }
     if (hasSemanticCfg && !cs->preSemanticIrCfgActive) {
         hasSemanticCfg = ZR_FALSE;
     }
@@ -627,6 +635,9 @@ foreach_cleanup:
     }
     if (bindingTypeInitialized) {
         ZrParser_InferredType_Free(cs->state, &bindingType);
+    }
+    if (inRound) {
+        exit_scope(cs);
     }
     exit_scope(cs);
     exit_type_scope(cs);

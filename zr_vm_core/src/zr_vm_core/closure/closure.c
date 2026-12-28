@@ -486,26 +486,6 @@ void ZrCore_Closure_PropagateEscapeFromObject(SZrState *state,
     }
 }
 
-/* 待关闭登记接受所有权值，其他值需要具备 CLOSE 元方法。 */
-static TZrBool closure_value_check_close_meta(struct SZrState *state, TZrStackValuePointer stackPointer) {
-    SZrTypeValue *stackValue = ZrCore_Stack_GetValue(stackPointer);
-    TZrMemoryOffset ignoredSourceOffset;
-
-    if (ZrCore_ClosureProxyToken_GetSourceOffset(state, stackPointer, &ignoredSourceOffset)) {
-        return ZR_TRUE;
-    }
-    if (stackValue != ZR_NULL &&
-        (stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_UNIQUE ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_SHARED ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_WEAK ||
-         stackValue->ownershipKind == ZR_OWNERSHIP_VALUE_KIND_LOANED)) {
-        return ZR_TRUE;
-    }
-    // todo: if it is a basic type
-    SZrMeta *meta = ZrCore_Value_GetMeta(state, stackValue, ZR_META_CLOSE);
-    return meta != ZR_NULL;
-}
-
 /* 先释放镜像帧的物理 owner，再处理登记槽；普通值调用 CLOSE 元方法。 */
 static void closure_value_call_close_meta(SZrState *state,
                                           TZrStackPointer stackPointer,
@@ -514,6 +494,7 @@ static void closure_value_call_close_meta(SZrState *state,
                                           TZrBool consumeStagedReceiver) {
     TZrStackPointer top = state->stackTop;
     SZrCallInfo *callInfo = state->callInfoList;
+    TZrMemoryOffset frameTopOffset = 0;
     TZrMemoryOffset valueOffset = ZrCore_Stack_SavePointerAsOffset(
             state, stackPointer.valuePointer);
     SZrTypeValue *registeredValue = &stackPointer.valuePointer->value;
@@ -581,6 +562,9 @@ static void closure_value_call_close_meta(SZrState *state,
         ZrCore_Exception_MarkError(state, errorStatus, callable + 2u);
     }
     state->stackTop.valuePointer = callable + 3u;
+    if (callInfo != ZR_NULL) {
+        frameTopOffset = ZrCore_Stack_SavePointerAsOffset(state, callInfo->functionTop.valuePointer);
+    }
     if (callInfo != ZR_NULL && callInfo->functionTop.valuePointer < state->stackTop.valuePointer) {
         callInfo->functionTop.valuePointer = state->stackTop.valuePointer;
     }
@@ -591,6 +575,10 @@ static void closure_value_call_close_meta(SZrState *state,
         ZrCore_Function_Call(state, callable, 0);
     } else {
         ZrCore_Function_CallWithoutYield(state, callable, 0);
+    }
+    if (callInfo != ZR_NULL) {
+        /* Otherwise the frame grows with each call, and the GC reads old bytes above it as values. */
+        callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTopOffset);
     }
 }
 
@@ -668,13 +656,11 @@ static void closure_value_pre_call_close_meta(SZrState *state, TZrStackPointer s
 /* 长跨度以零 offset 桥接，非零 offset 指向前一登记值。 */
 void ZrCore_Closure_ToBeClosedValueClosureNew(struct SZrState *state, TZrStackValuePointer stackPointer) {
     ZR_ASSERT(stackPointer > state->toBeClosedValueList.valuePointer);
-    SZrTypeValue *stackValue = ZrCore_Stack_GetValue(stackPointer);
-    if (!ZR_VALUE_IS_TYPE_NULL(stackValue->type) &&
-        !closure_value_check_close_meta(state, stackPointer)) {
+    if (ZrCore_ClosureProxyToken_IsCopy(state, stackPointer)) {
         return;
     }
-
-
+    /* A value without cleanup is registered as well, because CLOSE_SCOPE counts it: without its own entry, leaving the
+     * scope would close the value of an outer scope. */
     // extends to be closed value list
     while ((TZrSize)(stackPointer - state->toBeClosedValueList.valuePointer) > (TZrSize)MAX_DELTA) {
         state->toBeClosedValueList.valuePointer += MAX_DELTA;
@@ -725,6 +711,26 @@ void ZrCore_Closure_UnlinkValue(SZrClosureValue *closureValue) {
     }
 }
 
+/* Moves the variable into the captured value and takes the value off the list of open ones. */
+static void closure_close_open_value(SZrState *state, SZrClosureValue *closureValue) {
+    SZrTypeValue *slot = &closureValue->link.closedValue;
+    SZrTypeValue *sourceValue = ZR_CAST_FROM_STACK_VALUE(closureValue->value.valuePointer);
+
+    ZR_ASSERT(closureValue->value.valuePointer < state->stackTop.valuePointer);
+    ZrCore_Closure_UnlinkValue(closureValue);
+    ZrCore_Value_ResetAsNull(slot);
+    ZrCore_Value_Copy(state, slot, sourceValue);
+    closureValue->value.valuePointer = ZR_CAST_STACK_VALUE(slot);
+    closure_value_apply_anchored_escape_to_closed_value(state, closureValue);
+    SZrRawObject *rawObject = ZR_CAST_RAW_OBJECT_AS_SUPER(closureValue);
+    if (ZrCore_RawObject_IsWaitToScan(rawObject) || ZrCore_RawObject_IsReferenced(rawObject)) {
+        ZrCore_RawObject_MarkAsReferenced(rawObject);
+        if (slot->isGarbageCollectable && !ZR_VALUE_IS_TYPE_NULL(slot->type) && slot->value.object != ZR_NULL) {
+            ZrCore_RawObject_Barrier(state, rawObject, slot->value.object);
+        }
+    }
+}
+
 /* 从高栈槽依次关停开放捕获；栈顶之外的登记暂不拷贝。 */
 void ZrCore_Closure_CloseStackValue(struct SZrState *state, TZrStackValuePointer stackPointer) {
     SZrClosureValue **cursor = &state->stackClosureValueList;
@@ -743,22 +749,59 @@ void ZrCore_Closure_CloseStackValue(struct SZrState *state, TZrStackValuePointer
             cursor = &closureValue->link.next;
             continue;
         }
-        SZrTypeValue *slot = &closureValue->link.closedValue;
-        TZrStackValuePointer sourcePointer = valuePointer;
-        SZrTypeValue *sourceValue = ZR_CAST_FROM_STACK_VALUE(sourcePointer);
-        ZR_ASSERT(valuePointer < state->stackTop.valuePointer);
-        ZrCore_Closure_UnlinkValue(closureValue);
-        ZrCore_Value_ResetAsNull(slot);
-        ZrCore_Value_Copy(state, slot, sourceValue);
-        closureValue->value.valuePointer = ZR_CAST_STACK_VALUE(slot);
-        closure_value_apply_anchored_escape_to_closed_value(state, closureValue);
-        SZrRawObject *rawObject = ZR_CAST_RAW_OBJECT_AS_SUPER(closureValue);
-        if (ZrCore_RawObject_IsWaitToScan(rawObject) || ZrCore_RawObject_IsReferenced(rawObject)) {
-            ZrCore_RawObject_MarkAsReferenced(rawObject);
-            if (slot->isGarbageCollectable && !ZR_VALUE_IS_TYPE_NULL(slot->type) && slot->value.object != ZR_NULL) {
-                ZrCore_RawObject_Barrier(state, rawObject, slot->value.object);
-            }
+        closure_close_open_value(state, closureValue);
+    }
+}
+
+/* The slot of a frame that a pointer belongs to: its place among the slots, or its storage behind them. */
+static TZrBool closure_frame_slot_from_pointer(SZrState *state, const SZrFunction *function,
+                                               TZrStackValuePointer frameBase, TZrStackValuePointer pointer,
+                                               TZrUInt32 *outSlot) {
+    if (pointer < frameBase + function->stackSize) {
+        *outSlot = (TZrUInt32)(pointer - frameBase);
+        return ZR_TRUE;
+    }
+    for (TZrUInt32 index = 0u; index < function->frameSlotLayoutLength; index++) {
+        const TZrUInt32 stackSlot = function->frameSlotLayouts[index].stackSlot;
+
+        if (closure_value_pointer_for_frame_slot(state, function, frameBase, stackSlot) == pointer) {
+            *outSlot = stackSlot;
+            return ZR_TRUE;
         }
+    }
+    return ZR_FALSE;
+}
+
+void ZrCore_Closure_CloseScopeValues(struct SZrState *state, TZrStackValuePointer registeredPointer) {
+    SZrClosureValue **cursor = &state->stackClosureValueList;
+    const SZrFunction *function = ZR_NULL;
+    TZrStackValuePointer frameBase = ZR_NULL;
+    TZrUInt32 scopeSlot;
+
+    for (SZrCallInfo *callInfo = state->callInfoList; callInfo != ZR_NULL && function == ZR_NULL;
+         callInfo = callInfo->previous) {
+        if (callInfo->functionBase.valuePointer != ZR_NULL && registeredPointer > callInfo->functionBase.valuePointer &&
+            registeredPointer < callInfo->functionTop.valuePointer) {
+            function = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo);
+            frameBase = callInfo->functionBase.valuePointer + 1;
+        }
+    }
+    if (function == ZR_NULL ||
+        !closure_frame_slot_from_pointer(state, function, frameBase, registeredPointer, &scopeSlot)) {
+        ZrCore_Closure_CloseStackValue(state, registeredPointer);
+        return;
+    }
+    while (*cursor != ZR_NULL && (*cursor)->value.valuePointer >= frameBase) {
+        SZrClosureValue *closureValue = *cursor;
+        TZrUInt32 slot;
+
+        if (closureValue->value.valuePointer >= state->stackTop.valuePointer ||
+            (closure_frame_slot_from_pointer(state, function, frameBase, closureValue->value.valuePointer, &slot) &&
+             slot < scopeSlot)) {
+            cursor = &closureValue->link.next;
+            continue;
+        }
+        closure_close_open_value(state, closureValue);
     }
 }
 

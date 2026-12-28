@@ -52,6 +52,7 @@ typedef struct SZrVmExceptionHandlerState {
     TZrUInt32 handlerIndex; /**< 函数异常表中的 handler 索引。 */
     EZrVmExceptionHandlerPhase phase; /**< 当前 TRY/CATCH/FINALLY 阶段。 */
     TZrMemoryOffset toBeClosedBoundaryOffset; /**< 进入保护区时待关闭值链的栈偏移。 */
+    TZrMemoryOffset frameTopOffset; /**< functionTop of the frame when the block was entered. */
     SZrVmPendingControl suspendedControl; /**< finally 执行期间暂存的控制请求。 */
     SZrTypeValue suspendedException; /**< finally 执行期间暂存的异常值。 */
     EZrThreadStatus suspendedExceptionStatus; /**< 暂存异常对应的线程状态码。 */
