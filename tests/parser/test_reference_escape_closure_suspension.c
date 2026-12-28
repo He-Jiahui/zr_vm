@@ -302,6 +302,15 @@ static void test_ref_local_and_heap_container_store_obey_source_bound(void) {
             1,
             3);
     assert_escape_validation(
+            "fn store_member(source: scoped ref object): void {\n"
+            "  var holder = { value: 0 };\n"
+            "  holder.value = source.value;\n"
+            "}\n",
+            ZR_TRUE,
+            ZR_NULL,
+            0,
+            0);
+    assert_escape_validation(
             "fn store_values(value: int): void {\n"
             "  var items = [value];\n"
             "  var holder = { value: value };\n"

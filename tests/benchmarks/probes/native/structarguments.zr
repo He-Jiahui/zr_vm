@@ -1,0 +1,74 @@
+// Structs passed by value, ref, ref readonly and in to functions and to every kind of method.
+struct Pair {
+    pub var a: int;
+    pub var b: int;
+    pub @constructor(a: int, b: int) { this.a = a; this.b = b; }
+}
+
+interface Reader {
+    pub fn read(pair: ref readonly Pair, scale: int): int;
+}
+
+fn first(pair: ref readonly Pair): int { return pair.a; }
+fn both(pair: in Pair, extra: int): int { return pair.a * 10 + pair.b + extra; }
+fn swap(pair: ref Pair): int {
+    var old = pair.a;
+    pair.a = pair.b;
+    pair.b = old;
+    return first(ref pair);
+}
+fn forward(pair: ref readonly Pair): int { return first(ref pair); }
+fn add(a: int, b: int, c: int, d: int): int { return a + b + c + d; }
+
+class Box : Reader {
+    var pair: Pair;
+    pub @constructor() { this.pair = init Pair(1, 2); }
+    pub property content: Pair { get { return this.pair; } set { this.pair = value; } }
+    pub virtual fn read(pair: ref readonly Pair, scale: int): int { return pair.a * scale + this.pair.b; }
+    pub fn copy(pair: ref readonly Pair): Pair { return init Pair(pair.a + 1, pair.b + 1); }
+    pub static fn sum(pair: in Pair): int { return pair.a + pair.b; }
+}
+
+class Twice : Box {
+    pub @constructor() super() { }
+    pub override fn read(pair: ref readonly Pair, scale: int): int { return super.read(ref pair, scale * 2); }
+}
+
+struct Total {
+    pub var value: int;
+    pub @constructor(value: int) { this.value = value; }
+    pub fn take(pair: ref readonly Pair): int { this.value = this.value + pair.b; return this.value; }
+    pub const fn peek(pair: ref readonly Pair): int { return this.value * 10 + pair.a; }
+}
+
+fn read(reader: Reader, k: int): int {
+    var pair = init Pair(k, 3);
+    // The call is the last action, and still refers to a variable of this function.
+    return reader.read(ref pair, 2);
+}
+
+fn step(box: Box, k: int): int {
+    var pair = init Pair(k, k + 1);
+    var plain = add(1, 2, 3, add(1, 2, 3, k));
+    var total = init Total(k);
+    box.content = init Pair(plain, k);
+    var result = both(pair, plain) + swap(ref pair) + forward(ref pair);
+    result = result * 3 + box.read(ref pair, 2) + Box.sum(pair) + Box.sum(init Pair(k, 7));
+    var more = box.copy(ref pair);
+    pair.a = more.b;
+    result = result * 3 + total.take(ref pair) + total.peek(ref more) + total.value;
+    return result + box.content.a * 7 + add(more.a, more.b, pair.a, first(ref more));
+}
+
+fn run(): int {
+    var box = new Box();
+    var twice = new Twice();
+    var result = 0;
+    for (var k = 0; k < 40; k = k + 1) {
+        result = (result * 31 + step(box, k) + step(twice, k)) % 1000003;
+        result = (result * 31 + read(box, k) + read(twice, k)) % 1000003;
+    }
+    return result;
+}
+
+return run();
