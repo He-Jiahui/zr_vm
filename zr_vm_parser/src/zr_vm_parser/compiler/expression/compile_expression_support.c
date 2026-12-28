@@ -1934,7 +1934,7 @@ static TZrBool compile_expression_type_has_inline_union_layout(SZrCompilerState 
                                                                const SZrInferredType *type) {
     SZrTypePrototypeInfo *prototypeInfo;
 
-    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL) {
+    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL || type->isNullable) {
         return ZR_FALSE;
     }
 

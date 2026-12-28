@@ -99,7 +99,7 @@ static TZrBool compile_statement_type_has_inline_byte_layout(SZrCompilerState *c
                                                              const SZrInferredType *type) {
     SZrTypePrototypeInfo *prototype;
 
-    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL) {
+    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL || type->isNullable) {
         return ZR_FALSE;
     }
 
