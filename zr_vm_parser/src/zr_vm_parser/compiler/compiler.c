@@ -265,8 +265,45 @@ static void compiler_log_failure_summary(SZrCompilerState *cs) {
                            reason);
 }
 
-TZrBool compiler_type_prototype_serializes_to_runtime(
-        const SZrTypePrototypeInfo *info) {
+/* Whether this module can lay out the field of an imported struct as the other module does. */
+static TZrBool compiler_imported_struct_field_has_layout(SZrCompilerState *cs,
+                                                         const SZrTypePrototypeInfo *owner,
+                                                         const SZrTypeMemberInfo *field) {
+    const TZrChar *typeName =
+            field->fieldTypeName != ZR_NULL ? ZrCore_String_GetNativeString(field->fieldTypeName) : ZR_NULL;
+    EZrValueType primitive;
+
+    if (field->fieldSize == 0u || field->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
+        (field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REF_FIELD) != 0u) {
+        return ZR_FALSE;
+    }
+    if ((field->modifierFlags & ZR_COMPILED_MEMBER_MODIFIER_REFERENCE_FIELD) != 0u) {
+        return ZR_TRUE;
+    }
+    if (typeName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    if (inferred_type_try_map_primitive_name((TZrNativeString)typeName, strlen(typeName), &primitive)) {
+        return (TZrBool)(ZR_VALUE_IS_TYPE_NUMBER(primitive) || primitive == ZR_VALUE_TYPE_BOOL ||
+                         field->fieldSize == sizeof(SZrTypeValue));
+    }
+    /* The runtime finds the layout of a nested struct by its name. A struct of another module with the same name
+     * is registered as "module.Name" and does not match here. */
+    for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
+        const SZrTypePrototypeInfo *info =
+                (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+
+        if (info != owner && info->name != ZR_NULL && info->importModuleName != ZR_NULL &&
+            owner->importModuleName != ZR_NULL && ZrCore_String_Equal(info->name, field->fieldTypeName) &&
+            ZrCore_String_Equal(info->importModuleName, owner->importModuleName)) {
+            return (TZrBool)(info->layoutByteSize == field->fieldSize &&
+                             compiler_type_prototype_serializes_to_runtime(cs, info));
+        }
+    }
+    return ZR_FALSE;
+}
+
+TZrBool compiler_type_prototype_serializes_to_runtime(SZrCompilerState *cs, const SZrTypePrototypeInfo *info) {
     const TZrUInt64 contiguousViewProtocols =
             ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_CONTIGUOUS_VIEW_MUTABLE) |
             ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_CONTIGUOUS_VIEW_READONLY);
@@ -277,27 +314,27 @@ TZrBool compiler_type_prototype_serializes_to_runtime(
     if (!info->isImportedNative) {
         return ZR_TRUE;
     }
-    TZrBool scalarStruct = info->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT &&
-            info->genericParameters.length == 0u && info->allowValueConstruction &&
-            (info->modifierFlags & ZR_DECLARATION_MODIFIER_REF_LIKE) == 0u;
-    TZrSize fieldCount = 0u;
-    for (TZrSize index = 0u; scalarStruct && index < info->members.length; index++) {
-        const SZrTypeMemberInfo *member = ZrCore_Array_Get((SZrArray *)&info->members, index);
-        EZrValueType primitive;
-        const TZrChar *text;
-        if (member->memberType != ZR_AST_STRUCT_FIELD || member->isStatic) continue;
-        text = member->fieldTypeName != ZR_NULL ? ZrCore_String_GetNativeString(member->fieldTypeName) : ZR_NULL;
-        scalarStruct = text != ZR_NULL && member->fieldSize > 0u &&
-                inferred_type_try_map_primitive_name(text, strlen(text), &primitive) &&
-                (ZR_VALUE_IS_TYPE_NUMBER(primitive) || primitive == ZR_VALUE_TYPE_BOOL);
-        fieldCount++;
+    if ((info->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT && info->type != ZR_OBJECT_PROTOTYPE_TYPE_UNION) ||
+        info->layoutByteSize == 0u || info->layoutByteAlign == 0u) {
+        return ZR_FALSE;
     }
-    return (TZrBool)((info->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
-                      info->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION) &&
-                     info->layoutByteSize > 0u &&
-                     info->layoutByteAlign > 0u &&
-                     ((info->protocolMask & contiguousViewProtocols) != 0u ||
-                      (scalarStruct && fieldCount > 0u)));
+    if ((info->protocolMask & contiguousViewProtocols) != 0u) {
+        return ZR_TRUE;
+    }
+    if (info->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT || info->genericParameters.length != 0u ||
+        !info->allowValueConstruction || (info->modifierFlags & ZR_DECLARATION_MODIFIER_REF_LIKE) != 0u) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < info->members.length; index++) {
+        const SZrTypeMemberInfo *member =
+                (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
+
+        if (member->memberType == ZR_AST_STRUCT_FIELD && !member->isStatic &&
+            !compiler_imported_struct_field_has_layout(cs, info, member)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
 }
 
 /* The runtime links a class before its module has run its imports, and knows neither `var {Base} = import("m")` nor
@@ -1029,7 +1066,7 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
             // 序列化每个 prototype 信息
             for (TZrSize i = 0; i < typeCount; i++) {
                 SZrTypePrototypeInfo *info = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, i);
-                if (!compiler_type_prototype_serializes_to_runtime(info)) {
+                if (!compiler_type_prototype_serializes_to_runtime(cs, info)) {
                     prototypeDataArray[i] = ZR_NULL;
                     prototypeDataSizes[i] = 0;
                     continue;

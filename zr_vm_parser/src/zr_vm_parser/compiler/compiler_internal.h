@@ -2,7 +2,7 @@
 #define ZR_VM_PARSER_COMPILER_INTERNAL_H
 
 #include "zr_vm_parser/compiler.h"
-TZrBool compiler_type_prototype_serializes_to_runtime(const SZrTypePrototypeInfo *info);
+TZrBool compiler_type_prototype_serializes_to_runtime(SZrCompilerState *cs, const SZrTypePrototypeInfo *info);
 
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/parser.h"

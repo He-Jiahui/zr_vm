@@ -4660,7 +4660,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         SZrTypePrototypeInfo *prototype = find_compiler_type_prototype(cs, type.typeName);
                         hasNativeInlineArgument |= prototype != ZR_NULL && prototype->isImportedNative &&
                                 prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT &&
-                                compiler_type_prototype_serializes_to_runtime(prototype) &&
+                                compiler_type_prototype_serializes_to_runtime(cs, prototype) &&
                                 type.referenceAccess == ZR_REFERENCE_ACCESS_NONE;
                     }
                     ZrParser_InferredType_Free(cs->state, &type);
