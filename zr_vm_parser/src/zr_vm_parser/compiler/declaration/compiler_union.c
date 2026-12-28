@@ -4,6 +4,7 @@
 #include "compiler/compiler_top_level_duplicate.h"
 #include "compiler/compiler_type_declaration.h"
 #include "compiler/declaration/compiler_union_canonical.h"
+#include "type_inference/type_inference_internal.h"
 
 typedef struct SZrUnionPayloadFieldLayout {
     TZrUInt32 byteOffset;
@@ -298,13 +299,30 @@ static TZrBool compiler_union_type_references_generic_parameter(SZrGenericDeclar
     return ZR_FALSE;
 }
 
+/* Whether the type is a number or bool that the union stores without a type tag. */
+static TZrBool compiler_union_payload_is_plain_scalar(const SZrType *typeInfo) {
+    EZrValueType valueType = ZR_VALUE_TYPE_UNKNOWN;
+    SZrString *name;
+    TZrNativeString text;
+
+    if (typeInfo == ZR_NULL || typeInfo->name == ZR_NULL || typeInfo->name->type != ZR_AST_IDENTIFIER_LITERAL ||
+        typeInfo->subType != ZR_NULL || typeInfo->dimensions != 0 || typeInfo->nullableAnnotation) {
+        return ZR_FALSE;
+    }
+    name = typeInfo->name->data.identifier.name;
+    text = name != ZR_NULL ? ZrCore_String_GetNativeString(name) : ZR_NULL;
+    return (TZrBool)(text != ZR_NULL && inferred_type_try_map_primitive_name(text, strlen(text), &valueType) &&
+                     (ZR_VALUE_IS_TYPE_NUMBER(valueType) || valueType == ZR_VALUE_TYPE_BOOL));
+}
+
 static TZrBool compiler_union_payload_uses_value_slot(SZrUnionDeclaration *unionDecl,
                                                       SZrType *typeInfo,
                                                       TZrUInt32 ownershipQualifier) {
     return (TZrBool)(ownershipQualifier != (TZrUInt32)ZR_OWNERSHIP_QUALIFIER_NONE ||
                      compiler_union_type_references_generic_parameter(
                              unionDecl != ZR_NULL ? unionDecl->generic : ZR_NULL,
-                             typeInfo));
+                             typeInfo) ||
+                     !compiler_union_payload_is_plain_scalar(typeInfo));
 }
 
 static void compiler_union_layout_info_init(SZrCompilerState *cs,
