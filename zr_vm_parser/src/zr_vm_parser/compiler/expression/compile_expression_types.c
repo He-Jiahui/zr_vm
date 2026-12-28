@@ -484,21 +484,6 @@ TZrBool emit_module_plain_share_helper_call(SZrCompilerState *cs,
     return !cs->hasError;
 }
 
-/* An imported struct with a field that is no number is kept as an object. */
-static TZrBool struct_type_has_frame_layout(SZrCompilerState *cs, SZrString *typeName) {
-    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
-    SZrInferredType type;
-    TZrBool hasLayout;
-
-    if (info == ZR_NULL) {
-        return ZR_FALSE;
-    }
-    ZrParser_InferredType_InitFull(cs->state, &type, ZR_VALUE_TYPE_OBJECT, ZR_FALSE, info->name);
-    hasLayout = compiler_find_inline_type_layout_for_inferred(cs, &type, ZR_NULL, ZR_NULL, ZR_NULL);
-    ZrParser_InferredType_Free(cs->state, &type);
-    return hasLayout;
-}
-
 TZrBool note_inline_struct_result_slot(SZrCompilerState *cs,
                                       TZrUInt32 stackSlot,
                                       SZrString *typeName) {
@@ -3878,9 +3863,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 }
                                 receiverBound =
                                         typeMember->receiverEffect ==
-                                                        ZR_CANONICAL_RECEIVER_READONLY &&
-                                                (!isImportedMethod ||
-                                                 struct_type_has_frame_layout(cs, rootTypeName))
+                                                ZR_CANONICAL_RECEIVER_READONLY
                                                 ? bind_pending_readonly_receiver_alias(
                                                           cs,
                                                           pendingReceiverSourceSlot,
