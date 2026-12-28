@@ -73,6 +73,28 @@ void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSy
     }
 }
 
+void compiler_share_captured_parameters(SZrCompilerState *cs, const SZrAstNodeArray *params) {
+    for (TZrSize index = 0; params != ZR_NULL && index < params->count && !cs->hasError; index++) {
+        const SZrAstNode *node = params->nodes[index];
+        const SZrIdentifier *name =
+                node != ZR_NULL && node->type == ZR_AST_PARAMETER ? node->data.parameter.name : ZR_NULL;
+        const SZrTypeBinding *binding;
+        TZrUInt32 slot;
+
+        if (name == ZR_NULL || name->name == ZR_NULL ||
+            node->data.parameter.passingMode != ZR_PARAMETER_PASSING_MODE_VALUE) {
+            continue;
+        }
+        slot = find_local_var_with_context(cs, name->name, name->syntaxContext);
+        binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name->name, name->syntaxContext);
+        if (slot != ZR_PARSER_SLOT_NONE && binding != ZR_NULL) {
+            const SZrInferredType type = binding->type;
+
+            compiler_share_captured_struct(cs, name->name, name->syntaxContext, slot, &type, node->location);
+        }
+    }
+}
+
 void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange location) {
     if (cs->hasError) {
         return;

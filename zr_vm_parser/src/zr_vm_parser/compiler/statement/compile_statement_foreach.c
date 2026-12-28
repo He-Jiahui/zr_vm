@@ -567,6 +567,12 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
+    if (bindingIsStruct) {
+        const SZrIdentifier *binding = &foreachLoop->pattern->data.identifier;
+
+        compiler_share_captured_struct(cs, binding->name, binding->syntaxContext, currentValueSlot, &bindingType,
+                                       foreachLoop->pattern->location);
+    }
     if (foreachLoop->block != ZR_NULL) {
         ZrParser_Statement_Compile(cs, foreachLoop->block);
         if (cs->hasError) {

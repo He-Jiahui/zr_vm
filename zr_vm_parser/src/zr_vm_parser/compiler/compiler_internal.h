@@ -1037,6 +1037,8 @@ TZrBool compiler_local_slot_is_shared_struct(const SZrCompilerState *cs, TZrUInt
  * for a shared copy from here on. */
 void compiler_share_captured_struct(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
                                     TZrUInt32 valueSlot, const SZrInferredType *type, SZrFileRange location);
+/* The same for the parameters of a function, before its body. */
+void compiler_share_captured_parameters(SZrCompilerState *cs, const SZrAstNodeArray *params);
 /* Gives each shared struct that this function captured a local, so that it is used like one of its own variables. */
 void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange location);
 /* Exports are read from the slots of the declarations when the module has run. */

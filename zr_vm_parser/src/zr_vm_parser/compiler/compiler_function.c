@@ -404,6 +404,7 @@ void compile_function_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         goto function_type_scope_cleanup;
     }
 
+    compiler_share_captured_parameters(cs, funcDecl->params);
     if (oldFunction != ZR_NULL && funcDecl->body != ZR_NULL) {
         compiler_analyze_callable_captures(cs, funcDecl->body,
                 savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,
