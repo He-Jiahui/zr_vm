@@ -1,0 +1,30 @@
+let lib = import("lib");
+
+class Counter {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+}
+
+fn run(rounds: int): int {
+    var total = 0;
+    var items = [3, 1, 4, 1, 5];
+    var counter = new Counter(0);
+    for (var i = 0; i < rounds; i = i + 1) {
+        total = total + lib.fold(items, i % 7, fn(a: int, k: int): int { return (a * 3 + k + i) % 10007; });
+        var step = lib.twice<int>(fn(k: int): int { return k * 2 + i % 3; });
+        total = total + step(i % 50);
+        var changed = lib.put<int>(ref total, total % 1000003);
+        total = total + changed;
+        var alias = lib.same<Counter>(counter);
+        alias.n = counter.n + lib.same(i % 4);
+        var two = lib.pair<int>(i, i * 2);
+        total = total + two[1] - two[0] + lib.either<int>(null, i % 11, false);
+        var text = lib.same<string>("ab");
+        if (text == "ab") {
+            total = total + counter.n % 13;
+        }
+    }
+    return total % 1000003;
+}
+
+return run(3000);

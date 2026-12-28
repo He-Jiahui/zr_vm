@@ -21,6 +21,7 @@ typedef struct SZrModuleInitExportInfo {
     SZrFunctionTypedTypeRef valueType;
     TZrUInt32 parameterCount;
     SZrFunctionTypedTypeRef *parameterTypes;
+    TZrUInt32 genericParameterCount;
     TZrUInt32 lineInSourceStart;
     TZrUInt32 columnInSourceStart;
     TZrUInt32 lineInSourceEnd;
