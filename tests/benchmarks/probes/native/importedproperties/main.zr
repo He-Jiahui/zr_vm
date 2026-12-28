@@ -1,0 +1,24 @@
+// Reference properties of a class from another module change the object itself.
+let lib = import("lib");
+fn bump(x: ref int, k: int): int { x = (x * 3 + k) % 1009; return x; }
+fn sum(p: ref readonly lib.Point): int { return p.x * 3 + p.y * 5; }
+fn swap(p: ref lib.Point): int { var x = p.x; p.x = p.y; p.y = x; return p.move(x); }
+fn run(shape: lib.Shape): int {
+    var total = 0;
+    for (var i = 0; i < 80; i = i + 1) {
+        shape.count += i;
+        shape.count = shape.count % 1009;
+        shape.front.x += shape.seen;
+        shape.front.y = (shape.front.y * 2 + i) % 1009;
+        shape.back.x += 2;
+        shape.second += i % 5;
+        shape.steps += 1;
+        total = total + shape.front.move(i) + swap(ref shape.front) + bump(ref shape.count, i) + bump(ref shape.second, 1);
+        total = total + sum(ref shape.front) + bump(ref shape.front.x, i) + bump(ref shape.steps, 0) + shape.view.x;
+        total = (total * 3 + shape.back.x + shape.cells[1]) % 1000003;
+    }
+    return (total * 7 + shape.front.x * 3 + shape.front.y * 5 + shape.back.x * 11 + shape.seen + shape.steps) % 1000003;
+}
+var shape = new lib.Shape(4);
+var before = shape.count * 100 + shape.front.x;
+return (run(shape) + before * 13 + shape.count) % 1000003;

@@ -1,0 +1,21 @@
+// Classes with reference properties for main.zr.
+pub struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub fn move(k: int): int { this.x = (this.x * 2 + k) % 1009; this.y = (this.y + this.x) % 1009; return this.y; }
+}
+pub class Shape {
+    var hidden: Point;
+    var place: Point;
+    var total: int;
+    pub var cells: int[];
+    pub property count: ref int { get { return ref this.total; } }
+    pub property seen: ref readonly int { get { return ref this.total; } }
+    pub property front: ref Point { get { return ref this.place; } }
+    pub property view: ref readonly Point { get { return ref this.place; } }
+    pub property back: Point { get { return this.hidden; } set { this.hidden = value; } }
+    pub property second: ref int { get { return ref this.cells[1]; } }
+    pub var steps: int;
+    pub @constructor(n: int) { this.place = init Point(n, n + 1); this.hidden = init Point(n + 2, n); this.total = n; this.cells = [n, n + 3]; this.steps = 0; }
+}
