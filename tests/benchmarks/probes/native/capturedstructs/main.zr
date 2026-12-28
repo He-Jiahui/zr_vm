@@ -63,11 +63,18 @@ fn onLocals(p: Point, k: int): int {
     return total + q.y;
 }
 
+fn replaced(p: Point, k: int): int {
+    var made = fn(n: int): Point => init Point(n, k);
+    var old = p;
+    p = made(k + 1);
+    return p.dot(10) + old.y;
+}
+
 fn run(rounds: int): int {
     var total = lib.shared.n * 100 + lib.plain.n;
     var tool = new Tool();
     for (var i = 0; i < rounds; i = i + 1) {
-        total = (total + onModule(i % 7) + onLocals(origin, i % 11) + tool.add(origin, i % 3)) % 1000003;
+        total = (total + onModule(i % 7) + onLocals(origin, i % 11) + tool.add(origin, i % 3) + replaced(origin, i % 5)) % 1000003;
         origin.y = origin.y % 50;
         line.a.x = line.a.x % 20;
     }
