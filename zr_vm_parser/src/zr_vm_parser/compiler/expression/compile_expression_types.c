@@ -3508,6 +3508,20 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                     } else {
                         TZrUInt32 getterReceiverSlot = currentSlot;
                         TZrUInt32 getterResultSlot = currentSlot;
+
+                        if (typeMember != ZR_NULL && typeMember->memberType == ZR_AST_PROPERTY_DECLARATION &&
+                            typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_NONE &&
+                            typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_READONLY &&
+                            type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName) &&
+                            member_chain_method_stores_receiver_back(member_chain_struct_field_method(
+                                    cs, getterAccessor->returnTypeName, members, i))) {
+                            /* The result of the method must not replace the reference. */
+                            getterResultSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
+                            if (getterResultSlot == ZR_PARSER_SLOT_NONE) {
+                                goto cleanup;
+                            }
+                            propertyReferenceSlot = getterResultSlot;
+                        }
                         if (!getterAccessor->isStatic &&
                             type_name_is_inline_struct_or_union_prototype(cs, rootTypeName)) {
                             TZrUInt32 localSlot = i == memberStartIndex && !currentSegmentGuarded
@@ -3535,6 +3549,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             getterResultSlot = allocate_fresh_stack_slot_after(cs, getterReceiverSlot);
                             if (getterResultSlot == ZR_PARSER_SLOT_NONE) {
                                 goto cleanup;
+                            }
+                            if (propertyReferenceSlot != ZR_PARSER_SLOT_NONE) {
+                                propertyReferenceSlot = getterResultSlot;
                             }
                         }
                         if (!emit_property_getter_call(cs,
@@ -3564,22 +3581,13 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         !(keepsPropertyReference && i + 1u == members->count)) {
                         TZrUInt32 loadedSlot = currentSlot;
 
-                        if (typeMember->structuredReturnType.referenceAccess != ZR_REFERENCE_ACCESS_READONLY &&
-                            type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName) &&
-                            member_chain_method_stores_receiver_back(member_chain_struct_field_method(
-                                    cs, getterAccessor->returnTypeName, members, i))) {
-                            propertyReferenceSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
-                            loadedSlot = propertyReferenceSlot != ZR_PARSER_SLOT_NONE
-                                                 ? allocate_fresh_stack_slot_after(cs, propertyReferenceSlot)
-                                                 : ZR_PARSER_SLOT_NONE;
+                        if (type_name_is_inline_struct_or_union_prototype(cs, getterAccessor->returnTypeName)) {
+                            /* A slot cannot hold the reference first and the struct later. */
+                            loadedSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
                             if (loadedSlot == ZR_PARSER_SLOT_NONE ||
                                 !note_inline_struct_result_slot(cs, loadedSlot, getterAccessor->returnTypeName)) {
                                 goto cleanup;
                             }
-                            emit_instruction(cs,
-                                             create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
-                                                                  (TZrUInt16)propertyReferenceSlot,
-                                                                  (TZrInt32)currentSlot));
                         }
                         if (!compiler_property_reference_load(cs, currentSlot, loadedSlot, member->location)) {
                             goto cleanup;
