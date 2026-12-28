@@ -593,8 +593,10 @@ static TZrBool compiler_resolve_type_member_runtime_descriptor_binding(SZrCompil
                         (SZrTypeMemberInfo *)ZrCore_Array_Get(&prototypeInfo->members, memberIndex);
 
                 if (candidateMember->memberType == ZR_AST_PROPERTY_DECLARATION) {
-                    /* The runtime also has an entry for the property itself. */
-                    descriptorIndex++;
+                    /* The runtime also has an entry for a property with accessors that have a body. */
+                    if (prototypeInfo->type != ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
+                        descriptorIndex++;
+                    }
                     continue;
                 }
                 if (!compiler_type_member_emits_runtime_descriptor(candidateMember)) {
