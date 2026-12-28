@@ -1762,6 +1762,11 @@ TZrBool inferred_type_from_type_name(SZrCompilerState *cs, SZrString *typeName, 
                 canonicalTypeName);
         return ZR_TRUE;
     }
+    if (nativeTypeName != ZR_NULL && strncmp(nativeTypeName, "fn(", 3u) == 0 &&
+        nativeTypeName[nativeTypeNameLength - 1] != ']') {
+        ZrParser_InferredType_InitFull(cs->state, result, ZR_VALUE_TYPE_CLOSURE, ZR_FALSE, typeName);
+        return ZR_TRUE;
+    }
     if (nativeTypeName != ZR_NULL &&
         nativeTypeNameLength > 2 &&
         nativeTypeName[nativeTypeNameLength - 1] == ']') {
@@ -4675,7 +4680,8 @@ TZrBool infer_primary_member_chain_type(SZrCompilerState *cs,
                 }
                 memset(&resolvedCallSignature, 0, sizeof(resolvedCallSignature));
                 if (callMetaMember == ZR_NULL && currentType.baseType != ZR_VALUE_TYPE_ARRAY &&
-                    type_inference_function_signature_from_type_name(cs, currentType.typeName, &resolvedCallSignature)) {
+                    type_inference_function_signature_from_type_name(
+                            cs, currentType.typeName, &memberNode->data.functionCall, &resolvedCallSignature)) {
                     SZrTypeMemberInfo callable = {0};
                     TZrBool valid;
 

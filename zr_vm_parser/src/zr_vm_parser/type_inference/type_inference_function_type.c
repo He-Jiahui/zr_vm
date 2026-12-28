@@ -1,4 +1,5 @@
 #include "type_inference_function_type.h"
+#include "compiler_internal.h"
 #include "type_inference_internal.h"
 
 #include "zr_vm_common/zr_parser_conf.h"
@@ -287,6 +288,7 @@ static TZrBool function_type_name_part(SZrCompilerState *cs, const TZrChar *text
 }
 
 TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
+                                                         const SZrFunctionCall *call,
                                                          SZrResolvedCallSignature *signature) {
     static const EZrParameterPassingMode modes[] = {
             ZR_PARAMETER_PASSING_MODE_IN, ZR_PARAMETER_PASSING_MODE_OUT, ZR_PARAMETER_PASSING_MODE_REF};
@@ -294,7 +296,8 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
     static const TZrChar *const ownerNames[] = {"Unique<", "Shared<", "Weak<", "Gc<", "GcBox<"};
     const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString((SZrString *)typeName) : ZR_NULL;
 
-    if (cs == ZR_NULL || signature == ZR_NULL || text == ZR_NULL || strncmp(text, "fn(", 3u) != 0) {
+    if (cs == ZR_NULL || signature == ZR_NULL || text == ZR_NULL || strncmp(text, "fn(", 3u) != 0 ||
+        compiler_call_has_spread_argument(call)) {
         return ZR_FALSE;
     }
     for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(ownerNames); index++) {
@@ -334,7 +337,8 @@ TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, c
             text += 2;
         }
     }
-    if (strncmp(text, ") -> ", 5u) != 0 ||
+    if ((call->args != ZR_NULL && call->args->count > signature->parameterTypes.length) ||
+        strncmp(text, ") -> ", 5u) != 0 ||
         !function_type_name_part(cs, text + 5, strlen(text + 5), &signature->returnType)) {
         goto failed;
     }

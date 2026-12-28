@@ -4604,7 +4604,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
 
             if (!hasResolvedFunctionSignature && !hasResolvedMemberSignature && activeCallMemberInfo == ZR_NULL &&
                 !rootIsTypeReference && !cs->hasError &&
-                type_inference_function_signature_from_type_name(cs, rootTypeName, &resolvedFunctionSignature)) {
+                type_inference_function_signature_from_type_name(cs, rootTypeName, call, &resolvedFunctionSignature)) {
                 typedCallableValue.isCallableValueBinding = ZR_TRUE;
                 typedCallableValue.returnType = resolvedFunctionSignature.returnType;
                 typedCallableValue.paramTypes = resolvedFunctionSignature.parameterTypes;

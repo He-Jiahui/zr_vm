@@ -14,8 +14,11 @@ TZrBool type_inference_infer_function_type_signature(
 const SZrFunctionType *type_inference_function_field_type(const SZrTypeMemberInfo *memberInfo);
 /** Reads the signature from the name of a function type, such as "fn(int, ref P) -> string". Returns false without an
  *  error when the name is not a function type or does not say everything about the signature. The arrays and the return
- *  type of a successful call belong to the caller. */
+ *  type of a successful call belong to the caller.
+ *  The name does not tell that a function takes a variable number of arguments, so a call with a spread argument or with
+ *  more arguments than parameters has no signature either. */
 TZrBool type_inference_function_signature_from_type_name(SZrCompilerState *cs, const SZrString *typeName,
+                                                         const SZrFunctionCall *call,
                                                          SZrResolvedCallSignature *signature);
 
 #endif
