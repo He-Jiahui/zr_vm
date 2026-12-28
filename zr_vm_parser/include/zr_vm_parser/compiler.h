@@ -335,6 +335,7 @@ typedef struct SZrScope {
     TZrBool preserveTypeValueAliases;
     TZrUInt32 depth;                    // 作用域深度（用于逃逸分析）
     SZrCompilerState *parentCompiler;   // 父编译器（用于闭包）
+    SZrFunction *function;              /* the function that the scope belongs to */
 } SZrScope;
 
 // 跳转标签

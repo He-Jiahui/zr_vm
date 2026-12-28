@@ -314,8 +314,20 @@ TZrBool compiler_has_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
+/* A nested function runs on its own: leaving it does not leave the scopes around its declaration. */
+static TZrSize current_function_scope_depth(const SZrCompilerState *cs) {
+    TZrSize depth = cs->scopeStack.length;
+
+    while (depth > 0u && ((const SZrScope *)ZrCore_Array_Get((SZrArray *)&cs->scopeStack, depth - 1u))->function ==
+                                 cs->currentFunction) {
+        depth--;
+    }
+    return depth;
+}
+
 TZrBool compiler_has_active_scope_ownership_cleanups(SZrCompilerState *cs) {
-    return compiler_has_scope_ownership_cleanups_above_depth(cs, 0);
+    return (TZrBool)(cs != ZR_NULL &&
+                     compiler_has_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs)));
 }
 
 void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
@@ -353,7 +365,9 @@ void compiler_emit_scope_ownership_cleanups_above_depth(SZrCompilerState *cs,
 }
 
 void compiler_emit_active_scope_ownership_cleanups(SZrCompilerState *cs) {
-    compiler_emit_scope_ownership_cleanups_above_depth(cs, 0);
+    if (cs != ZR_NULL) {
+        compiler_emit_scope_ownership_cleanups_above_depth(cs, current_function_scope_depth(cs));
+    }
 }
 
 void enter_scope(SZrCompilerState *cs) {
@@ -375,6 +389,7 @@ void enter_scope(SZrCompilerState *cs) {
     // 如果当前编译器有父编译器，则新作用域的父编译器就是当前编译器
     // 否则，如果当前编译器是顶层编译器，其父编译器为NULL
     scope.parentCompiler = cs->currentFunction != ZR_NULL ? cs : ZR_NULL;
+    scope.function = cs->currentFunction;
 
     ZrCore_Array_Push(cs->state, &cs->scopeStack, &scope);
 }
