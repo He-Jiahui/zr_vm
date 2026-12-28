@@ -1410,7 +1410,12 @@ TZrBool compiler_build_typed_local_bindings(SZrCompilerState *cs,
                                                 : ZrParser_SyntaxContext_Root();
 
         ZrCore_Memory_RawSet(&bindings[index], 0, sizeof(bindings[index]));
-        if (localVar == ZR_NULL) {
+        if (localVar == ZR_NULL || (bindingIdentity != ZR_NULL && bindingIdentity->isSharedStruct)) {
+            /* The slot of a shared struct holds a reference, not the struct. */
+            if (localVar != ZR_NULL) {
+                bindings[index].name = localVar->name;
+                bindings[index].stackSlot = localVar->stackSlot;
+            }
             typed_type_ref_init_unknown(&bindings[index].type);
             continue;
         }
@@ -1464,6 +1469,10 @@ TZrBool compiler_build_typed_local_bindings(SZrCompilerState *cs,
             }
         }
 
+        if (bindingIdentity != ZR_NULL && bindingIdentity->isStructVariable) {
+            bindings[index].type = bindingIdentity->structType;
+            continue;
+        }
         if (typed_local_binding_is_implicit_receiver(cs, localVar)) {
             bindings[index].roleFlags |= ZR_FUNCTION_TYPED_LOCAL_ROLE_RECEIVER;
         }
@@ -2028,6 +2037,37 @@ TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 sta
             cs != ZR_NULL && cs->stackSlotTypeHints.isValid ? find_stack_slot_type_hint_for_slot(cs, stackSlot) : ZR_NULL;
 
     return (TZrBool)(hint != ZR_NULL && hint->isInlineReceiverArgument);
+}
+
+void compiler_note_struct_variable(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type) {
+    for (TZrSize index = cs->localBindingIdentities.length; index > 0u; index--) {
+        const SZrFunctionLocalVariable *local = ZrCore_Array_Get(&cs->localVars, index - 1u);
+        SZrCompilerBindingIdentity *identity;
+
+        if (local->stackSlot != stackSlot) {
+            continue;
+        }
+        identity = ZrCore_Array_Get(&cs->localBindingIdentities, index - 1u);
+        identity->isStructVariable = ZR_TRUE;
+        typed_type_ref_from_inferred(&identity->structType, type);
+        return;
+    }
+}
+
+TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot) {
+    const SZrCompilerStackSlotTypeHint *hint = find_stack_slot_type_hint_for_slot(cs, stackSlot);
+
+    if (hint != ZR_NULL && (hint->isFieldAlias || hint->isInlineReceiverArgument)) {
+        return ZR_TRUE;
+    }
+    for (TZrSize index = cs->localVars.length; index > 0u; index--) {
+        const SZrFunctionLocalVariable *local = ZrCore_Array_Get(&cs->localVars, index - 1u);
+
+        if (local != ZR_NULL && local->stackSlot == stackSlot && local->offsetDead == 0) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
 }
 
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {

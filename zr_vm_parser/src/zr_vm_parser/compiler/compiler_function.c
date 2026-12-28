@@ -404,6 +404,7 @@ void compile_function_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         goto function_type_scope_cleanup;
     }
 
+    compiler_share_captured_parameters(cs, funcDecl->params);
     if (oldFunction != ZR_NULL && funcDecl->body != ZR_NULL) {
         compiler_analyze_callable_captures(cs, funcDecl->body,
                 savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,
@@ -918,7 +919,7 @@ function_type_scope_cleanup:
         nameMap.childFunctionIndex = (TZrUInt32)(cs->childFunctions.length - 1);
         ZrCore_Array_Push(cs->state, &cs->childFunctionNameMap, &nameMap);
         {
-            SZrCompilerBindingIdentity bindingIdentity;
+            SZrCompilerBindingIdentity bindingIdentity = {0};
             bindingIdentity.syntaxContext = funcDecl->name != ZR_NULL
                                                     ? funcDecl->name->syntaxContext
                                                     : ZrParser_SyntaxContext_Root();
@@ -989,6 +990,8 @@ function_type_scope_cleanup:
             SZrExportedVariable exportedVar;
             exportedVar.name = functionName;
             exportedVar.stackSlot = functionVarIndex;
+            exportedVar.structSlot = ZR_PARSER_SLOT_NONE;
+            exportedVar.sharedStructSlot = ZR_PARSER_SLOT_NONE;
             exportedVar.exportKind = ZR_MODULE_EXPORT_KIND_FUNCTION;
             exportedVar.readiness = ZR_MODULE_EXPORT_READY_DECLARATION;
             exportedVar.callableChildIndex = (TZrUInt32)(cs->childFunctions.length - 1);

@@ -830,6 +830,7 @@ static SZrFunction *compile_type_member_function(
         emit_class_instance_field_initializers(cs, cs->currentTypeNode);
     }
 
+    compiler_share_captured_parameters(cs, params);
     if (oldFunction != ZR_NULL && node->type == ZR_AST_CLASS_METHOD && body != ZR_NULL) {
         compiler_analyze_callable_captures(cs, body,
                 savedParentLocalVars, oldLocalVarLength, &savedParentLocalBindingIdentities,

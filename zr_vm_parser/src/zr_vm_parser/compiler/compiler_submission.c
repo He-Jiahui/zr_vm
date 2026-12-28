@@ -214,7 +214,7 @@ TZrBool compiler_submission_seed_context(
         closureVariable.declarationEndColumn = (TZrUInt32)binding->declarationRange.end.column;
         ZrCore_Array_Push(cs->state, &cs->closureVars, &closureVariable);
         {
-            SZrCompilerBindingIdentity identity;
+            SZrCompilerBindingIdentity identity = {0};
             identity.syntaxContext = ZrParser_SyntaxContext_Root();
             ZrCore_Array_Push(cs->state, &cs->closureBindingIdentities, &identity);
         }

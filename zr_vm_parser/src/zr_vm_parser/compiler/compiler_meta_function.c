@@ -177,6 +177,7 @@ void compile_meta_function(SZrCompilerState *cs, SZrAstNode *node, EZrMetaType m
         body = classMetaFunc->body;
     }
     
+    compiler_share_captured_parameters(cs, params);
     if (body != ZR_NULL) {
         ZrParser_Statement_Compile(cs, body);
         if (!cs->hasError) {

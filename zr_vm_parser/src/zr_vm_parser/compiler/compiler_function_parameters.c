@@ -52,6 +52,9 @@ TZrBool compiler_stack_slot_is_reference_parameter(SZrCompilerState *cs, TZrUInt
             continue;
         }
         identity = ZrCore_Array_Get(&cs->localBindingIdentities, index - 1u);
+        if (identity->isSharedStruct) {
+            return ZR_TRUE;
+        }
         binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(
                 cs->typeEnv, local->name, identity->syntaxContext);
         symbol = binding != ZR_NULL

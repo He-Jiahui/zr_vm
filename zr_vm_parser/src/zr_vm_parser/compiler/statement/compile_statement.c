@@ -2533,6 +2533,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
         TZrBool initializerTypeInitialized = ZR_FALSE;
         TZrBool hasResolvedType = ZR_FALSE;
         TZrBool hasInlineLocalLayout = ZR_FALSE;
+        TZrUInt32 sharedStructSlot = ZR_PARSER_SLOT_NONE;
         if (varName == ZR_NULL) {
             ZrParser_Compiler_Error(cs, "Variable name is null", node->location);
             return;
@@ -2931,11 +2932,23 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             ZrCore_Array_Push(cs->state, &cs->constLocalVars, &varName);
         }
 
+        if (hasInlineLocalLayout) {
+            compiler_note_struct_variable(cs, varIndex, &resolvedType);
+            sharedStructSlot = compiler_share_captured_struct(
+                    cs, varName, decl->pattern->data.identifier.syntaxContext, varIndex, &resolvedType, node->location);
+        }
+
         // 如果是脚本级变量且可见性为 pub 或 pro，记录到导出列表
         if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL && decl->accessModifier != ZR_ACCESS_PRIVATE) {
             SZrExportedVariable exportedVar;
             exportedVar.name = varName;
             exportedVar.stackSlot = varIndex;
+            exportedVar.structSlot = ZR_PARSER_SLOT_NONE;
+            exportedVar.sharedStructSlot = sharedStructSlot;
+            if (hasInlineLocalLayout) {
+                exportedVar.structSlot = varIndex;
+                exportedVar.stackSlot = compiler_reserve_struct_export_slot(cs);
+            }
             exportedVar.accessModifier = decl->accessModifier;
             exportedVar.exportKind = ZR_MODULE_EXPORT_KIND_VALUE;
             exportedVar.readiness = ZR_MODULE_EXPORT_READY_ENTRY;
@@ -3493,6 +3506,9 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
+    if (cs->isScriptLevel && cs->currentFunctionNode == ZR_NULL) {
+        compiler_store_struct_exports(cs, node->location);
+    }
     emit_instruction(cs,
                      create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_RETURN),
                                           (TZrUInt16)resultCount,
