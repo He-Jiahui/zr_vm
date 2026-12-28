@@ -468,6 +468,8 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
         if (identifier_is_struct_reference(cs, node, localVarIndex)) {
             /* A slot has one layout for the whole function, and an earlier value can have used the next slot. */
             compiler_advance_stack_to_fresh_slot(cs);
+        } else if (compiler_stack_slot_has_direct_inline_frame_storage(cs, localVarIndex)) {
+            compiler_advance_stack_to_struct_slot(cs);
         }
         destSlot = allocate_stack_slot(cs);
         if (!compiler_semantic_ir_lower_load(
