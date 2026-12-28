@@ -812,6 +812,15 @@ static TZrBool object_try_resolve_super_array_items(SZrState *state,
         return ZR_TRUE;
     }
 
+    /* A map keeps its entries in the same cache field, but its keys are no positions. */
+    prototype = receiverObject->prototype;
+    if (prototype == ZR_NULL && state->global != ZR_NULL) {
+        prototype = state->global->basicTypeObjectPrototype[receiver->type];
+    }
+    if (prototype == ZR_NULL || (prototype->protocolMask & ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE)) == 0) {
+        return ZR_TRUE;
+    }
+
     itemsObject = receiverObject->cachedHiddenItemsObject;
     if (itemsObject != ZR_NULL) {
         if (itemsObject->internalType == ZR_OBJECT_INTERNAL_TYPE_ARRAY) {
@@ -824,14 +833,6 @@ static TZrBool object_try_resolve_super_array_items(SZrState *state,
         }
 
         receiverObject->cachedHiddenItemsObject = ZR_NULL;
-    }
-
-    prototype = receiverObject->prototype;
-    if (prototype == ZR_NULL && state->global != ZR_NULL) {
-        prototype = state->global->basicTypeObjectPrototype[receiver->type];
-    }
-    if (prototype == ZR_NULL || (prototype->protocolMask & ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ARRAY_LIKE)) == 0) {
-        return ZR_TRUE;
     }
 
     if (!object_get_super_array_field_value_ref(state,
