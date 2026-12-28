@@ -1,6 +1,6 @@
 /* Variables that nested functions share by reference.
  *
- * A struct variable normally lives in the frame. A closure can only hold plain values, so a variable that a nested
+ * A struct or union variable normally lives in the frame. A closure can only hold plain values, so a variable that a nested
  * function uses is moved to an array of one element. The declaring function and the closures each keep a reference to
  * that element, and use it as they use a `ref` parameter.
  *
@@ -65,6 +65,28 @@ static TZrBool nested_function_passes_reference(SZrCompilerState *cs, SZrAstNode
     return (TZrBool)(cs->nestedFunctionPassesReference && ZrParser_Ast_NestedFunctionPassesReference(root, name));
 }
 
+TZrBool compiler_union_owns_payload(SZrCompilerState *cs, SZrString *typeName) {
+    const SZrTypePrototypeInfo *prototype = typeName != ZR_NULL ? find_compiler_type_prototype(cs, typeName) : ZR_NULL;
+
+    if (prototype == ZR_NULL || prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_UNION) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < prototype->members.length; index++) {
+        const SZrTypeMemberInfo *variant =
+                (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&prototype->members, index);
+
+        for (TZrSize payload = 0u; payload < variant->parameterTypes.length; payload++) {
+            const SZrInferredType *type =
+                    (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&variant->parameterTypes, payload);
+
+            if (type->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE) {
+                return ZR_TRUE;
+            }
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool captured_variable_is_shared(SZrCompilerState *cs, SZrAstNode *root, SZrString *name,
                                            const SZrInferredType *type) {
     const SZrTypePrototypeInfo *prototype =
@@ -74,8 +96,11 @@ static TZrBool captured_variable_is_shared(SZrCompilerState *cs, SZrAstNode *roo
         return ZR_FALSE;
     }
     if (compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL)) {
-        /* Unions move owned payloads when they are loaded, so they cannot be shared this way. */
-        return (TZrBool)(prototype != ZR_NULL && prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT &&
+        /* Unions move owned payloads when they are loaded, so these unions cannot be shared this way. */
+        return (TZrBool)(prototype != ZR_NULL &&
+                         (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||
+                          (prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION &&
+                           !compiler_union_owns_payload(cs, type->typeName))) &&
                          (ZrParser_Ast_NestedFunctionUsesName(root, name) ||
                           returned_function_keeps_reference(cs, root, name)));
     }

@@ -1036,6 +1036,8 @@ TZrBool compiler_stack_slot_is_reference_parameter(SZrCompilerState *cs, TZrUInt
 TZrBool compiler_local_slot_is_shared(const SZrCompilerState *cs, TZrUInt32 stackSlot);
 /* Records the type of the struct variable that was just declared in the slot. */
 void compiler_note_struct_variable(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type);
+/* Whether a variant of the union has a payload with an owner, such as Unique<T>. */
+TZrBool compiler_union_owns_payload(SZrCompilerState *cs, SZrString *typeName);
 /* Call after a variable is declared in valueSlot. When a nested function uses a struct, or passes another variable on
  * by reference, the name stands for a shared copy from here on. Returns the slot of the reference to it, or none. */
 TZrUInt32 compiler_share_captured_variable(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,

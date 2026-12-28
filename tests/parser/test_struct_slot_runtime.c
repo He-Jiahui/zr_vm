@@ -1340,6 +1340,41 @@ static void test_constructor_references_need_the_marker(void) {
             CONSTRUCTORS_WITH_REFERENCES "fn go(): int { var c = 3.5; return new K(ref c).n; }\nreturn go();\n");
 }
 
+/* A payload that is not a number or bool needs a whole value, not only the size of a pointer. */
+static void test_unions_store_objects_and_structs(void) {
+    const char *source =
+            "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "struct P { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; } }\n"
+            "union U { Object(c: C); Values(xs: int[], p: P); Call(f: fn(int) -> int); Maybe(n: int?); Inner(u: U); None; }\n"
+            "fn value(u: U): int { switch (u) {\n"
+            "    (U.Object(c)) { return c.n; } (U.Values(xs, p)) { return xs[1] * 10 + p.b; }\n"
+            "    (U.Call(f)) { return f(4); } (U.Maybe(n)) { if (n == null) { return 1; } return 2; }\n"
+            "    (U.Inner(i)) { return value(i) + 1; } () { return 0; } } return -1; }\n"
+            "var object = U.Object(new C(5));\n"
+            "var inner = U.Inner(object);\n"
+            "return value(object) * 1000000 + value(U.Values([3, 4], init P(1, 2))) * 10000 +\n"
+            "       value(U.Call(fn(k: int): int => k * 2)) * 1000 + value(U.Maybe(null)) * 100 + value(inner) * 10 + value(U.None);\n";
+
+    TEST_ASSERT_EQUAL_INT64(5428160, run_int64(source, 0u));
+    TEST_ASSERT_EQUAL_INT64(5428160, run_int64(source, 8u));
+}
+
+/* A switch on a reference to a union must load the union first. */
+static void test_unions_are_matched_through_references_and_closures(void) {
+    TEST_ASSERT_EQUAL_INT64(4096, run_int64(
+            "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "union U { A(c: C); B; }\n"
+            "fn take(u: ref U): int { var copy = u; switch (u) { (U.A(c)) { u = U.B; return c.n; } () { return 0; } } return -1; }\n"
+            "fn next(): fn() -> int { var u = U.B;\n"
+            "    return fn(): int { switch (u) { (U.A(c)) { u = U.A(new C(c.n + 3)); return c.n; } () { u = U.A(new C(3)); return 0; } } return -1; }; }\n"
+            "var u = U.A(new C(4));\n"
+            "fn seen(): int { switch (u) { (U.A(c)) { return c.n; } () { return 9; } } return -1; }\n"
+            "var first = take(ref u);\n"
+            "var f = next(); f(); f();\n"
+            "return first * 1000 + take(ref u) * 100 + seen() * 10 + f();\n",
+            0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -1403,5 +1438,7 @@ int main(void) {
     RUN_TEST(test_constructor_references_need_the_marker);
     RUN_TEST(test_returned_functions_keep_the_variables_they_refer_to);
     RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
+    RUN_TEST(test_unions_store_objects_and_structs);
+    RUN_TEST(test_unions_are_matched_through_references_and_closures);
     return UNITY_END();
 }
