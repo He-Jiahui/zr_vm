@@ -1149,6 +1149,20 @@ static void test_blocks_are_left_from_the_inside_out(void) {
             "  finally { U.c = U.c * 10 + 4; } } } finally { U.c = U.c * 10 + 2; } return 8; }\nreturn go() * 10000 + U.c;\n", 0u));
 }
 
+static void test_errors_while_blocks_are_left_reach_the_next_catch(void) {
+    /* The value is on its way out when the resource between the two try statements fails to close. */
+    TEST_ASSERT_EQUAL_INT64(600297, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; U.c = U.c + 0 / (9 - this.n); } }\n"
+            "fn go(): int { try { using (new U(9)) { try { return 5; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  catch (e) { U.c = U.c * 10 + 7; } return 6; }\nreturn go() * 100000 + U.c;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(600297, run_int64(
+            "class U { pub static var c: int = 0; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+            "    pub @close(error: object) { U.c = U.c * 10 + this.n; U.c = U.c + 0 / (9 - this.n); } }\n"
+            "fn go(): int { while (true) { try { using (new U(9)) { try { break; } finally { U.c = U.c * 10 + 2; } } }\n"
+            "  catch (e) { U.c = U.c * 10 + 7; return 6; } } return 5; }\nreturn go() * 100000 + U.c;\n", 0u));
+}
+
 static void test_break_does_not_leave_a_function(void) {
     expect_rejected("fn go(): int { while (true) { var f = fn(): int { break; return 1; }; return f(); } return 2; }\nreturn go();\n");
 }
@@ -1319,6 +1333,7 @@ int main(void) {
     RUN_TEST(test_errors_of_close_methods_can_be_caught);
     RUN_TEST(test_leaving_a_try_block_removes_its_handler);
     RUN_TEST(test_blocks_are_left_from_the_inside_out);
+    RUN_TEST(test_errors_while_blocks_are_left_reach_the_next_catch);
     RUN_TEST(test_break_does_not_leave_a_function);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);

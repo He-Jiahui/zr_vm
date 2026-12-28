@@ -169,7 +169,6 @@ void compile_try_catch_finally_statement(
     TZrSize afterFinallyLabelId;
     TZrBool hasFinally;
     SZrCompilerTryContext tryContext;
-    SZrCompilerTryContext outerFinally;
     TZrBool hasSemanticCatch = ZR_FALSE;
     TZrBool hasSemanticFinally = ZR_FALSE;
     TZrBool isolateSemanticCatchBodies = ZR_FALSE;
@@ -246,7 +245,7 @@ void compile_try_catch_finally_statement(
     handlerInfo.function = cs->currentFunction;
     handlerIndex = next_exception_handler_index(cs);
     tryContext.returnSlot = ZR_PARSER_SLOT_NONE;
-    if (hasFinally && try_context_find_innermost_finally(cs, &outerFinally)) {
+    if (hasFinally && compiler_has_active_scope_ownership_cleanups(cs)) {
         compiler_advance_stack_to_fresh_slot(cs);
         tryContext.returnSlot = allocate_local_var(
                 cs, ZrCore_String_CreateFromNative(cs->state, "__zr_returnValue"));

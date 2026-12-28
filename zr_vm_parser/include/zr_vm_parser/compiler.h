@@ -387,7 +387,7 @@ typedef struct SZrCompilerTryContext {
     TZrUInt32 handlerIndex;
     TZrSize finallyLabelId;             // ZR_PARSER_LABEL_ID_NONE without a finally block
     TZrSize scopeStackDepth;
-    TZrUInt32 returnSlot;               // keeps a returned value while this finally block and outer ones run
+    TZrUInt32 returnSlot;               // keeps a returned value until the resources around this try statement are closed
 } SZrCompilerTryContext;
 
 /* A way out of the blocks between a statement and a loop, or out of the function. */

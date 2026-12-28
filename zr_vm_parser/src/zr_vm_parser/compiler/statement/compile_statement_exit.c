@@ -31,22 +31,6 @@ static void continue_behind_try(SZrCompilerState *cs, const SZrCompilerExit *exi
     exit_through_finally(cs, exit, context, tryExit.labelId);
 }
 
-/* Returns whether the function has a try statement with a finally block around the first contextCount contexts. */
-static TZrBool has_outer_finally(SZrCompilerState *cs, TZrSize contextCount) {
-    for (TZrSize index = contextCount; index > 0u; index--) {
-        const SZrCompilerTryContext *context =
-                (const SZrCompilerTryContext *)ZrCore_Array_Get(&cs->tryContextStack, index - 1u);
-
-        if (context->function != cs->currentFunction) {
-            break;
-        }
-        if (context->finallyLabelId != ZR_PARSER_LABEL_ID_NONE) {
-            return ZR_TRUE;
-        }
-    }
-    return ZR_FALSE;
-}
-
 void compiler_emit_exit(SZrCompilerState *cs, const SZrCompilerExit *exit) {
     TZrSize scopeDepth = cs->scopeStack.length;
 
@@ -70,16 +54,15 @@ void compiler_emit_exit(SZrCompilerState *cs, const SZrCompilerExit *exit) {
             }
             continue;
         }
+        if (hasOuterCleanups) {
+            /* The outer try statements still handle the errors of these cleanups. */
+            continue_behind_try(cs, exit, &context);
+            return;
+        }
         if (exit->kind == ZR_COMPILER_EXIT_RETURN) {
-            TZrSize resumeLabelId;
-            TZrSize pendingIndex;
+            const TZrSize resumeLabelId = create_label(cs);
+            const TZrSize pendingIndex = cs->instructionCount;
 
-            if (hasOuterCleanups && has_outer_finally(cs, index - 1u)) {
-                continue_behind_try(cs, exit, &context);
-                return;
-            }
-            resumeLabelId = create_label(cs);
-            pendingIndex = cs->instructionCount;
             emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_PENDING_RETURN),
                                                       (TZrUInt16)exit->resultSlot, 0));
             add_pending_absolute_patch(cs, pendingIndex, resumeLabelId);
@@ -88,11 +71,7 @@ void compiler_emit_exit(SZrCompilerState *cs, const SZrCompilerExit *exit) {
             /* The runtime went through the outer try statements as well. */
             break;
         }
-        if (hasOuterCleanups) {
-            continue_behind_try(cs, exit, &context);
-        } else {
-            exit_through_finally(cs, exit, &context, exit->targetLabelId);
-        }
+        exit_through_finally(cs, exit, &context, exit->targetLabelId);
         return;
     }
 
