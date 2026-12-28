@@ -494,6 +494,7 @@ static void closure_value_call_close_meta(SZrState *state,
                                           TZrBool consumeStagedReceiver) {
     TZrStackPointer top = state->stackTop;
     SZrCallInfo *callInfo = state->callInfoList;
+    TZrMemoryOffset frameTopOffset = 0;
     TZrMemoryOffset valueOffset = ZrCore_Stack_SavePointerAsOffset(
             state, stackPointer.valuePointer);
     SZrTypeValue *registeredValue = &stackPointer.valuePointer->value;
@@ -561,6 +562,9 @@ static void closure_value_call_close_meta(SZrState *state,
         ZrCore_Exception_MarkError(state, errorStatus, callable + 2u);
     }
     state->stackTop.valuePointer = callable + 3u;
+    if (callInfo != ZR_NULL) {
+        frameTopOffset = ZrCore_Stack_SavePointerAsOffset(state, callInfo->functionTop.valuePointer);
+    }
     if (callInfo != ZR_NULL && callInfo->functionTop.valuePointer < state->stackTop.valuePointer) {
         callInfo->functionTop.valuePointer = state->stackTop.valuePointer;
     }
@@ -571,6 +575,10 @@ static void closure_value_call_close_meta(SZrState *state,
         ZrCore_Function_Call(state, callable, 0);
     } else {
         ZrCore_Function_CallWithoutYield(state, callable, 0);
+    }
+    if (callInfo != ZR_NULL) {
+        /* Otherwise the frame grows with each call, and the GC reads old bytes above it as values. */
+        callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTopOffset);
     }
 }
 

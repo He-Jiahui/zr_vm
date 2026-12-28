@@ -25,12 +25,16 @@ static TZrStackValuePointer execution_resolve_meta_scratch_base(TZrStackValuePoi
 static void execution_close_exception_scope_registrations(
         SZrState *state,
         const SZrVmExceptionHandlerState *handlerState) {
+    SZrCallInfo *callInfo;
     TZrMemoryOffset boundaryOffset;
+    TZrMemoryOffset frameTopOffset;
 
     if (state == ZR_NULL || handlerState == ZR_NULL) {
         return;
     }
+    callInfo = handlerState->callInfo;
     boundaryOffset = handlerState->toBeClosedBoundaryOffset;
+    frameTopOffset = handlerState->frameTopOffset;
     while (state->toBeClosedValueList.valuePointer >
            ZrCore_Stack_LoadOffsetToPointer(state, boundaryOffset)) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
@@ -43,6 +47,8 @@ static void execution_close_exception_scope_registrations(
             break;
         }
     }
+    /* A cleanup that threw did not give back the stack slots of its call. */
+    callInfo->functionTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, frameTopOffset);
 }
 
 TZrSize close_scope_cleanup_registrations(SZrState *state, TZrSize cleanupCount) {
@@ -367,6 +373,7 @@ TZrBool execution_push_exception_handler(SZrState *state, SZrCallInfo *callInfo,
     handlerState->toBeClosedBoundaryOffset =
             ZrCore_Stack_SavePointerAsOffset(
                     state, state->toBeClosedValueList.valuePointer);
+    handlerState->frameTopOffset = ZrCore_Stack_SavePointerAsOffset(state, callInfo->functionTop.valuePointer);
     return ZR_TRUE;
 }
 
