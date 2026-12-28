@@ -240,7 +240,7 @@ static TZrBool struct_field_type_is_reference(SZrCompilerState *cs, const SZrTyp
     }
 
     length = strlen(typeName);
-    if (length > 0u && typeName[length - 1u] == ']') {
+    if (length > 0u && (typeName[length - 1u] == ']' || strncmp(typeName, "fn(", 3u) == 0)) {
         return ZR_TRUE;
     }
     if (inferred_type_try_map_primitive_name((TZrNativeString)typeName, length, &primitive)) {
