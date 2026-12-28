@@ -208,7 +208,7 @@ static TZrBool typed_type_ref_from_generic_parameter_ast_type(SZrCompilerState *
     }
 
     nameNode = typeNode->name;
-    if (nameNode == ZR_NULL ||
+    if (typeNode->dimensions > 0 || nameNode == ZR_NULL || /* "T[]" is an array, not a T */
         nameNode->type != ZR_AST_IDENTIFIER_LITERAL ||
         nameNode->data.identifier.name == ZR_NULL) {
         return ZR_FALSE;

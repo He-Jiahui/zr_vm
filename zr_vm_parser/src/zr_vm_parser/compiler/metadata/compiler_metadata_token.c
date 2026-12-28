@@ -94,6 +94,7 @@ static TZrBool metadata_token_find_target_signature(SZrCompilerState *cs,
     outSignature->readiness = exportInfo->readiness;
     outSignature->valueType = exportInfo->valueType;
     outSignature->parameterCount = exportInfo->parameterCount;
+    outSignature->genericParameterCount = exportInfo->genericParameterCount;
     outSignature->parameterTypes = exportInfo->parameterTypes;
     outSignature->metadataToken = exportInfo->metadataToken;
     outSignature->signatureToken = exportInfo->signatureToken;

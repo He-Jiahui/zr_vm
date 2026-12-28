@@ -1260,6 +1260,11 @@ static TZrBool module_init_prescan_source_summary(SZrState *state,
             exportInfo.readiness = ZR_MODULE_EXPORT_READY_DECLARATION;
             exportInfo.symbolKind = ZR_FUNCTION_TYPED_SYMBOL_FUNCTION;
             exportInfo.callableChildIndex = ZR_FUNCTION_CALLABLE_CHILD_INDEX_NONE;
+            if (statement->data.functionDeclaration.generic != ZR_NULL &&
+                statement->data.functionDeclaration.generic->params != ZR_NULL) {
+                exportInfo.genericParameterCount =
+                        (TZrUInt32)statement->data.functionDeclaration.generic->params->count;
+            }
             module_init_fill_type_ref_from_type_node(&exportInfo.valueType, statement->data.functionDeclaration.returnType);
             exportInfo.lineInSourceStart = (TZrUInt32)statement->location.start.line;
             exportInfo.columnInSourceStart = (TZrUInt32)statement->location.start.column;
@@ -3061,6 +3066,7 @@ static TZrBool module_init_analyze_binary_summary(SZrCompilerState *cs,
         exportInfo.valueType.elementBaseType = symbol->valueType.elementBaseType;
         exportInfo.valueType.elementTypeName = symbol->valueType.elementTypeName;
         exportInfo.parameterCount = (TZrUInt32)symbol->parameterCount;
+        exportInfo.genericParameterCount = (TZrUInt32)symbol->genericParameterCount;
         exportInfo.lineInSourceStart = symbol->lineInSourceStart;
         exportInfo.columnInSourceStart = symbol->columnInSourceStart;
         exportInfo.lineInSourceEnd = symbol->lineInSourceEnd;
@@ -4337,6 +4343,7 @@ static TZrBool module_init_refresh_summary_export_tokens_from_function(SZrCompil
             info->symbolKind = symbol->symbolKind;
             info->callableChildIndex = symbol->callableChildIndex;
             info->valueType = symbol->valueType;
+            info->genericParameterCount = symbol->genericParameterCount;
             info->metadataToken = symbol->metadataToken;
             info->signatureToken = symbol->signatureToken;
             info->signatureHash = symbol->signatureHash;
