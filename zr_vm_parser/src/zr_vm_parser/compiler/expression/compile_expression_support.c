@@ -2386,6 +2386,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
                                     const SZrTypeMemberInfo *setterAccessor,
                                     TZrUInt32 assignedValueSlot, SZrFileRange location) {
     TZrUInt32 memberId;
+    TZrUInt32 valueSlot = assignedValueSlot;
     TZrInstruction metaSetInst;
     TZrUInt16 cacheIndex = 0u;
     TZrBool useCachedBinding = ZR_FALSE;
@@ -2413,6 +2414,16 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
         return finish_property_setter_call(cs, objectSlot, assignedValueSlot);
     }
 
+    /* The setter gets a value. A struct that was just created is still in the storage of this frame. */
+    if (compiler_stack_slot_has_direct_inline_frame_storage(cs, assignedValueSlot)) {
+        valueSlot = allocate_fresh_stack_slot_after(cs, assignedValueSlot > objectSlot ? assignedValueSlot : objectSlot);
+        if (valueSlot == ZR_PARSER_SLOT_NONE) {
+            return ZR_PARSER_SLOT_NONE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(GET_STACK), (TZrUInt16)valueSlot,
+                                                  (TZrInt32)assignedValueSlot));
+    }
+
     memberId = compiler_get_or_add_member_entry_for_type_member(cs, propertyName, setterAccessor, memberFlags);
     if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
         ZrParser_Compiler_Error(cs, "Failed to register property setter member symbol", location);
@@ -2435,7 +2446,7 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
                                                           : ZR_INSTRUCTION_ENUM(SUPER_META_SET_CACHED))
                                                : ZR_INSTRUCTION_ENUM(META_SET),
                                        (TZrUInt16)objectSlot,
-                                       (TZrUInt16)assignedValueSlot,
+                                       (TZrUInt16)valueSlot,
                                        (TZrUInt16)(useCachedBinding ? cacheIndex : memberId));
     emit_instruction(cs, metaSetInst);
     return finish_property_setter_call(cs, objectSlot, assignedValueSlot);
