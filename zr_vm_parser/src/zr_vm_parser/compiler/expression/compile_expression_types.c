@@ -502,7 +502,9 @@ TZrBool note_inline_struct_result_slot(SZrCompilerState *cs,
         return ZR_TRUE;
     }
 
-    ZrParser_InferredType_InitFull(cs->state, &resultType, ZR_VALUE_TYPE_OBJECT, ZR_FALSE, typeName);
+    /* The layout of an imported type is stored under the name of the type, without the module. */
+    ZrParser_InferredType_InitFull(cs->state, &resultType, ZR_VALUE_TYPE_OBJECT, ZR_FALSE,
+                                   prototypeInfo->importModuleName != ZR_NULL ? prototypeInfo->name : typeName);
     ok = compiler_register_stack_slot_type_hint(cs, stackSlot, &resultType);
     ZrParser_InferredType_Free(cs->state, &resultType);
     return ok;
@@ -3878,6 +3880,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     (!typeMember->isAnnounced && !isImportedMethod &&
                                      !emit_member_function_constant_to_slot(
                                              cs, currentSlot, typeMember, member->location))) {
+                                    if (!cs->hasError) {
+                                        ZrParser_Compiler_Error(cs, "Failed to pass the struct to its method",
+                                                                member->location);
+                                    }
                                     goto cleanup;
                                 }
                                 pendingInlineCompiledMemberCall = ZR_TRUE;
