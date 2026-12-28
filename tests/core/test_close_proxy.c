@@ -995,6 +995,34 @@ static void test_proxy_drops_direct_owner_alias_once_after_tombstoning(void) {
     ZrTests_Runtime_State_Destroy(state);
 }
 
+/* Calling @close extends the frame for its arguments, and gives the slots back afterwards. */
+static void test_close_call_leaves_the_frame_top_unchanged(void) {
+    SZrCloseProxyProbe probe = {0};
+    TZrStackValuePointer frame;
+    SZrState *state = close_proxy_new_state(&frame);
+    SZrObject *source = close_proxy_new_object(state, close_proxy_new_prototype(state));
+    TZrMemoryOffset frameOffset = ZrCore_Stack_SavePointerAsOffset(state, frame);
+    TZrMemoryOffset topOffset = ZrCore_Stack_SavePointerAsOffset(state, state->baseCallInfo.functionTop.valuePointer);
+
+    gProbe = &probe;
+    probe.sourceObject = ZR_CAST_RAW_OBJECT_AS_SUPER(source);
+    probe.sourceOffset = frameOffset + (TZrMemoryOffset)sizeof(SZrTypeValueOnStack);
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        /* The second time the stack moves during the call. */
+        probe.growStackInCallback = (TZrBool)(round == 1u);
+        frame = ZrCore_Stack_LoadOffsetToPointer(state, frameOffset);
+        close_proxy_put_object(state, frame + 1u, source);
+        ZrCore_Closure_ToBeClosedValueClosureNew(state, frame + 1u);
+        TEST_ASSERT_EQUAL_UINT64(1u, ZrCore_Closure_CloseRegisteredValues(
+                state, 1u, ZR_THREAD_STATUS_INVALID, ZR_FALSE));
+        TEST_ASSERT_EQUAL_UINT32(round + 1u, probe.sourceCalls);
+        TEST_ASSERT_EQUAL_INT64((TZrInt64)topOffset,
+                                (TZrInt64)ZrCore_Stack_SavePointerAsOffset(
+                                        state, state->baseCallInfo.functionTop.valuePointer));
+    }
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_proxy_closes_source_once_and_preserves_older_markers);
@@ -1016,5 +1044,6 @@ int main(void) {
     RUN_TEST(test_copied_proxy_token_cannot_register_at_another_slot);
     RUN_TEST(test_proxy_releases_retained_owner_mirror_without_invalidating_stage);
     RUN_TEST(test_proxy_drops_direct_owner_alias_once_after_tombstoning);
+    RUN_TEST(test_close_call_leaves_the_frame_top_unchanged);
     return UNITY_END();
 }

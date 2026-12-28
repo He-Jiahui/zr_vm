@@ -1082,15 +1082,6 @@ static void test_using_blocks_close_only_their_own_resource(void) {
             "return go(3);\n", 0u));
 }
 
-static void test_closing_resources_does_not_fill_the_stack(void) {
-    TEST_ASSERT_EQUAL_INT64(1007, run_int64(
-            "class U { pub static var c: int = 1; pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
-            "    pub @close(error: object) { U.c = (U.c * 3 + this.n) % 1009; } }\n"
-            "fn go(n: int): int {\n"
-            "  for (var i = 0; i < n; i = i + 1) { using (new U(5)) { U.c = U.c + 1; } } return U.c; }\n"
-            "return go(400000);\n", 0u));
-}
-
 static void test_returned_function_has_the_declared_type(void) {
     expect_rejected(
             "fn make(): fn(int) -> int { return fn(k: float): float { return k; }; }\nvar f = make(); return f(4);\n");
@@ -1221,7 +1212,6 @@ int main(void) {
     RUN_TEST(test_anonymous_function_can_be_assigned);
     RUN_TEST(test_each_loop_round_has_its_own_captured_variables);
     RUN_TEST(test_using_blocks_close_only_their_own_resource);
-    RUN_TEST(test_closing_resources_does_not_fill_the_stack);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
     RUN_TEST(test_function_types_keep_how_parameters_are_passed);
