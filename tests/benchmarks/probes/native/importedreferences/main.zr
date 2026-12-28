@@ -4,9 +4,10 @@ class Shift : lib.Changer {
     pub @constructor() { }
     pub fn change(pair: ref lib.Pair, old: out int) {
         old = pair.a;
+        var first = pair.a;
         var next = pair.b;
-        lib.swap(ref old, ref next);
-        pair.a = old;
+        lib.swap(ref first, ref next);
+        pair.a = first;
         pair.b = next + 1;
         old = next;
     }
