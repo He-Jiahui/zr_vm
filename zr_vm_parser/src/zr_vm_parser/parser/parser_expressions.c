@@ -62,6 +62,7 @@ static TZrBool parser_token_can_start_expression(EZrToken token) {
         case ZR_TK_USING:
         case ZR_TK_PERCENT:
         case ZR_TK_REF:
+        case ZR_TK_FN:
         case ZR_TK_SUPER:
         case ZR_TK_LESS_THAN:
         case ZR_TK_TYPEID:
