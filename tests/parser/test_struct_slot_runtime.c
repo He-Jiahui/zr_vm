@@ -1000,6 +1000,43 @@ static void test_function_value_can_take_more_arguments(void) {
             "fn go(): int { var fs = [sum]; return <int> fs[0](1, 2, 3); }\nreturn go();\n", 0u));
 }
 
+#define CONSTRUCTORS_WITH_REFERENCES \
+    "class K { pub var n: int; pub @constructor(x: ref int, y: int = 4) { this.n = x + y; x = x * 2; } }\n" \
+    "class L: K { pub @constructor(x: ref int) super(ref x, 1) { x = x + 5; } }\n" \
+    "struct S { pub var n: int; pub @constructor(y: int, x: ref int) { this.n = x + y; x = x + 1; } }\n"
+
+static void test_constructors_change_reference_arguments(void) {
+    TEST_ASSERT_EQUAL_INT64(70614, run_int64(
+            CONSTRUCTORS_WITH_REFERENCES
+            "fn go(): int { var c = 3; var k = new K(ref c); return k.n * 10000 + c * 100 + init S(8, ref c).n; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(411, run_int64(
+            CONSTRUCTORS_WITH_REFERENCES
+            "fn go(): int { var a: int[] = [1, 3]; return new L(ref a[1]).n * 100 + a[1]; }\nreturn go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(50708, run_int64(
+            CONSTRUCTORS_WITH_REFERENCES
+            "var g = 3;\nvar s = init S(2, ref g);\n"
+            "fn go(): int { var c = 3; var f = fn(k: int): int { return init S(k, ref c).n; }; return f(4) * 100 + c * 2; }\n"
+            "return s.n * 10000 + go();\n", 0u));
+}
+
+static void test_constructors_fill_out_arguments(void) {
+    TEST_ASSERT_EQUAL_INT64(89, run_int64(
+            "class K { pub @constructor(x: out int) { x = 8; } }\n"
+            "struct S { pub var n: int; pub @constructor(x: out int) { x = 9; this.n = 1; } }\n"
+            "fn go(): int { var a: int; var b: int; var k = new K(out a); var s = init S(out b); return a * 10 + b; }\n"
+            "return go();\n", 0u));
+}
+
+static void test_constructor_references_need_the_marker(void) {
+    expect_rejected(
+            CONSTRUCTORS_WITH_REFERENCES "fn go(): int { var c = 3; return new K(c).n; }\nreturn go();\n");
+    expect_rejected(
+            CONSTRUCTORS_WITH_REFERENCES "fn go(): int { var c = 3; return new K(ref c, ref c).n; }\nreturn go();\n");
+    expect_rejected(
+            CONSTRUCTORS_WITH_REFERENCES "fn go(): int { var c = 3.5; return new K(ref c).n; }\nreturn go();\n");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -1044,6 +1081,9 @@ int main(void) {
     RUN_TEST(test_functions_in_members_have_a_typed_result);
     RUN_TEST(test_returned_function_has_the_declared_type);
     RUN_TEST(test_function_value_can_take_more_arguments);
+    RUN_TEST(test_constructors_change_reference_arguments);
+    RUN_TEST(test_constructors_fill_out_arguments);
+    RUN_TEST(test_constructor_references_need_the_marker);
     RUN_TEST(test_returned_functions_keep_the_variables_they_refer_to);
     RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
     return UNITY_END();

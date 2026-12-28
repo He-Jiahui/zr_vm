@@ -1,0 +1,17 @@
+pub class Counter {
+    pub var start: int;
+    pub @constructor(value: ref int, step: int) { this.start = value + 0; value = value + step; }
+}
+
+pub class Doubled: Counter {
+    pub @constructor(value: ref int, step: int) super(ref value, step) { value = value * 2 % 1009; }
+}
+
+pub class Split {
+    pub var sum: int;
+    pub @constructor(value: int, low: out int, high: out int) {
+        low = value % 10;
+        high = value / 10 % 10;
+        this.sum = value % 10 + value / 10 % 10;
+    }
+}

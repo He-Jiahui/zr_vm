@@ -1,0 +1,37 @@
+let lib = import("lib");
+
+struct Point { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }
+
+struct Moved {
+    pub var before: int;
+    pub @constructor(by: Point, point: ref Point, limit: int = 97) {
+        this.before = point.x * 3 + point.y;
+        point.x = (point.x + by.x) % limit;
+        point.y = (point.y + by.y) % limit;
+    }
+}
+
+class Local: lib.Counter {
+    pub @constructor(step: int, value: ref int) super(ref value, step) { value = value + 1; }
+}
+
+fn run(count: int): int {
+    var total = 0;
+    var value = 3;
+    var point = init Point(1, 2);
+    var cells: int[] = [4, 5, 6];
+    var add = fn(k: int): int { value = (value + k) % 1009; return new lib.Counter(ref value, k).start; };
+    for (var i = 0; i < count; i = i + 1) {
+        var low: int;
+        var high: int;
+        var first = new lib.Doubled(ref value, i);
+        var second = new Local(i % 7, ref cells[i % 3]);
+        var moved = init Moved(init Point(i % 5, 3), ref point);
+        var split = new lib.Split(value + cells[i % 3], out low, out high);
+        cells[i % 3] = cells[i % 3] % 503;
+        total = (total * 31 + first.start + second.start * 3 + moved.before + split.sum * low + high) % 1000003;
+        total = (total + new Local(2, ref point.x).start + add(i % 11)) % 1000003;
+    }
+    return (total + value + point.x * 7 + point.y + cells[0] + cells[1] + cells[2]) % 1000003;
+}
+return run(400);
