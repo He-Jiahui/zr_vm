@@ -73,6 +73,9 @@ TZrSize close_scope_cleanup_registrations(SZrState *state, TZrSize cleanupCount)
         ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         ZrCore_Closure_CloseRegisteredValues(state, 1, ZR_THREAD_STATUS_INVALID, ZR_FALSE);
         closedCount++;
+        if (state->hasCurrentException) {
+            break;
+        }
     }
 
     state->stackTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, savedStackTopOffset);

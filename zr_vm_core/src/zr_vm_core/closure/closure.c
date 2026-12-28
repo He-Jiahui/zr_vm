@@ -491,6 +491,7 @@ static void closure_value_call_close_meta(SZrState *state,
                                           TZrStackPointer stackPointer,
                                           EZrThreadStatus errorStatus,
                                           TZrBool isYield,
+                                          TZrBool keepError,
                                           TZrBool consumeStagedReceiver) {
     TZrStackPointer top = state->stackTop;
     SZrCallInfo *callInfo = state->callInfoList;
@@ -542,9 +543,12 @@ static void closure_value_call_close_meta(SZrState *state,
         }
         return;
     }
+    /* Behind the boundary frame an error of the callback ends the call instead of continuing in the closing frame. */
     TZrBool guardPendingException =
-            (TZrBool)(errorStatus != ZR_THREAD_STATUS_INVALID &&
-                      state->hasCurrentException);
+            errorStatus != ZR_THREAD_STATUS_INVALID
+                    ? state->hasCurrentException
+                    : (TZrBool)(keepError && !state->hasCurrentException && !state->pendingControl.hasValue &&
+                                state->pendingControl.kind == ZR_VM_PENDING_CONTROL_NONE);
     top.valuePointer = ZrCore_Function_ReserveScratchSlots(
             state, guardPendingException ? 4u : 3u, top.valuePointer);
     TZrStackValuePointer callable = top.valuePointer + (guardPendingException ? 1u : 0u);
@@ -588,7 +592,8 @@ static void closure_value_close_proxy(SZrState *state,
                                       TZrStackPointer proxyPointer,
                                       TZrMemoryOffset sourceOffset,
                                       EZrThreadStatus errorStatus,
-                                      TZrBool isYield) {
+                                      TZrBool isYield,
+                                      TZrBool keepError) {
     TZrMemoryOffset proxyOffset = ZrCore_Stack_SavePointerAsOffset(state, proxyPointer.valuePointer);
     TZrStackValuePointer sourcePointer = ZrCore_Stack_LoadOffsetToPointer(state, sourceOffset);
     SZrTypeValue *source = ZrCore_Stack_GetValueNoProfile(sourcePointer);
@@ -636,20 +641,20 @@ static void closure_value_close_proxy(SZrState *state,
         }
     }
     proxyPointer.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, proxyOffset);
-    closure_value_call_close_meta(state, proxyPointer, errorStatus, isYield, ZR_TRUE);
+    closure_value_call_close_meta(state, proxyPointer, errorStatus, isYield, keepError, ZR_TRUE);
 }
 
 /* 登记链同时容纳普通值和私有代理；先验 token 身份及原登记槽，
  * 再决定读原槽还是取 source，普通 NATIVE_DATA 不因类型相同而成为代理。 */
 static void closure_value_pre_call_close_meta(SZrState *state, TZrStackPointer stackPointer, EZrThreadStatus errorStatus,
-                                            TZrBool isYield) {
+                                            TZrBool isYield, TZrBool keepError) {
     TZrMemoryOffset sourceOffset;
 
     if (ZrCore_ClosureProxyToken_GetSourceOffset(state, stackPointer.valuePointer, &sourceOffset)) {
-        closure_value_close_proxy(state, stackPointer, sourceOffset, errorStatus, isYield);
+        closure_value_close_proxy(state, stackPointer, sourceOffset, errorStatus, isYield, keepError);
         return;
     }
-    closure_value_call_close_meta(state, stackPointer, errorStatus, isYield, ZR_FALSE);
+    closure_value_call_close_meta(state, stackPointer, errorStatus, isYield, keepError, ZR_FALSE);
 }
 
 
@@ -824,7 +829,7 @@ TZrStackValuePointer ZrCore_Closure_CloseClosure(struct SZrState *state, TZrStac
     while (state->toBeClosedValueList.valuePointer >= stackPointer) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
         closure_pop_to_be_closed_list(state);
-        closure_value_pre_call_close_meta(state, toBeClosed, errorStatus, isYield);
+        closure_value_pre_call_close_meta(state, toBeClosed, errorStatus, isYield, ZR_FALSE);
         TZrStackValuePointer pointer = ZrCore_Stack_LoadOffsetToPointer(state, offset);
         stackPointer = pointer;
     }
@@ -846,8 +851,12 @@ TZrSize ZrCore_Closure_CloseRegisteredValues(struct SZrState *state,
            state->toBeClosedValueList.valuePointer > state->stackBase.valuePointer) {
         TZrStackPointer toBeClosed = state->toBeClosedValueList;
         closure_pop_to_be_closed_list(state);
-        closure_value_pre_call_close_meta(state, toBeClosed, errorStatus, isYield);
+        closure_value_pre_call_close_meta(state, toBeClosed, errorStatus, isYield, ZR_TRUE);
         closedCount++;
+        if (errorStatus == ZR_THREAD_STATUS_INVALID && state->hasCurrentException) {
+            /* The error leaves the scope: whoever handles it closes the values that are left. */
+            break;
+        }
     }
 
     return closedCount;

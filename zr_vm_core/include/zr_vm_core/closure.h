@@ -148,6 +148,8 @@ ZR_CORE_API TZrStackValuePointer ZrCore_Closure_CloseClosure(struct SZrState *st
 /** @brief 从待关闭链头处理至多 count 个登记值，供按清理登记数退出作用域。
  * @note 此接口不自行关闭开放捕获；AOT 清理 helper 在每次调用前关闭相应捕获。
  * 每项先摘链再执行清理，避免同一项在回调期间再次被链头选中。
+ * @note With ZR_THREAD_STATUS_INVALID an error thrown by a cleanup call becomes the current exception and ends the loop;
+ * the caller checks hasCurrentException and continues at a handler.
  * @return 实际处理数，可小于 count；清理调用可能让出执行权或抛出状态。 */
 ZR_CORE_API TZrSize ZrCore_Closure_CloseRegisteredValues(struct SZrState *state,
                                                    TZrSize count,

@@ -6807,6 +6807,9 @@ static TZrSize aot_runtime_close_scope_registrations(SZrState *state, TZrSize cl
         ZrCore_Closure_CloseScopeValues(state, toBeClosed.valuePointer);
         ZrCore_Closure_CloseRegisteredValues(state, 1, ZR_THREAD_STATUS_INVALID, ZR_FALSE);
         closedCount++;
+        if (state->hasCurrentException) {
+            break;
+        }
     }
 
     state->stackTop.valuePointer = ZrCore_Stack_LoadOffsetToPointer(state, savedStackTopOffset);
@@ -10561,6 +10564,23 @@ static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, co
     return ZR_FALSE;
 }
 
+/* For an error that is already the current one: a handler in this frame is left for the generated failure edge. */
+static TZrBool aot_runtime_continue_at_handler(SZrState *state, ZrAotGeneratedFrame *frame) {
+    SZrCallInfo *callInfo = frame != ZR_NULL && frame->callInfo != ZR_NULL ? frame->callInfo : state->callInfoList;
+    TZrUInt32 resumeIndex;
+
+    if (!execution_unwind_exception_to_handler(state, &callInfo)) {
+        ZrCore_Exception_Throw(state, state->currentExceptionStatus);
+        return ZR_FALSE;
+    }
+    if (frame != ZR_NULL && callInfo == frame->callInfo &&
+        aot_runtime_refresh_frame_from_callinfo(state, frame, callInfo) &&
+        aot_runtime_frame_resume_index(frame, callInfo, &resumeIndex)) {
+        frame->arithmeticResume = resumeIndex + 1u;
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool aot_runtime_raise_missing_member(SZrState *state,
                                                 ZrAotGeneratedFrame *frame,
                                                 const SZrTypeValue *receiver,
@@ -11018,13 +11038,14 @@ TZrBool ZrLibrary_AotRuntime_MarkCloseProxy(SZrState *state,
 }
 
 TZrBool ZrLibrary_AotRuntime_CloseScope(SZrState *state, ZrAotGeneratedFrame *frame, TZrUInt32 cleanupCount) {
-    ZR_UNUSED_PARAMETER(frame);
-
     if (state == ZR_NULL) {
         return ZR_FALSE;
     }
 
     aot_runtime_close_scope_registrations(state, cleanupCount);
+    if (state->hasCurrentException) {
+        return aot_runtime_continue_at_handler(state, frame);
+    }
     return ZR_TRUE;
 }
 
