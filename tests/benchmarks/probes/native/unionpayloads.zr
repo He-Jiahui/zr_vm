@@ -1,0 +1,81 @@
+class Node {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+}
+
+struct Pair {
+    pub var a: int;
+    pub var b: int;
+    pub @constructor(a: int, b: int) { this.a = a; this.b = b; }
+    pub fn sum(): int { return this.a * 3 + this.b; }
+}
+
+union Item {
+    Object(node: Node);
+    Values(xs: int[], pair: Pair);
+    Text(s: string, small: i8);
+    Call(f: fn(int) -> int);
+    Maybe(node: Node?);
+    Empty;
+}
+
+fn make(i: int): Item {
+    var k = i % 7;
+    if (k == 0) { return Item.Object(new Node(i % 50)); }
+    if (k == 1) { return Item.Values([i % 9, i % 11, 4], init Pair(i % 5, 2)); }
+    if (k == 2) { return Item.Text("abc", 6); }
+    if (k == 3) { return Item.Call(fn(x: int): int => x * 2 + i % 3); }
+    if (k == 4) { return Item.Maybe(null); }
+    if (k == 5) { return Item.Maybe(new Node(i % 13)); }
+    return Item.Empty;
+}
+
+fn value(item: Item): int {
+    switch (item) {
+        (Item.Object(node)) { return node.n; }
+        (Item.Values(xs, pair)) { return xs[0] * 100 + xs[1] * 10 + xs.length + pair.sum(); }
+        (Item.Text(s, small)) { return s.length * 10 + small; }
+        (Item.Call(f)) { return f(5); }
+        (Item.Maybe(node)) { if (node == null) { return 77; } return node.n; }
+        () { return 1; }
+    }
+    return -1;
+}
+
+fn advance(item: ref Item, i: int): int {
+    var before = 0;
+    switch (item) {
+        (Item.Object(node)) { before = node.n; }
+        (Item.Values(xs, pair)) { before = xs[2] + pair.a; }
+        () { before = 2; }
+    }
+    item = make(i);
+    return before;
+}
+
+fn counter(): fn(int) -> int {
+    var item = Item.Empty;
+    return fn(i: int): int {
+        switch (item) {
+            (Item.Object(node)) { item = Item.Object(new Node((node.n + i) % 1000)); return node.n; }
+            () { item = Item.Object(new Node(i)); return 0; }
+        }
+        return -1;
+    };
+}
+
+fn run(rounds: int): int {
+    var checksum = 0;
+    var item = Item.Empty;
+    var items = [make(0), make(1), make(2)];
+    var next = counter();
+    for (var i = 0; i < rounds; i = i + 1) {
+        checksum = checksum * 3 + advance(ref item, i);
+        checksum = checksum + value(item) + value(items[i % 3]) + next(i);
+        items[i % 3] = item;
+        checksum = checksum % 10000019;
+    }
+    return checksum;
+}
+
+return run(4000);
