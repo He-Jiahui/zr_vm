@@ -1,0 +1,30 @@
+// Parameters of another module: ref, out, in and ref readonly, for functions and methods.
+pub struct Pair {
+    pub var a: int;
+    pub var b: int;
+    pub @constructor(a: int, b: int) { this.a = a; this.b = b; }
+}
+
+pub interface Changer {
+    pub fn change(pair: ref Pair, old: out int);
+    pub fn read(pair: ref readonly Pair, scale: int): int;
+}
+
+pub fn pairOf(a: int, b: int): Pair { return init Pair(a, b); }
+pub fn swap(a: ref int, b: ref int) { var c = a; a = b; b = c; }
+pub fn split(value: int, high: out int, low: out int) { high = value / 10; low = value % 10; }
+pub fn weigh(scale: int, pair: ref readonly Pair, extra: int = 4): int { return pair.a * scale + pair.b + extra; }
+
+pub fn drive(changer: Changer, k: int): int {
+    var pair = init Pair(k, 2);
+    var old = 0;
+    changer.change(ref pair, out old);
+    return changer.read(ref pair, 3) + old * 7 + pair.b;
+}
+
+pub class Counter {
+    pub var total: int;
+    pub @constructor() { this.total = 0; }
+    pub virtual fn take(pair: ref readonly Pair, k: int): int { this.total = this.total + pair.a; return pair.b * k; }
+    pub static fn move(to: ref Pair, from: in Pair) { to.a = to.a + from.b; }
+}
