@@ -3203,11 +3203,6 @@ TZrBool compiler_check_reference_argument_is_writable(SZrCompilerState *cs, SZrA
     SZrAstNode *node = argument;
 
     while (property_reference_last_step(cs, node, &step) && !step.isElement) {
-        const TZrBool initializes = (TZrBool)(cs->initializationPhase != ZR_COMPILER_INITIALIZATION_NONE &&
-                                              step.receiver->type == ZR_AST_IDENTIFIER_LITERAL &&
-                                              step.receiver->data.identifier.name != ZR_NULL &&
-                                              strcmp(ZrCore_String_GetNativeString(step.receiver->data.identifier.name),
-                                                     "this") == 0);
         TZrChar message[ZR_PARSER_ERROR_BUFFER_LENGTH];
 
         if (step.member->memberType == ZR_AST_PROPERTY_DECLARATION) {
@@ -3222,7 +3217,7 @@ TZrBool compiler_check_reference_argument_is_writable(SZrCompilerState *cs, SZrA
                 ZrParser_Compiler_Error(cs, message, argument->location);
                 return ZR_FALSE;
             }
-        } else if (!initializes && find_type_member_is_const(cs, step.receiverTypeName, step.memberName)) {
+        } else if (find_type_member_is_const(cs, step.receiverTypeName, step.memberName)) {
             snprintf(message, sizeof(message), "Immutable field '%s' cannot be changed through a reference",
                      ZrCore_String_GetNativeString(step.memberName));
             ZrParser_Compiler_Error(cs, message, argument->location);
