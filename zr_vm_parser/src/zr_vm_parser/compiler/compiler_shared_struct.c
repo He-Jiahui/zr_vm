@@ -5,7 +5,10 @@
  * that element, and use it as they use a `ref` parameter.
  *
  * Other variables are captured by their slot. They are only moved when a nested function passes them on with `ref` or
- * `out`, because a reference cannot point to a captured slot. */
+ * `out`, because a reference cannot point to a captured slot.
+ *
+ * Any variable is moved when it is passed by reference to a function that returns a function. The returned function can
+ * keep the reference, and the frame of the variable can end before it is called. */
 #include "compiler_internal.h"
 #include "expression/compile_expression_internal.h"
 #include "zr_vm_parser/parser.h"
@@ -41,13 +44,25 @@ static TZrUInt32 shared_variable_declare_reference(SZrCompilerState *cs, SZrStri
     return slot;
 }
 
-static TZrBool nested_function_passes_reference(SZrCompilerState *cs, SZrAstNode *root, SZrString *name) {
-    /* Most functions have none, so do not search them again for each variable. */
+/* Most functions have no such calls, so do not search them again for each variable. */
+static void find_reference_uses(SZrCompilerState *cs, SZrAstNode *root) {
     if (cs->sharedReferenceRoot != root) {
-        cs->sharedReferenceUse = ZrParser_Ast_NestedFunctionPassesReference(root, ZR_NULL);
         cs->sharedReferenceRoot = root;
+        cs->nestedFunctionPassesReference = ZrParser_Ast_NestedFunctionPassesReference(root, ZR_NULL);
+        cs->returnedFunctionKeepsReference =
+                ZrParser_Ast_ReturnedFunctionCanKeepReference(root, cs->scriptAst, ZR_NULL);
     }
-    return (TZrBool)(cs->sharedReferenceUse && ZrParser_Ast_NestedFunctionPassesReference(root, name));
+}
+
+static TZrBool returned_function_keeps_reference(SZrCompilerState *cs, SZrAstNode *root, SZrString *name) {
+    find_reference_uses(cs, root);
+    return (TZrBool)(cs->returnedFunctionKeepsReference &&
+                     ZrParser_Ast_ReturnedFunctionCanKeepReference(root, cs->scriptAst, name));
+}
+
+static TZrBool nested_function_passes_reference(SZrCompilerState *cs, SZrAstNode *root, SZrString *name) {
+    find_reference_uses(cs, root);
+    return (TZrBool)(cs->nestedFunctionPassesReference && ZrParser_Ast_NestedFunctionPassesReference(root, name));
 }
 
 static TZrBool captured_variable_is_shared(SZrCompilerState *cs, SZrAstNode *root, SZrString *name,
@@ -61,12 +76,14 @@ static TZrBool captured_variable_is_shared(SZrCompilerState *cs, SZrAstNode *roo
     if (compiler_find_inline_type_layout_for_inferred(cs, type, ZR_NULL, ZR_NULL, ZR_NULL)) {
         /* Unions move owned payloads when they are loaded, so they cannot be shared this way. */
         return (TZrBool)(prototype != ZR_NULL && prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT &&
-                         ZrParser_Ast_NestedFunctionUsesName(root, name));
+                         (ZrParser_Ast_NestedFunctionUsesName(root, name) ||
+                          returned_function_keeps_reference(cs, root, name)));
     }
     /* A value that is closed at the end of its block must stay in its slot. */
     return (TZrBool)(type->ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
                      !compiler_inferred_type_requires_scope_cleanup(cs, type) &&
-                     nested_function_passes_reference(cs, root, name));
+                     (nested_function_passes_reference(cs, root, name) ||
+                      returned_function_keeps_reference(cs, root, name)));
 }
 
 TZrUInt32 compiler_share_captured_variable(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,

@@ -1974,7 +1974,7 @@ static TZrUInt32 compile_call_argument_into_slot(
         (passingMode == ZR_PARAMETER_PASSING_MODE_REF || passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
         call_argument_is_captured_variable(cs, argument)) {
         ZrParser_Compiler_Error(
-                cs, "A captured variable of this type cannot be passed by reference; copy it to a local variable first",
+                cs, "This captured variable cannot be passed by reference; copy it to a local variable first",
                 argument->location);
         return ZR_PARSER_SLOT_NONE;
     }
@@ -3090,6 +3090,49 @@ static TZrBool receiver_use_reads_fields(const SZrReceiverUseScan *scan, const S
                              : ZR_NULL;
     }
     return ZR_TRUE;
+}
+
+static TZrBool type_name_is_function(SZrString *typeName) {
+    const TZrChar *name = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+
+    return (TZrBool)(name != ZR_NULL && name[0] == 'f' && name[1] == 'n' && name[2] == '(');
+}
+
+/* Whether the call gets a reference to a variable, or to a field of a struct variable, in the frame of its caller. */
+static TZrBool call_passes_frame_reference(SZrCompilerState *cs, const SZrFunctionCall *call) {
+    for (TZrSize index = 0u; call->args != ZR_NULL && call->argumentMarkers != ZR_NULL && index < call->args->count &&
+                             index < call->argumentMarkers->length;
+         index++) {
+        const SZrCallArgumentSyntax *syntax =
+                (const SZrCallArgumentSyntax *)ZrCore_Array_Get(call->argumentMarkers, index);
+        const SZrAstNode *root = call->args->nodes[index];
+        const SZrTypeBinding *binding;
+        TZrBool isMember = ZR_FALSE;
+        TZrUInt32 slot;
+
+        if (syntax == ZR_NULL || syntax->marker == ZR_CALL_ARGUMENT_MARKER_NONE || root == ZR_NULL) {
+            continue;
+        }
+        if (root->type == ZR_AST_PRIMARY_EXPRESSION) {
+            isMember = (TZrBool)(root->data.primaryExpression.members != ZR_NULL &&
+                                 root->data.primaryExpression.members->count > 0u);
+            root = root->data.primaryExpression.property;
+        }
+        if (root == ZR_NULL || root->type != ZR_AST_IDENTIFIER_LITERAL) {
+            continue;
+        }
+        slot = find_local_var_with_context(cs, root->data.identifier.name, root->data.identifier.syntaxContext);
+        if (slot == ZR_PARSER_SLOT_NONE || compiler_stack_slot_is_reference_parameter(cs, slot)) {
+            continue;
+        }
+        binding = ZrParser_TypeEnvironment_FindVariableBindingWithContext(
+                cs->typeEnv, root->data.identifier.name, root->data.identifier.syntaxContext);
+        if (!isMember ||
+            (binding != ZR_NULL && type_name_is_inline_struct_or_union_prototype(cs, binding->type.typeName))) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
 }
 
 static TZrBool receiver_use_visit(const SZrAstNode *node, void *context) {
@@ -5524,6 +5567,14 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                           (TZrInt32)currentSlot));
                     currentSlot = chainSlot;
                 }
+            }
+
+            if (type_name_is_function(rootTypeName) && call_passes_frame_reference(cs, call)) {
+                ZrParser_Compiler_Error(
+                        cs,
+                        "The returned function could keep a reference to a local variable; pass a field or an array "
+                        "element instead",
+                        member->location);
             }
 
             if (argsToCompile != call->args && argsToCompile != ZR_NULL) {

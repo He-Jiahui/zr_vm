@@ -241,8 +241,9 @@ typedef struct SZrCompilerState {
     TZrBool isInConstructor;                     // 是否在构造函数中编译
     EZrCompilerInitializationPhase initializationPhase; // structured constructor/init-accessor phase
     SZrAstNode *currentFunctionNode;          // 当前编译的函数 AST 节点（用于访问参数信息）
-    const SZrAstNode *sharedReferenceRoot;    /* the function that sharedReferenceUse describes */
-    TZrBool sharedReferenceUse;               /* a nested function passes a captured variable by reference */
+    const SZrAstNode *sharedReferenceRoot;    /* the function that the next two describe */
+    TZrBool nestedFunctionPassesReference;    /* a nested function passes some variable by reference */
+    TZrBool returnedFunctionKeepsReference;   /* it passes some reference to a function that can return a function */
     EZrCanonicalReceiverEffect currentFunctionReceiverEffect; // 当前 callable 的结构化 receiver effect
     TZrBool preservePropertyReferenceResult;
     const SZrAstNode *discardedExpression; /* the expression of a statement, whose value is not used */ // `ref property` keeps the managed reference identity
@@ -317,7 +318,7 @@ typedef struct SZrScopeCleanupRegistration {
 /** Compiler-only hygiene identity; runtime function rows keep their wire layout. */
 typedef struct SZrCompilerBindingIdentity {
     SZrSyntaxContext syntaxContext;
-    /* The slot holds a reference to a struct that nested functions share, see compiler_share_captured_struct. */
+    /* The slot holds a reference to a variable that nested functions share, see compiler_share_captured_variable. */
     TZrBool isSharedReference;
     /* The type of a struct variable. Its frame layout is built after its scope has closed, when the name can mean
      * another variable. */

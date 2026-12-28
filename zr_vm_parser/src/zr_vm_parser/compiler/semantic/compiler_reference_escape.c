@@ -197,6 +197,17 @@ TZrBool reference_escape_validate_target(
     TZrChar cause[256];
     TZrNativeString name;
 
+    if (provenance != ZR_NULL && !provenance->isReference && provenance->isClosure) {
+        /* A closure can go where the references that it captured can go. */
+        SZrReferenceEscapeProvenance captured;
+
+        reference_escape_provenance_reset(&captured);
+        captured.isReference = ZR_TRUE;
+        captured.escapeBound = provenance->closureEscapeBound;
+        captured.originRange = provenance->closureCaptureOriginRange;
+        captured.bindingName = provenance->closureWritableCaptureName;
+        return reference_escape_validate_target(context, &captured, target, escapeRange, reason);
+    }
     if (provenance == ZR_NULL || !provenance->isReference ||
         provenance->escapeBound >= target) {
         return ZR_TRUE;
@@ -549,8 +560,8 @@ static TZrBool reference_escape_check_identifier(
                 "The closure keeps a mutable loan alive until its last use",
                 "Use the closure before accessing the reference again, or capture readonly");
     }
-    if (context->isClosureBody && owner != context &&
-        (binding->isReference || wantReference)) {
+    /* A plain variable that a closure passes by reference is moved to the heap, so the closure can outlive it. */
+    if (context->isClosureBody && owner != context && binding->isReference) {
         context->hasReferenceCapture = ZR_TRUE;
         if (binding->escapeBound < context->captureEscapeBound) {
             context->captureEscapeBound = binding->escapeBound;
