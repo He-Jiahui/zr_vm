@@ -65,6 +65,7 @@ static TZrBool compiler_instruction_graph_verified(const SZrFunction *function) 
 #include <stdlib.h>
 #include "compiler/module_init_analysis.h"
 #include "type_inference/type_inference_internal.h"
+#include "zr_vm_common/zr_ast_constants.h"
 #include "zr_vm_library/native_registry.h"
 #include "zr_vm_core/function_aot_ir.h"
 
