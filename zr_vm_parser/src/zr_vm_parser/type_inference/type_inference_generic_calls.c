@@ -640,6 +640,18 @@ static TZrBool unify_generic_binding(SZrCompilerState *cs,
     }
 
     bindingIndex = find_generic_binding_index(bindings, expectedType->typeName);
+    if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->elementTypes.length == 0 && expectedType->isNullable &&
+        actualType->isNullable) {
+        /* "T?" takes "int?" with int for T. */
+        SZrInferredType valueType;
+        TZrBool success;
+
+        ZrParser_InferredType_Copy(state, &valueType, actualType);
+        valueType.isNullable = ZR_FALSE;
+        success = unify_generic_binding(cs, bindings, expectedType, &valueType, diagnosticBuffer, diagnosticBufferSize);
+        ZrParser_InferredType_Free(state, &valueType);
+        return success;
+    }
     if (bindingIndex != ZR_PARSER_I32_NONE && expectedType->elementTypes.length == 0) {
         SZrGenericCallBinding *binding =
                 (SZrGenericCallBinding *)ZrCore_Array_Get(bindings, (TZrSize)bindingIndex);
