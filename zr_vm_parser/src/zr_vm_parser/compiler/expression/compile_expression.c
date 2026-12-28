@@ -621,6 +621,10 @@ typedef struct SZrAssignmentInlineStructParentWriteback {
     TZrUInt32 indexSlot;
     TZrBool propertyReference;
     SZrFileRange location;
+    /* Set if the child came from a property of the parent. */
+    const SZrTypeMemberInfo *setter;
+    SZrString *setterTypeName;
+    SZrString *propertyName;
 } SZrAssignmentInlineStructParentWriteback;
 
 #define ZR_ASSIGNMENT_INLINE_STRUCT_WRITEBACK_MAX 32u
@@ -648,6 +652,29 @@ static TZrBool emit_assignment_inline_struct_writebacks(
 
     for (TZrSize index = writebackCount; index > 0u; index--) {
         const SZrAssignmentInlineStructParentWriteback *writeback = &writebacks[index - 1u];
+        if (writeback->setter != ZR_NULL) {
+            const TZrSize stackSlotCount = cs->stackSlotCount;
+            TZrUInt32 receiverSlot = writeback->parentSlot;
+
+            /* The setter of a struct changes the struct in this slot. An object is copied, because the call puts its
+             * result in the slot of the receiver. */
+            if (!assignment_field_type_is_inline_struct(cs, writeback->setterTypeName)) {
+                receiverSlot = allocate_fresh_stack_slot_after(
+                        cs, writeback->childSlot > receiverSlot ? writeback->childSlot : receiverSlot);
+                if (receiverSlot == ZR_PARSER_SLOT_NONE) {
+                    return ZR_FALSE;
+                }
+                emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)receiverSlot,
+                                                          (TZrInt32)writeback->parentSlot));
+            }
+            if (emit_property_setter_call(cs, receiverSlot, writeback->setterTypeName,
+                                          writeback->propertyName, writeback->setter, writeback->childSlot,
+                                          writeback->location) == ZR_PARSER_SLOT_NONE) {
+                return ZR_FALSE;
+            }
+            cs->stackSlotCount = stackSlotCount;
+            continue;
+        }
         if (writeback->indexSlot != ZR_PARSER_SLOT_NONE) {
             emit_instruction(cs, create_instruction_2(
                     ZR_INSTRUCTION_ENUM(SET_BY_INDEX),
@@ -724,6 +751,9 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
     }
     if (outWritebackCount != ZR_NULL) {
         *outWritebackCount = 0u;
+    }
+    if (writebacks != ZR_NULL) {
+        memset(writebacks, 0, writebackCapacity * sizeof(*writebacks));
     }
 
     if (primary->property == ZR_NULL) {
@@ -932,6 +962,7 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                         return ZR_FALSE;
                     }
                 }
+                SZrString *propertyOwnerTypeName = rootTypeName;
                 rootTypeName = getterAccessor->returnTypeName;
                 if (returnsPropertyReference) {
                     TZrUInt32 referenceSlot = destinationSlot;
@@ -971,6 +1002,37 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     }
                     currentSlot = valueSlot;
                 } else {
+                    if (!usesSuperLookup && writebacks != ZR_NULL && outWritebackCount != ZR_NULL &&
+                        assignment_field_type_is_inline_struct(cs, rootTypeName)) {
+                        /* The getter gave a copy of the struct, so the setter has to store it again. */
+                        const SZrTypeMemberInfo *setter = find_hidden_property_accessor_member(
+                                cs, propertyOwnerTypeName, memberName, ZR_PROPERTY_ACCESSOR_ROLE_SET);
+
+                        if (setter == ZR_NULL) {
+                            TZrChar errorMsg[ZR_PARSER_ERROR_BUFFER_LENGTH];
+
+                            snprintf(errorMsg, sizeof(errorMsg),
+                                     "Property '%s' has no setter, so its struct value cannot be changed",
+                                     ZrCore_String_GetNativeString(memberName));
+                            ZrParser_Compiler_Error(cs, errorMsg, memberNode->location);
+                            return ZR_FALSE;
+                        }
+                        if (*outWritebackCount >= writebackCapacity) {
+                            ZrParser_Compiler_Error(
+                                    cs, "Too many nested struct fields in assignment target", memberNode->location);
+                            return ZR_FALSE;
+                        }
+                        writebacks[*outWritebackCount] = (SZrAssignmentInlineStructParentWriteback){
+                                .parentSlot = currentSlot,
+                                .childSlot = destinationSlot,
+                                .memberId = ZR_PARSER_MEMBER_ID_NONE,
+                                .indexSlot = ZR_PARSER_SLOT_NONE,
+                                .location = memberNode->location,
+                                .setter = setter,
+                                .setterTypeName = propertyOwnerTypeName,
+                                .propertyName = memberName};
+                        (*outWritebackCount)++;
+                    }
                     currentSlot = destinationSlot;
                 }
                 rootIsTypeReference = getterAccessor->isStatic &&

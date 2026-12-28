@@ -1,0 +1,51 @@
+// Structs behind properties, members that are declared after a property, and maps with int keys.
+let container = import("zr.container");
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub fn move(k: int): int { this.x = (this.x * 2 + k) % 1009; this.y = (this.y + this.x) % 1009; return this.y; }
+}
+struct Line {
+    pub var from: Point;
+    pub var to: Point;
+    pub var width: int;
+    pub @constructor(n: int) { this.from = init Point(n, n + 1); this.to = init Point(n + 2, n + 3); this.width = n; }
+}
+class Shape {
+    var hidden: Line;
+    var line: Line;
+    pub var count: int;
+    pub property back: Line { get { return this.hidden; } set { this.hidden = value; } }
+    pub property front: ref Line { get { return ref this.line; } }
+    pub var steps: int;
+    pub @constructor(n: int) { this.line = init Line(n); this.hidden = init Line(n + 1); this.count = 0; this.steps = n; }
+}
+fn bump(x: ref int, k: int): int { x = (x * 3 + k) % 1009; return x; }
+fn seen(p: ref readonly Point): int { return p.x + p.y * 2; }
+fn sum(l: Line): int { return l.from.x * 3 + l.from.y * 5 + l.to.x * 7 + l.to.y * 11 + l.width * 13; }
+fn run(shape: Shape, n: int): int {
+    var lines = new container.Map<int, Line>();
+    var totals = new container.Map<int, int>();
+    for (var i = 0; i < 4; i = i + 1) { lines[i * 5] = init Line(i + n); totals[i * 5] = i; }
+    var total = 0;
+    for (var i = 0; i < 80; i = i + 1) {
+        var key = i % 4 * 5;
+        shape.back.from.x = (shape.back.from.x + i) % 1009;
+        shape.back.width += 1;
+        shape.back.to = init Point(i, n);
+        shape.front.to.y = (shape.front.to.y + shape.back.from.x) % 1009;
+        shape.front.width += 2;
+        total = total + shape.front.from.move(i) + shape.front.to.move(1) + seen(ref shape.front.from);
+        total = total + bump(ref shape.steps, i) + bump(ref shape.front.from.y, 1) + seen(ref shape.back.to);
+        shape.count = shape.count + 1;
+        lines[key] = shape.front;
+        lines[key].width += i;
+        lines[(key + 5) % 20].from.x = i;
+        totals[key] = (totals[key] * 3 + total) % 1009;
+        total = (total + totals[key] + sum(lines[key])) % 1000003;
+    }
+    for (var i = 0; i < 4; i = i + 1) { total = total * 7 % 1000003 + sum(lines[i * 5]) + totals[i * 5]; }
+    return (total + sum(shape.front) * 3 + sum(shape.back) + shape.count * 11 + shape.steps) % 1000003;
+}
+return run(new Shape(2), 7);
