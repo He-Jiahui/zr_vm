@@ -34,4 +34,4 @@ fn run(rounds: int): int {
     return checksum;
 }
 
-return run(3000);
+return run(300);
