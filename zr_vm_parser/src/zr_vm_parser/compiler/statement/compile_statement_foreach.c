@@ -571,8 +571,11 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         const SZrIdentifier *binding = &foreachLoop->pattern->data.identifier;
 
         compiler_note_struct_variable(cs, currentValueSlot, &bindingType);
-        compiler_share_captured_struct(cs, binding->name, binding->syntaxContext, currentValueSlot, &bindingType,
-                                       foreachLoop->pattern->location);
+        compiler_share_captured_variable(cs, binding->name, binding->syntaxContext, currentValueSlot, &bindingType,
+                                         foreachLoop->pattern->location);
+    } else if (foreachLoop->pattern != ZR_NULL && foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL &&
+               !foreachLoop->isConst) {
+        compiler_share_captured_binding(cs, &foreachLoop->pattern->data.identifier, foreachLoop->pattern->location);
     }
     if (foreachLoop->block != ZR_NULL) {
         ZrParser_Statement_Compile(cs, foreachLoop->block);

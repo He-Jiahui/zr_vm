@@ -108,6 +108,8 @@ ZR_PARSER_API TZrBool ZrParser_Ast_Visit(SZrAstNode *root, TZrParserAstVisitor v
 /* Whether a function inside root can use a variable of root with this name. Can also be true when the function has a
  * variable of that name itself. */
 ZR_PARSER_API TZrBool ZrParser_Ast_NestedFunctionUsesName(SZrAstNode *root, SZrString *name);
+/* The same for a function that passes the variable on with `ref` or `out`. Without a name, for any variable. */
+ZR_PARSER_API TZrBool ZrParser_Ast_NestedFunctionPassesReference(SZrAstNode *root, SZrString *name);
 
 /** @brief 递归释放解析器构造的 AST 子树及节点数组，不释放 VM 字符串。 */
 ZR_PARSER_API void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node);

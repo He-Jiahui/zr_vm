@@ -241,6 +241,8 @@ typedef struct SZrCompilerState {
     TZrBool isInConstructor;                     // 是否在构造函数中编译
     EZrCompilerInitializationPhase initializationPhase; // structured constructor/init-accessor phase
     SZrAstNode *currentFunctionNode;          // 当前编译的函数 AST 节点（用于访问参数信息）
+    const SZrAstNode *sharedReferenceRoot;    /* the function that sharedReferenceUse describes */
+    TZrBool sharedReferenceUse;               /* a nested function passes a captured variable by reference */
     EZrCanonicalReceiverEffect currentFunctionReceiverEffect; // 当前 callable 的结构化 receiver effect
     TZrBool preservePropertyReferenceResult;
     const SZrAstNode *discardedExpression; /* the expression of a statement, whose value is not used */ // `ref property` keeps the managed reference identity

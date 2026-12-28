@@ -997,7 +997,8 @@ TZrBool reference_escape_analyze_expression(
                         "heap/static store")) {
                 return ZR_FALSE;
             }
-            if (targetBinding != ZR_NULL && right.isReference) {
+            /* Assigning through another reference changes its referent, not what it refers to. */
+            if (targetBinding != ZR_NULL && targetBinding->isRefLike && right.isReference) {
                 targetBinding->escapeBound = right.escapeBound;
                 targetBinding->originRange = right.originRange;
                 targetBinding->isScoped = right.isScoped;

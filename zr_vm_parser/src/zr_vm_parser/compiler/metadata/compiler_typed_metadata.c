@@ -1410,7 +1410,7 @@ TZrBool compiler_build_typed_local_bindings(SZrCompilerState *cs,
                                                 : ZrParser_SyntaxContext_Root();
 
         ZrCore_Memory_RawSet(&bindings[index], 0, sizeof(bindings[index]));
-        if (localVar == ZR_NULL || (bindingIdentity != ZR_NULL && bindingIdentity->isSharedStruct)) {
+        if (localVar == ZR_NULL || (bindingIdentity != ZR_NULL && bindingIdentity->isSharedReference)) {
             /* The slot of a shared struct holds a reference, not the struct. */
             if (localVar != ZR_NULL) {
                 bindings[index].name = localVar->name;

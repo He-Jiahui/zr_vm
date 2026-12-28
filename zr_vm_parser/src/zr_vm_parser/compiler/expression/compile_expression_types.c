@@ -1794,31 +1794,39 @@ TZrBool compile_constructor_arguments(
     return ZR_TRUE;
 }
 
-static TZrUInt32 call_argument_direct_local_slot(
-        SZrCompilerState *cs,
-        const SZrAstNode *argument) {
-    const SZrAstNode *identifier = argument;
-
-    if (cs == ZR_NULL || argument == ZR_NULL) {
-        return ZR_PARSER_SLOT_NONE;
-    }
-    if (argument->type == ZR_AST_PRIMARY_EXPRESSION) {
+static const SZrIdentifier *call_argument_identifier(const SZrAstNode *argument) {
+    if (argument != ZR_NULL && argument->type == ZR_AST_PRIMARY_EXPRESSION) {
         const SZrPrimaryExpression *primary =
                 &argument->data.primaryExpression;
         if (primary->members != ZR_NULL && primary->members->count > 0U) {
-            return ZR_PARSER_SLOT_NONE;
+            return ZR_NULL;
         }
-        identifier = primary->property;
+        argument = primary->property;
     }
-    if (identifier == ZR_NULL ||
-        identifier->type != ZR_AST_IDENTIFIER_LITERAL ||
-        identifier->data.identifier.name == ZR_NULL) {
-        return ZR_PARSER_SLOT_NONE;
-    }
-    return find_local_var_with_context(
-            cs,
-            identifier->data.identifier.name,
-            identifier->data.identifier.syntaxContext);
+    return argument != ZR_NULL && argument->type == ZR_AST_IDENTIFIER_LITERAL &&
+                           argument->data.identifier.name != ZR_NULL
+                   ? &argument->data.identifier
+                   : ZR_NULL;
+}
+
+static TZrUInt32 call_argument_direct_local_slot(
+        SZrCompilerState *cs,
+        const SZrAstNode *argument) {
+    const SZrIdentifier *identifier = call_argument_identifier(argument);
+
+    return cs != ZR_NULL && identifier != ZR_NULL
+                   ? find_local_var_with_context(cs, identifier->name, identifier->syntaxContext)
+                   : ZR_PARSER_SLOT_NONE;
+}
+
+static TZrBool call_argument_is_captured_variable(SZrCompilerState *cs, const SZrAstNode *argument) {
+    const SZrIdentifier *identifier = call_argument_identifier(argument);
+
+    return (TZrBool)(identifier != ZR_NULL &&
+                     find_local_var_with_context(cs, identifier->name, identifier->syntaxContext) ==
+                             ZR_PARSER_SLOT_NONE &&
+                     find_closure_var_with_context(cs, identifier->name, identifier->syntaxContext) !=
+                             ZR_PARSER_INDEX_NONE);
 }
 
 static TZrBool call_argument_is_owner_in_reborrow(
@@ -1961,6 +1969,14 @@ static TZrUInt32 compile_call_argument_into_slot(
             collapse_stack_to_slot(cs, targetSlot);
             return cs->hasError ? ZR_PARSER_SLOT_NONE : targetSlot;
         }
+    }
+    if (createManagedLocalReference &&
+        (passingMode == ZR_PARAMETER_PASSING_MODE_REF || passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
+        call_argument_is_captured_variable(cs, argument)) {
+        ZrParser_Compiler_Error(
+                cs, "A captured variable of this type cannot be passed by reference; copy it to a local variable first",
+                argument->location);
+        return ZR_PARSER_SLOT_NONE;
     }
     if (!call_argument_is_owner_in_reborrow(
                 cs,

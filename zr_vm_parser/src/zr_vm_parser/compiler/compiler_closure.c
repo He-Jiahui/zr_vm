@@ -622,12 +622,12 @@ void ZrParser_ExternalVariables_Analyze(SZrCompilerState *cs, SZrAstNode *node, 
                     {
                         SZrCompilerBindingIdentity bindingIdentity = {0};
                         bindingIdentity.syntaxContext = syntaxContext;
-                        bindingIdentity.isSharedStruct =
+                        bindingIdentity.isSharedReference =
                                 parentLocalIndex != ZR_PARSER_SLOT_NONE
-                                        ? compiler_local_slot_is_shared_struct(parentCompiler, parentLocalIndex)
+                                        ? compiler_stack_slot_is_reference_parameter(parentCompiler, parentLocalIndex)
                                         : ((const SZrCompilerBindingIdentity *)ZrCore_Array_Get(
                                                    &parentCompiler->closureBindingIdentities, parentClosureIndex))
-                                                  ->isSharedStruct;
+                                                  ->isSharedReference;
                         ZrCore_Array_Push(cs->state,
                                           &cs->closureBindingIdentities,
                                           &bindingIdentity);
@@ -667,9 +667,10 @@ void compiler_analyze_callable_captures(SZrCompilerState *cs, SZrAstNode *body,
     parent.closureVars = borrowed_capture_view(captures, captureCount, sizeof(*captures));
     parent.closureBindingIdentities = borrowed_capture_view(captureIds->data, captureIds->length, captureIds->elementSize);
     parent.typeEnv = types->parent;
+    parent.semanticContext = cs->semanticContext;
     parent.preSemanticIr = ir->function;
     parent.preSemanticIrSlots = ir->slots;
     parent.preSemanticIrInitialized = ir->initialized;
     ZrParser_ExternalVariables_Analyze(cs, body, &parent);
-    compiler_bind_captured_shared_structs(cs, body->location);
+    compiler_bind_captured_references(cs, body->location);
 }
