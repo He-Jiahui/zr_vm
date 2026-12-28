@@ -3107,7 +3107,16 @@ static ZR_FORCE_INLINE SZrTypeValue *function_get_frame_return_destination_value
     return ZrCore_Stack_GetValue(returnDestination);
 }
 
-static ZR_FORCE_INLINE TZrBool function_type_layout_fields_are_compatible(const SZrTypeLayout *left,
+static TZrBool function_type_layouts_are_return_copy_compatible(SZrState *state,
+                                                                const SZrFunction *sourceFunction,
+                                                                const SZrTypeLayout *source,
+                                                                const SZrFunction *destinationFunction,
+                                                                const SZrTypeLayout *destination);
+
+static ZR_FORCE_INLINE TZrBool function_type_layout_fields_are_compatible(SZrState *state,
+                                                                          const SZrFunction *leftFunction,
+                                                                          const SZrTypeLayout *left,
+                                                                          const SZrFunction *rightFunction,
                                                                           const SZrTypeLayout *right) {
     if (left->fieldCount != right->fieldCount) {
         return ZR_FALSE;
@@ -3122,8 +3131,20 @@ static ZR_FORCE_INLINE TZrBool function_type_layout_fields_are_compatible(const 
 
         if (leftField->byteOffset != rightField->byteOffset ||
             leftField->byteSize != rightField->byteSize ||
-            leftField->typeLayoutIndex != rightField->typeLayoutIndex ||
             leftField->flags != rightField->flags) {
+            return ZR_FALSE;
+        }
+        if (leftField->typeLayoutIndex == rightField->typeLayoutIndex) {
+            continue;
+        }
+        /* Each module numbers its own layouts, so the same nested struct can have two numbers. */
+        if ((leftField->flags & ZR_TYPE_LAYOUT_FIELD_FLAG_NESTED_LAYOUT) == 0u ||
+            !function_type_layouts_are_return_copy_compatible(
+                    state,
+                    leftFunction,
+                    ZrCore_Function_ResolvePrototypeFrameTypeLayout(leftFunction, leftField->typeLayoutIndex, state),
+                    rightFunction,
+                    ZrCore_Function_ResolvePrototypeFrameTypeLayout(rightFunction, rightField->typeLayoutIndex, state))) {
             return ZR_FALSE;
         }
     }
@@ -3131,8 +3152,11 @@ static ZR_FORCE_INLINE TZrBool function_type_layout_fields_are_compatible(const 
     return ZR_TRUE;
 }
 
-static ZR_FORCE_INLINE TZrBool function_type_layouts_are_return_copy_compatible(const SZrTypeLayout *source,
-                                                                                const SZrTypeLayout *destination) {
+static TZrBool function_type_layouts_are_return_copy_compatible(SZrState *state,
+                                                                const SZrFunction *sourceFunction,
+                                                                const SZrTypeLayout *source,
+                                                                const SZrFunction *destinationFunction,
+                                                                const SZrTypeLayout *destination) {
     if (source == ZR_NULL || destination == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -3144,7 +3168,8 @@ static ZR_FORCE_INLINE TZrBool function_type_layouts_are_return_copy_compatible(
                      source->dropKind == destination->dropKind &&
                      source->gcFieldCount == destination->gcFieldCount &&
                      source->ownershipFieldCount == destination->ownershipFieldCount &&
-                     function_type_layout_fields_are_compatible(source, destination));
+                     function_type_layout_fields_are_compatible(
+                             state, sourceFunction, source, destinationFunction, destination));
 }
 
 TZrBool ZrCore_Function_TryCopyInlineFrameReturnValue(struct SZrState *state,
@@ -3217,7 +3242,8 @@ TZrBool ZrCore_Function_TryCopyInlineFrameReturnValue(struct SZrState *state,
 
     sourceTypeLayout = resolver(calleeFunction, sourceSlotLayout->typeLayoutId, resolverUserData);
     destinationTypeLayout = resolver(callerFunction, destinationSlotLayout->typeLayoutId, resolverUserData);
-    if (!function_type_layouts_are_return_copy_compatible(sourceTypeLayout, destinationTypeLayout)) {
+    if (!function_type_layouts_are_return_copy_compatible(
+                state, calleeFunction, sourceTypeLayout, callerFunction, destinationTypeLayout)) {
         return ZR_FALSE;
     }
 
@@ -3230,8 +3256,9 @@ TZrBool ZrCore_Function_TryCopyInlineFrameReturnValue(struct SZrState *state,
                                                                ZrCore_Stack_GetValue(returnSource));
     }
 
+    /* The nested layouts are looked up in the module of the destination, so its layout has to be used. */
     if (!ZrCore_Function_CopyFrameSlotInline(state,
-                                             sourceTypeLayout,
+                                             destinationTypeLayout,
                                              callerFunction,
                                              callerFrameBase,
                                              destinationStackSlot,
@@ -3795,11 +3822,12 @@ TZrBool ZrCore_Function_TryCopyInlineReceiverParameterBack(SZrState *state,
                 ZrCore_Function_ResolvePrototypeFrameTypeLayout(calleeFunction, receiverLayout->typeLayoutId, state);
         destinationTypeLayout =
                 ZrCore_Function_ResolvePrototypeFrameTypeLayout(callerFunction, destinationLayout->typeLayoutId, state);
-        if (!function_type_layouts_are_return_copy_compatible(receiverTypeLayout, destinationTypeLayout)) {
+        if (!function_type_layouts_are_return_copy_compatible(
+                    state, calleeFunction, receiverTypeLayout, callerFunction, destinationTypeLayout)) {
             return ZR_FALSE;
         }
         TZrBool copied = ZrCore_Function_CopyFrameSlotInline(state,
-                                                             receiverTypeLayout,
+                                                             destinationTypeLayout,
                                                              callerFunction,
                                                              callerFrameBase,
                                                              destinationStackSlot,
@@ -3907,11 +3935,12 @@ void ZrCore_Function_TryCopyInlineConstructorReceiverBack(SZrState *state,
                 ZrCore_Function_ResolvePrototypeFrameTypeLayout(calleeFunction, receiverLayout->typeLayoutId, state);
         destinationTypeLayout =
                 ZrCore_Function_ResolvePrototypeFrameTypeLayout(callerFunction, destinationLayout->typeLayoutId, state);
-        if (!function_type_layouts_are_return_copy_compatible(receiverTypeLayout, destinationTypeLayout)) {
+        if (!function_type_layouts_are_return_copy_compatible(
+                    state, calleeFunction, receiverTypeLayout, callerFunction, destinationTypeLayout)) {
             return;
         }
         (void)ZrCore_Function_CopyFrameSlotInline(state,
-                                                  receiverTypeLayout,
+                                                  destinationTypeLayout,
                                                   callerFunction,
                                                   callerFrameBase,
                                                   (TZrUInt32)callerArgumentStartSlot,
