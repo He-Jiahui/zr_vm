@@ -34,31 +34,51 @@ TZrBool ZrCore_ClosureProxyToken_Install(struct SZrState *state,
     return ZR_TRUE;
 }
 
+/* The proxy token in a slot, or null when the slot holds another value. */
+static const struct SZrNativeData *closure_proxy_token_in_slot(TZrStackValuePointer slot) {
+    const SZrTypeValue *value = ZrCore_Stack_GetValueNoProfile(slot);
+    const struct SZrNativeData *proxy;
+
+    if (value->type != ZR_VALUE_TYPE_NATIVE_DATA ||
+        !value->isGarbageCollectable || value->value.object == ZR_NULL ||
+        value->value.object->type != ZR_RAW_OBJECT_TYPE_NATIVE_DATA) {
+        return ZR_NULL;
+    }
+    proxy = (const struct SZrNativeData *)value->value.object;
+    if (proxy->valueLength != 3u ||
+        proxy->valueExtend[0].type != ZR_VALUE_TYPE_NATIVE_POINTER ||
+        proxy->valueExtend[0].value.nativeObject.nativePointer != (TZrPtr)&gCloseProxyIdentity ||
+        proxy->valueExtend[1].type != ZR_VALUE_TYPE_INT64 ||
+        proxy->valueExtend[2].type != ZR_VALUE_TYPE_INT64) {
+        return ZR_NULL;
+    }
+    return proxy;
+}
+
+static TZrBool closure_proxy_token_belongs_to_slot(struct SZrState *state, const struct SZrNativeData *proxy,
+                                                   TZrStackValuePointer slot) {
+    return (TZrBool)(proxy->valueExtend[2].value.nativeObject.nativeInt64 ==
+                     (TZrInt64)ZrCore_Stack_SavePointerAsOffset(state, slot));
+}
+
+TZrBool ZrCore_ClosureProxyToken_IsCopy(struct SZrState *state, TZrStackValuePointer slot) {
+    const struct SZrNativeData *proxy = closure_proxy_token_in_slot(slot);
+
+    return (TZrBool)(proxy != ZR_NULL && !closure_proxy_token_belongs_to_slot(state, proxy, slot));
+}
+
 /* token 自带登记槽偏移，关闭消费方只接受仍处于原槽且 source 仍在活栈的实例。 */
 TZrBool ZrCore_ClosureProxyToken_GetSourceOffset(struct SZrState *state,
                                                 TZrStackValuePointer proxySlot,
                                                 TZrMemoryOffset *outSourceOffset) {
-    SZrTypeValue *value;
-    struct SZrNativeData *proxy;
+    const struct SZrNativeData *proxy;
     TZrInt64 sourceOffset;
 
     if (state == ZR_NULL || proxySlot == ZR_NULL || outSourceOffset == ZR_NULL) {
         return ZR_FALSE;
     }
-    value = ZrCore_Stack_GetValueNoProfile(proxySlot);
-    if (value->type != ZR_VALUE_TYPE_NATIVE_DATA ||
-        !value->isGarbageCollectable || value->value.object == ZR_NULL ||
-        value->value.object->type != ZR_RAW_OBJECT_TYPE_NATIVE_DATA) {
-        return ZR_FALSE;
-    }
-    proxy = (struct SZrNativeData *)value->value.object;
-    if (proxy->valueLength != 3u ||
-        proxy->valueExtend[0].type != ZR_VALUE_TYPE_NATIVE_POINTER ||
-        proxy->valueExtend[0].value.nativeObject.nativePointer != (TZrPtr)&gCloseProxyIdentity ||
-        proxy->valueExtend[1].type != ZR_VALUE_TYPE_INT64 ||
-        proxy->valueExtend[2].type != ZR_VALUE_TYPE_INT64 ||
-        proxy->valueExtend[2].value.nativeObject.nativeInt64 !=
-                (TZrInt64)ZrCore_Stack_SavePointerAsOffset(state, proxySlot)) {
+    proxy = closure_proxy_token_in_slot(proxySlot);
+    if (proxy == ZR_NULL || !closure_proxy_token_belongs_to_slot(state, proxy, proxySlot)) {
         return ZR_FALSE;
     }
     sourceOffset = proxy->valueExtend[1].value.nativeObject.nativeInt64;

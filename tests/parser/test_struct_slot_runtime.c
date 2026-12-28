@@ -1023,7 +1023,7 @@ static void test_each_loop_round_has_its_own_captured_variables(void) {
             "  if (n > 1) { return f; } n = n + 1; } return fn(): int => 0; }\n"
             "fn go(): int { var a = make(1); var b = make(4); return a() * 10 + b(); }\nreturn go();\n", 0u));
     /* Functions of one round share its variables, and the variables outside the body stay shared by all rounds. */
-    TEST_ASSERT_EQUAL_INT64(1306, run_int64(
+    TEST_ASSERT_EQUAL_INT64(1310, run_int64(
             "class P { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
             "fn go(): int { var gs = [fn(): int => 0, fn(): int => 0]; var sum = 0;\n"
             "  for (var i = 0; i < 2; i = i + 1) { var p = new P(i); var k = i;\n"

@@ -20,5 +20,7 @@ TZrBool ZrCore_ClosureProxyToken_Install(struct SZrState *state,
 TZrBool ZrCore_ClosureProxyToken_GetSourceOffset(struct SZrState *state,
                                                 TZrStackValuePointer proxySlot,
                                                 TZrMemoryOffset *outSourceOffset);
+/** @brief Whether the slot holds a token that was made for another slot; such a copy must not be registered. */
+TZrBool ZrCore_ClosureProxyToken_IsCopy(struct SZrState *state, TZrStackValuePointer slot);
 
 #endif

@@ -656,6 +656,9 @@ static void closure_value_pre_call_close_meta(SZrState *state, TZrStackPointer s
 /* 长跨度以零 offset 桥接，非零 offset 指向前一登记值。 */
 void ZrCore_Closure_ToBeClosedValueClosureNew(struct SZrState *state, TZrStackValuePointer stackPointer) {
     ZR_ASSERT(stackPointer > state->toBeClosedValueList.valuePointer);
+    if (ZrCore_ClosureProxyToken_IsCopy(state, stackPointer)) {
+        return;
+    }
     /* A value without cleanup is registered as well, because CLOSE_SCOPE counts it: without its own entry, leaving the
      * scope would close the value of an outer scope. */
     // extends to be closed value list
