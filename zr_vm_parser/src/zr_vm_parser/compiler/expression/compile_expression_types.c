@@ -2351,13 +2351,14 @@ static TZrBool reserve_readonly_aggregate_call_window(
         const SZrArray *parameterTypes,
         TZrSize argumentCount,
         TZrUInt32 receiverCount,
+        TZrBool mayReuse,
         TZrUInt32 *outCallableSlot,
         SZrFileRange location) {
     const TZrSize callableSlot = cs->maxStackSlotCount;
     const TZrSize windowArgumentCount = argumentCount + receiverCount;
 
-    if (try_acquire_readonly_aggregate_call_window(
-                cs, parameterList, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
+    if (mayReuse && try_acquire_readonly_aggregate_call_window(
+                            cs, parameterList, parameterTypes, argumentCount, receiverCount, outCallableSlot)) {
         return ZR_TRUE;
     }
     if (callableSlot > UINT16_MAX || windowArgumentCount > (TZrSize)UINT16_MAX - callableSlot) {
@@ -2373,6 +2374,32 @@ static TZrBool reserve_readonly_aggregate_call_window(
     }
     *outCallableSlot = (TZrUInt32)callableSlot;
     return ZR_TRUE;
+}
+
+static TZrBool move_struct_receiver_to_call_window(
+        SZrCompilerState *cs,
+        TZrUInt32 receiverSourceSlot,
+        TZrUInt32 windowReceiverSlot,
+        TZrUInt32 *ioReceiverSlot,
+        SZrFileRange location) {
+    const SZrCompilerStackSlotTypeHint *hint = find_readonly_call_window_hint(cs, *ioReceiverSlot);
+    SZrInferredType type;
+    TZrBool moved;
+
+    if (hint == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    ZrParser_InferredType_Copy(cs->state, &type, &hint->type);
+    moved = compiler_register_stack_slot_type_hint(cs, windowReceiverSlot, &type) &&
+            (compiler_stack_slot_is_receiver_view(cs, *ioReceiverSlot)
+                     ? bind_pending_readonly_receiver_alias(cs, receiverSourceSlot, windowReceiverSlot, ioReceiverSlot)
+                     : stage_pending_receiver_binding(cs, *ioReceiverSlot, windowReceiverSlot,
+                                                      ZR_OWNERSHIP_QUALIFIER_NONE, location, ioReceiverSlot));
+    ZrParser_InferredType_Free(cs->state, &type);
+    if (!moved && !cs->hasError) {
+        ZrParser_Compiler_Error(cs, "Failed to move the receiver to the call window", location);
+    }
+    return moved;
 }
 
 static void release_readonly_aggregate_call_window(
@@ -4575,9 +4602,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 argBaseSlot = pendingReceiverSlot + 1;
             }
             if (!hasSpreadArgument && argsToCompile != ZR_NULL &&
-                (activeCallMemberInfo != ZR_NULL ? !useMetaCallOpcode && pendingOptionalReceiverMemberName == ZR_NULL &&
-                                                          (pendingReceiverSlot == ZR_PARSER_SLOT_NONE ||
-                                                           !member_receiver_is_struct(activeCallMemberInfo))
+                (activeCallMemberInfo != ZR_NULL ? !useMetaCallOpcode && pendingOptionalReceiverMemberName == ZR_NULL
                                                  : pendingReceiverSlot == ZR_PARSER_SLOT_NONE &&
                                                           resolvedFunctionType != ZR_NULL)) {
                 const SZrAstNodeArray *parameterList =
@@ -4592,13 +4617,18 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
 
                 if (call_signature_has_readonly_inline_aggregate_parameter(cs, parameterList, parameterTypes,
                                                                            argsToCompile->count)) {
+                    const TZrBool hasStructReceiver =
+                            pendingReceiverSlot != ZR_PARSER_SLOT_NONE && member_receiver_is_struct(activeCallMemberInfo);
                     TZrUInt32 windowSlot = ZR_PARSER_SLOT_NONE;
 
                     /* The parameter refers to storage of this frame, so the frame has to outlive the call. */
                     cs->isInTailCallContext = ZR_FALSE;
                     if (!reserve_readonly_aggregate_call_window(cs, parameterList, parameterTypes,
-                                                                argsToCompile->count, argCount, &windowSlot,
-                                                                member->location)) {
+                                                                argsToCompile->count, argCount, !hasStructReceiver,
+                                                                &windowSlot, member->location) ||
+                        (hasStructReceiver &&
+                         !move_struct_receiver_to_call_window(cs, pendingReceiverSourceSlot, windowSlot + 1u,
+                                                              &pendingReceiverSlot, member->location))) {
                         free_resolved_call_signature(cs->state, &resolvedFunctionSignature);
                         free_resolved_call_signature(cs->state, &resolvedMemberSignature);
                         ZrParser_InferredType_Free(cs->state, &contractReturnType);
@@ -4608,7 +4638,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)windowSlot,
                                                                   (TZrInt32)currentSlot));
                     }
-                    if (pendingReceiverSlot != ZR_PARSER_SLOT_NONE) {
+                    if (pendingReceiverSlot != ZR_PARSER_SLOT_NONE && !hasStructReceiver) {
                         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK),
                                                                   (TZrUInt16)(windowSlot + 1u),
                                                                   (TZrInt32)pendingReceiverSlot));
