@@ -1439,6 +1439,12 @@ static TZrBool member_call_requires_bound_receiver(const SZrTypeMemberInfo *memb
     return memberInfo->memberType == ZR_AST_STRUCT_METHOD || memberInfo->memberType == ZR_AST_CLASS_METHOD;
 }
 
+static TZrBool type_name_is_function(SZrString *typeName) {
+    const TZrChar *name = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+
+    return (TZrBool)(name != ZR_NULL && name[0] == 'f' && name[1] == 'n' && name[2] == '(');
+}
+
 static SZrString *primary_member_chain_recover_index_element_type(
         SZrCompilerState *cs,
         SZrAstNode *primaryNode,
@@ -1465,10 +1471,11 @@ static SZrString *primary_member_chain_recover_index_element_type(
         !compiler_find_inline_type_layout_for_inferred(
                 cs, &prefixType, ZR_NULL, ZR_NULL, ZR_NULL)) {
         SZrString *inferredName = get_type_name_from_inferred_type(cs, &prefixType);
-        /* Registered prototypes exclude modules; do not recover R7 values. */
+        /* Registered prototypes exclude modules; do not recover R7 values. A function is called with its type. */
         if (inferredName != ZR_NULL &&
-            type_name_is_registered_prototype(cs, inferredName) &&
-            !type_name_is_inline_struct_or_union_prototype(cs, inferredName)) {
+            ((type_name_is_registered_prototype(cs, inferredName) &&
+              !type_name_is_inline_struct_or_union_prototype(cs, inferredName)) ||
+             (type_name_is_function(inferredName) && !prefixType.isNullable))) {
             typeName = inferredName;
         }
     }
@@ -3143,12 +3150,6 @@ static TZrBool receiver_use_reads_fields(const SZrReceiverUseScan *scan, const S
                              : ZR_NULL;
     }
     return ZR_TRUE;
-}
-
-static TZrBool type_name_is_function(SZrString *typeName) {
-    const TZrChar *name = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
-
-    return (TZrBool)(name != ZR_NULL && name[0] == 'f' && name[1] == 'n' && name[2] == '(');
 }
 
 /* Whether the call gets a reference to a variable, or to a field of a struct variable, in the frame of its caller. */
