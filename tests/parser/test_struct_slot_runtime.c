@@ -1163,6 +1163,29 @@ static void test_errors_while_blocks_are_left_reach_the_next_catch(void) {
             "  catch (e) { U.c = U.c * 10 + 7; return 6; } } return 5; }\nreturn go() * 100000 + U.c;\n", 0u));
 }
 
+static void test_struct_slots_do_not_depend_on_the_place_of_a_return(void) {
+    /* The number of additions moves the place behind the finally block through the numbers of the slots that follow. */
+    for (int count = 0; count < 12; count++) {
+        char source[2048];
+        size_t length = (size_t)snprintf(
+                source, sizeof(source), "%s",
+                "struct S { pub var a: int; pub var b: int; pub @constructor(a: int, b: int) { this.a = a; this.b = b; }\n"
+                "    pub property w: int { get { return this.a - this.b; } } }\n"
+                "var m = init S(9, 2);\nfn go(k: int): int {\n");
+
+        for (int index = 0; index < count; index++) {
+            length += (size_t)snprintf(source + length, sizeof(source) - length, "  k = k + 1;\n");
+        }
+        length += (size_t)snprintf(source + length, sizeof(source) - length, "%s",
+                                   "  try { if (k > 60) { return k; } } finally { k = k + 1; }\n");
+        for (int index = 0; index < 10; index++) {
+            length += (size_t)snprintf(source + length, sizeof(source) - length, "  var v%d = m.w;\n", index);
+        }
+        (void)snprintf(source + length, sizeof(source) - length, "%s", "  return v0 + v9; }\nreturn go(0);\n");
+        TEST_ASSERT_EQUAL_INT64(14, run_int64(source, 0u));
+    }
+}
+
 static void test_break_does_not_leave_a_function(void) {
     expect_rejected("fn go(): int { while (true) { var f = fn(): int { break; return 1; }; return f(); } return 2; }\nreturn go();\n");
 }
@@ -1334,6 +1357,7 @@ int main(void) {
     RUN_TEST(test_leaving_a_try_block_removes_its_handler);
     RUN_TEST(test_blocks_are_left_from_the_inside_out);
     RUN_TEST(test_errors_while_blocks_are_left_reach_the_next_catch);
+    RUN_TEST(test_struct_slots_do_not_depend_on_the_place_of_a_return);
     RUN_TEST(test_break_does_not_leave_a_function);
     RUN_TEST(test_same_constant_can_be_assigned_again);
     RUN_TEST(test_returned_function_has_the_declared_type);
