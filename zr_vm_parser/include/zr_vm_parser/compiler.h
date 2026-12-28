@@ -40,6 +40,9 @@ typedef struct SZrCompilerStackSlotTypeHint {
     TZrUInt32 readonlyAggregateCallWindowArgumentCount;
     /* First slot of the call that uses the window now. The enclosing expression can hold values below it. */
     TZrUInt32 readonlyAggregateCallWindowCallerSlot;
+    /* A struct variable that a nested function uses. A closure can only refer to a plain value, so the variable holds
+     * the struct as an object. */
+    TZrBool isCapturedStruct;
 } SZrCompilerStackSlotTypeHint;
 
 // 编译器状态结构

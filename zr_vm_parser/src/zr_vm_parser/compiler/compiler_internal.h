@@ -1417,6 +1417,8 @@ TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_stack_slot_needs_struct_storage(SZrCompilerState *cs, TZrUInt32 stackSlot, SZrString *structName);
 TZrBool compiler_stack_slot_is_receiver_view(SZrCompilerState *cs, TZrUInt32 stackSlot);
+TZrBool compiler_register_captured_struct_slot(SZrCompilerState *cs, TZrUInt32 stackSlot, const SZrInferredType *type);
+TZrBool compiler_stack_slot_is_captured_struct(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_inline_receiver_argument_alias(
         SZrCompilerState *cs,
         TZrUInt32 stackSlot,
