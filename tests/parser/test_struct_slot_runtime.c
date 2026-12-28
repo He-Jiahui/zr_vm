@@ -781,6 +781,42 @@ static void test_calls_of_lambdas_inside_lambdas(void) {
             "return go(2);\n");
 }
 
+#define NESTED_STRUCTS \
+    "struct A { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n" \
+    "struct P { pub var a: A; pub var c: int; pub @constructor(n: int) { this.a = init A(n); this.c = n; } }\n" \
+    "fn bump(x: ref int): int { x = x + 1; return x; }\n" \
+    "fn twice(x: ref A): int { x.n = x.n * 2; return bump(ref x.n); }\n"
+
+/* A reference to a field of a struct inside something else changes that field, not a copy. */
+static void test_references_to_fields_of_nested_structs(void) {
+    TEST_ASSERT_EQUAL_INT64(40404, run_int64(
+            NESTED_STRUCTS "fn go(p: ref P): int { return bump(ref p.c) * 100 + p.c; }\n"
+            "var q = init P(3); return go(ref q) * 100 + q.c;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(70707, run_int64(
+            NESTED_STRUCTS "fn go(p: ref P): int { return twice(ref p.a) * 100 + p.a.n; }\n"
+            "var q = init P(3); return go(ref q) * 100 + q.a.n;\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(505, run_int64(
+            NESTED_STRUCTS "class K { pub var p: P; pub @constructor() { this.p = init P(4); } }\n"
+            "fn go(k: K): int { return bump(ref k.p.a.n) * 100 + k.p.a.n; }\nreturn go(new K());\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(303, run_int64(
+            NESTED_STRUCTS "fn go(ps: P[]): int { return bump(ref ps[1].c) * 100 + ps[1].c; }\n"
+            "return go([init P(1), init P(2)]);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(606, run_int64(
+            NESTED_STRUCTS "class K { var m: P; pub @constructor() { this.m = init P(5); }\n"
+            "  pub property q: P { get { return this.m; } set { this.m = value; } } }\n"
+            "fn go(k: K): int { return bump(ref k.q.a.n) * 100 + k.q.a.n; }\nreturn go(new K());\n", 0u));
+}
+
+static void test_references_need_writable_members(void) {
+    expect_rejected(
+            NESTED_STRUCTS "class K { pub let p: P; pub @constructor() { this.p = init P(4); } }\n"
+            "fn go(k: K): int { return bump(ref k.p.c); }\nreturn go(new K());\n");
+    expect_rejected(
+            NESTED_STRUCTS "class K { var m: P; pub @constructor() { this.m = init P(5); }\n"
+            "  pub property q: P { get { return this.m; } } }\n"
+            "fn go(k: K): int { return bump(ref k.q.c); }\nreturn go(new K());\n");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -811,5 +847,7 @@ int main(void) {
     RUN_TEST(test_struct_reference_call_keeps_the_enclosing_expression);
     RUN_TEST(test_names_end_with_their_block);
     RUN_TEST(test_calls_of_lambdas_inside_lambdas);
+    RUN_TEST(test_references_to_fields_of_nested_structs);
+    RUN_TEST(test_references_need_writable_members);
     return UNITY_END();
 }

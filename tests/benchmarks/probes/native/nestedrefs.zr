@@ -1,0 +1,40 @@
+// References to fields of structs that are inside other structs, objects and arrays change the original.
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+}
+struct Line {
+    pub var from: Point;
+    pub var to: Point;
+    pub var width: int;
+    pub @constructor(n: int) { this.from = init Point(n, n + 1); this.to = init Point(n + 2, n + 3); this.width = n; }
+}
+class Shape {
+    var hidden: Line;
+    pub var line: Line;
+    pub var parts: Line[];
+    pub @constructor(n: int) { this.line = init Line(n); this.hidden = init Line(n + 1); this.parts = [init Line(n), init Line(n + 4)]; }
+    pub property back: Line { get { return this.hidden; } set { this.hidden = value; } }
+    pub property front: ref Line { get { return ref this.line; } }
+}
+fn bump(x: ref int, k: int): int { x = (x * 3 + k) % 1009; return x; }
+fn both(p: ref Point, k: int): int { return bump(ref p.x, k) + bump(ref p.y, k + 1); }
+fn reset(p: out Point, k: int): int { p = init Point(k, k); return k; }
+fn all(l: ref Line, k: int): int { l.width = (l.width + both(ref l.from, k)) % 1009; return both(ref l.to, k) + bump(ref l.width, 1); }
+fn sum(l: Line): int { return l.from.x * 3 + l.from.y * 5 + l.to.x * 7 + l.to.y * 11 + l.width * 13; }
+fn run(shape: Shape, outer: ref Line, n: int): int {
+    var local = init Line(n);
+    var total = 0;
+    for (var i = 0; i < 60; i = i + 1) {
+        var k = i % 2;
+        total = total + bump(ref shape.line.from.x, i) + bump(ref shape.parts[k].to.y, i);
+        total = total + all(ref shape.parts[1 - k], i) + all(ref local, i) + both(ref outer.to, i);
+        total = total + bump(ref shape.back.width, i) + bump(ref shape.front.to.x, i) + bump(ref outer.width, k);
+        if (i % 9 == 0) { total = total + reset(out shape.line.to, i) + reset(out outer.from, k); }
+        total = total % 1000003;
+    }
+    return (total + sum(shape.line) + sum(shape.back) + sum(shape.parts[0]) * 3 + sum(shape.parts[1]) + sum(local) + sum(outer)) % 1000003;
+}
+var line = init Line(5);
+return (run(new Shape(2), ref line, 7) * 7 + sum(line)) % 1000003;

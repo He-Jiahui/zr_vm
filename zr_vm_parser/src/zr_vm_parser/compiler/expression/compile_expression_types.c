@@ -1949,6 +1949,9 @@ static TZrUInt32 compile_call_argument_into_slot(
         if (needsReference) {
             /* The place may be a field of an inline struct in this frame. */
             cs->isInTailCallContext = ZR_FALSE;
+            if (!compiler_check_reference_argument_is_writable(cs, argument)) {
+                return ZR_PARSER_SLOT_NONE;
+            }
             sourceSlot = compile_property_reference_place(cs, argument, argument->location);
             if (sourceSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 return ZR_PARSER_SLOT_NONE;

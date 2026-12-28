@@ -1049,6 +1049,8 @@ void compiler_bind_captured_shared_structs(SZrCompilerState *cs, SZrFileRange lo
  * storage, or is shared, so it gets a slot of its own for that and is stored there before the module returns. */
 TZrUInt32 compiler_reserve_struct_export_slot(SZrCompilerState *cs);
 void compiler_store_struct_exports(SZrCompilerState *cs, SZrFileRange location);
+TZrBool compiler_check_reference_argument_is_writable(SZrCompilerState *cs, SZrAstNode *argument);
+
 TZrUInt32 compile_property_reference_place(
         SZrCompilerState *cs, SZrAstNode *expression, SZrFileRange location);
 
