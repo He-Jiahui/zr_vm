@@ -1,0 +1,37 @@
+let lib = import("lib");
+let container = import("zr.container");
+
+fn last(cells: lib.Cell[]): lib.Cell { return cells[cells.length - 1]; }
+
+fn make(n: int): lib.Cell[] { return [init lib.Cell(n), init lib.Cell(n, 7)]; }
+
+class Game {
+    pub var cells: lib.Cell[];
+    pub @constructor(cells: lib.Cell[]) { this.cells = cells; }
+    pub fn play(i: int): int { this.cells[i].add(i + 1); return this.cells[i].sum(); }
+}
+
+fn run(rounds: int): int {
+    var cells: lib.Cell[] = lib.cells(4);
+    var pairs: lib.Pair[] = lib.pairs();
+    var board = new lib.Board(make(2));
+    var game = new Game(make(5));
+    var list = new container.Array<lib.Cell>();
+    var named = new container.Map<string, lib.Cell>();
+    var checksum = 0;
+    list.add(init lib.Cell(9));
+    named["x"] = init lib.Cell(8, 2);
+    for (var i = 0; i < rounds; i = i + 1) {
+        var k = i % 3;
+        checksum = checksum + cells[k].add(k + 1) + cells[k].a;
+        checksum = checksum + pairs[i % 2].grow(k) * 2 + pairs[i % 2].cell.a;
+        checksum = checksum + board.cells[i % 2].add(1) * 3 + game.play(i % 2);
+        checksum = checksum + list[0].add(k) + named["x"].add(2);
+        checksum = checksum + last(cells).sum() + lib.total(cells) + lib.total(board.cells);
+        checksum = checksum + list[0].a + named["x"].sum();
+        checksum = checksum % 10000019;
+    }
+    return checksum;
+}
+
+return run(3000);
