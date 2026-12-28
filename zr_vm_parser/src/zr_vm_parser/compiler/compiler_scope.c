@@ -335,7 +335,6 @@ void enter_scope(SZrCompilerState *cs) {
 
     SZrScope scope;
     scope.startVarIndex = cs->localVarCount;
-    scope.varCount = 0;
     scope.cleanupRegistrationCount = 0;
     scope.typeValueAliasStartIndex = cs->typeValueAliases.length;
     scope.preserveTypeValueAliases = (TZrBool)(cs->scopeStack.length == 0U &&
@@ -380,14 +379,11 @@ void exit_scope(SZrCompilerState *cs) {
 
         // 标记作用域内变量的结束位置
         TZrMemoryOffset endOffset = (TZrMemoryOffset) cs->instructionCount;
-        // 使用 localVars.length 而不是 localVarCount，确保同步
-        TZrSize varCount = cs->localVars.length;
-        for (TZrSize i = scope->startVarIndex; i < scope->startVarIndex + scope->varCount; i++) {
-            if (i < varCount) {
-                SZrFunctionLocalVariable *var = (SZrFunctionLocalVariable *) ZrCore_Array_Get(&cs->localVars, i);
-                if (var != ZR_NULL) {
-                    var->offsetDead = endOffset;
-                }
+        // 内层作用域的变量也在 startVarIndex 之后，它们已有自己的结束位置
+        for (TZrSize i = scope->startVarIndex; i < cs->localVars.length; i++) {
+            SZrFunctionLocalVariable *var = (SZrFunctionLocalVariable *) ZrCore_Array_Get(&cs->localVars, i);
+            if (var != ZR_NULL && var->offsetDead == 0) {
+                var->offsetDead = endOffset;
             }
         }
 

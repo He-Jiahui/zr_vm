@@ -76,13 +76,6 @@ TZrUInt32 bind_existing_stack_slot_as_local_var_with_context(
     }
     cs->localVarCount = cs->localVars.length;
 
-    if (cs->scopeStack.length > 0) {
-        SZrScope *scope = (SZrScope *)ZrCore_Array_Get(&cs->scopeStack, cs->scopeStack.length - 1);
-        if (scope != ZR_NULL) {
-            scope->varCount++;
-        }
-    }
-
     return stackSlot;
 }
 
@@ -484,24 +477,31 @@ void compile_switch_statement(SZrCompilerState *cs, SZrAstNode *node) {
                 emit_instruction(cs, jumpIfInst);
                 add_pending_jump(cs, jumpIfIndex, nextCaseLabelId);
 
+                /* The names of the pattern are visible in this case only. */
+                SZrCompilerCallableTypeScope caseTypeScope = {0};
+                if (!compiler_callable_type_scope_begin(cs, &caseTypeScope)) {
+                    ZrParser_Compiler_Error(cs, "Failed to isolate switch case types", switchCase->value->location);
+                    ZrParser_InferredType_Free(cs->state, &switchInferredType);
+                    return;
+                }
+                enter_scope(cs);
                 compile_switch_union_variant_payload_bindings(cs,
                                                               exprSlot,
                                                               unionPatternBindings,
                                                               unionPatternVariant,
                                                               switchUnionTypeName,
                                                               switchCase->value->location);
+                // 编译 case 块
+                if (!cs->hasError && switchCase->block != ZR_NULL) {
+                    ZrParser_Statement_Compile(cs, switchCase->block);
+                }
+                exit_scope(cs);
+                if (!compiler_callable_type_scope_end(cs, &caseTypeScope)) {
+                    ZrParser_Compiler_Error(cs, "Failed to restore switch case types", switchCase->value->location);
+                }
                 if (cs->hasError) {
                     ZrParser_InferredType_Free(cs->state, &switchInferredType);
                     return;
-                }
-                
-                // 编译 case 块
-                if (switchCase->block != ZR_NULL) {
-                    ZrParser_Statement_Compile(cs, switchCase->block);
-                    if (cs->hasError) {
-                        ZrParser_InferredType_Free(cs->state, &switchInferredType);
-                        return;
-                    }
                 }
                 
                 // JUMP -> end

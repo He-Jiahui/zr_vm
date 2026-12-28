@@ -745,6 +745,26 @@ static void test_assigned_variables_keep_their_declared_type(void) {
             "return f(true);\n");
 }
 
+/* A variable of an inner block hides an outer one of the same name only until the block ends. */
+static void test_names_end_with_their_block(void) {
+    TEST_ASSERT_EQUAL_INT64(205, run_int64(
+            "struct Q { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+            "fn go(k: int): int { var v = init Q(2); { var v = init Q(5); k = v.n; } return v.n * 100 + k; }\n"
+            "return go(3);\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(2, run_int64(
+            "fn go(): int { var v = 2; for (var v = 7; v < 9; v = v + 1) { } for (var v in [5, 6]) { } return v; }\n"
+            "return go();\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(41, run_int64(
+            "union U { A(n: int), B }\n"
+            "fn go(u: U): int { var n = 4; var r = 0; switch (u) { (U.A(n)) { r = n; } () { } } return n * 10 + r; }\n"
+            "return go(U.A(1));\n", 0u));
+    TEST_ASSERT_EQUAL_INT64(43, run_int64(
+            "fn go(): int { var a = 0; { var b = 1; { var c = 2; a = c; } var d = 1; a = a + b + d; } var c = 3; return a * 10 + c; }\n"
+            "return go();\n", 0u));
+    expect_rejected("fn go(): int { { var x = 5; } return x; }\nreturn go();\n");
+    expect_rejected("fn go(): int { for (var i = 0; i < 3; i = i + 1) { } return i; }\nreturn go();\n");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -773,5 +793,6 @@ int main(void) {
     RUN_TEST(test_assigned_variables_keep_their_declared_type);
     RUN_TEST(test_struct_arguments_passed_by_reference);
     RUN_TEST(test_struct_reference_call_keeps_the_enclosing_expression);
+    RUN_TEST(test_names_end_with_their_block);
     return UNITY_END();
 }

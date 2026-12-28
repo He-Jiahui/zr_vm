@@ -18,6 +18,7 @@ void compile_for_statement(SZrCompilerState *cs, SZrAstNode *node) {
     TZrUInt32 stepBlock = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     TZrUInt32 joinBlock = ZR_PARSER_CFG_INVALID_BLOCK_ID;
     SZrForLoop *forLoop;
+    SZrCompilerCallableTypeScope typeScope = {0};
     SZrLoopLabel loopLabel;
     TZrSize conditionLabelId;
     TZrSize loopEndLabelId;
@@ -32,6 +33,10 @@ void compile_for_statement(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     forLoop = &node->data.forLoop;
+    if (!compiler_callable_type_scope_begin(cs, &typeScope)) {
+        ZrParser_Compiler_Error(cs, "Failed to isolate for statement types", node->location);
+        return;
+    }
     enter_scope(cs);
     enteredScope = ZR_TRUE;
 
@@ -223,5 +228,8 @@ cleanup:
     }
     if (enteredScope) {
         exit_scope(cs);
+        if (!compiler_callable_type_scope_end(cs, &typeScope)) {
+            ZrParser_Compiler_Error(cs, "Failed to restore for statement types", node->location);
+        }
     }
 }
