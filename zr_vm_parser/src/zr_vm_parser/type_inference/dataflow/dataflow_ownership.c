@@ -1,4 +1,5 @@
 #include "type_inference/dataflow/dataflow.h"
+#include "type_inference/dataflow/dataflow_ownership_facts.h"
 #include "type_inference/dataflow/dataflow_ownership_moves.h"
 #include "type_inference/dataflow/dataflow_ownership_observations.h"
 #include "type_inference/dataflow/dataflow_ownership_owner_sets.h"
@@ -37,6 +38,7 @@ typedef struct SZrSemanticOwnershipFlowSlot {
 typedef struct SZrSemanticOwnershipAnalysis {
     SZrSemanticContext *context;
     SZrSemanticOwnershipSymbolMap *symbols;
+    SZrDataflowOwnershipFacts facts;
     SZrDataflowOwnershipObservations observations;
     SZrDataflowOwnershipOwnerSetPool ownerSets;
 } SZrSemanticOwnershipAnalysis;
@@ -264,36 +266,6 @@ static SZrAstNode *semantic_ownership_owner_set_release(
 }
 
 /*
- * 同一 AST 节点/符号可能有重复 READ 事实；折叠这类重复可避免一次源码读取被按两次 move 处理，不合并不同读取节点。
- */
-static TZrBool semantic_ownership_read_seen_before(
-        const SZrSemanticOwnershipAnalysis *analysis,
-        TZrSize factIndex,
-        const SZrSemanticReferenceFact *fact) {
-    TZrSize index;
-
-    if (analysis == ZR_NULL ||
-        analysis->context == ZR_NULL ||
-        fact == ZR_NULL ||
-        !analysis->context->referenceFacts.isValid) {
-        return ZR_FALSE;
-    }
-    for (index = 0; index < factIndex; index++) {
-        const SZrSemanticReferenceFact *candidate =
-                (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
-                        &analysis->context->referenceFacts,
-                        index);
-        if (candidate != ZR_NULL &&
-            candidate->kind == ZR_SEMANTIC_REFERENCE_READ &&
-            candidate->node == fact->node &&
-            candidate->symbolId == fact->symbolId) {
-            return ZR_TRUE;
-        }
-    }
-    return ZR_FALSE;
-}
-
-/*
  * solver 可能重访同一语句；槽位从输入快照重新求值，跨访问的诊断证据保存在调用级 observations，回调不得保留 solver 缓冲地址。
  */
 static void semantic_ownership_transfer_statement(SZrAstNode *statement,
@@ -305,7 +277,7 @@ static void semantic_ownership_transfer_statement(SZrAstNode *statement,
     TZrSize bindingAliasIndex = ZR_SEMANTIC_OWNERSHIP_SYMBOL_INDEX_INVALID;
     TZrSize bindingOwnerIndex = ZR_SEMANTIC_OWNERSHIP_SYMBOL_INDEX_INVALID;
     TZrBool hasStatementBinding;
-    TZrSize index;
+    TZrSize position;
 
     if (statement == ZR_NULL ||
         slots == ZR_NULL ||
@@ -331,12 +303,13 @@ static void semantic_ownership_transfer_statement(SZrAstNode *statement,
     /*
      * 先检查语句读取时旧值的有效性，再建立写入后的状态；否则赋值或重新绑定会掩盖本语句对已移动/释放值的使用。
      */
-    for (index = 0; index < analysis->context->referenceFacts.length; index++) {
+    for (position = 0; position < analysis->facts.readCount; position++) {
+        TZrSize index = analysis->facts.reads[position].factIndex;
+        TZrSize symbolIndex = analysis->facts.reads[position].symbolIndex;
         const SZrSemanticReferenceFact *fact =
                 (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
                         &analysis->context->referenceFacts,
                         index);
-        TZrSize symbolIndex;
         SZrSemanticOwnershipFlowSlot *slot;
         const SZrSemanticOwnershipSymbolEntry *entry;
         TZrBool moves;
@@ -345,17 +318,6 @@ static void semantic_ownership_transfer_statement(SZrAstNode *statement,
         TZrBool belongsToStatement;
         SZrAstNode *releaseCause = ZR_NULL;
         TZrSize violationOwnerIndex = ZR_SEMANTIC_OWNERSHIP_SYMBOL_INDEX_INVALID;
-
-        if (fact == ZR_NULL ||
-            fact->kind != ZR_SEMANTIC_REFERENCE_READ ||
-            !fact->isResolved ||
-            !ZrParser_DataflowOwnership_SymbolFind(
-                    analysis->symbols,
-                    fact->symbolId,
-                    &symbolIndex) ||
-            semantic_ownership_read_seen_before(analysis, index, fact)) {
-            continue;
-        }
 
         moves = ZrParser_DataflowOwnership_StatementMovesRead(
                 analysis->context,
@@ -455,22 +417,15 @@ static void semantic_ownership_transfer_statement(SZrAstNode *statement,
     /*
      * 写入为目标开启新的值生命周期，旧 move/release 见证不能污染后续读取；具体 owner 仅来自声明绑定或已识别的 alias 重绑定。
      */
-    for (index = 0; index < analysis->context->referenceFacts.length; index++) {
+    for (position = 0; position < analysis->facts.writeCount; position++) {
+        TZrSize symbolIndex = analysis->facts.writes[position].symbolIndex;
         const SZrSemanticReferenceFact *fact =
                 (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
                         &analysis->context->referenceFacts,
-                        index);
-        TZrSize symbolIndex;
+                        analysis->facts.writes[position].factIndex);
         const SZrSemanticOwnershipSymbolEntry *entry;
 
-        if (fact == ZR_NULL ||
-            (fact->kind != ZR_SEMANTIC_REFERENCE_WRITE &&
-             fact->kind != ZR_SEMANTIC_REFERENCE_DECLARATION) ||
-            !ZrParser_DataflowOwnership_SymbolFind(
-                    analysis->symbols,
-                    fact->symbolId,
-                    &symbolIndex) ||
-            !ZrParser_DataflowOwnership_FactInStatement(statement, fact)) {
+        if (!ZrParser_DataflowOwnership_FactInStatement(statement, fact)) {
             continue;
         }
         entry = ZrParser_DataflowOwnership_SymbolEntry(analysis->symbols, symbolIndex);
@@ -821,7 +776,9 @@ TZrBool ZrParser_SemanticFacts_ResolveControlFlowOwnership(
      */
     if (!ZrParser_DataflowOwnership_ObservationsAllocate(
                 context,
-                &analysis.observations)) {
+                &analysis.observations) ||
+        !ZrParser_DataflowOwnership_FactsBuild(context, &symbols, &analysis.facts)) {
+        ZrParser_DataflowOwnership_FactsFree(context, &analysis.facts);
         ZrParser_DataflowOwnership_ObservationsFree(
                 context,
                 &analysis.observations);
@@ -842,6 +799,7 @@ TZrBool ZrParser_SemanticFacts_ResolveControlFlowOwnership(
                  context,
                  &symbols,
                  &analysis.observations);
+    ZrParser_DataflowOwnership_FactsFree(context, &analysis.facts);
     ZrParser_DataflowOwnership_ObservationsFree(
             context,
             &analysis.observations);
