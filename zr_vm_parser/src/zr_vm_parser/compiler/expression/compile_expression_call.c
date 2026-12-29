@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "zr_vm_parser/diagnostic_render.h"
 #include "type_inference/type_inference_internal.h"
@@ -763,6 +764,7 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
         return cs->stackSlotCount > 0 ? ZR_COMPILE_SLOT_U32(cs->stackSlotCount - 1) : ZR_PARSER_SLOT_NONE;
     }
 
+    node = compiler_destructured_function_call(cs, node);
     SZrPrimaryExpression *primary = &node->data.primaryExpression;
     if (cs->state->global->strictProjectTyping && !cs->suppressErrorOutput && cs->typeEnv && primary->property &&
         primary->property->type == ZR_AST_IDENTIFIER_LITERAL && primary->members && primary->members->count) {
@@ -1188,6 +1190,8 @@ TZrUInt32 compile_primary_expression_into_slot(SZrCompilerState *cs, SZrAstNode 
         return ZR_PARSER_SLOT_NONE;
     }
 
+    node = compiler_destructured_function_call(cs, node);
+    primary = &node->data.primaryExpression;
     currentSlot = ZR_PARSER_SLOT_NONE;
     if (try_compile_union_variant_constructor_expression(cs, node, &currentSlot)) {
         if (currentSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {

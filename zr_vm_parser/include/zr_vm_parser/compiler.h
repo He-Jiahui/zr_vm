@@ -225,6 +225,10 @@ typedef struct SZrCompilerState {
     SZrArray importedUnionScripts;            // parsed declarations of imported unions (SZrAstNode *)
     struct SZrImportedCompileTimeModule *activeImportedCompileTimeModule; // 当前 compiler-only provider 执行域
     SZrArray typeValueAliases;                // 类型值别名表（SZrTypeBinding）
+    SZrArray declaredTypeImports;             // destructured imports whose types are declared (SZrAstNode *)
+    SZrArray destructuredFunctions;           // functions of destructured imports, see compiler_destructured_import.c
+    SZrArray destructuredCalls;               // their calls as calls of module members
+    SZrArray syntheticNodes;                  // the nodes of those calls and declarations
     SZrArray compileToolBindings;             // phase-tagged lexical CompileTool bindings
     SZrArray attributeSchemas;                // bound readonly-struct attribute schemas
     EZrParserCompilePhase compilePhase;

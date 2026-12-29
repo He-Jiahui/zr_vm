@@ -6,6 +6,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 #include "type_inference_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
+#include "compiler_import_type_alias.h"
 #include "compiler_type_value_alias.h"
 #include "zr_vm_core/reflection.h"
 #include "zr_vm_parser/compile_tool.h"
@@ -976,7 +977,7 @@ void ZrParser_Compiler_PredeclareFunctionBindings(SZrCompilerState *cs, SZrAstNo
             }
 
             compiler_predeclare_visible_type_value_alias_binding(cs, stmt);
-            if (cs->hasError) {
+            if (cs->hasError || !compiler_register_imported_destructured_type_aliases(cs, stmt)) {
                 return;
             }
             continue;

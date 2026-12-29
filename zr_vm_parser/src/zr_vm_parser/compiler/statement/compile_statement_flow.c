@@ -5,6 +5,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "type_inference/type_inference_nominal_prototype.h"
 #include "zr_vm_library/native_registry.h"
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/statement/compile_statement_internal.h"
 #include "compiler/statement/compile_statement_union_switch_validation.h"
@@ -982,6 +983,10 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
                 compiler_report_missing_native_module_member(
                         cs, sourceType.typeName, fieldName, bindingLocation)) {
                 break;
+            }
+            if (value != ZR_NULL && value->type == ZR_AST_IMPORT_EXPRESSION && hasTypedSource &&
+                compiler_module_exports_function(cs, sourceType.typeName, fieldName)) {
+                continue; /* compiler_declare_destructured_functions */
             }
             bindingNode = keyNode;
             if (bindingNode != ZR_NULL && bindingNode->type == ZR_AST_KEY_VALUE_PAIR) {

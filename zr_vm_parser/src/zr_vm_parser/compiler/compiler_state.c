@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler_destructured_import.h"
 #include "compiler_internal.h"
 #include "compiler_type_prototype_lifecycle.h"
 
@@ -221,6 +222,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
                       &cs->typeValueAliases,
                       sizeof(SZrTypeBinding),
                       ZR_PARSER_INITIAL_CAPACITY_TINY);
+    compiler_init_destructured_imports(cs);
     ZrCore_Array_Init(state,
                       &cs->compileToolBindings,
                       sizeof(SZrCompileToolBinding),
@@ -485,6 +487,7 @@ void ZrParser_CompilerState_Free(SZrCompilerState *cs) {
         }
         ZrCore_Array_Free(state, &cs->typeValueAliases);
     }
+    compiler_free_destructured_imports(cs);
     // 释放 const 变量跟踪数组
     if (cs->constLocalVars.isValid && cs->constLocalVars.head != ZR_NULL && 
         cs->constLocalVars.capacity > 0 && cs->constLocalVars.elementSize > 0) {

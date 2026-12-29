@@ -90,7 +90,7 @@ static TZrBool register_explicit_type_name(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
-static TZrBool destructuring_entry_identifiers(SZrAstNode *entry,
+TZrBool compiler_destructuring_entry(SZrAstNode *entry,
         const SZrIdentifier **outBinding, SZrString **outFieldName,
         SZrFileRange *outLocation) {
     *outBinding = ZR_NULL;
@@ -125,34 +125,45 @@ static TZrBool destructuring_entry_identifiers(SZrAstNode *entry,
     return ZR_FALSE;
 }
 
-TZrBool compiler_register_imported_destructured_type_aliases(
-        SZrCompilerState *cs, SZrAstNode *node) {
-    SZrVariableDeclaration *decl;
-    SZrString *moduleName;
-    SZrTypePrototypeInfo *modulePrototype;
-    SZrDestructuringObject *destructuring;
+SZrString *compiler_destructured_import_module(const SZrAstNode *node) {
+    const SZrVariableDeclaration *decl;
+    const SZrAstNode *path;
 
-    if (cs == ZR_NULL || node == ZR_NULL || node->type != ZR_AST_VARIABLE_DECLARATION) {
-        return ZR_TRUE;
+    if (node == ZR_NULL || node->type != ZR_AST_VARIABLE_DECLARATION) {
+        return ZR_NULL;
     }
     decl = &node->data.variableDeclaration;
     if (decl->pattern == ZR_NULL || decl->pattern->type != ZR_AST_DESTRUCTURING_OBJECT ||
-        decl->value == ZR_NULL || decl->value->type != ZR_AST_IMPORT_EXPRESSION ||
-        decl->value->data.importExpression.modulePath == ZR_NULL ||
-        decl->value->data.importExpression.modulePath->type != ZR_AST_STRING_LITERAL ||
-        decl->value->data.importExpression.modulePath->data.stringLiteral.value == ZR_NULL) {
+        decl->value == ZR_NULL || decl->value->type != ZR_AST_IMPORT_EXPRESSION) {
+        return ZR_NULL;
+    }
+    path = decl->value->data.importExpression.modulePath;
+    return path != ZR_NULL && path->type == ZR_AST_STRING_LITERAL ? path->data.stringLiteral.value : ZR_NULL;
+}
+
+TZrBool compiler_register_imported_destructured_type_aliases(
+        SZrCompilerState *cs, SZrAstNode *node) {
+    SZrString *moduleName = compiler_destructured_import_module(node);
+    SZrTypePrototypeInfo *modulePrototype;
+    SZrDestructuringObject *destructuring;
+
+    if (cs == ZR_NULL || moduleName == ZR_NULL) {
         return ZR_TRUE;
     }
-
-    moduleName = decl->value->data.importExpression.modulePath->data.stringLiteral.value;
+    for (TZrSize index = 0U; index < cs->declaredTypeImports.length; index++) {
+        if (*(SZrAstNode **)ZrCore_Array_Get(&cs->declaredTypeImports, index) == node) {
+            return ZR_TRUE;
+        }
+    }
     if (!ensure_import_module_compile_info(cs, moduleName)) {
         return ZR_TRUE;
     }
+    ZrCore_Array_Push(cs->state, &cs->declaredTypeImports, &node);
     modulePrototype = find_compiler_type_prototype(cs, moduleName);
     if (modulePrototype == ZR_NULL || modulePrototype->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE) {
         return ZR_TRUE;
     }
-    destructuring = &decl->pattern->data.destructuringObject;
+    destructuring = &node->data.variableDeclaration.pattern->data.destructuringObject;
     if (destructuring->keys == ZR_NULL) {
         return ZR_TRUE;
     }
@@ -166,7 +177,7 @@ TZrBool compiler_register_imported_destructured_type_aliases(
         SZrString *exportedTypeName;
         SZrString *qualifiedTypeName;
 
-        if (!destructuring_entry_identifiers(entry, &binding, &fieldName, &bindingLocation)) {
+        if (!compiler_destructuring_entry(entry, &binding, &fieldName, &bindingLocation)) {
             continue;
         }
         memberInfo = find_compiler_type_member(cs, moduleName, fieldName);
