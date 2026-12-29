@@ -428,7 +428,7 @@ static TZrBool type_name_is_registered_prototype(SZrCompilerState *cs, SZrString
     return info != ZR_NULL && info->type != ZR_OBJECT_PROTOTYPE_TYPE_MODULE;
 }
 
-static TZrBool type_name_is_inline_struct_or_union_prototype(SZrCompilerState *cs, SZrString *typeName) {
+TZrBool type_name_is_inline_struct_or_union_prototype(SZrCompilerState *cs, SZrString *typeName) {
     SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
     return (TZrBool)(info != ZR_NULL &&
                      (info->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT ||

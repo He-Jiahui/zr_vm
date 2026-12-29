@@ -832,7 +832,7 @@ static void note_destructured_struct_type(SZrCompilerState *cs, SZrString *field
     SZrInferredType type;
 
     if (fieldTypeName == ZR_NULL || !ZrCore_String_Equal(fieldName, fieldTypeName) ||
-        !compiler_type_prototype_is_inline_value(find_compiler_type_prototype(cs, fieldTypeName))) {
+        !type_name_is_inline_struct_or_union_prototype(cs, fieldTypeName)) {
         return;
     }
     ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
