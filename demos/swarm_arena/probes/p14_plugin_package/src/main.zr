@@ -1,5 +1,6 @@
 let probe = import("zrgame.probe");
 let system = import("zr.system");
-if (probe.value() != 37) { throw "P14 plugin value"; }
+let exception = import("zr.system.exception");
+if (probe.value() != 37) { throw new exception.RuntimeError("P14 plugin value"); }
 system.console.printLine("PROBE_OK P14 descriptor-plugin");
 return 0;
