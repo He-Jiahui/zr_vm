@@ -661,6 +661,21 @@ TZrUInt32 compiler_get_or_add_member_entry_for_type_member(SZrCompilerState *cs,
                                                                  effectiveFlags);
     }
 
+    if (memberInfo != ZR_NULL && memberInfo->isAnnounced && memberName != ZR_NULL && memberInfo->name != ZR_NULL &&
+        memberInfo->memberType == ZR_AST_CLASS_METHOD && ZrCore_String_Equal(memberInfo->name, memberName)) {
+        SZrString *runtimeName = compiler_runtime_method_name(cs, memberInfo);
+        const TZrUInt32 virtualFlags = ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
+                                       ZR_DECLARATION_MODIFIER_ABSTRACT;
+
+        /* The overload of a derived class has another name, so it would not be found. */
+        if (!ZrCore_String_Equal(runtimeName, memberName) && (memberInfo->modifierFlags & virtualFlags) != 0u) {
+            ZrParser_Compiler_Error(cs, "An overloaded virtual method cannot be called above its class",
+                                    memberInfo->declarationNode != ZR_NULL ? memberInfo->declarationNode->location
+                                                                           : (SZrFileRange){0});
+            return ZR_PARSER_MEMBER_ID_NONE;
+        }
+        memberName = runtimeName;
+    }
     return compiler_get_or_add_member_entry_with_flags(cs, memberName, effectiveFlags);
 }
 

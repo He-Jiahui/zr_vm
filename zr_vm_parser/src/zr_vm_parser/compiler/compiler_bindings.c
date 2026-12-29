@@ -1056,11 +1056,47 @@ static SZrString *announced_member_type_name(SZrCompilerState *cs, const SZrType
                                 : member->ownerTypeName;
 }
 
+/* The name under which the loaded type has the method. */
+SZrString *compiler_runtime_method_name(SZrCompilerState *cs, const SZrTypeMemberInfo *member) {
+    const TZrBool isConstructor = (TZrBool)(member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR);
+    SZrTypePrototypeInfo *type =
+            cs->currentTypePrototypeInfo != ZR_NULL && cs->currentTypePrototypeInfo->name != ZR_NULL &&
+                            member->ownerTypeName != ZR_NULL &&
+                            ZrCore_String_Equal(cs->currentTypePrototypeInfo->name, member->ownerTypeName)
+                    ? cs->currentTypePrototypeInfo
+                    : find_compiler_type_prototype(cs, member->ownerTypeName);
+    TZrSize sameNameCount = 0u;
+
+    for (TZrSize index = 0u; type != ZR_NULL && index < type->members.length; index++) {
+        const SZrTypeMemberInfo *other = (const SZrTypeMemberInfo *)ZrCore_Array_Get(&type->members, index);
+
+        if (other->isMetaMethod == member->isMetaMethod &&
+            (isConstructor ? other->metaType == member->metaType
+                           : (other->memberType == member->memberType && other->name != ZR_NULL &&
+                              ZrCore_String_Equal(other->name, member->name)))) {
+            sameNameCount++;
+        }
+    }
+    if (sameNameCount > 1u && (isConstructor || !member->isMetaMethod)) {
+        TZrChar buffer[ZR_RUNTIME_QUALIFIED_NAME_BUFFER_LENGTH];
+        const TZrSize length =
+                ZrCore_Module_FormatOverloadName(buffer, sizeof(buffer), member->ownerTypeName,
+                                                 isConstructor ? ZR_NULL : member->name, member->declarationOrder);
+
+        if (length > 0u) {
+            return ZrCore_String_Create(cs->state, buffer, length);
+        }
+        ZrParser_Compiler_Error(cs, "The name of an overloaded method is too long",
+                                member->declarationNode != ZR_NULL ? member->declarationNode->location
+                                                                   : (SZrFileRange){0});
+    }
+    return isConstructor ? ZrCore_String_CreateFromNative(cs->state, "__constructor") : member->name;
+}
+
 /* The callable goes to a new slot. The complete type has its methods under their names. */
 TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberInfo *member) {
-    const TZrBool isConstructor = (TZrBool)(member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR);
     const TZrUInt32 slot = emit_load_global_identifier(cs, announced_member_type_name(cs, member));
-    SZrString *name = isConstructor ? ZrCore_String_CreateFromNative(cs->state, "__constructor") : member->name;
+    SZrString *name = compiler_runtime_method_name(cs, member);
     const TZrUInt32 memberId = slot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, name)
                                                            : ZR_PARSER_MEMBER_ID_NONE;
 
@@ -1188,9 +1224,7 @@ TZrUInt32 emit_load_imported_struct_method(SZrCompilerState *cs,
                                            const SZrTypeMemberInfo *member,
                                            SZrFileRange location) {
     const TZrUInt32 typeSlot = emit_load_base_prototype(cs, structName, location);
-    SZrString *name = member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR
-                              ? ZrCore_String_CreateFromNative(cs->state, "__constructor")
-                              : member->name;
+    SZrString *name = compiler_runtime_method_name(cs, member);
     const TZrUInt32 memberId = typeSlot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, name)
                                                                : ZR_PARSER_MEMBER_ID_NONE;
     TZrUInt32 methodSlot;

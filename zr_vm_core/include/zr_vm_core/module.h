@@ -146,4 +146,8 @@ ZR_CORE_API TZrSize ZrCore_Module_CreatePrototypesFromConstants(struct SZrState 
                                                           struct SZrObjectModule *module,
                                                           struct SZrFunction *entryFunction);
 
+/* The name that only one of several methods with the same name has in its loaded type. Constructors have no name. */
+ZR_CORE_API TZrSize ZrCore_Module_FormatOverloadName(TZrChar *buffer, TZrSize bufferSize, struct SZrString *typeName,
+                                                     struct SZrString *methodName, TZrUInt32 declarationOrder);
+
 #endif // ZR_VM_CORE_MODULE_H
