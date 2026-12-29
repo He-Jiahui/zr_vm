@@ -7,6 +7,17 @@ static TZrBool backend_aot_llvm_slot_is_inline_struct(const SZrFunction *functio
     return (TZrBool)(layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
 }
 
+static TZrBool backend_aot_llvm_slot_is_inline_union(const SZrAotLlvmLoweringContext *context, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(context->entry->function, slot);
+    const SZrTypeLayout *typeLayout =
+            layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT
+                    ? ZrCore_Function_ResolvePrototypeFrameTypeLayout(
+                              context->entry->function, layout->typeLayoutId, context->state)
+                    : ZR_NULL;
+
+    return (TZrBool)(typeLayout != ZR_NULL && typeLayout->kind == (TZrUInt8)ZR_TYPE_LAYOUT_KIND_UNION);
+}
+
 static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLoweringContext *context,
                                                              const SZrAotLlvmInstructionContext *instruction) {
     TZrUInt32 destinationValueTemp;
@@ -41,8 +52,8 @@ static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLow
 
     if (instruction->opcode == ZR_INSTRUCTION_ENUM(SET_STACK) &&
         instruction->destinationSlot == (TZrUInt32)instruction->operandA2 &&
-        backend_aot_llvm_slot_is_inline_struct(context->entry->function, instruction->destinationSlot)) {
-        /* A call can leave a struct or union as an object in the dense slot. This copy moves it to frame storage. */
+        backend_aot_llvm_slot_is_inline_union(context, instruction->destinationSlot)) {
+        /* A call leaves a returned union as an object in the dense slot. This copy moves it to frame storage. */
         TZrUInt32 slotValueTemp = backend_aot_llvm_emit_stack_value_pointer(
                 context->file, context->tempCounter, instruction->destinationSlot);
         TZrUInt32 slotTypeTemp =
