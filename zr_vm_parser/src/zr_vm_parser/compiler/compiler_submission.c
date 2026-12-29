@@ -1,4 +1,5 @@
 #include "compiler_internal.h"
+#include "compiler/compiler_function_overload.h"
 
 typedef enum ECompilerSubmissionValuePolicy {
     COMPILER_SUBMISSION_VALUE_POLICY_VALUE = 0,
@@ -178,7 +179,7 @@ TZrBool compiler_submission_seed_context(
               !ZrParser_TypeEnvironment_RegisterCanonicalFunction(
                       cs->state,
                       cs->typeEnv,
-                      binding->name,
+                      compiler_function_source_name(cs->state, binding->name),
                       &signature->returnType,
                       &signature->parameterTypes,
                       &signature->parameterPassingModes,
@@ -307,7 +308,6 @@ static const SZrFunctionTypeInfo *compiler_submission_find_callable_by_capture(
                         (SZrArray *)&typeEnv->functionReturnTypes, index);
 
         if (candidate == ZR_NULL || *candidate == ZR_NULL || (*candidate)->name == ZR_NULL ||
-            !ZrCore_String_Equal((*candidate)->name, capture->name) ||
             (*candidate)->symbolId != capture->symbolId || (*candidate)->typeId != capture->typeId ||
             !(*candidate)->hasDeclarationRange ||
             (TZrUInt32)(*candidate)->declarationRange.start.line !=
@@ -355,7 +355,7 @@ TZrBool compiler_submission_append_declared_callable(
 
     captureIndex = (TZrUInt32)cs->closureVars.length;
     ZrCore_Memory_RawSet(&closureVariable, 0, sizeof(closureVariable));
-    closureVariable.name = functionInfo->name;
+    closureVariable.name = compiler_function_variable_name(cs->state, &declarationNode->data.functionDeclaration);
     closureVariable.inStack = ZR_FALSE;
     closureVariable.index = captureIndex;
     closureVariable.valueType = ZR_VALUE_TYPE_FUNCTION;

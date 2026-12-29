@@ -117,6 +117,26 @@ SZrString *compiler_function_source_name(SZrState *state, SZrString *variableNam
     return suffix != ZR_NULL ? ZrCore_String_Create(state, text, (TZrSize)(suffix - text)) : variableName;
 }
 
+/* A function of an earlier interactive submission has no declaration here, only its captured variable. */
+static SZrString *called_function_variable(SZrCompilerState *cs, const SZrFunctionTypeInfo *function) {
+    if (function->declarationNode != ZR_NULL) {
+        return function->declarationNode->type == ZR_AST_FUNCTION_DECLARATION &&
+                               function->declarationNode->data.functionDeclaration.overloadIndex > 0u
+                       ? compiler_function_variable_name(cs->state,
+                                                         &function->declarationNode->data.functionDeclaration)
+                       : ZR_NULL;
+    }
+    for (TZrSize index = 0u; index < cs->closureVars.length && function->symbolId != ZR_SEMANTIC_ID_INVALID; index++) {
+        const SZrFunctionClosureVariable *variable =
+                (const SZrFunctionClosureVariable *)ZrCore_Array_Get(&cs->closureVars, index);
+
+        if (variable->symbolId == function->symbolId) {
+            return variable->name;
+        }
+    }
+    return ZR_NULL;
+}
+
 TZrBool compiler_load_called_overload(SZrCompilerState *cs, const SZrPrimaryExpression *call) {
     SZrResolvedCallSignature signature;
     SZrFunctionTypeInfo *function = ZR_NULL;
@@ -139,10 +159,8 @@ TZrBool compiler_load_called_overload(SZrCompilerState *cs, const SZrPrimaryExpr
     if (resolve_best_function_overload_with_context(cs, cs->typeEnv, call->property->data.identifier.name,
                                                     call->property->data.identifier.syntaxContext,
                                                     &callNode->data.functionCall, callNode->location, &function,
-                                                    &signature) &&
-        function->declarationNode != ZR_NULL && function->declarationNode->type == ZR_AST_FUNCTION_DECLARATION &&
-        function->declarationNode->data.functionDeclaration.overloadIndex > 0u) {
-        variableName = compiler_function_variable_name(cs->state, &function->declarationNode->data.functionDeclaration);
+                                                    &signature)) {
+        variableName = called_function_variable(cs, function);
     }
     free_resolved_call_signature(cs->state, &signature);
     if (variableName == ZR_NULL || cs->hasError) {
