@@ -826,6 +826,20 @@ static TZrBool compile_destructuring_register_binding_type(SZrCompilerState *cs,
     return registered;
 }
 
+/* `let { P } = import("lib")`: the variable holds the type P, so it must not get the frame layout of a struct P. */
+static void note_destructured_struct_type(SZrCompilerState *cs, SZrString *fieldName, SZrString *fieldTypeName,
+                                          TZrUInt32 stackSlot) {
+    SZrInferredType type;
+
+    if (fieldTypeName == ZR_NULL || !ZrCore_String_Equal(fieldName, fieldTypeName) ||
+        !type_name_is_inline_struct_or_union_prototype(cs, fieldTypeName)) {
+        return;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    compiler_note_struct_variable(cs, stackSlot, &type);
+    ZrParser_InferredType_Free(cs->state, &type);
+}
+
 static TZrBool destructuring_object_entry_names(SZrAstNode *entry,
                                                 SZrString **outBindingName,
                                                 SZrString **outFieldName,
@@ -1045,6 +1059,7 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
                             bindingNode->location);
                     break;
                 }
+                note_destructured_struct_type(cs, fieldName, fieldTypeName, varIndex);
             }
             
             ZrParser_Compiler_TrimStackBy(cs, 1);
