@@ -1253,6 +1253,7 @@ TZrSize ZrCore_Module_CreatePrototypesFromData(SZrState *state,
                                         (SZrObjectPrototype *)ZrCore_StructPrototype_New(state, protoInfoData.typeName);
                             } else if (protoInfoData.prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS ||
                                        protoInfoData.prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_ENUM ||
+                                       protoInfoData.prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_UNION ||
                                        protoInfoData.prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
                                 prototype = ZrCore_ObjectPrototype_New(state,
                                                                        protoInfoData.typeName,

@@ -131,6 +131,45 @@ SZrString *compiler_union_build_import_text(SZrCompilerState *cs, const SZrUnion
     return result;
 }
 
+/* The names were checked in the module that declares the union. */
+static void union_import_mark_types_resolved(SZrType *type) {
+    const SZrAstNode *name = type != ZR_NULL ? type->name : ZR_NULL;
+    const SZrAstNodeArray *parts = ZR_NULL;
+
+    if (name == ZR_NULL) {
+        return;
+    }
+    type->isImplicitBuiltinType = ZR_TRUE;
+    if (name->type == ZR_AST_GENERIC_TYPE) {
+        parts = name->data.genericType.params;
+    } else if (name->type == ZR_AST_TUPLE_TYPE) {
+        parts = name->data.tupleType.elements;
+    } else if (name->type == ZR_AST_FUNCTION_TYPE) {
+        parts = name->data.functionType.params;
+        union_import_mark_types_resolved(name->data.functionType.returnType);
+    }
+    for (TZrSize index = 0U; parts != ZR_NULL && index < parts->count; index++) {
+        SZrAstNode *part = parts->nodes[index];
+
+        if (part != ZR_NULL && part->type == ZR_AST_TYPE) {
+            union_import_mark_types_resolved(&part->data.type);
+        } else if (part != ZR_NULL && part->type == ZR_AST_PARAMETER) {
+            union_import_mark_types_resolved(part->data.parameter.typeInfo);
+        }
+    }
+    union_import_mark_types_resolved(type->subType);
+}
+
+static void union_import_mark_declaration_resolved(const SZrUnionDeclaration *declaration) {
+    for (TZrSize index = 0U; declaration->variants != ZR_NULL && index < declaration->variants->count; index++) {
+        const SZrAstNodeArray *fields = declaration->variants->nodes[index]->data.unionVariant.fields;
+
+        for (TZrSize fieldIndex = 0U; fields != ZR_NULL && fieldIndex < fields->count; fieldIndex++) {
+            union_import_mark_types_resolved(fields->nodes[fieldIndex]->data.parameter.typeInfo);
+        }
+    }
+}
+
 static SZrAstNode *union_import_script_declaration(const SZrAstNode *script) {
     const SZrAstNodeArray *statements =
             script != ZR_NULL && script->type == ZR_AST_SCRIPT ? script->data.script.statements : ZR_NULL;
@@ -284,6 +323,7 @@ TZrBool compiler_union_register_imported_declaration(SZrCompilerState *cs, const
         }
         return ZR_FALSE;
     }
+    union_import_mark_declaration_resolved(&union_import_script_declaration(script)->data.unionDeclaration);
     ZrCore_Array_Push(cs->state, &cs->importedUnionScripts, &script);
     return ZR_TRUE;
 }
