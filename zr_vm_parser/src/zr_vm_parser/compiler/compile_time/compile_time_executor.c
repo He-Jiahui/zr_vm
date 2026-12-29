@@ -20,6 +20,7 @@
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/declaration/compiler_decorator_contract.h"
 #include "compiler/compile_time/comptime_runtime_contract.h"
+#include "compiler/module_init_analysis.h"
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/compile_tool.h"
 #include "contract/declaration_transform_contract.h"
@@ -1110,6 +1111,7 @@ static TZrBool ct_try_resolve_decorator_root_value(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
+    ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(cs->state->global);
     moduleObject = ZrCore_Module_ImportByPath(cs->state, importedModule->moduleName);
     if (moduleObject == ZR_NULL) {
         return ZR_FALSE;

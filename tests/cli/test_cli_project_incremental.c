@@ -1553,6 +1553,67 @@ static void test_cli_compile_keeps_imports_valid_when_module_collection_grows(vo
     ZrCli_Runtime_RunCapture_Free(&capture);
 }
 
+static TZrByte *compile_library_after(const TZrChar *projectRoot, const TZrChar *mainSource, TZrSize *outSize) {
+    TZrChar path[ZR_TESTS_PATH_MAX];
+    TZrChar projectPath[ZR_TESTS_PATH_MAX];
+    TZrByte *bytes;
+    SZrCliCommand command;
+    SZrCliCompileSummary summary = {0};
+    FILE *output;
+    long size;
+
+    clean_directory_tree(projectRoot);
+    TEST_ASSERT_TRUE(join_path_suffix(projectRoot, "/project.zrp", projectPath, sizeof(projectPath)));
+    TEST_ASSERT_TRUE(write_text_file(projectPath,
+            "{\"name\":\"order\",\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\"}"));
+    TEST_ASSERT_TRUE(join_path_suffix(projectRoot, "/src/lib.zr", path, sizeof(path)));
+    TEST_ASSERT_TRUE(write_text_file(path,
+            "module lib;\n"
+            "pub class Record {\n"
+            "    pub var x: i32;\n"
+            "    pub var y: i32;\n"
+            "    pub @constructor(x: i32, y: i32) { this.x = x; this.y = y; }\n"
+            "    pub static fn newInstance(x: i32, y: i32): Record { return new Record(x, y); }\n"
+            "}\n"));
+    TEST_ASSERT_TRUE(join_path_suffix(projectRoot, "/src/main.zr", path, sizeof(path)));
+    TEST_ASSERT_TRUE(write_text_file(path, mainSource));
+    init_incremental_compile_command(&command, projectPath);
+    TEST_ASSERT_TRUE(ZrCli_Compiler_CompileProjectWithSummary(&command, &summary));
+    TEST_ASSERT_EQUAL_UINT32(2u, (unsigned)summary.compiledCount);
+
+    TEST_ASSERT_TRUE(join_path_suffix(projectRoot, "/bin/lib.zro", path, sizeof(path)));
+    output = fopen(path, "rb");
+    TEST_ASSERT_NOT_NULL(output);
+    TEST_ASSERT_EQUAL_INT(0, fseek(output, 0, SEEK_END));
+    size = ftell(output);
+    TEST_ASSERT_GREATER_THAN(0, size);
+    rewind(output);
+    bytes = malloc((size_t)size);
+    TEST_ASSERT_NOT_NULL(bytes);
+    TEST_ASSERT_EQUAL_UINT64((size_t)size, fread(bytes, 1u, (size_t)size, output));
+    fclose(output);
+    *outSize = (TZrSize)size;
+    return bytes;
+}
+
+/* main compiles first, and creating a Record loads lib into the VM. lib must not come out different then. */
+static void test_cli_compile_output_ignores_earlier_modules(void) {
+    TZrChar projectRoot[ZR_TESTS_PATH_MAX];
+    TZrSize plainSize = 0;
+    TZrSize size = 0;
+    TZrByte *plain;
+    TZrByte *bytes;
+
+    build_generated_project_root("module_order", projectRoot, sizeof(projectRoot));
+    plain = compile_library_after(projectRoot, "let lib = import(\"lib\");\nreturn 0;\n", &plainSize);
+    bytes = compile_library_after(projectRoot,
+            "let lib = import(\"lib\");\nvar record = new lib.Record(3, 4);\nreturn 0;\n", &size);
+    TEST_ASSERT_EQUAL_UINT64(plainSize, size);
+    TEST_ASSERT_EQUAL_MEMORY(plain, bytes, size);
+    free(plain);
+    free(bytes);
+}
+
 #include "test_cli_comptime_cache_incremental_cases.h"
 
 int main(void) {
@@ -1561,6 +1622,7 @@ int main(void) {
     RUN_TEST(test_cli_disabling_aot_c_removes_module_placements);
     RUN_TEST(test_cli_native_aot_outputs_follow_the_command);
     RUN_TEST(test_cli_compile_keeps_imports_valid_when_module_collection_grows);
+    RUN_TEST(test_cli_compile_output_ignores_earlier_modules);
     RUN_TEST(test_cli_incremental_decorator_import_compile_skips_clean_rebuild_and_keeps_binary_run_stable);
     RUN_TEST(test_cli_incremental_decorator_import_prunes_removed_modules_and_keeps_binary_run_consistent);
     RUN_TEST(test_cli_incremental_decorator_import_rename_reuses_clean_dependencies_and_prunes_old_artifacts);

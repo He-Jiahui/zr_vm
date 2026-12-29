@@ -396,6 +396,21 @@ SZrParserModuleInitCache *ZrParser_ModuleInitAnalysis_GetCache(SZrGlobalState *g
     return module_init_get_cache(global, ZR_TRUE);
 }
 
+void ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(SZrGlobalState *global) {
+    SZrParserModuleInitCache *cache = module_init_get_cache(global, ZR_TRUE);
+
+    if (cache != ZR_NULL) {
+        cache->ranCompileTimeCode = ZR_TRUE;
+    }
+}
+
+TZrBool ZrParser_HasRunCompileTimeCode(const SZrGlobalState *global) {
+    const SZrParserModuleInitCache *cache =
+            global != ZR_NULL ? (const SZrParserModuleInitCache *)global->parserModuleInitState : ZR_NULL;
+
+    return cache == ZR_NULL || cache->ranCompileTimeCode;
+}
+
 static SZrParserModuleInitSummary *module_init_find_summary_mutable(SZrGlobalState *global, SZrString *moduleName) {
     SZrParserModuleInitCache *cache;
     TZrSize index;
