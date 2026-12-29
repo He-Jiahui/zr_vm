@@ -52,6 +52,13 @@ pri fn helper(): void { return; }
 
 `module` 名称由点分段组成，不能写字符串、括号或旧 `%module` 前缀。模块声明可省略；project resolver 在有 manifest/source URI 时推导 identity，但独立 parser 只保留“未声明”状态。顶层 `let`/`var`/`const`、函数、类型和 `native extern` 都可成为后续 module graph 的节点。
 
+顶层的 class、struct、union 和 enum 可以在声明之前使用，例如写在文件末尾。有两点限制：
+
+- 方法体互相使用的两个类型仍按源码顺序编译，所以先声明的类型还不能在方法体里构造后声明的类型，或访问它的成员。
+- 如果类型用到了在使用处与声明之间才声明的变量或函数（例如静态字段的初始值），它会留在原来的位置，此时必须先声明再使用。
+
+struct 不能直接或通过其他 struct 的字段包含自身，编译器会报错。请改用可空类型或数组字段。
+
 ## 访问修饰符与通用修饰符
 
 | 修饰符 | 适用位置 | 解析阶段的作用 |
