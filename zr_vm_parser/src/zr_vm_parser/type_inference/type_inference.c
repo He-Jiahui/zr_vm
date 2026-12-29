@@ -2219,6 +2219,7 @@ TZrBool ZrParser_ArrayLiteralType_Infer(SZrCompilerState *cs, SZrAstNode *node, 
 
     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
     result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
+    result->arrayLiteral = node;
     arrayLiteral = &node->data.arrayLiteral;
     if (arrayLiteral->elements == ZR_NULL || arrayLiteral->elements->count == 0) {
         return ZR_TRUE;
@@ -2515,11 +2516,13 @@ void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, co
         type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
         /* The storage of a nullable struct differs from the storage of the struct, so the variable keeps its type. */
         if (compiler_type_is_nullable_struct(cs, &targetType) ||
+            type_inference_array_literal_fits(cs, valueType, &targetType) ||
             ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
             (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
             /* The variable holds the converted value. Null says nothing about the next value. */
             ZrParser_InferredType_Free(cs->state, &newType);
             ZrParser_InferredType_Copy(cs->state, &newType, &targetType);
+            newType.hasPackedStructElements = ZR_FALSE;
             newType.hasRangeConstraint = ZR_FALSE;
             newType.minValue = newType.maxValue = 0;
             ZrParser_InferredType_ResetRangeSegments(&newType);
@@ -2657,10 +2660,12 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
             ZrParser_InferredType_Free(cs->state, &leftType);
             return ZR_FALSE;
         }
-        if (ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+        if (type_inference_array_literal_fits(cs, result, &leftType) ||
+            ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
             /* The value of the assignment is the converted value. */
             ZrParser_InferredType_Free(cs->state, result);
             ZrParser_InferredType_Copy(cs->state, result, &leftType);
+            result->hasPackedStructElements = ZR_FALSE;
             result->referenceAccess = ZR_REFERENCE_ACCESS_NONE;
             result->hasRangeConstraint = ZR_FALSE;
             result->minValue = result->maxValue = 0;

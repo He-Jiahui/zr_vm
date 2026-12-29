@@ -1927,6 +1927,7 @@ static TZrUInt32 compile_call_argument_into_slot(
     TZrUInt32 evaluationSlot = targetSlot;
     TZrBool isolatesStructInit = ZR_FALSE;
 
+    type_inference_array_literal_set_target(argument, expectedType);
     if (createManagedLocalReference &&
         (passingMode == ZR_PARAMETER_PASSING_MODE_REF ||
          passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
