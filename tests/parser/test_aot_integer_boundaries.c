@@ -402,6 +402,18 @@ static void test_generated_unions_in_structs(void) {
                  ZR_TRUE, 414);
 }
 
+static void test_generated_nested_struct_fields_as_arguments(void) {
+    unsigned n = 330;
+
+    check_source(n++,
+                 "struct P { pub var a: int; pub var s: string; pub @constructor(a: int) { this.a = a; this.s = \"xy\"; } } "
+                 "struct W { pub var k: int; pub var u: P; pub @constructor(u: P, k: int) { this.k = k; this.u = u; } } "
+                 "fn val(u: P): int { return u.a + u.s.length; } "
+                 "fn f(): int { var w = init W(init P(70), 2); return val(w.u); } "
+                 "return f(); ",
+                 ZR_TRUE, 72);
+}
+
 static void test_deep_recursion_raises_an_error(void) {
     unsigned n = 9000;
 
@@ -471,6 +483,7 @@ int main(void) {
     RUN_TEST(test_generated_object_operations);
     RUN_TEST(test_generated_struct_results);
     RUN_TEST(test_generated_unions_in_structs);
+    RUN_TEST(test_generated_nested_struct_fields_as_arguments);
     RUN_TEST(test_deep_recursion_raises_an_error);
     RUN_TEST(test_errors_from_dynamic_calls_are_caught);
     RUN_TEST(test_compile_time_integer_boundaries);

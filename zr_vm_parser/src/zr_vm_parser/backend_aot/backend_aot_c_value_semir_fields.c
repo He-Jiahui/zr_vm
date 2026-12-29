@@ -382,6 +382,16 @@ static TZrBool backend_aot_c_value_field_layout_can_inline_struct_exec(
                      inlineLayout->byteSize == fieldLayout->byteSize);
 }
 
+/* A plain slot holds a nested struct or union as an object. The runtime converts between that and the field. */
+static TZrBool backend_aot_c_value_field_needs_object_conversion(
+        const SZrFunctionFrameFieldLayout *fieldLayout,
+        const SZrAotExecIrFrameSlotLayout *plainLayout) {
+    return (TZrBool)(fieldLayout->typeLayoutId != ZR_FUNCTION_FRAME_TYPE_LAYOUT_ID_NONE &&
+                     !fieldLayout->isPrimitivePod && !fieldLayout->isValueSlot &&
+                     (plainLayout == ZR_NULL ||
+                      plainLayout->slotKind != (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT));
+}
+
 static TZrBool backend_aot_write_c_value_unsupported_field_load_exec(
         FILE *file,
         const SZrAotExecIrInstruction *instruction,
@@ -642,6 +652,9 @@ TZrBool backend_aot_try_write_c_value_semir_field_load_exec(
                 file, sourceLayout, destinationLayout, instruction, &fieldLayout)) {
         return ZR_TRUE;
     }
+    if (backend_aot_c_value_field_needs_object_conversion(&fieldLayout, destinationLayout)) {
+        return ZR_FALSE;
+    }
     if ((destinationLayout != ZR_NULL &&
          destinationLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) ||
         (!backend_aot_c_value_field_layout_can_primitive_exec(&fieldLayout) &&
@@ -771,6 +784,9 @@ TZrBool backend_aot_try_write_c_value_semir_field_store_exec(
     if (backend_aot_try_write_c_value_field_inline_struct_store_exec(
                 file, destinationLayout, sourceLayout, instruction, &fieldLayout)) {
         return ZR_TRUE;
+    }
+    if (backend_aot_c_value_field_needs_object_conversion(&fieldLayout, sourceLayout)) {
+        return ZR_FALSE;
     }
     if ((sourceLayout != ZR_NULL &&
          sourceLayout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT) ||
