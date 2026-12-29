@@ -118,7 +118,9 @@ fn add(first: int = 7, ...values: int[]): int {
 ```
 
 调用 `add()` 时，`first` 使用默认值 `7`，`values` 是空数组。调用 `add(10, 20, 30)`
-时，`values` 是 `[20, 30]`。尾部也可以用 `add(10, ...items)` 展开 `int[]`。
+时，`values` 是 `[20, 30]`。尾部也可以用 `add(10, ...items)` 展开 `int[]`，方法和其他模块的函数同样可以这样调用。
+函数类型 `fn(...) -> T` 不能表示可变参数，所以可变参数函数不能传给函数类型的参数；存进变量后仍可调用，
+但调用时不检查参数，结果也没有静态类型。
 可变参数只能在最后，按值接收一个未指定长度的数组，不接受默认值。`const`、source form 和 TypeRef 都会被保留在
 `SZrParameter`；不要把 `const` 当成调用处 `const` 字面量，也不要认为 `ref` 仅是类型修饰。
 参数的词序、`readonly` 限制、`in/out` 与 reference type 的区别由[类型表达式与参数契约参考](type-expression-reference.md)
