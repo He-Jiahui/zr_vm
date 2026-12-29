@@ -4,6 +4,7 @@
 #include "compiler/compiler_top_level_duplicate.h"
 #include "compiler/compiler_type_declaration.h"
 #include "compiler/declaration/compiler_union_canonical.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference/type_inference_internal.h"
 
 typedef struct SZrUnionPayloadFieldLayout {
@@ -561,6 +562,7 @@ static TZrBool compiler_union_build_variant_metadata_value(SZrCompilerState *cs,
                                                            TZrSize tag,
                                                            const SZrUnionLayoutInfo *layoutInfo,
                                                            SZrUnionVariantLayout *variantLayout,
+                                                           SZrString *importText,
                                                            SZrTypeValue *outValue) {
     SZrObject *metadataObject;
     SZrObject *payloadFieldsArray;
@@ -613,7 +615,10 @@ static TZrBool compiler_union_build_variant_metadata_value(SZrCompilerState *cs,
         !extern_compiler_descriptor_set_int_field(cs,
                                                  metadataObject,
                                                  "payloadFieldCount",
-                                                 (TZrInt64)payloadFieldCount)) {
+                                                 (TZrInt64)payloadFieldCount) ||
+        (importText != ZR_NULL &&
+         !extern_compiler_descriptor_set_string_object_field(
+                 cs, metadataObject, ZR_PARSER_UNION_IMPORT_TEXT_FIELD, importText))) {
         goto cleanup;
     }
 
@@ -861,6 +866,9 @@ void compile_union_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                                              index,
                                                              &layoutInfo,
                                                              variantLayout,
+                                                             index == 0U
+                                                                     ? compiler_union_build_import_text(cs, unionDecl)
+                                                                     : ZR_NULL,
                                                              &memberInfo.decoratorMetadataValue)) {
                 ZrParser_Compiler_Error(cs, "failed to build union variant metadata", variantNode->location);
                 break;

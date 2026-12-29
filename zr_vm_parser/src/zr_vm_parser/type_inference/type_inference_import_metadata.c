@@ -5,6 +5,7 @@
 #include "compiler_internal.h"
 #include "module_init_analysis.h"
 #include "type_inference_internal.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference_import_call_binding.h"
 #include "zr_vm_core/closure.h"
 #include "zr_vm_core/io.h"
@@ -1832,7 +1833,8 @@ static TZrBool register_runtime_prototypes(
             }
 
             type_inference_publish_property_contracts(cs, &typePrototype);
-            if (moduleName != ZR_NULL && !compiler_struct_register_imported_definition(cs, &typePrototype)) {
+            if (moduleName != ZR_NULL && (!compiler_struct_register_imported_definition(cs, &typePrototype) ||
+                                          !compiler_union_register_imported_declaration(cs, &typePrototype))) {
                 return ZR_FALSE;
             }
 

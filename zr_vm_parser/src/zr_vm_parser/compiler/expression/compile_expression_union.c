@@ -1,4 +1,5 @@
 #include "compiler/expression/compile_expression_internal.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference/type_inference_internal.h"
 #include "zr_vm_parser/semantic_query.h"
 
@@ -68,7 +69,10 @@ static SZrAstNode *find_union_declaration_for_constructor_type(SZrCompilerState 
     }
 
     declaration = find_type_declaration(cs, lookupName);
-    return declaration != ZR_NULL && declaration->type == ZR_AST_UNION_DECLARATION ? declaration : ZR_NULL;
+    if (declaration != ZR_NULL) {
+        return declaration->type == ZR_AST_UNION_DECLARATION ? declaration : ZR_NULL;
+    }
+    return compiler_union_find_imported_declaration(cs, lookupName);
 }
 
 SZrAstNode *try_find_union_declaration_for_type_name(SZrCompilerState *cs, SZrString *typeName) {
@@ -820,6 +824,7 @@ ZR_PARSER_API TZrBool try_resolve_union_variant_pattern_expression(SZrCompilerSt
     SZrAstNodeArray *structBindings = ZR_NULL;
     TZrSize expectedBindingCount;
     TZrSize actualBindingCount = 0;
+    SZrAstNodeArray members;
 
     if (outVariantName != ZR_NULL) {
         *outVariantName = ZR_NULL;
@@ -839,18 +844,17 @@ ZR_PARSER_API TZrBool try_resolve_union_variant_pattern_expression(SZrCompilerSt
     if (primary->property == ZR_NULL ||
         primary->members == ZR_NULL ||
         primary->members->count == 0 ||
-        primary->members->count > 2 ||
         !union_constructor_target_type_name(cs, primary->property, &typeName) ||
         typeName == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    unionDeclaration = find_union_declaration_for_constructor_type(cs, typeName);
-    if (unionDeclaration == ZR_NULL) {
+    unionDeclaration = compiler_union_find_expression_target(cs, primary, &typeName, &members);
+    if (unionDeclaration == ZR_NULL || members.count > 2) {
         return ZR_FALSE;
     }
 
-    variantName = union_variant_member_name(primary->members->nodes[0]);
+    variantName = union_variant_member_name(members.nodes[0]);
     if (variantName == ZR_NULL) {
         ZrParser_Compiler_Error(cs, "Union variant reference must use a named variant", node->location);
         return ZR_TRUE;
@@ -858,12 +862,12 @@ ZR_PARSER_API TZrBool try_resolve_union_variant_pattern_expression(SZrCompilerSt
 
     variant = find_union_variant_node(unionDeclaration, variantName);
     if (variant == ZR_NULL) {
-        ZrParser_Compiler_Error(cs, "Unknown union variant", primary->members->nodes[0]->location);
+        ZrParser_Compiler_Error(cs, "Unknown union variant", members.nodes[0]->location);
         return ZR_TRUE;
     }
 
-    if (primary->members->count == 2) {
-        SZrAstNode *payloadNode = primary->members->nodes[1];
+    if (members.count == 2) {
+        SZrAstNode *payloadNode = members.nodes[1];
 
         if (payloadNode == ZR_NULL) {
             return ZR_FALSE;
@@ -1411,6 +1415,7 @@ TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
     SZrObjectLiteral *objectLiteral = ZR_NULL;
     TZrSize expectedArgumentCount;
     TZrSize actualArgumentCount = 0;
+    SZrAstNodeArray members;
 
     if (outSlot != ZR_NULL) {
         *outSlot = ZR_PARSER_SLOT_NONE;
@@ -1428,12 +1433,12 @@ TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    unionDeclaration = find_union_declaration_for_constructor_type(cs, typeName);
+    unionDeclaration = compiler_union_find_expression_target(cs, primary, &typeName, &members);
     if (unionDeclaration == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    variantName = union_variant_member_name(primary->members->nodes[0]);
+    variantName = union_variant_member_name(members.nodes[0]);
     if (variantName == ZR_NULL) {
         ZrParser_Compiler_Error(cs, "Union constructor must use a named variant", node->location);
         return ZR_TRUE;
@@ -1441,19 +1446,19 @@ TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
 
     variant = find_union_variant_node(unionDeclaration, variantName);
     if (variant == ZR_NULL) {
-        ZrParser_Compiler_Error(cs, "Unknown union variant", primary->members->nodes[0]->location);
+        ZrParser_Compiler_Error(cs, "Unknown union variant", members.nodes[0]->location);
         return ZR_TRUE;
     }
 
-    if (primary->members->count > 2) {
+    if (members.count > 2) {
         ZrParser_Compiler_Error(cs,
                                 "Union variant constructor cannot be followed by additional member access",
                                 node->location);
         return ZR_TRUE;
     }
 
-    if (primary->members->count == 2) {
-        SZrAstNode *payloadNode = primary->members->nodes[1];
+    if (members.count == 2) {
+        SZrAstNode *payloadNode = members.nodes[1];
         if (payloadNode == ZR_NULL) {
             ZrParser_Compiler_Error(cs,
                                     "Union variant payload is missing",
@@ -1476,7 +1481,7 @@ TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
 
     expectedArgumentCount = union_variant_field_count(variant);
     if (objectLiteral != ZR_NULL) {
-        if (!validate_union_struct_payload(cs, variant, objectLiteral, primary->members->nodes[1]->location)) {
+        if (!validate_union_struct_payload(cs, variant, objectLiteral, members.nodes[1]->location)) {
             return ZR_TRUE;
         }
     } else if (variant->data.unionVariant.kind == ZR_UNION_VARIANT_STRUCT) {

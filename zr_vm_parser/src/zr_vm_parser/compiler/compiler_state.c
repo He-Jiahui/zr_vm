@@ -6,6 +6,7 @@
 #include "compiler_type_prototype_lifecycle.h"
 
 #include "zr_vm_library/native_registry.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "compiler/tool/compile_tool_project_provider.h"
 #include "compiler/compile_time/comptime_runtime_contract.h"
 #include "zr_vm_parser/parser.h"
@@ -214,6 +215,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
                       &cs->importedCompileTimeModuleAliases,
                       sizeof(SZrImportedCompileTimeModuleAlias),
                       ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(state, &cs->importedUnionScripts, sizeof(SZrAstNode *), ZR_PARSER_INITIAL_CAPACITY_TINY);
     cs->activeImportedCompileTimeModule = ZR_NULL;
     ZrCore_Array_Init(state,
                       &cs->typeValueAliases,
@@ -571,6 +573,7 @@ void ZrParser_CompilerState_Free(SZrCompilerState *cs) {
         ZrCore_Array_Free(state, &cs->attributeSchemas);
     }
     ZrParser_ComptimeRuntime_Free(cs);
+    compiler_union_free_imported_declarations(cs);
 
     if (cs->importedCompileTimeModules.isValid &&
         cs->importedCompileTimeModules.head != ZR_NULL &&
