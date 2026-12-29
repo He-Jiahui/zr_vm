@@ -14,6 +14,9 @@ TZrBool compiler_declare_destructured_functions(SZrCompilerState *cs, SZrAstNode
  * else. The compiler state owns the result. */
 SZrAstNode *compiler_destructured_function_call(SZrCompilerState *cs, SZrAstNode *node);
 
+/* The variable that such a call reads the module from, or null. A closure that calls the function captures it too. */
+SZrString *compiler_destructured_function_module(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext);
+
 void compiler_init_destructured_imports(SZrCompilerState *cs);
 void compiler_free_destructured_imports(SZrCompilerState *cs);
 

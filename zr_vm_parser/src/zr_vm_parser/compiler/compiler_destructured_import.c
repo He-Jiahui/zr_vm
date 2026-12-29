@@ -185,6 +185,18 @@ static const SZrDestructuredFunction *find_destructured_function(SZrCompilerStat
     return ZR_NULL;
 }
 
+SZrString *compiler_destructured_function_module(SZrCompilerState *cs, SZrString *name,
+                                                 SZrSyntaxContext syntaxContext) {
+    const SZrDestructuredFunction *function;
+    SZrIdentifier identifier;
+
+    memset(&identifier, 0, sizeof(identifier));
+    identifier.name = name;
+    identifier.syntaxContext = syntaxContext;
+    function = find_destructured_function(cs, &identifier);
+    return function != ZR_NULL ? function->moduleVariable : ZR_NULL;
+}
+
 static TZrBool call_has_members(const SZrAstNode *call, const SZrAstNodeArray *members) {
     const SZrAstNodeArray *known = call->data.primaryExpression.members;
 
