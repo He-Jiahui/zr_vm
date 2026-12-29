@@ -1,5 +1,10 @@
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#if !defined(_WIN32)
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 
 #include "repl/repl_term.h"
@@ -31,6 +36,10 @@ static TZrUInt32 g_zr_cli_repl_term_rows = 0u;
 static TZrUInt32 g_zr_cli_repl_term_columns = 0u;
 #if !defined(_WIN32)
 static volatile sig_atomic_t g_zr_cli_repl_term_winch = 0;
+static void repl_term_on_winch(int signalNumber) {
+    (void)signalNumber;
+    g_zr_cli_repl_term_winch = 1;
+}
 #endif
 
 #if defined(_WIN32)
@@ -177,6 +186,7 @@ void ZrCli_ReplTerm_DisableRaw(void) {
     (void)SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), g_zr_cli_repl_term_out_mode);
 #else
     (void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_zr_cli_repl_term_orig);
+    (void)signal(SIGWINCH, SIG_DFL);
 #endif
     g_zr_cli_repl_term_raw = ZR_FALSE;
 }
@@ -205,7 +215,20 @@ static void repl_term_write_bytes(const TZrChar *text, TZrSize length) {
 #else
     {
         int fd = g_zr_cli_repl_term_saved_out >= 0 ? g_zr_cli_repl_term_saved_out : STDOUT_FILENO;
-        (void)write(fd, text, length);
+        while (length > 0u) {
+            ssize_t written = write(fd, text, length);
+            if (written < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                break;
+            }
+            if (written == 0) {
+                break;
+            }
+            text += written;
+            length -= (TZrSize)written;
+        }
     }
 #endif
 }
@@ -363,15 +386,37 @@ static TZrBool repl_term_read_key_windows(SZrCliReplKey *key) {
     }
 }
 #else
-static int repl_term_read_byte(unsigned char *byte) {
-    ssize_t nread = read(STDIN_FILENO, byte, 1);
-    if (nread == 0) {
-        return 0;
+static int repl_term_read_byte_timeout(unsigned char *byte, TZrUInt32 timeoutMs) {
+    if (timeoutMs != 0xFFFFFFFFu) {
+        fd_set fds;
+        struct timeval timeout;
+        int ready;
+        FD_ZERO(&fds);
+        FD_SET(STDIN_FILENO, &fds);
+        timeout.tv_sec = (time_t)(timeoutMs / 1000u);
+        timeout.tv_usec = (suseconds_t)((timeoutMs % 1000u) * 1000u);
+        ready = select(STDIN_FILENO + 1, &fds, ZR_NULL, ZR_NULL, &timeout);
+        if (ready == 0) {
+            return -3;
+        }
+        if (ready < 0) {
+            return errno == EINTR ? -2 : -1;
+        }
     }
-    if (nread < 0) {
-        return errno == EINTR ? -2 : -1;
+    {
+        ssize_t nread = read(STDIN_FILENO, byte, 1);
+        if (nread == 0) {
+            return 0;
+        }
+        if (nread < 0) {
+            return errno == EINTR ? -2 : -1;
+        }
     }
     return 1;
+}
+
+static int repl_term_read_byte(unsigned char *byte) {
+    return repl_term_read_byte_timeout(byte, 0xFFFFFFFFu);
 }
 
 static TZrBool repl_term_read_key_unix(SZrCliReplKey *key) {
@@ -407,13 +452,14 @@ static TZrBool repl_term_read_key_unix(SZrCliReplKey *key) {
     }
     if (byte == 27) {
         unsigned char next = 0;
-        if (repl_term_read_byte(&next) <= 0) {
+        int nextStatus = repl_term_read_byte_timeout(&next, 40u);
+        if (nextStatus <= 0) {
             key->kind = ZR_CLI_REPL_KEY_ESCAPE;
             return ZR_TRUE;
         }
         if (next == '[' || next == 'O') {
             unsigned char code = 0;
-            if (repl_term_read_byte(&code) <= 0) {
+            if (repl_term_read_byte_timeout(&code, 40u) <= 0) {
                 key->kind = ZR_CLI_REPL_KEY_ESCAPE;
                 return ZR_TRUE;
             }
@@ -429,10 +475,32 @@ static TZrBool repl_term_read_key_unix(SZrCliReplKey *key) {
                 key->kind = ZR_CLI_REPL_KEY_HOME;
             } else if (code == 'F') {
                 key->kind = ZR_CLI_REPL_KEY_END;
+            } else if (code == 'P') {
+                key->kind = ZR_CLI_REPL_KEY_F1;
+            } else if (code == 'Q') {
+                key->kind = ZR_CLI_REPL_KEY_F2;
+            } else if (code == 'R') {
+                key->kind = ZR_CLI_REPL_KEY_F3;
+            } else if (code == 'S') {
+                key->kind = ZR_CLI_REPL_KEY_F4;
             } else if (code >= '0' && code <= '9') {
                 unsigned char tail = 0;
-                (void)repl_term_read_byte(&tail);
-                if (code == '1' || code == '7') {
+                unsigned char extra = 0;
+                (void)repl_term_read_byte_timeout(&tail, 40u);
+                if (code == '1' && tail >= '0' && tail <= '9') {
+                    (void)repl_term_read_byte_timeout(&extra, 40u);
+                    if (tail == '1') {
+                        key->kind = ZR_CLI_REPL_KEY_F1;
+                    } else if (tail == '2') {
+                        key->kind = ZR_CLI_REPL_KEY_F2;
+                    } else if (tail == '3') {
+                        key->kind = ZR_CLI_REPL_KEY_F3;
+                    } else if (tail == '4') {
+                        key->kind = ZR_CLI_REPL_KEY_F4;
+                    } else {
+                        key->kind = ZR_CLI_REPL_KEY_NONE;
+                    }
+                } else if (code == '1' || code == '7') {
                     key->kind = ZR_CLI_REPL_KEY_HOME;
                 } else if (code == '4' || code == '8') {
                     key->kind = ZR_CLI_REPL_KEY_END;
@@ -540,13 +608,6 @@ TZrBool ZrCli_ReplTerm_ReadKeyTimeout(SZrCliReplKey *key, TZrUInt32 timeoutMs) {
 #endif
 }
 
-#if !defined(_WIN32)
-static void repl_term_on_winch(int signalNumber) {
-    (void)signalNumber;
-    g_zr_cli_repl_term_winch = 1;
-}
-#endif
-
 TZrBool ZrCli_ReplTerm_PollResize(TZrUInt32 *rows, TZrUInt32 *columns) {
     TZrUInt32 nextRows = 24u;
     TZrUInt32 nextColumns = 80u;
@@ -616,6 +677,12 @@ TZrBool ZrCli_ReplTerm_CaptureBegin(void) {
             return ZR_FALSE;
         }
         close(pipes[1]);
+        {
+            int flags = fcntl(g_zr_cli_repl_term_capture_read, F_GETFL, 0);
+            if (flags >= 0) {
+                (void)fcntl(g_zr_cli_repl_term_capture_read, F_SETFL, flags | O_NONBLOCK);
+            }
+        }
         setvbuf(stdout, ZR_NULL, _IONBF, 0);
         setvbuf(stderr, ZR_NULL, _IONBF, 0);
     }

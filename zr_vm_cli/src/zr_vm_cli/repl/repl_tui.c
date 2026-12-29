@@ -25,6 +25,7 @@ typedef struct ZrCliReplTuiState {
     TZrBool showHover;
     TZrChar *lastQuery;
     TZrSize lastCursor;
+    TZrBool dirty;
     ZrCliReplScreen screen;
     ZrCliReplVim vim;
 } ZrCliReplTuiState;
@@ -60,15 +61,18 @@ static TZrBool tui_append(ZrCliReplTuiState *state, const TZrChar *text, TZrSize
     return ZR_TRUE;
 }
 
-static void tui_drain_capture(ZrCliReplTuiState *state) {
+static TZrBool tui_drain_capture(ZrCliReplTuiState *state) {
     TZrChar chunk[512];
+    TZrBool drained = ZR_FALSE;
     for (;;) {
         TZrSize nread = ZrCli_ReplTerm_CaptureRead(chunk, sizeof(chunk));
         if (nread == 0u) {
             break;
         }
         (void)tui_append(state, chunk, nread);
+        drained = ZR_TRUE;
     }
+    return drained;
 }
 
 static TZrSize tui_count_lines(const TZrChar *text, TZrSize length) {
@@ -293,6 +297,7 @@ int ZrCli_ReplTui_Run(ZrCliReplTuiHost *host) {
     state.columns = columns;
     state.showBindings = ZR_TRUE;
     state.showFiles = ZR_TRUE;
+    state.dirty = ZR_TRUE;
     ZrCli_ReplVim_Init(&state.vim);
     if (!ZrCli_ReplScreen_Resize(&state.screen, rows, columns)) {
         ZrCli_ReplVim_Free(&state.vim);
@@ -323,11 +328,14 @@ int ZrCli_ReplTui_Run(ZrCliReplTuiHost *host) {
         TZrBool quit = ZR_FALSE;
         TZrBool gotKey;
 
-        tui_drain_capture(&state);
+        if (tui_drain_capture(&state)) {
+            state.dirty = ZR_TRUE;
+        }
         if (ZrCli_ReplTerm_PollResize(&rows, &columns)) {
             state.rows = rows;
             state.columns = columns;
             (void)ZrCli_ReplScreen_Resize(&state.screen, rows, columns);
+            state.dirty = ZR_TRUE;
         }
         if (host->lsp != ZR_NULL) {
             const TZrChar *text = state.vim.text != ZR_NULL ? state.vim.text : "";
@@ -340,13 +348,18 @@ int ZrCli_ReplTui_Run(ZrCliReplTuiHost *host) {
                     state.lastQuery = copy;
                     state.lastCursor = state.vim.cursor;
                 }
+                state.dirty = ZR_TRUE;
             }
         }
-        tui_compose(&state, host);
+        if (state.dirty) {
+            tui_compose(&state, host);
+            state.dirty = ZR_FALSE;
+        }
         gotKey = ZrCli_ReplTerm_ReadKeyTimeout(&key, 80u);
         if (!gotKey) {
             continue;
         }
+        state.dirty = ZR_TRUE;
         if (key.kind == ZR_CLI_REPL_KEY_RESIZE) {
             continue;
         }

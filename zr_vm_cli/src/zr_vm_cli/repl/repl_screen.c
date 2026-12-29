@@ -289,16 +289,53 @@ void ZrCli_ReplScreen_HighlightZr(ZrCliReplScreen *screen,
     }
 }
 
+static TZrBool screen_blit_append(TZrChar **buffer, TZrSize *used, TZrSize *capacity, const TZrChar *text, TZrSize length) {
+    TZrChar *grown;
+    if (text == ZR_NULL || length == 0u) {
+        return ZR_TRUE;
+    }
+    if (*used + length + 1u > *capacity) {
+        TZrSize next = *capacity == 0u ? 4096u : *capacity * 2u;
+        while (next < *used + length + 1u) {
+            next *= 2u;
+        }
+        grown = (TZrChar *)realloc(*buffer, next);
+        if (grown == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        *buffer = grown;
+        *capacity = next;
+    }
+    memcpy(*buffer + *used, text, length);
+    *used += length;
+    (*buffer)[*used] = '\0';
+    return ZR_TRUE;
+}
+
 void ZrCli_ReplScreen_Blit(const ZrCliReplScreen *screen) {
     TZrUInt32 row;
     TZrUInt32 column;
     EZrCliReplColor last = ZR_CLI_REPL_COLOR_DEFAULT;
+    TZrChar *buffer = ZR_NULL;
+    TZrSize used = 0u;
+    TZrSize capacity = 0u;
+    TZrChar cursorMove[32];
     if (screen == ZR_NULL || screen->glyphs == ZR_NULL) {
         return;
     }
-    ZrCli_ReplTerm_Write("\x1b[?25l\x1b[H\x1b[48;2;30;33;40m");
+    if (!screen_blit_append(&buffer,
+                            &used,
+                            &capacity,
+                            "\x1b[?25l\x1b[H\x1b[48;2;30;33;40m",
+                            strlen("\x1b[?25l\x1b[H\x1b[48;2;30;33;40m"))) {
+        free(buffer);
+        return;
+    }
     for (row = 0u; row < screen->rows; row++) {
-        ZrCli_ReplTerm_Writef("\x1b[%u;1H", row + 1u);
+        int written = snprintf(cursorMove, sizeof(cursorMove), "\x1b[%u;1H", row + 1u);
+        if (written > 0) {
+            (void)screen_blit_append(&buffer, &used, &capacity, cursorMove, (TZrSize)written);
+        }
         last = ZR_CLI_REPL_COLOR_DEFAULT;
         for (column = 0u; column < screen->columns; column++) {
             TZrSize cell = (TZrSize)row * screen->columns + column;
@@ -306,22 +343,25 @@ void ZrCli_ReplScreen_Blit(const ZrCliReplScreen *screen) {
                 continue;
             }
             if ((EZrCliReplColor)screen->colors[cell] != last) {
+                const TZrChar *sgr;
                 last = (EZrCliReplColor)screen->colors[cell];
-                ZrCli_ReplTerm_Write(screen_color_sgr(last));
+                sgr = screen_color_sgr(last);
+                (void)screen_blit_append(&buffer, &used, &capacity, sgr, strlen(sgr));
             }
             if (screen->glyphs[cell * 4u] == '\0') {
-                ZrCli_ReplTerm_Write(" ");
+                (void)screen_blit_append(&buffer, &used, &capacity, " ", 1u);
             } else {
-                TZrChar glyph[5];
-                TZrSize used = 0u;
-                while (used < 4u && screen->glyphs[cell * 4u + used] != '\0') {
-                    glyph[used] = screen->glyphs[cell * 4u + used];
-                    used++;
+                TZrSize glyphUsed = 0u;
+                while (glyphUsed < 4u && screen->glyphs[cell * 4u + glyphUsed] != '\0') {
+                    glyphUsed++;
                 }
-                glyph[used] = '\0';
-                ZrCli_ReplTerm_Write(glyph);
+                (void)screen_blit_append(&buffer, &used, &capacity, screen->glyphs + cell * 4u, glyphUsed);
             }
         }
     }
-    ZrCli_ReplTerm_Write("\x1b[0m\x1b[?25h");
+    (void)screen_blit_append(&buffer, &used, &capacity, "\x1b[0m\x1b[?25h", strlen("\x1b[0m\x1b[?25h"));
+    if (buffer != ZR_NULL) {
+        ZrCli_ReplTerm_Write(buffer);
+    }
+    free(buffer);
 }
