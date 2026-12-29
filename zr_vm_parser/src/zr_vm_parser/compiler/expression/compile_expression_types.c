@@ -3948,6 +3948,19 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                  compiler_native_call_binding_is_provider_contract(&typeMember->callBindingFact))) {
                                 /* The callsite supplies the relocated callable. The module
                                  * expression has already run, including its import effects. */
+                                if (i == memberStartIndex && rootIsTypeReference &&
+                                    type_name_is_inline_struct_or_union_prototype(cs, typeMember->returnTypeName)) {
+                                    /* The type was copied from a variable. Its slot cannot become a struct. */
+                                    currentSlot = allocate_fresh_stack_slot_after(cs, currentSlot);
+                                    if (currentSlot == ZR_PARSER_SLOT_NONE) {
+                                        goto cleanup;
+                                    }
+                                    emit_instruction(cs,
+                                                     create_instruction_1(
+                                                             ZR_INSTRUCTION_ENUM(GET_CONSTANT),
+                                                             (TZrUInt16)currentSlot,
+                                                             (TZrInt32)compiler_get_cached_null_constant_index(cs)));
+                                }
                             } else if (nextIsFunctionCall && isStaticMember && typeMember != ZR_NULL &&
                                 typeMember->compiledFunction != ZR_NULL &&
                                 typeMember->compiledFunction->closureValueLength == 0u) {
