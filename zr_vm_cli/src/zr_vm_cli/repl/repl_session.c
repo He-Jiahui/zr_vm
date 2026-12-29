@@ -1,5 +1,6 @@
 #include "repl/repl_session.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -799,6 +800,74 @@ int ZrCli_ReplSession_Reset(ZrCliReplSession *session) {
         session->nextCellGeneration == 0u ||
         !zr_cli_repl_session_make_empty_closure(session)) {
         return 1;
+    }
+    return 0;
+}
+
+TZrSize ZrCli_ReplSession_BindingCount(const ZrCliReplSession *session) {
+    return session != ZR_NULL ? session->bindingCount : 0u;
+}
+
+const TZrChar *ZrCli_ReplSession_BindingName(const ZrCliReplSession *session, TZrSize index) {
+    if (session == ZR_NULL || index >= session->bindingCount || session->bindings == ZR_NULL ||
+        session->bindings[index].name == ZR_NULL) {
+        return ZR_NULL;
+    }
+    return ZrCore_String_GetNativeString(session->bindings[index].name);
+}
+
+TZrBool ZrCli_ReplSession_BindingTypeName(ZrCliReplSession *session,
+                                          TZrSize index,
+                                          TZrChar *buffer,
+                                          TZrSize bufferSize) {
+    const TZrChar *typeText;
+
+    if (buffer == ZR_NULL || bufferSize == 0u) {
+        return ZR_FALSE;
+    }
+    buffer[0] = '\0';
+    if (session == ZR_NULL || session->state == ZR_NULL || index >= session->bindingCount ||
+        session->bindings == ZR_NULL) {
+        snprintf(buffer, bufferSize, "unknown");
+        return ZR_FALSE;
+    }
+
+    typeText = ZrParser_TypeNameString_Get(
+            session->state, &session->bindings[index].inferredType, buffer, bufferSize);
+    if (typeText == ZR_NULL || typeText[0] == '\0') {
+        snprintf(buffer, bufferSize, "unknown");
+        return ZR_FALSE;
+    }
+    if (typeText != buffer) {
+        snprintf(buffer, bufferSize, "%s", typeText);
+    }
+    return ZR_TRUE;
+}
+
+int ZrCli_ReplSession_WriteBindings(ZrCliReplSession *session) {
+    TZrSize index;
+    TZrChar typeBuffer[ZR_PARSER_TYPE_NAME_BUFFER_LENGTH];
+
+    if (session == ZR_NULL || session->state == ZR_NULL) {
+        return 1;
+    }
+    if (session->bindingCount == 0u) {
+        ZrCore_Log_Resultf(session->state, "bindings: empty\n");
+        return 0;
+    }
+
+    ZrCore_Log_Resultf(session->state, "bindings:\n");
+    for (index = 0u; index < session->bindingCount; index++) {
+        const TZrChar *name = ZrCli_ReplSession_BindingName(session, index);
+        const TZrChar *kind = session->bindings[index].kind == ZR_PARSER_SUBMISSION_BINDING_KIND_CALLABLE
+                                      ? "callable"
+                                      : "value";
+        (void)ZrCli_ReplSession_BindingTypeName(session, index, typeBuffer, sizeof(typeBuffer));
+        ZrCore_Log_Resultf(session->state,
+                           "  %s: %s (%s)\n",
+                           name != ZR_NULL ? name : "<anonymous>",
+                           typeBuffer,
+                           kind);
     }
     return 0;
 }

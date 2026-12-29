@@ -22,3 +22,8 @@ foreach(case IN ITEMS short_control cross_1023 cross_2046 exact_boundary crlf_sp
                     --temp-root "${ZR_VM_REPL_LINE_TEMP_ROOT}" --case "${case}")
     set_tests_properties(cli_repl_physical_lines_${case} PROPERTIES TIMEOUT 30)
 endforeach()
+add_test(NAME cli_repl_frontend_pipe
+        COMMAND "${ZR_VM_REPL_LINE_PYTHON_EXECUTABLE}" -B
+                "${CMAKE_SOURCE_DIR}/tests/cli/test_cli_repl_frontend.py"
+                --cli "$<TARGET_FILE:zr_vm_cli_executable>")
+set_tests_properties(cli_repl_frontend_pipe PROPERTIES TIMEOUT 30)
