@@ -46,13 +46,13 @@ static unsigned compare_function(const SZrAotExecIrFunction *stored) {
             positive += expected ? 1u : 0u;
         }
         for (TZrUInt32 index = 0u; index <= stored->function->instructionsLength; ++index) {
+            TEST_ASSERT_EQUAL_INT(backend_aot_c_scalar_locals_instruction_writes_primitive(&plain, index, slot),
+                                  backend_aot_c_scalar_locals_instruction_writes_primitive(stored, index, slot));
             for (size_t query = 0u; query < sizeof(kWrittenQueries) / sizeof(kWrittenQueries[0]); ++query) {
                 TZrBool expected = kWrittenQueries[query](&plain, slot, index);
                 TEST_ASSERT_EQUAL_INT(expected, kWrittenQueries[query](stored, slot, index));
                 positive += expected ? 1u : 0u;
             }
-            TEST_ASSERT_EQUAL_INT(backend_aot_c_scalar_locals_instruction_writes_primitive(&plain, index, slot),
-                                  backend_aot_c_scalar_locals_instruction_writes_primitive(stored, index, slot));
         }
     }
     return positive;
@@ -104,6 +104,30 @@ static void test_converted_booleans(void) {
             "return pick(3);\n"));
 }
 
+/* Some results in this loop get their type from the SemIR record of the instruction alone. */
+static void test_results_typed_by_semir(void) {
+    TEST_ASSERT_GREATER_THAN_UINT(0u, compare_source(
+            "var state = 23;\n"
+            "var checksum = 0;\n"
+            "var outer = 0;\n"
+            "while (outer <= 5) {\n"
+            "    var inner = 0;\n"
+            "    while (inner <= 6) {\n"
+            "        state = (state * 97 + outer * 13 + inner * 17 + 19) % 65521;\n"
+            "        if (state % 11 == 0) {\n"
+            "            checksum = checksum + state / 11 + outer;\n"
+            "        } else if (state % 3 == 0) {\n"
+            "            checksum = checksum + (state ^ (outer + inner)) + 17;\n"
+            "        } else {\n"
+            "            checksum = checksum + state % 31 + outer + inner;\n"
+            "        }\n"
+            "        inner = inner + 1;\n"
+            "    }\n"
+            "    outer = outer + 1;\n"
+            "}\n"
+            "return checksum;\n"));
+}
+
 static void test_captured_and_dynamic_slots(void) {
     TEST_ASSERT_GREATER_THAN_UINT(0u, compare_source(
             "fn outer(seed: int): int {\n"
@@ -131,6 +155,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_branches_and_loops);
     RUN_TEST(test_converted_booleans);
+    RUN_TEST(test_results_typed_by_semir);
     RUN_TEST(test_captured_and_dynamic_slots);
     RUN_TEST(test_exception_handlers);
     return UNITY_END();
