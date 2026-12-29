@@ -250,12 +250,87 @@ cleanup:
     return registered;
 }
 
+/* Fills genericBindings, which the caller frees, when the struct has type parameters. */
+static TZrBool compiler_struct_register_definition(SZrCompilerState *cs,
+                                                   const SZrTypePrototypeInfo *info,
+                                                   TZrTypeId typeId,
+                                                   TZrSymbolId ownerSymbolId,
+                                                   TZrUInt32 capabilityFlags,
+                                                   SZrArray *genericBindings) {
+    const TZrSize parameterCount = info->genericParameters.length;
+    SZrArray genericParameterKinds;
+    TZrBool registered = ZR_TRUE;
+
+    if (parameterCount == 0U) {
+        return ZrParser_CanonicalType_RegisterDefinition(
+                cs->semanticContext, typeId, capabilityFlags, ZR_CANONICAL_GC_SCAN_FREE);
+    }
+    ZrCore_Array_Init(cs->state, &genericParameterKinds, sizeof(EZrCanonicalGenericArgumentKind), parameterCount);
+    ZrCore_Array_Init(cs->state, genericBindings, sizeof(SZrCanonicalGenericBinding), parameterCount);
+    for (TZrSize index = 0U; registered && index < parameterCount; index++) {
+        const SZrTypeGenericParameterInfo *parameter = (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get(
+                (SZrArray *)&info->genericParameters, index);
+        const TZrBool isType =
+                (TZrBool)(parameter != ZR_NULL && parameter->genericKind == ZR_GENERIC_PARAMETER_TYPE);
+        EZrCanonicalGenericArgumentKind parameterKind =
+                isType ? ZR_CANONICAL_GENERIC_ARGUMENT_TYPE : ZR_CANONICAL_GENERIC_ARGUMENT_CONST_INT;
+        SZrCanonicalGenericBinding binding;
+
+        if (parameter == ZR_NULL || parameter->name == ZR_NULL ||
+            (!isType && parameter->genericKind != ZR_GENERIC_PARAMETER_CONST_INT)) {
+            registered = ZR_FALSE;
+            break;
+        }
+        binding.name = parameter->name;
+        binding.kind = isType ? ZR_CANONICAL_GENERIC_ARGUMENT_TYPE : ZR_CANONICAL_GENERIC_ARGUMENT_CONST_PARAMETER;
+        binding.ownerSymbolId = ownerSymbolId;
+        binding.ordinal = (TZrUInt32)index;
+        binding.typeId = isType ? ZrParser_CanonicalType_InternGenericParameter(
+                                          cs->semanticContext, ownerSymbolId, (TZrUInt32)index)
+                                : ZR_SEMANTIC_ID_INVALID;
+        registered = (TZrBool)(!isType || binding.typeId != ZR_SEMANTIC_ID_INVALID);
+        ZrCore_Array_Push(cs->state, &genericParameterKinds, &parameterKind);
+        ZrCore_Array_Push(cs->state, genericBindings, &binding);
+    }
+    registered = (TZrBool)(registered &&
+                           ZrParser_CanonicalType_RegisterGenericDefinitionEx(
+                                   cs->semanticContext,
+                                   typeId,
+                                   ownerSymbolId,
+                                   (const EZrCanonicalGenericArgumentKind *)genericParameterKinds.head,
+                                   genericParameterKinds.length,
+                                   capabilityFlags,
+                                   ZR_CANONICAL_GC_SCAN_FREE));
+    ZrCore_Array_Free(cs->state, &genericParameterKinds);
+    return registered;
+}
+
+static TZrBool compiler_struct_register_constructors(SZrCompilerState *cs,
+                                                     SZrTypePrototypeInfo *info,
+                                                     TZrTypeId typeId,
+                                                     const SZrArray *genericBindings) {
+    for (TZrSize index = 0U; index < info->members.length; index++) {
+        SZrTypeMemberInfo *member = (SZrTypeMemberInfo *)ZrCore_Array_Get(&info->members, index);
+
+        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR &&
+            member->name != ZR_NULL &&
+            !compiler_struct_register_constructor(
+                    cs, typeId, member, genericBindings->isValid ? genericBindings : ZR_NULL)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 /* Struct init of a type of another module chooses among the constructors its module exports. */
 TZrBool compiler_struct_register_imported_definition(SZrCompilerState *cs, SZrTypePrototypeInfo *info) {
     TZrUInt32 capabilityFlags =
             ZR_CANONICAL_TYPE_CAPABILITY_VALUE_TYPE |
             ZR_CANONICAL_TYPE_CAPABILITY_VALUE_CONSTRUCTIBLE;
     TZrTypeId typeId;
+    TZrSymbolId ownerSymbolId = ZR_SEMANTIC_ID_INVALID;
+    SZrArray genericBindings;
+    TZrBool registered;
 
     if (cs == ZR_NULL || info == ZR_NULL || info->name == ZR_NULL ||
         info->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT || cs->semanticContext == ZR_NULL) {
@@ -271,19 +346,22 @@ TZrBool compiler_struct_register_imported_definition(SZrCompilerState *cs, SZrTy
     if ((info->modifierFlags & ZR_DECLARATION_MODIFIER_REF_LIKE) != 0U) {
         capabilityFlags |= ZR_CANONICAL_TYPE_CAPABILITY_REF_LIKE;
     }
-    if (!ZrParser_CanonicalType_RegisterDefinition(
-                cs->semanticContext, typeId, capabilityFlags, ZR_CANONICAL_GC_SCAN_FREE)) {
-        return ZR_FALSE;
-    }
-    for (TZrSize index = 0U; index < info->members.length; index++) {
-        SZrTypeMemberInfo *member = (SZrTypeMemberInfo *)ZrCore_Array_Get(&info->members, index);
-
-        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR &&
-            member->name != ZR_NULL && !compiler_struct_register_constructor(cs, typeId, member, ZR_NULL)) {
+    if (info->genericParameters.length > 0U) {
+        ownerSymbolId = ZrParser_Semantic_RegisterSymbol(cs->semanticContext, info->name,
+                                                         ZR_SEMANTIC_SYMBOL_KIND_TYPE, typeId,
+                                                         ZR_SEMANTIC_ID_INVALID, ZR_NULL, (SZrFileRange){0});
+        if (ownerSymbolId == ZR_SEMANTIC_ID_INVALID) {
             return ZR_FALSE;
         }
     }
-    return ZR_TRUE;
+    ZrCore_Array_Construct(&genericBindings);
+    registered = (TZrBool)(compiler_struct_register_definition(
+                                   cs, info, typeId, ownerSymbolId, capabilityFlags, &genericBindings) &&
+                           compiler_struct_register_constructors(cs, info, typeId, &genericBindings));
+    if (genericBindings.isValid) {
+        ZrCore_Array_Free(cs->state, &genericBindings);
+    }
+    return registered;
 }
 
 static TZrBool compiler_struct_register_canonical_definition(
@@ -293,10 +371,9 @@ static TZrBool compiler_struct_register_canonical_definition(
     const SZrNamedTypeBinding *declarationBinding;
     const SZrSemanticSymbolRecord *typeSymbol;
     SZrArray genericBindings;
-    SZrArray genericParameterKinds;
-    TZrBool definitionRegistered;
     TZrTypeId typeId;
     TZrSymbolId ownerSymbolId;
+    TZrBool registered;
     TZrUInt32 capabilityFlags =
             ZR_CANONICAL_TYPE_CAPABILITY_VALUE_TYPE |
             ZR_CANONICAL_TYPE_CAPABILITY_VALUE_CONSTRUCTIBLE;
@@ -334,83 +411,8 @@ static TZrBool compiler_struct_register_canonical_definition(
         capabilityFlags |= ZR_CANONICAL_TYPE_CAPABILITY_REF_LIKE;
     }
 
-    if (info != ZR_NULL && info->genericParameters.length > 0U) {
-        ZrCore_Array_Init(
-                cs->state,
-                &genericParameterKinds,
-                sizeof(EZrCanonicalGenericArgumentKind),
-                info->genericParameters.length);
-        for (TZrSize index = 0U; index < info->genericParameters.length; index++) {
-            const SZrTypeGenericParameterInfo *parameter =
-                    (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get(
-                            &info->genericParameters,
-                            index);
-            EZrCanonicalGenericArgumentKind parameterKind;
-
-            if (parameter == ZR_NULL ||
-                (parameter->genericKind != ZR_GENERIC_PARAMETER_TYPE &&
-                 parameter->genericKind != ZR_GENERIC_PARAMETER_CONST_INT)) {
-                ZrCore_Array_Free(cs->state, &genericParameterKinds);
-                return ZR_FALSE;
-            }
-            parameterKind = parameter->genericKind == ZR_GENERIC_PARAMETER_TYPE
-                                    ? ZR_CANONICAL_GENERIC_ARGUMENT_TYPE
-                                    : ZR_CANONICAL_GENERIC_ARGUMENT_CONST_INT;
-            ZrCore_Array_Push(cs->state, &genericParameterKinds, &parameterKind);
-        }
-        definitionRegistered = ZrParser_CanonicalType_RegisterGenericDefinitionEx(
-                cs->semanticContext,
-                typeId,
-                ownerSymbolId,
-                (const EZrCanonicalGenericArgumentKind *)genericParameterKinds.head,
-                genericParameterKinds.length,
-                capabilityFlags,
-                ZR_CANONICAL_GC_SCAN_FREE);
-        ZrCore_Array_Free(cs->state, &genericParameterKinds);
-
-        ZrCore_Array_Init(
-                cs->state,
-                &genericBindings,
-                sizeof(SZrCanonicalGenericBinding),
-                info->genericParameters.length);
-        for (TZrSize index = 0U; index < info->genericParameters.length; index++) {
-            const SZrTypeGenericParameterInfo *parameter =
-                    (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get(
-                            &info->genericParameters,
-                            index);
-            SZrCanonicalGenericBinding binding;
-
-            if (parameter == ZR_NULL || parameter->name == ZR_NULL) {
-                ZrCore_Array_Free(cs->state, &genericBindings);
-                return ZR_FALSE;
-            }
-            binding.name = parameter->name;
-            binding.kind = parameter->genericKind == ZR_GENERIC_PARAMETER_TYPE
-                                   ? ZR_CANONICAL_GENERIC_ARGUMENT_TYPE
-                                   : ZR_CANONICAL_GENERIC_ARGUMENT_CONST_PARAMETER;
-            binding.ownerSymbolId = ownerSymbolId;
-            binding.ordinal = (TZrUInt32)index;
-            binding.typeId = parameter->genericKind == ZR_GENERIC_PARAMETER_TYPE
-                                     ? ZrParser_CanonicalType_InternGenericParameter(
-                                               cs->semanticContext,
-                                               ownerSymbolId,
-                                               (TZrUInt32)index)
-                                     : ZR_SEMANTIC_ID_INVALID;
-            if (parameter->genericKind == ZR_GENERIC_PARAMETER_TYPE &&
-                binding.typeId == ZR_SEMANTIC_ID_INVALID) {
-                ZrCore_Array_Free(cs->state, &genericBindings);
-                return ZR_FALSE;
-            }
-            ZrCore_Array_Push(cs->state, &genericBindings, &binding);
-        }
-    } else {
-        definitionRegistered = ZrParser_CanonicalType_RegisterDefinition(
-                cs->semanticContext,
-                typeId,
-                capabilityFlags,
-                ZR_CANONICAL_GC_SCAN_FREE);
-    }
-    if (!definitionRegistered) {
+    if (!compiler_struct_register_definition(
+                cs, info, typeId, ownerSymbolId, capabilityFlags, &genericBindings)) {
         if (genericBindings.isValid) {
             ZrCore_Array_Free(cs->state, &genericBindings);
         }
@@ -438,26 +440,11 @@ static TZrBool compiler_struct_register_canonical_definition(
             return ZR_FALSE;
         }
     }
-    for (TZrSize memberIndex = 0U; memberIndex < info->members.length; memberIndex++) {
-        SZrTypeMemberInfo *member = (SZrTypeMemberInfo *)ZrCore_Array_Get(
-                &info->members, memberIndex);
-
-        if (member == ZR_NULL || !member->isMetaMethod ||
-            member->metaType != ZR_META_CONSTRUCTOR || member->name == ZR_NULL) {
-            continue;
-        }
-        if (!compiler_struct_register_constructor(cs, typeId, member,
-                                                  genericBindings.isValid ? &genericBindings : ZR_NULL)) {
-            if (genericBindings.isValid) {
-                ZrCore_Array_Free(cs->state, &genericBindings);
-            }
-            return ZR_FALSE;
-        }
-    }
+    registered = compiler_struct_register_constructors(cs, info, typeId, &genericBindings);
     if (genericBindings.isValid) {
         ZrCore_Array_Free(cs->state, &genericBindings);
     }
-    return ZR_TRUE;
+    return registered;
 }
 
 void compiler_collect_parameter_passing_modes(SZrState *state,

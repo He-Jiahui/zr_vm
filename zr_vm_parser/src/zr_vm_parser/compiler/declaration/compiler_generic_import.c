@@ -17,6 +17,12 @@ enum {
     GENERIC_IMPORT_REQUIRES_OWNER = 8
 };
 
+/* A generic union does not have the flag. */
+static TZrBool generic_import_is_definition(const SZrTypePrototypeInfo *info) {
+    return (TZrBool)((info->modifierFlags & ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC) != 0u ||
+                     info->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION);
+}
+
 static TZrBool generic_import_set_object(SZrCompilerState *cs, SZrObject *object, const TZrChar *fieldName,
                                          SZrObject *child, EZrValueType type) {
     SZrTypeValue value;
@@ -124,7 +130,7 @@ TZrBool compiler_type_export_metadata(SZrCompilerState *cs, const SZrTypePrototy
     *hasMetadata = info->hasDecoratorMetadata;
     *constantIndex = 0u;
     if (info->isImportedNative || info->accessModifier != ZR_ACCESS_PUBLIC || info->genericParameters.length == 0u ||
-        (info->modifierFlags & ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC) == 0u ||
+        !generic_import_is_definition(info) ||
         (*hasMetadata && (value.type != ZR_VALUE_TYPE_OBJECT || value.value.object == ZR_NULL))) {
         if (*hasMetadata) {
             *constantIndex = add_constant(cs, &value);
@@ -197,7 +203,7 @@ TZrBool compiler_generic_import_parameters(SZrCompilerState *cs, SZrTypePrototyp
     SZrObject *parameters;
     SZrObject *object;
 
-    if ((info->modifierFlags & ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC) == 0u || !info->hasDecoratorMetadata ||
+    if (!generic_import_is_definition(info) || !info->hasDecoratorMetadata ||
         info->genericParameters.length != 0u) {
         return ZR_TRUE;
     }
