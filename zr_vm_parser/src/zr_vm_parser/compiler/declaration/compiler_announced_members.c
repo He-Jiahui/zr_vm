@@ -1,6 +1,7 @@
 #include "compiler/declaration/compiler_announced_members.h"
 
 #include "compiler/compiler_type_prototype_lifecycle.h"
+#include "compiler/declaration/compiler_property.h"
 #include "type_inference/type_inference_internal.h"
 
 static void announced_member_init(SZrTypeMemberInfo *member, const SZrTypePrototypeInfo *info, SZrAstNode *declaration,
@@ -131,6 +132,23 @@ static TZrBool announced_class_needs_constructor(SZrCompilerState *cs, const SZr
     return (TZrBool)(hasInitializer || compiler_type_has_parameterless_constructor(cs, info->extendsTypeName));
 }
 
+static TZrBool announce_property(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNode *declaration,
+                                 TZrSize order) {
+    const TZrSize firstMember = info->members.length;
+
+    if (!compiler_property_bind(cs, info, declaration, info->name,
+                                info->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS ? ZR_COMPILER_PROPERTY_CONTAINER_CLASS
+                                                                             : ZR_COMPILER_PROPERTY_CONTAINER_STRUCT,
+                                (TZrUInt32)order, ZR_FALSE)) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = firstMember; index < info->members.length; index++) {
+        SZrTypeMemberInfo *member = ZrCore_Array_Get(&info->members, index);
+        member->isAnnounced = (TZrBool)(member->accessorRole != ZR_PROPERTY_ACCESSOR_ROLE_NONE);
+    }
+    return ZR_TRUE;
+}
+
 TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members) {
     const TZrBool isClass = (TZrBool)(info->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
     SZrTypeMemberInfo member;
@@ -142,6 +160,12 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
         TZrBool described;
 
         if (declaration == ZR_NULL) {
+            continue;
+        }
+        if (declaration->type == ZR_AST_PROPERTY_DECLARATION) {
+            if (!announce_property(cs, info, declaration, index)) {
+                return ZR_FALSE;
+            }
             continue;
         }
         announced_member_init(&member, info, declaration, declaration->type, index);

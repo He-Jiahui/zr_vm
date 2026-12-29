@@ -1015,7 +1015,6 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
         const SZrTypePrototypeInfo *superPrototype = find_compiler_type_prototype(cs, primarySuperTypeName);
         if (superPrototype != ZR_NULL) {
             info.nextVirtualSlotIndex = superPrototype->nextVirtualSlotIndex;
-            info.nextPropertyIdentity = superPrototype->nextPropertyIdentity;
         }
     }
     cs->currentTypePrototypeInfo = &info;
@@ -1049,15 +1048,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
             }
 
             if (member->type == ZR_AST_PROPERTY_DECLARATION) {
-                if (!compiler_property_bind(
-                            cs,
-                            &info,
-                            member,
-                            typeName,
-                            primarySuperTypeName,
-                            ZR_COMPILER_PROPERTY_CONTAINER_CLASS,
-                            (TZrUInt32)i,
-                            ZR_TRUE)) {
+                if (!compiler_property_compile_accessors(cs, &info, member, primarySuperTypeName)) {
                     compiler_type_prototype_free_owned_metadata(cs->state, &info);
                     cs->currentTypeName = oldTypeName;
                     cs->currentTypePrototypeInfo = oldTypePrototypeInfo;

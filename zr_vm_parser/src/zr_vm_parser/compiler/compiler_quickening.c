@@ -7605,6 +7605,10 @@ static TZrBool compiler_quickening_try_forward_get_stack_copy_reads(SZrFunction 
             return ZR_FALSE;
         }
 
+        /* A fused instruction such as ADD_SIGNED_LOAD_CONST fills its constant slot before it reads its operand. */
+        if (replacedThis && writesSource && (TZrUInt32)instruction->instruction.operandExtra != sourceSlot) {
+            return ZR_FALSE;
+        }
         if (replacedThis) {
             replacedAny = ZR_TRUE;
             stopIndex = scan;

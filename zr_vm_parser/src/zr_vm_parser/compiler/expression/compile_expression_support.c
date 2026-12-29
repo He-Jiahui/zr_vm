@@ -2288,7 +2288,40 @@ static TZrBool struct_accessor_is_direct_call(const SZrTypeMemberInfo *accessor)
     return (TZrBool)(compiler_member_is_imported_struct_method(accessor) ||
                      (accessor != ZR_NULL && accessor->memberType == ZR_AST_STRUCT_METHOD && !accessor->isStatic &&
                       accessor->callBindingLocationKind != ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
-                      accessor->compiledFunction != ZR_NULL && accessor->compiledFunction->closureValueLength == 0u));
+                      (accessor->isAnnounced || (accessor->compiledFunction != ZR_NULL &&
+                                                 accessor->compiledFunction->closureValueLength == 0u))));
+}
+
+/* An accessor that is not compiled yet has no function to bind. The receiver, or the type of a static accessor, has it
+ * under its hidden name when the call runs. */
+static TZrBool emit_announced_accessor_call(SZrCompilerState *cs, const SZrTypeMemberInfo *accessor,
+                                            TZrUInt32 receiverSlot, TZrUInt32 assignedValueSlot,
+                                            TZrUInt32 *outCallSlot) {
+    const TZrUInt32 memberId = compiler_get_or_add_member_entry(cs, accessor->name);
+    const TZrUInt32 callSlot = allocate_fresh_stack_slot_after(
+            cs, assignedValueSlot != ZR_PARSER_SLOT_NONE && assignedValueSlot > receiverSlot ? assignedValueSlot
+                                                                                             : receiverSlot);
+    TZrUInt16 argumentCount = 0u;
+
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE || callSlot == ZR_PARSER_SLOT_NONE) {
+        return ZR_FALSE;
+    }
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(GET_MEMBER), (TZrUInt16)callSlot,
+                                              (TZrUInt16)receiverSlot, (TZrUInt16)memberId));
+    if (!accessor->isStatic) {
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)allocate_stack_slot(cs),
+                                                  (TZrInt32)receiverSlot));
+        argumentCount++;
+    }
+    if (assignedValueSlot != ZR_PARSER_SLOT_NONE) {
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)allocate_stack_slot(cs),
+                                                  (TZrInt32)assignedValueSlot));
+        argumentCount++;
+    }
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(FUNCTION_CALL), (TZrUInt16)callSlot,
+                                              (TZrUInt16)callSlot, argumentCount));
+    *outCallSlot = callSlot;
+    return (TZrBool)!cs->hasError;
 }
 
 /* Calls a struct accessor with a copy of the receiver. The result is in outCallSlot, and the copy, which a setter
@@ -2318,8 +2351,10 @@ static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
     if (cs->hasError || !note_inline_struct_result_slot(cs, receiverArgumentSlot, structName)) {
         return ZR_FALSE;
     }
-    if (compiler_member_is_imported_struct_method(accessor)) {
-        const TZrUInt32 accessorSlot = emit_load_imported_struct_method(cs, structName, accessor, location);
+    if (accessor->isAnnounced || compiler_member_is_imported_struct_method(accessor)) {
+        const TZrUInt32 accessorSlot = accessor->isAnnounced
+                                               ? emit_load_announced_member(cs, accessor)
+                                               : emit_load_imported_struct_method(cs, structName, accessor, location);
 
         if (accessorSlot == ZR_PARSER_SLOT_NONE) {
             return ZR_FALSE;
@@ -2381,6 +2416,18 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
                                        &receiverArgumentSlot, location) ||
             (!(propertyMember != ZR_NULL && propertyMember->structuredReturnType.isNullable) &&
              !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName))) {
+            return ZR_FALSE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
+                                                  (TZrInt32)callSlot));
+        return finish_property_getter_call(
+                cs, resultSlot, semanticReceiverSlot, propertyMember, getterAccessor, location);
+    }
+
+    if (getterAccessor != ZR_NULL && getterAccessor->isAnnounced) {
+        TZrUInt32 callSlot;
+
+        if (!emit_announced_accessor_call(cs, getterAccessor, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot)) {
             return ZR_FALSE;
         }
         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
@@ -2478,6 +2525,17 @@ TZrUInt32 emit_property_setter_call(SZrCompilerState *cs, TZrUInt32 objectSlot, 
         }
         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(GET_STACK), (TZrUInt16)valueSlot,
                                                   (TZrInt32)assignedValueSlot));
+    }
+
+    if (setterAccessor != ZR_NULL && setterAccessor->isAnnounced) {
+        TZrUInt32 callSlot;
+
+        if (!emit_announced_accessor_call(cs, setterAccessor, objectSlot, valueSlot, &callSlot)) {
+            return ZR_PARSER_SLOT_NONE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)objectSlot,
+                                                  (TZrInt32)valueSlot));
+        return finish_property_setter_call(cs, objectSlot, assignedValueSlot);
     }
 
     memberId = compiler_get_or_add_member_entry_for_type_member(cs, propertyName, setterAccessor, memberFlags);

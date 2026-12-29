@@ -161,6 +161,31 @@ static void test_base_classes_make_derived_classes(void) {
             "return new A().t(new B2()) * 100 + new B().t(new A2());\n"));
 }
 
+static void test_types_use_the_properties_of_each_other(void) {
+    TEST_ASSERT_EQUAL_INT64(5571, run_int64(
+            "class A {\n"
+            "    var n: int;\n"
+            "    pub @constructor(n: int) { this.n = n; }\n"
+            "    pub fn take(b: B): int { b.w = this.v + 1; return b.w * 10 + b.at.k; }\n"
+            "    pub property v: int { get { return this.n; } }\n"
+            "}\n"
+            "class B {\n"
+            "    pub var held: int = 0;\n"
+            "    pub fn make(): int { return new A(this.w + 2).v; }\n"
+            "    pub property w: int { get { return this.held; } set { this.held = value; } }\n"
+            "    pub property at: S { get { return init S(this.w); } }\n"
+            "}\n"
+            "struct S {\n"
+            "    pub var k: int;\n"
+            "    pub @constructor(k: int) { this.k = k; }\n"
+            "    pub fn other(): int { return new B().at.half; }\n"
+            "    pub property half: int { get { return this.k / 2 + 1; } }\n"
+            "}\n"
+            "var b = new B();\n"
+            "var s = init S(6);\n"
+            "return new A(4).take(b) * 100 + b.make() * 10 + s.other();\n"));
+}
+
 /* The generic struct that a method makes gets its place after the struct of the method. */
 static void test_methods_make_generic_structs(void) {
     TEST_ASSERT_EQUAL_INT64(25377, run_int64(
@@ -212,6 +237,7 @@ int main(void) {
     RUN_TEST(test_unions_and_structs_use_each_other);
     RUN_TEST(test_methods_use_types_that_use_them);
     RUN_TEST(test_base_classes_make_derived_classes);
+    RUN_TEST(test_types_use_the_properties_of_each_other);
     RUN_TEST(test_methods_make_generic_structs);
     RUN_TEST(test_static_fields_are_initialized_after_their_variables);
     RUN_TEST(test_structs_cannot_contain_themselves);

@@ -9,14 +9,19 @@ typedef enum EZrCompilerPropertyContainerKind {
     ZR_COMPILER_PROPERTY_CONTAINER_INTERFACE,
 } EZrCompilerPropertyContainerKind;
 
+/* Adds the property and its accessors to the type, without the bodies of the accessors. An accessor of an interface can
+ * get an empty function that holds its signature. */
 TZrBool compiler_property_bind(
         SZrCompilerState *cs,
         SZrTypePrototypeInfo *prototype,
         SZrAstNode *propertyNode,
         SZrString *ownerTypeName,
-        SZrString *superTypeName,
         EZrCompilerPropertyContainerKind containerKind,
         TZrUInt32 declarationOrder,
-        TZrBool compileBodies);
+        TZrBool compilesSignatures);
+
+/* Compiles the accessors of a property that is announced in a class or struct. */
+TZrBool compiler_property_compile_accessors(SZrCompilerState *cs, SZrTypePrototypeInfo *prototype,
+                                            SZrAstNode *propertyNode, SZrString *superTypeName);
 
 #endif

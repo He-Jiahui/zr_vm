@@ -1,0 +1,54 @@
+// Properties that are used above their declaration: by the own type, by a base class, and by types that use each other.
+abstract class Meter {
+    pub var held: int = 1;
+    pub fn step(k: int): int { this.level = this.level + k; this.level += this.scale; return this.level % 1000; }
+    pub static fn count(): int { Meter.made = Meter.made + 1; return Meter.made; }
+    pub property level: int { get { return this.held; } set { this.held = value % 5000; } }
+    pub abstract property scale: int { get; }
+    pub static var total: int = 0;
+    pub static property made: int { get { return Meter.total; } set { Meter.total = value; } }
+}
+class Small : Meter {
+    pub fn peek(): int { return this.scale + this.gauge.reading; }
+    pub override property scale: int { get { return 2; } }
+    pub property gauge: Gauge { get { return new Gauge(this); } }
+}
+class Large : Meter { pub override property scale: int { get { return 30; } } }
+class Gauge {
+    var meter: Meter;
+    pub @constructor(meter: Meter) { this.meter = meter; }
+    pub fn mark(): Mark { return init Mark(this.reading, "g"); }
+    pub property reading: int { get { return this.meter.level / 3; } }
+}
+struct Mark {
+    pub var at: int;
+    pub var name: string;
+    pub @constructor(at: int, name: string) { this.at = at; this.name = name; }
+    pub fn move(by: int): int { this.place = this.place + by; var copy = this.moved; copy.at = 0; return this.place + copy.width; }
+    pub property place: int { get { return this.at; } set { this.at = value; } }
+    pub property moved: Mark { get { return init Mark(this.at + 1, this.name + "m"); } }
+    pub property width: int { get { return this.name.length; } }
+}
+class Cell<T> {
+    var value: T;
+    pub @constructor(value: T) { this.value = value; }
+    pub fn swap(next: T): T { var old = this.now; this.now = next; return old; }
+    pub property now: T { get { return this.value; } set { this.value = value; } }
+}
+
+fn run(rounds: int): int {
+    var small = new Small();
+    var large = new Large();
+    var cell = new Cell<int>(5);
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var meter: Meter = small;
+        if (i % 3 == 0) { meter = large; }
+        total = total + meter.step(i % 11) + small.peek() + cell.swap(i % 13);
+        var mark = new Gauge(meter).mark();
+        total = (total + mark.move(i % 5) + mark.at + Meter.count() % 7) % 1000003;
+    }
+    return total;
+}
+
+return run(3000);
