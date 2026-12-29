@@ -40,7 +40,7 @@ SZrString *compiler_function_overload_name(SZrState *state, SZrString *name, TZr
         return name;
     }
     snprintf(suffix, sizeof(suffix), "#%u", (unsigned)index);
-    return ZrCore_String_ConcatStringAndNative(state, name, suffix);
+    return ZrCore_String_ConcatStringAndNative(state, name, suffix, strlen(suffix), ZR_TRUE);
 }
 
 SZrString *compiler_function_variable_name(SZrState *state, const SZrFunctionDeclaration *declaration) {
