@@ -2667,7 +2667,8 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
              * of a temporary struct. */
             constructsInPlace = (TZrBool)(decl->value->type == ZR_AST_STRUCT_INIT_EXPRESSION &&
                                           !(hasResolvedType && resolvedType.isNullable));
-            if (hasInlineLocalLayout || (hasResolvedType && resolvedType.isNullable)) {
+            /* Other variables take the next slot, because that releases what a temporary left there. */
+            if (hasInlineLocalLayout || (hasResolvedType && compiler_type_is_nullable_struct(cs, &resolvedType))) {
                 compiler_advance_stack_to_fresh_slot(cs);
             }
 
