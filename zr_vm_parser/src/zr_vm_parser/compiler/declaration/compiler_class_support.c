@@ -1168,20 +1168,28 @@ static TZrBool analyze_constructor_const_field_expression(SZrCompilerState *cs,
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,
                                                          SZrString *fieldName,
+                                                         const SZrType *fieldType,
                                                          SZrAstNode *expression,
                                                          TZrUInt8 memberFlags) {
+    SZrInferredType targetType;
+    TZrBool hasTargetType;
+    TZrUInt32 valueSlot;
     TZrUInt32 memberId;
 
     if (cs == ZR_NULL || fieldName == ZR_NULL || expression == ZR_NULL || cs->hasError) {
         return;
     }
 
-    ZrParser_Expression_Compile(cs, expression);
-    if (cs->hasError || cs->stackSlotCount == 0) {
+    ZrParser_InferredType_Init(cs->state, &targetType, ZR_VALUE_TYPE_OBJECT);
+    hasTargetType = (TZrBool)(fieldType != ZR_NULL &&
+                              ZrParser_AstTypeToInferredType_Convert(cs, fieldType, &targetType));
+    valueSlot = compile_value_of_type_into_slot(
+            cs, expression, (TZrUInt32)cs->stackSlotCount, hasTargetType ? &targetType : ZR_NULL, ZR_TRUE);
+    ZrParser_InferredType_Free(cs->state, &targetType);
+    if (cs->hasError || valueSlot == ZR_PARSER_SLOT_NONE) {
         return;
     }
 
-    TZrUInt32 valueSlot = (TZrUInt32)(cs->stackSlotCount - 1);
     memberId = compiler_get_or_add_member_entry_with_flags(cs, fieldName, memberFlags);
     if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
         return;
@@ -1216,7 +1224,7 @@ void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *cl
         SZrClassField *field = &member->data.classField;
         if (!field->isStatic && field->init != ZR_NULL && field->name != ZR_NULL) {
             emit_object_field_assignment_from_expression(
-                    cs, receiverSlot, field->name->name, field->init,
+                    cs, receiverSlot, field->name->name, field->typeInfo, field->init,
                     field->isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
         }
     }
@@ -1237,17 +1245,20 @@ static void emit_static_field_initializers(SZrCompilerState *cs,
     for (TZrSize index = 0u; index < members->count && !cs->hasError; index++) {
         const SZrAstNode *member = members->nodes[index];
         const SZrIdentifier *name;
+        const SZrType *typeInfo;
         SZrAstNode *init;
         TZrBool isStatic;
         TZrBool isConst;
 
         if (member != ZR_NULL && member->type == ZR_AST_CLASS_FIELD) {
             name = member->data.classField.name;
+            typeInfo = member->data.classField.typeInfo;
             init = member->data.classField.init;
             isStatic = member->data.classField.isStatic;
             isConst = member->data.classField.isConst;
         } else if (member != ZR_NULL && member->type == ZR_AST_STRUCT_FIELD) {
             name = member->data.structField.name;
+            typeInfo = member->data.structField.typeInfo;
             init = member->data.structField.init;
             isStatic = member->data.structField.isStatic;
             isConst = member->data.structField.isConst;
@@ -1265,7 +1276,8 @@ static void emit_static_field_initializers(SZrCompilerState *cs,
             }
         }
         emit_object_field_assignment_from_expression(
-                cs, prototypeSlot, name->name, init, isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
+                cs, prototypeSlot, name->name, typeInfo, init,
+                isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
     }
 }
 

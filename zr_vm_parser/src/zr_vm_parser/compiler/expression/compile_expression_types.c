@@ -1684,6 +1684,39 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* Compiles a value for a place of a known type: an int for a float becomes a float. */
+TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
+                                          SZrAstNode *value,
+                                          TZrUInt32 targetSlot,
+                                          const SZrInferredType *targetType,
+                                          TZrBool checkType) {
+    EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    TZrUInt32 valueSlot;
+
+    if (targetType != ZR_NULL) {
+        SZrInferredType valueType;
+
+        ZrParser_InferredType_Init(cs->state, &valueType, ZR_VALUE_TYPE_OBJECT);
+        if (!ZrParser_ExpressionType_Infer(cs, value, &valueType) ||
+            (checkType && !ZrParser_TypeCompatibility_Check(cs, &valueType, targetType, value->location))) {
+            ZrParser_InferredType_Free(cs->state, &valueType);
+            return ZR_PARSER_SLOT_NONE;
+        }
+        if (ZR_VALUE_IS_TYPE_NUMBER(valueType.baseType) && ZR_VALUE_IS_TYPE_NUMBER(targetType->baseType) &&
+            !valueType.isNullable) {
+            conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&valueType, targetType);
+        }
+        ZrParser_InferredType_Free(cs->state, &valueType);
+        type_inference_array_literal_set_target(value, targetType);
+    }
+    valueSlot = compile_expression_into_slot(cs, value, targetSlot);
+    if (valueSlot != ZR_PARSER_SLOT_NONE && !cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+        emit_type_conversion(cs, targetSlot, valueSlot, conversionOpcode);
+        valueSlot = targetSlot;
+    }
+    return cs->hasError ? ZR_PARSER_SLOT_NONE : valueSlot;
+}
+
 /* Members of another module have no declaration. The importer keeps how their parameters are passed. */
 typedef struct SZrCallParameterForms {
     const SZrAstNodeArray *declared;
@@ -2569,7 +2602,15 @@ TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
                                                SZrAstNode *argument,
                                                TZrUInt32 targetSlot) {
     if (!constructor_parameter_is_reference(constructor, index)) {
-        return (TZrBool)(compile_scalar_argument_into_slot(cs, argument, targetSlot) != ZR_PARSER_SLOT_NONE);
+        const SZrInferredType *expectedType =
+                constructor != ZR_NULL && index < constructor->parameterTypes.length
+                        ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&constructor->parameterTypes, index)
+                        : ZR_NULL;
+
+        type_inference_array_literal_set_target(argument, expectedType);
+        return (TZrBool)(compile_scalar_argument_into_slot(cs, argument, targetSlot) != ZR_PARSER_SLOT_NONE &&
+                         (expectedType == ZR_NULL || !ZR_VALUE_IS_TYPE_NUMBER(expectedType->baseType) ||
+                          emit_argument_conversion_if_needed(cs, argument, targetSlot, expectedType)));
     }
     /* A later argument must not use the slot of the reference for temporary values. */
     compiler_ensure_stack_slot_available(cs, targetSlot);

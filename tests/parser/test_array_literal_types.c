@@ -79,9 +79,20 @@ static void test_numbers_are_converted(void) {
     TEST_ASSERT_EQUAL_INT64(202, run_int64("var u: u8 = 200; var a: int[] = [u, 2]; return a[0] + a[1];\n"));
     TEST_ASSERT_EQUAL_INT64(11, run_int64(
             "var x = 2; var a = [x, 1.5, 3]; return <int>(a[0] * 1.5 + a[1] * 2.0 + a[2]) + x;\n"));
-    TEST_ASSERT_EQUAL_INT64(120, run_int64("fn f(a: float[]): int { return 1; }\n"
-                                           "fn f(a: int[]): int { return 2; }\n"
-                                           "return f([1.5]) * 100 + f([1, 2]) * 10;\n"));
+    TEST_ASSERT_EQUAL_INT64(120, run_int64("class C { pub fn f(a: float[]): int { return 1; } pub fn f(a: int[]): int { return 2; } }\n"
+                                           "var c = new C(); return c.f([1.5]) * 100 + c.f([1, 2]) * 10;\n"));
+}
+
+static void test_numbers_are_converted_in_fields_and_payloads(void) {
+    TEST_ASSERT_EQUAL_INT64(8, run_int64("union W { F(a: u8, b: float); N(); }\n"
+                                         "fn f(w: W): int { switch (w) { (W.F(a, b)) { return a + <int>(b * 2.5); } () { return 0; } } }\n"
+                                         "return f(W.F(3, 2));\n"));
+    TEST_ASSERT_EQUAL_INT64(7, run_int64("union Opt<T> { Some(v: T); None(); }\n"
+                                         "fn f(o: Opt<float>): int { switch (o) { (Opt.Some(v)) { return <int>(v * 2.5); } () { return 0; } } }\n"
+                                         "return f(Opt<float>.Some(3));\n"));
+    TEST_ASSERT_EQUAL_INT64(15, run_int64("class C { pub var u: u8 = 3; pub var x: float; pub static var q: float = 2;\n"
+                                          "  pub @constructor(x: float) { this.x = x; } }\n"
+                                          "var c = new C(3); return c.u + <int>(C.q * 2.5) + <int>(c.x * 2.5);\n"));
 }
 
 static void test_wrong_elements(void) {
@@ -90,6 +101,8 @@ static void test_wrong_elements(void) {
     TEST_ASSERT_FALSE(compiles(ANIMALS "fn make(): Dog[] { return [new Cat(3)]; } return make().length;\n"));
     TEST_ASSERT_FALSE(compiles("var a: int[] = [1, 2.5]; return 0;\n"));
     TEST_ASSERT_FALSE(compiles("var a: float[2] = [1, 2, 3]; return 0;\n"));
+    TEST_ASSERT_FALSE(compiles("union Opt<T> { Some(v: T); None(); }\nvar o = Opt<int>.Some(\"x\"); return 0;\n"));
+    TEST_ASSERT_FALSE(compiles("class C { pub var x: int = \"x\"; }\nreturn 0;\n"));
 }
 
 /* Both names refer to one array, so the element types must be the same. */
@@ -106,6 +119,7 @@ int main(void) {
     RUN_TEST(test_empty_arrays);
     RUN_TEST(test_nested_arrays);
     RUN_TEST(test_numbers_are_converted);
+    RUN_TEST(test_numbers_are_converted_in_fields_and_payloads);
     RUN_TEST(test_wrong_elements);
     RUN_TEST(test_array_variables_keep_their_element_type);
     return UNITY_END();
