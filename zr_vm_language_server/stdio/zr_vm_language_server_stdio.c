@@ -109,21 +109,19 @@ SZrString *server_get_cached_uri(SZrStdioServer *server, const char *uriText) {
         server->uriCache.capacity = newCapacity;
     }
 
-    server->uriCache.items[server->uriCache.count].text = duplicate_c_string(uriText);
-    if (server->uriCache.items[server->uriCache.count].text == NULL) {
+    SZrCachedUri entry = {0};
+    entry.value = ZrCore_String_CreateFromNative(server->state, (TZrNativeString)uriText);
+    if (entry.value == ZR_NULL) {
+        return ZR_NULL;
+    }
+    entry.text = duplicate_c_string(uriText);
+    if (entry.text == NULL || !ZrCore_Gc_NativeCallPinObject(server->state, &entry.value->super, &entry.pin)) {
+        free(entry.text);
         return ZR_NULL;
     }
 
-    server->uriCache.items[server->uriCache.count].value =
-        ZrCore_String_Create(server->state, (TZrNativeString)uriText, (TZrSize)strlen(uriText));
-    if (server->uriCache.items[server->uriCache.count].value == ZR_NULL) {
-        free(server->uriCache.items[server->uriCache.count].text);
-        server->uriCache.items[server->uriCache.count].text = NULL;
-        return ZR_NULL;
-    }
-
-    server->uriCache.count++;
-    return server->uriCache.items[server->uriCache.count - 1].value;
+    server->uriCache.items[server->uriCache.count++] = entry;
+    return entry.value;
 }
 
 /* CLI 入口由构建目标启动：读线程负责帧/取消，主线程串行处理 JSON-RPC，

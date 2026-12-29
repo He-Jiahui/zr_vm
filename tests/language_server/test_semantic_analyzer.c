@@ -10,6 +10,7 @@
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/global.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/callback.h"
 #include "zr_vm_parser/parser.h"
 #include "zr_vm_parser/semantic.h"
@@ -556,6 +557,54 @@ static void test_semantic_analyzer_analyze(SZrState *state) {
     ZrParser_Ast_Free(state, ast);
     ZrLanguageServer_SemanticAnalyzer_Free(state, analyzer);
     TEST_PASS(timer, "Semantic Analyzer Analyze");
+}
+
+/* 先查存活对象链，再读字符串，避免测试本身解引用已回收的指针。 */
+static TZrBool live_gc_string(SZrState *state, const SZrString *name, const char *expected) {
+    for (SZrRawObject *object = state->global->garbageCollector->gcObjectList;
+         object != ZR_NULL; object = object->next) {
+        if (object == (const SZrRawObject *)name) {
+            return object->type == ZR_RAW_OBJECT_TYPE_STRING &&
+                   strcmp(ZrCore_String_GetNativeString(name), expected) == 0;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* AST 中的单个标识符仍在，不能保证原型中的拼合名称也存活。 */
+static void test_semantic_analyzer_qualified_type_names_survive_gc(SZrState *state) {
+    static const char source[] =
+        "class Session { pri var p: player.Bot; "
+        "pub fn boot(cfg: config.Config): world.World { "
+        "this.p.baseAimed = cfg.aimedCount; return new world.World(); } }";
+    SZrTestTimer timer;
+    TEST_START("Qualified prototype names survive GC");
+    TZrSize roots = ZrCore_GcDomain_GetRootCount(state);
+    SZrSemanticAnalyzer *analyzer = ZrLanguageServer_SemanticAnalyzer_New(state);
+    SZrAstNode *ast = ZrParser_Parse(state, source, sizeof(source) - 1,
+                                    ZR_STRING_LITERAL(state, "session.zr"));
+    TZrBool passed = ZR_FALSE;
+    if (analyzer != ZR_NULL && ast != ZR_NULL &&
+        ZrLanguageServer_SemanticAnalyzer_Analyze(state, analyzer, ast)) {
+        const SZrTypeMemberInfo *field = find_type_prototype_member(analyzer, "Session", "p");
+        const SZrTypeMemberInfo *method = find_type_prototype_member(analyzer, "Session", "boot");
+        ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+        if (field != ZR_NULL && method != ZR_NULL && method->parameterTypes.length == 1) {
+            const SZrInferredType *param = ZrCore_Array_Get((SZrArray *)&method->parameterTypes, 0);
+            passed = live_gc_string(state, field->fieldTypeName, "player.Bot") &&
+                     live_gc_string(state, param->typeName, "config.Config") &&
+                     live_gc_string(state, method->returnTypeName, "world.World") &&
+                     method->hasStructuredReturnType &&
+                     live_gc_string(state, method->structuredReturnType.typeName, "world.World");
+        }
+    }
+    ZrLanguageServer_SemanticAnalyzer_Free(state, analyzer);
+    ZrParser_Ast_Free(state, ast);
+    if (!passed || ZrCore_GcDomain_GetRootCount(state) != roots) {
+        TEST_FAIL(timer, "Qualified prototype names survive GC", "Missing type name or leaked AST root");
+        return;
+    }
+    TEST_PASS(timer, "Qualified prototype names survive GC");
 }
 
 /** 用赋值和二元表达式覆盖分析器的类型检查路径，防止基础表达式被解析成功却在语义阶段拒绝。 */
@@ -1825,6 +1874,46 @@ static void test_semantic_analyzer_get_diagnostics(SZrState *state) {
     ZrCore_Array_Free(state, &diagnostics);
     ZrLanguageServer_SemanticAnalyzer_Free(state, analyzer);
     TEST_PASS(timer, "Semantic Analyzer Get Diagnostics");
+}
+
+static void test_projected_diagnostic_survives_gc(SZrState *state) {
+    SZrTestTimer timer;
+    TEST_START("Cached diagnostic strings survive GC");
+    TZrSize roots = state->global->garbageCollector->ignoredObjectCount;
+    SZrStructuredDiagnostic structured;
+    SZrFileRange location = {0};
+    location.source = ZR_STRING_LITERAL(state, "file:///session.zr");
+    const SZrDiagnosticDescriptor *descriptor = ZrParser_DiagnosticRegistry_FindByCode("compiler_error");
+    TZrBool built = ZrParser_DiagnosticBuilder_Build(
+            state, &structured, ZR_STRUCTURED_DIAGNOSTIC_ERROR, location,
+            "compiler_error", "Missing field", "Unknown receiver", "Check the import") &&
+        ZrParser_StructuredDiagnostic_AddRelatedInformation(state, &structured, location, "Declared here") &&
+        ZrParser_StructuredDiagnostic_AddFix(state, &structured, "Rename field", location, "baseAimed",
+                                             ZR_DIAGNOSTIC_FIX_MACHINE_APPLICABLE);
+    SZrDiagnostic *diagnostic = built ? ZrLanguageServer_Diagnostic_FromStructured(state, &structured) : ZR_NULL;
+    ZrParser_StructuredDiagnostic_Free(state, &structured);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    TZrBool passed = ZR_FALSE;
+    if (diagnostic != ZR_NULL && descriptor != ZR_NULL && descriptor->helpUri != ZR_NULL &&
+        diagnostic->relatedInformation.length == 1 && diagnostic->fixes.length == 1) {
+        const SZrDiagnosticRelatedInformation *related = ZrCore_Array_Get(&diagnostic->relatedInformation, 0);
+        const SZrDiagnosticFix *fix = ZrCore_Array_Get(&diagnostic->fixes, 0);
+        passed = live_gc_string(state, diagnostic->location.source, "file:///session.zr") &&
+                 live_gc_string(state, diagnostic->message, "Missing field") &&
+                 live_gc_string(state, diagnostic->code, "compiler_error") &&
+                 live_gc_string(state, diagnostic->cause, "Unknown receiver") &&
+                 live_gc_string(state, diagnostic->suggestion, "Check the import") &&
+                 live_gc_string(state, diagnostic->codeDescriptionHref, descriptor->helpUri) &&
+                 live_gc_string(state, related->message, "Declared here") &&
+                 live_gc_string(state, fix->title, "Rename field") &&
+                 live_gc_string(state, fix->editText, "baseAimed");
+    }
+    ZrLanguageServer_Diagnostic_Free(state, diagnostic);
+    if (!passed || state->global->garbageCollector->ignoredObjectCount != roots) {
+        TEST_FAIL(timer, "Cached diagnostic strings survive GC", "Missing text or leaked diagnostic root");
+        return;
+    }
+    TEST_PASS(timer, "Cached diagnostic strings survive GC");
 }
 
 /** 在形参和局部变量的使用点查询符号，防止导航只命中全局定义或同名外层绑定。 */
@@ -4822,6 +4911,10 @@ int main(void) {
     test_semantic_analyzer_failed_extern_completion_retains_bootstrap_metadata(state);
     TEST_DIVIDER();
     test_semantic_analyzer_bootstrap_ordinary_enum_completes_same_declaration(state);
+    TEST_DIVIDER();
+    test_semantic_analyzer_qualified_type_names_survive_gc(state);
+    TEST_DIVIDER();
+    test_projected_diagnostic_survives_gc(state);
     
     // 清理
     ZrCore_GlobalState_Free(global);
