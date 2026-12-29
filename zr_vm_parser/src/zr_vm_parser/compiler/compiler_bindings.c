@@ -607,7 +607,9 @@ static void compiler_register_identifier_callable_binding(SZrCompilerState *cs,
     for (TZrSize index = 0; index < candidates.length; index++) {
         SZrFunctionTypeInfo **candidatePtr =
                 (SZrFunctionTypeInfo **)ZrCore_Array_Get(&candidates, index);
-        if (candidatePtr == ZR_NULL || *candidatePtr == ZR_NULL) {
+        if (candidatePtr == ZR_NULL || *candidatePtr == ZR_NULL ||
+            /* The value of a variadic function has no function type, see infer_identifier_callable_type. */
+            type_inference_function_rest_parameter(*candidatePtr) != ZR_NULL) {
             continue;
         }
 

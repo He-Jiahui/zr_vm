@@ -286,6 +286,58 @@ static void test_destructured_function_names_can_be_hidden(void) {
 static void test_destructured_variadic_function_can_be_called(void) {
     set_library();
     TEST_ASSERT_EQUAL_INT64(3, run_root("let { count } = import(\"lib\");\nreturn count(4, 5, 6);\n"));
+    TEST_ASSERT_NULL(compile_root("let { count } = import(\"lib\");\nreturn count(4, \"5\");\n"));
+}
+
+static void set_variadic_library(void) {
+    set_module("lib", "pub struct P { pub var x: int; pub @constructor(x: int) { this.x = x; } }\n"
+                      "pub fn add(a: int, b: int): int { return a * 10 + b; }\n"
+                      "pub fn sum(a: int, b: int = 5, ...c: int[]): int {\n"
+                      "  var t = a * 100 + b * 10; for (var i = 0; i < c.length; i = i + 1) { t = t + c[i]; } return t; }\n"
+                      "pub fn count(...c: int[]): int { return c.length; }\n"
+                      "pub fn last(...c: P[]): P { return c[c.length - 1]; }\n"
+                      "pub fn first<T>(d: T, ...c: T[]): T { return c.length > 0 ? c[0] : d; }\n");
+}
+
+static void test_variadic_functions_of_a_module(void) {
+    set_variadic_library();
+    TEST_ASSERT_EQUAL_INT64(150 + 120 + 127 + 1000 * 3,
+                            run_root("let lib = import(\"lib\");\n"
+                                     "return lib.sum(1) + lib.sum(1, 2) + lib.sum(1, 2, 3, 4) +\n"
+                                     "       1000 * (lib.count() + lib.count(7, 8, 9));\n"));
+    TEST_ASSERT_EQUAL_INT64(8534, run_root("let lib = import(\"lib\");\n"
+                                           "fn f(n: int): int { return lib.last(init lib.P(1), init lib.P(n)).x; }\n"
+                                           "return f(8) * 1000 + lib.first(4, 5, 6) * 100 + lib.first(3) * 10 +\n"
+                                           "       lib.first(\"a\", \"four\").length;\n"));
+    TEST_ASSERT_NULL(compile_root("return import(\"lib\").sum();\n"));
+    TEST_ASSERT_NULL(compile_root("return import(\"lib\").sum(1, 2, \"3\");\n"));
+    TEST_ASSERT_NULL(compile_root("return import(\"lib\").first(1, \"3\");\n"));
+}
+
+/* The elements of the array are arguments of the parameters, and the remaining ones when the function takes more. */
+static void test_spread_arguments_of_members(void) {
+    set_variadic_library();
+    TEST_ASSERT_EQUAL_INT64(12463, run_root("let lib = import(\"lib\");\nlet xs: int[] = [1, 2];\n"
+                                            "return lib.add(...xs) * 1000 + lib.sum(4, 6, ...xs);\n"));
+    TEST_ASSERT_EQUAL_INT64(23, run_root("let lib = import(\"lib\");\nlet xs: int[] = [2, 3];\n"
+                                         "return lib.count(...xs) * 10 + lib.first(...xs);\n"));
+    TEST_ASSERT_EQUAL_INT64(412312,
+                            run_root("class K { pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+                                     "  pub fn at(a: int, b: int): int { return this.n * 100 + a * 10 + b; } }\n"
+                                     "struct S { pub var n: int; pub @constructor(n: int) { this.n = n; }\n"
+                                     "  pub fn at(a: int, b: int): int { return this.n * 100 + a * 10 + b; } }\n"
+                                     "let xs: int[] = [1, 2];\nlet s = init S(4);\n"
+                                     "return s.at(...xs) * 1000 + new K(3).at(1, ...[2]);\n"));
+    TEST_ASSERT_NULL(compile_root("let xs: string[] = [\"1\"];\nreturn import(\"lib\").count(...xs);\n"));
+}
+
+/* No function type can say that a function takes more arguments. */
+static void test_variables_hold_variadic_functions(void) {
+    set_variadic_library();
+    TEST_ASSERT_EQUAL_INT64(127, run_root("let lib = import(\"lib\");\nlet f = lib.sum;\nreturn f(1, 2, 3, 4);\n"));
+    TEST_ASSERT_EQUAL_INT64(3, run_root("let { count } = import(\"lib\");\nlet f = count;\nreturn f(1, 2, 3);\n"));
+    TEST_ASSERT_EQUAL_INT64(2, run_root("fn count(...c: int[]): int { return c.length; }\n"
+                                        "let f = count;\nreturn f(1, 2);\n"));
 }
 
 /* Null must reach the caller, and a parameter that the caller passes it to. */
@@ -339,6 +391,9 @@ int main(void) {
     RUN_TEST(test_destructured_functions_keep_their_signature);
     RUN_TEST(test_destructured_function_names_can_be_hidden);
     RUN_TEST(test_destructured_variadic_function_can_be_called);
+    RUN_TEST(test_variadic_functions_of_a_module);
+    RUN_TEST(test_spread_arguments_of_members);
+    RUN_TEST(test_variables_hold_variadic_functions);
     RUN_TEST(test_imported_functions_return_null_structs);
     RUN_TEST(test_static_methods_of_destructured_structs);
     RUN_TEST(test_receiver_of_an_argument_call_has_a_slot);

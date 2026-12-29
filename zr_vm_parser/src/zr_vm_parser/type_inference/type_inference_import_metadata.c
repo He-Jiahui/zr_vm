@@ -984,6 +984,50 @@ static TZrBool return_type_name_is_incomplete(EZrValueType baseType, TZrBool isN
                                   ZR_VALUE_IS_TYPE_NUMBER(baseType) || ZR_VALUE_IS_TYPE_STRING(baseType)));
 }
 
+/* A variadic function stores the remaining arguments in the variable after its parameters. */
+static void import_set_rest_parameter(SZrTypeMemberInfo *memberInfo, const SZrInferredType *type) {
+    memberInfo->hasRestParameter = ZR_TRUE;
+    memberInfo->restParameterType = *type; /* Takes over the nested types. */
+}
+
+static void import_runtime_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
+                                          const SZrFunction *function) {
+    SZrInferredType type;
+
+    if (function == ZR_NULL || !function->hasVariableArguments) {
+        return;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    for (TZrUInt32 index = 0u; index < function->typedLocalBindingLength; index++) {
+        const SZrFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
+
+        if (binding->stackSlot == function->parameterCount) {
+            function_typed_type_ref_to_inferred(cs, &binding->type, &type);
+            break;
+        }
+    }
+    import_set_rest_parameter(memberInfo, &type);
+}
+
+static void import_io_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
+                                     const SZrIoFunction *function) {
+    SZrInferredType type;
+
+    if (function == ZR_NULL || function->hasVarArgs == 0u) {
+        return;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    for (TZrSize index = 0u; index < function->typedLocalBindingsLength; index++) {
+        const SZrIoFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
+
+        if (binding->stackSlot == function->parametersLength) {
+            io_typed_type_ref_to_inferred(cs, &binding->type, &type);
+            break;
+        }
+    }
+    import_set_rest_parameter(memberInfo, &type);
+}
+
 static void import_add_function_member_from_symbol(SZrCompilerState *cs,
                                                    SZrTypePrototypeInfo *modulePrototype,
                                                    const SZrFunctionTypedExportSymbol *symbol,
@@ -1049,7 +1093,7 @@ static void import_add_function_member_from_symbol(SZrCompilerState *cs,
     metadataFunction = import_runtime_callable_metadata_by_child_index(
             moduleFunction, symbol->callableChildIndex);
     import_copy_runtime_parameter_metadata(cs, &memberInfo, metadataFunction);
-    memberInfo.hasRestParameter = (TZrBool)(metadataFunction != ZR_NULL && metadataFunction->hasVariableArguments);
+    import_runtime_rest_parameter(cs, &memberInfo, metadataFunction);
 
     import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
 
@@ -1121,7 +1165,7 @@ static void import_add_function_member_from_io_symbol(SZrCompilerState *cs,
     metadataFunction = import_io_callable_metadata_by_child_index(
             moduleFunction, symbol->callableChildIndex);
     import_copy_io_parameter_metadata(cs, &memberInfo, metadataFunction);
-    memberInfo.hasRestParameter = (TZrBool)(metadataFunction != ZR_NULL && metadataFunction->hasVarArgs != 0u);
+    import_io_rest_parameter(cs, &memberInfo, metadataFunction);
 
     import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
 

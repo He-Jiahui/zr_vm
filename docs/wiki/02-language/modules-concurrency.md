@@ -69,7 +69,7 @@ let { sqrt, magnitude: abs } = import("zr.math");
 return magnitude(-7);
 ```
 
-取出的类型可以写在函数签名、字段和变量的类型里。调用取出的函数与写 `lib.f(...)` 相同，编译器检查参数，默认参数、`ref` 参数和泛型参数都可以使用。只有带可变参数的函数除外：它是没有类型的值，调用时不检查参数。
+取出的类型可以写在函数签名、字段和变量的类型里。调用取出的函数与写 `lib.f(...)` 相同，编译器检查参数，默认参数、`ref` 参数、泛型参数和可变参数都可以使用。
 
 `import` 是 contextual keyword，必须是 module-scope 静态表达式，括号内只能有一个 string literal。裸 `import path`、`import(variable)`、`zr.import(...)` 和 `%import` 都会得到明确诊断；动态加载应使用 provider/runtime API，而不是绕过静态 module graph。
 

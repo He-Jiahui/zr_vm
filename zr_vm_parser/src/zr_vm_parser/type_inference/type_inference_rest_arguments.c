@@ -6,7 +6,7 @@ const SZrParameter *type_inference_function_rest_parameter(const SZrFunctionType
             ? function->declarationNode->data.functionDeclaration.args : ZR_NULL;
 }
 
-static const SZrInferredType *rest_element_type(const SZrInferredType *array) {
+const SZrInferredType *type_inference_rest_element_type(const SZrInferredType *array) {
     return array->baseType == ZR_VALUE_TYPE_ARRAY && array->elementTypes.length == 1u
             ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&array->elementTypes, 0u)
             : ZR_NULL;
@@ -78,7 +78,7 @@ TZrBool type_inference_rest_argument_types(SZrCompilerState *cs,
              * element. Zero is also used for open extents, so it is not proof. */
             return ZR_TRUE;
         }
-        element = rest_element_type(spreadType);
+        element = type_inference_rest_element_type(spreadType);
         if (element == ZR_NULL) {
             goto error;
         }
@@ -111,7 +111,7 @@ TZrBool type_inference_rest_argument_types_match(const SZrArray *argumentTypes,
  * The call retains the original evaluation order; the VM packs the evaluated values. */
 TZrBool type_inference_rest_arguments_match(SZrCompilerState *cs,
                                            const SZrFunctionCall *call,
-                                           const SZrFunctionTypeInfo *function,
+                                           const SZrInferredType *restParameterType,
                                            TZrSize fixedCount,
                                            TZrSize positionalCount,
                                            const SZrInferredType *spreadType) {
@@ -119,8 +119,8 @@ TZrBool type_inference_rest_arguments_match(SZrCompilerState *cs,
     const SZrInferredType *elementType;
     TZrBool result;
 
-    if (cs == ZR_NULL || function == ZR_NULL || function->restParameterType == ZR_NULL ||
-        (elementType = rest_element_type(function->restParameterType)) == ZR_NULL) {
+    if (cs == ZR_NULL || restParameterType == ZR_NULL ||
+        (elementType = type_inference_rest_element_type(restParameterType)) == ZR_NULL) {
         return ZR_FALSE;
     }
     if (!type_inference_rest_argument_types(cs, call, fixedCount, positionalCount,
@@ -133,5 +133,35 @@ TZrBool type_inference_rest_arguments_match(SZrCompilerState *cs,
     }
     result = type_inference_rest_argument_types_match(&argumentTypes, elementType);
     free_inferred_type_array(cs->state, &argumentTypes);
+    return result;
+}
+
+/* Checks the arguments of a variadic function of another module that follow its parameters. The generic resolver checks
+ * the ones of a generic function. */
+TZrBool type_inference_member_rest_arguments_match(SZrCompilerState *cs,
+                                                  const SZrFunctionCall *call,
+                                                  const SZrTypeMemberInfo *member) {
+    TZrSize positionalCount = call != ZR_NULL && call->args != ZR_NULL ? call->args->count : 0u;
+    SZrInferredType spreadType;
+    TZrBool hasSpread;
+    TZrBool result;
+
+    if (call == ZR_NULL || call->hasNamedArgs || member->genericParameters.length > 0u) {
+        return ZR_TRUE;
+    }
+    hasSpread = compiler_call_has_spread_argument(call);
+    ZrParser_InferredType_Init(cs->state, &spreadType, ZR_VALUE_TYPE_OBJECT);
+    if (hasSpread) {
+        const SZrAstNode *spread = call->args->nodes[--positionalCount];
+
+        if (spread == ZR_NULL || spread->type != ZR_AST_SPREAD_ARGUMENT ||
+            !ZrParser_ExpressionType_Infer(cs, spread->data.spreadArgument.expression, &spreadType)) {
+            ZrParser_InferredType_Free(cs->state, &spreadType);
+            return ZR_FALSE;
+        }
+    }
+    result = type_inference_rest_arguments_match(cs, call, &member->restParameterType, member->parameterTypes.length,
+                                                 positionalCount, hasSpread ? &spreadType : ZR_NULL);
+    ZrParser_InferredType_Free(cs->state, &spreadType);
     return result;
 }

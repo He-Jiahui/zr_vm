@@ -668,6 +668,8 @@ TZrBool type_inference_record_external_callable_member_reference_fact(
         (memberInfo->parameterPassingModes.length != 0U &&
          memberInfo->parameterPassingModes.length != memberInfo->parameterCount) ||
         memberInfo->genericParameters.length != 0U ||
+        /* The value of a variadic function has no function type, see infer_identifier_callable_type. */
+        memberInfo->hasRestParameter ||
         (memberInfo->parameterNames.isValid &&
          memberInfo->parameterNames.length != memberInfo->parameterCount)) {
         return ZR_FALSE;
