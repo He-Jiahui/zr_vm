@@ -238,8 +238,22 @@ SZrAstNode *compiler_union_find_imported_declaration(SZrCompilerState *cs, SZrSt
                    : ZR_NULL;
 }
 
+/* `Opt` of `lib.Opt.None` and of `lib.Opt<int>.None`. */
+static SZrString *union_import_member_type_name(const SZrAstNode *property) {
+    const SZrAstNode *name = property;
+
+    if (property->type == ZR_AST_TYPE) {
+        name = property->data.type.name;
+        if (name != ZR_NULL && name->type == ZR_AST_GENERIC_TYPE) {
+            return name->data.genericType.name != ZR_NULL ? name->data.genericType.name->name : ZR_NULL;
+        }
+    }
+    return name != ZR_NULL && name->type == ZR_AST_IDENTIFIER_LITERAL ? name->data.identifier.name : ZR_NULL;
+}
+
 static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const SZrPrimaryExpression *primary) {
     const SZrAstNode *member;
+    SZrString *memberName;
     SZrInferredType rootType;
     SZrAstNode *declaration = ZR_NULL;
 
@@ -250,8 +264,11 @@ static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const S
     }
     member = primary->members->nodes[0];
     if (member == ZR_NULL || member->type != ZR_AST_MEMBER_EXPRESSION || member->data.memberExpression.computed ||
-        member->data.memberExpression.property == ZR_NULL ||
-        member->data.memberExpression.property->type != ZR_AST_IDENTIFIER_LITERAL) {
+        member->data.memberExpression.property == ZR_NULL) {
+        return ZR_NULL;
+    }
+    memberName = union_import_member_type_name(member->data.memberExpression.property);
+    if (memberName == ZR_NULL) {
         return ZR_NULL;
     }
 
@@ -266,7 +283,7 @@ static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const S
                 const SZrTypeMemberInfo *info = (const SZrTypeMemberInfo *)ZrCore_Array_Get(&module->members, index);
 
                 if (info != ZR_NULL && info->name != ZR_NULL &&
-                    ZrCore_String_Equal(info->name, member->data.memberExpression.property->data.identifier.name)) {
+                    ZrCore_String_Equal(info->name, memberName)) {
                     declaration = compiler_union_find_registered_import(cs, info->fieldTypeName);
                 }
             }
@@ -294,7 +311,18 @@ SZrAstNode *compiler_union_find_expression_target(SZrCompilerState *cs, const SZ
         return ZR_NULL;
     }
     if (compiler_union_find_registered_import(cs, declaration->data.unionDeclaration.name->name) == declaration) {
-        *typeName = declaration->data.unionDeclaration.name->name;
+        SZrString *requestedName = *typeName;
+
+        if (first != 0U) {
+            const SZrAstNode *property = primary->members->nodes[0]->data.memberExpression.property;
+
+            requestedName = property->type == ZR_AST_TYPE
+                                    ? extract_type_name_string(cs, (SZrType *)&property->data.type)
+                                    : ZR_NULL;
+        }
+        /* The definition gives the name and the expression gives the type arguments. */
+        *typeName = compile_expression_build_canonical_module_member_type_name(
+                cs, declaration->data.unionDeclaration.name->name, requestedName);
     }
     *members = *primary->members;
     members->nodes += first;

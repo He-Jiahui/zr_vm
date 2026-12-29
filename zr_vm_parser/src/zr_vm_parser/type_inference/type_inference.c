@@ -6,6 +6,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/semantic_type_use.h"
 #include "compiler/compiler_destructured_import.h"
+#include "compiler/compiler_import_type_alias.h"
 #include "compiler/compiler_internal.h"
 #include "type_inference/type_inference_internal.h"
 #include "type_inference/type_inference_semantic_facts.h"
@@ -3446,6 +3447,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
     if (astType->name->type == ZR_AST_GENERIC_TYPE) {
         SZrGenericType *genericType = &astType->name->data.genericType;
         SZrString *canonicalName;
+        SZrString *genericName;
         TZrTypeId registeredTypeId;
         EZrOwnershipQualifier ownershipGenericQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
         const SZrType *ownershipGenericInnerType = ZR_NULL;
@@ -3531,7 +3533,9 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
             return ZR_TRUE;
         }
 
+        genericName = compiler_imported_generic_name(cs, genericType->name->name, genericType->name->syntaxContext);
         if (!astType->isImplicitBuiltinType &&
+            genericName == genericType->name->name &&
             !type_name_is_explicitly_available_with_context_inference(
                     cs, genericType->name->name, genericType->name->syntaxContext)) {
             return ast_type_report_missing_explicit_binding(cs,
@@ -3543,8 +3547,8 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
                                        result,
                                        ZR_VALUE_TYPE_OBJECT,
                                        ZR_FALSE,
-                                       genericType->name->name);
-        if (!type_inference_bind_nominal_identity(cs, genericType->name->name,
+                                       genericName);
+        if (!type_inference_bind_nominal_identity(cs, genericName,
                     genericType->name->syntaxContext, result)) {
             return ZR_FALSE;
         }
@@ -3616,7 +3620,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
         }
 
         canonicalName = build_generic_instance_name(cs->state,
-                                                    genericType->name->name,
+                                                    genericName,
                                                     &result->elementTypes);
         if (canonicalName != ZR_NULL) {
             result->typeName = canonicalName;
@@ -3639,7 +3643,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
                     ? ZrParser_CanonicalType_FromInferred(cs->semanticContext, result)
                     : ZrParser_Semantic_RegisterNamedType(
                     cs->semanticContext,
-                    genericType->name->name,
+                    genericName,
                     ZR_SEMANTIC_TYPE_KIND_UNKNOWN,
                     astType->name);
             if (registeredTypeId != ZR_SEMANTIC_ID_INVALID) {

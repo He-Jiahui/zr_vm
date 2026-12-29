@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler/compiler_import_type_alias.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler/compiler_type_field.h"
@@ -907,7 +908,10 @@ static SZrString *compiler_extract_type_name_node_string(SZrCompilerState *cs, S
         if (!compiler_append_text_fragment(buffer,
                                            sizeof(buffer),
                                            &offset,
-                                           ZrCore_String_GetNativeString(genericType->name->name)) ||
+                                           ZrCore_String_GetNativeString(compiler_imported_generic_name(
+                                                   cs,
+                                                   genericType->name->name,
+                                                   genericType->name->syntaxContext))) ||
             !compiler_append_text_fragment(buffer, sizeof(buffer), &offset, "<")) {
             return ZR_NULL;
         }

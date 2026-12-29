@@ -210,3 +210,22 @@ TZrBool compiler_register_imported_destructured_type_aliases(
     }
     return ZR_TRUE;
 }
+
+SZrString *compiler_imported_generic_name(
+        SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext) {
+    const SZrTypeBinding *binding;
+    const SZrTypePrototypeInfo *prototype;
+
+    if (cs == ZR_NULL || name == ZR_NULL) {
+        return name;
+    }
+    binding = compiler_find_type_value_alias(cs, name, syntaxContext);
+    if (binding == ZR_NULL || binding->type.typeName == ZR_NULL || binding->type.elementTypes.length > 0U ||
+        ZrCore_String_Equal(binding->type.typeName, name)) {
+        return name;
+    }
+    prototype = find_compiler_type_prototype(cs, binding->type.typeName);
+    return prototype != ZR_NULL && prototype->name != ZR_NULL && prototype->genericParameters.length > 0U
+                   ? prototype->name
+                   : name;
+}
