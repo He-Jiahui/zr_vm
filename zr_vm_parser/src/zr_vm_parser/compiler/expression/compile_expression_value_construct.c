@@ -514,8 +514,11 @@ static EZrValueConstructorResolution value_construct_bind_converted(SZrCompilerS
         return ZR_VALUE_CONSTRUCTOR_INVALID_ARGUMENTS;
     }
     while (typeCount < argumentCount) {
-        ZrParser_InferredType_Init(cs->state, &argumentTypes[typeCount], ZR_VALUE_TYPE_OBJECT);
-        if (!ZrParser_ExpressionType_Infer(cs, expression->args->nodes[typeCount], &argumentTypes[typeCount++])) {
+        SZrInferredType *argumentType = &argumentTypes[typeCount];
+
+        ZrParser_InferredType_Init(cs->state, argumentType, ZR_VALUE_TYPE_OBJECT);
+        typeCount++;
+        if (!ZrParser_ExpressionType_Infer(cs, expression->args->nodes[typeCount - 1u], argumentType)) {
             goto cleanup;
         }
     }
