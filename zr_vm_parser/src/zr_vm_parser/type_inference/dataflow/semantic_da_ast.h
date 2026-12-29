@@ -33,13 +33,13 @@ EZrSemanticDaAstMatch ZrParser_SemanticDaAst_Match(
         const SZrAstNode *subtree,
         const SZrAstNode *factNode);
 
-/* Conservative prefilter for one CFG root: false only when both nodes are indexed and the fact
- * node lies outside the subtree's preorder interval. Match can then never report INCLUDED for any
- * node inside the subtree, and LEGACY (unindexed) facts are always kept. */
-TZrBool ZrParser_SemanticDaAst_SubtreeMayContain(
+/* Preorder positions [begin, end) of a node and its descendants; false when the node is not indexed.
+ * Match reports INCLUDED only for a fact node whose own begin lies in the interval of the subtree. */
+TZrBool ZrParser_SemanticDaAst_Interval(
         const SZrSemanticDaAstIndex *index,
-        const SZrAstNode *subtree,
-        const SZrAstNode *factNode);
+        const SZrAstNode *node,
+        TZrSize *outBegin,
+        TZrSize *outEnd);
 
 /* Visits script/function roots, a standalone block root, lambda bodies, and class/struct method bodies. */
 TZrBool ZrParser_SemanticDaAst_VisitCfgRoots(

@@ -1,4 +1,5 @@
 #include "type_inference/dataflow/reference_fact_index.h"
+#include "type_inference/dataflow/flow_facts.h"
 
 #include "zr_vm_core/array.h"
 #include "zr_vm_core/memory.h"
@@ -40,15 +41,6 @@ static void reference_fact_index_release(const SZrSemanticContext *context, TZrP
     }
 }
 
-TZrBool ZrParser_ReferenceFactIndex_Accepts(const SZrSemanticReferenceFact *fact) {
-    if (fact == ZR_NULL || !fact->isResolved || fact->symbolId == ZR_SEMANTIC_ID_INVALID) {
-        return ZR_FALSE;
-    }
-    return fact->kind == ZR_SEMANTIC_REFERENCE_DECLARATION ||
-           fact->kind == ZR_SEMANTIC_REFERENCE_READ ||
-           fact->kind == ZR_SEMANTIC_REFERENCE_WRITE;
-}
-
 /* A range that ends before it starts would break the search by start offset. */
 static TZrBool reference_fact_has_ordered_offsets(const SZrFileRange *range) {
     return range->end.offset > 0u && range->start.offset <= range->end.offset;
@@ -81,7 +73,7 @@ TZrBool ZrParser_ReferenceFactIndex_Build(const SZrSemanticContext *context,
                 (SZrArray *)&context->referenceFacts, factIndex);
         SZrReferenceFactKey entry;
 
-        if (!ZrParser_ReferenceFactIndex_Accepts(fact)) {
+        if (!ZrParser_FlowFacts_Accepts(fact)) {
             continue;
         }
         entry.factIndex = factIndex;
