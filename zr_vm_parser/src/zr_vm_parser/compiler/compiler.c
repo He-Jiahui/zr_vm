@@ -10,6 +10,7 @@
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/declaration/compiler_union_import.h"
 #include "compiler/compiler_top_level_duplicate.h"
+#include "compiler/compiler_type_order.h"
 #include "compiler/semantic/compiler_source_retention_internal.h"
 #include "zr_vm_parser/semantic_calls.h"
 #include "zr_vm_parser/strict_no_gc.h"
@@ -812,6 +813,84 @@ typedef enum EZrScriptCompileMode {
     ZR_SCRIPT_IMPORT_METADATA
 } EZrScriptCompileMode;
 
+/* Returns false when the compilation cannot go on. */
+static TZrBool compile_script_statement(SZrCompilerState *cs, SZrAstNode *statement, TZrSize index,
+                                        EZrScriptCompileMode mode) {
+    zr_parser_compile_trace("compile_script stmt[%llu] type=%d", (unsigned long long)index, (int)statement->type);
+    compiler_compile_top_level_statement(cs, statement);
+
+    // A failed metadata probe cannot publish a function. Recovering later
+    // statements would retry the same failed imports for each use site.
+    if (cs->hasError && mode == ZR_SCRIPT_IMPORT_METADATA) {
+        return ZR_FALSE;
+    }
+    if (cs->hasCompileTimeError) {
+        cs->hasError = ZR_TRUE;
+        return ZR_FALSE;
+    }
+
+    // 即使有错误，也继续编译后续语句（除非是致命错误）
+    // 这样可以尽可能多地编译成功的语句
+    if (cs->hasError && !cs->hasFatalError) {
+        ZrCore_Log_Diagnosticf(cs->state,
+                               ZR_LOG_LEVEL_WARNING,
+                               ZR_OUTPUT_CHANNEL_STDERR,
+                               "    Compilation error at statement %zu, resetting error and continuing...\n",
+                               index);
+        // 清除当前语句的阻塞状态，保留总体失败标记以继续收集后续错误
+        cs->hasError = ZR_FALSE;
+    } else if (cs->hasFatalError) {
+        ZrCore_Log_Diagnosticf(cs->state,
+                               ZR_LOG_LEVEL_ERROR,
+                               ZR_OUTPUT_CHANNEL_STDERR,
+                               "  Fatal error encountered, stopping compilation\n");
+        return ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
+static TZrBool compile_script_statements_in_order(SZrCompilerState *cs, SZrTypeOrder *order, SZrArray *laterTypes,
+                                                  EZrScriptCompileMode mode) {
+    for (TZrSize index = 0; index < order->statements->count; index++) {
+        SZrAstNode *statement = order->statements->nodes[index];
+
+        if (statement == ZR_NULL || !compiler_type_order_enter(order, index)) {
+            continue;
+        }
+        laterTypes->length = 0;
+        if (!compiler_type_order_collect(cs, order, index, laterTypes)) {
+            ZrParser_Compiler_Error(cs, "Failed to order type declarations", statement->location);
+            return ZR_FALSE;
+        }
+        for (TZrSize position = 0; position < laterTypes->length; position++) {
+            if (!compile_script_statement(cs, *(SZrAstNode **)ZrCore_Array_Get(laterTypes, position), index, mode)) {
+                return ZR_FALSE;
+            }
+        }
+        if (!compile_script_statement(cs, statement, index, mode)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
+static TZrBool compile_script_statements(SZrCompilerState *cs, SZrAstNodeArray *statements,
+                                         EZrScriptCompileMode mode) {
+    SZrTypeOrder order;
+    SZrArray laterTypes;
+    TZrBool success = ZR_FALSE;
+
+    ZrCore_Array_Init(cs->state, &laterTypes, sizeof(SZrAstNode *), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    if (compiler_type_order_init(cs, &order, statements)) {
+        success = compile_script_statements_in_order(cs, &order, &laterTypes, mode);
+    } else {
+        ZrParser_Compiler_Error(cs, "Failed to order type declarations", statements->nodes[0]->location);
+    }
+    compiler_type_order_free(cs, &order);
+    ZrCore_Array_Free(cs->state, &laterTypes);
+    return success;
+}
+
 static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScriptCompileMode mode) {
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -889,40 +968,8 @@ static void compile_script_mode(SZrCompilerState *cs, SZrAstNode *node, EZrScrip
 
         cs->compilePhase = ZR_PARSER_COMPILE_PHASE_EXPANSION;
         // 第二遍：编译运行时代码
-        for (TZrSize i = 0; i < script->statements->count; i++) {
-            SZrAstNode *stmt = script->statements->nodes[i];
-            if (stmt != ZR_NULL) {
-                zr_parser_compile_trace("compile_script stmt[%llu] type=%d",
-                                        (unsigned long long)i,
-                                        (int)stmt->type);
-                compiler_compile_top_level_statement(cs, stmt);
-
-                // A failed metadata probe cannot publish a function. Recovering later
-                // statements would retry the same failed imports for each use site.
-                if (cs->hasError && mode == ZR_SCRIPT_IMPORT_METADATA) { return; }
-                if (cs->hasCompileTimeError) {
-                    cs->hasError = ZR_TRUE;
-                    return;
-                }
-
-                // 即使有错误，也继续编译后续语句（除非是致命错误）
-                // 这样可以尽可能多地编译成功的语句
-                if (cs->hasError && !cs->hasFatalError) {
-                    ZrCore_Log_Diagnosticf(cs->state,
-                                           ZR_LOG_LEVEL_WARNING,
-                                           ZR_OUTPUT_CHANNEL_STDERR,
-                                           "    Compilation error at statement %zu, resetting error and continuing...\n",
-                                           i);
-                    // 清除当前语句的阻塞状态，保留总体失败标记以继续收集后续错误
-                    cs->hasError = ZR_FALSE;
-                } else if (cs->hasFatalError) {
-                    ZrCore_Log_Diagnosticf(cs->state,
-                                           ZR_LOG_LEVEL_ERROR,
-                                           ZR_OUTPUT_CHANNEL_STDERR,
-                                           "  Fatal error encountered, stopping compilation\n");
-                    return;
-                }
-            }
+        if (!compile_script_statements(cs, script->statements, mode)) {
+            return;
         }
         if (cs->hadRecoverableError) {
             cs->hasError = ZR_TRUE;
