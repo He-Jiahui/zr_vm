@@ -5,6 +5,7 @@
 
 #include "compiler/compiler_import_type_alias.h"
 #include "compiler/compiler_internal.h"
+#include "compiler/expression/compile_expression_internal.h"
 #include "type_inference/type_inference_internal.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/string.h"
