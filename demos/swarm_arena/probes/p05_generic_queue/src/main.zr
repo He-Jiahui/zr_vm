@@ -1,5 +1,6 @@
 let {Array} = import("zr.container");
 let system = import("zr.system");
+let exception = import("zr.system.exception");
 class RingQueue<T> {
     pri var items: Array<T>;
     pri var head: int = 0;
@@ -27,13 +28,13 @@ class RingQueue<T> {
 }
 fn concrete(value: out int): void { value = 23; }
 var queue = new RingQueue<int>(2, 0);
-if (!queue.push(7) || !queue.push(9) || queue.push(11)) { throw "P05 capacity"; }
+if (!queue.push(7) || !queue.push(9) || queue.push(11)) { throw new exception.RuntimeError("P05 capacity"); }
 var item = 0;
-if (!queue.tryPop(out item) || item != 7) { throw "P05 first out"; }
+if (!queue.tryPop(out item) || item != 7) { throw new exception.RuntimeError("P05 first out"); }
 queue.push(11);
-if (!queue.tryPop(out item) || item != 9) { throw "P05 second out"; }
-if (!queue.tryPop(out item) || item != 11 || queue.tryPop(out item)) { throw "P05 wrap/empty"; }
+if (!queue.tryPop(out item) || item != 9) { throw new exception.RuntimeError("P05 second out"); }
+if (!queue.tryPop(out item) || item != 11 || queue.tryPop(out item)) { throw new exception.RuntimeError("P05 wrap/empty"); }
 concrete(out item);
-if (item != 23) { throw "P05 concrete out"; }
+if (item != 23) { throw new exception.RuntimeError("P05 concrete out"); }
 system.console.printLine("PROBE_OK P05 RingQueue<int> generic-out concrete-out wrap capacity empty");
 return 0;

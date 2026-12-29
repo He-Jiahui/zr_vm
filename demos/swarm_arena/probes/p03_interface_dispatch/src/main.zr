@@ -1,4 +1,5 @@
 let system = import("zr.system");
+let exception = import("zr.system.exception");
 interface Behavior { fn value(): int; }
 class Actor {
     pri var _hp: int;
@@ -19,6 +20,6 @@ class Holder {
 var enemy = new Enemy(7);
 enemy.hp = 9;
 var holder = new Holder(enemy);
-if (holder.call() != 11 || Enemy.created != 1) { throw "P03 dispatch/property/static mismatch"; }
+if (holder.call() != 11 || Enemy.created != 1) { throw new exception.RuntimeError("P03 dispatch/property/static mismatch"); }
 system.console.printLine("PROBE_OK P03 interface-field virtual override super property static");
 return 0;

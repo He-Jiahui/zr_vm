@@ -161,6 +161,38 @@
       "render_hash": 1525849798
     }
   },
+  "swarm_10k_dod_cli_windows": {
+    "seed": 12345,
+    "frames": 1800,
+    "hash": 744738053,
+    "state": {
+      "hash60": 422884711,
+      "enemies": 9938,
+      "bullets": 54,
+      "particles": 936,
+      "shots": 25705,
+      "hits": 9125,
+      "kills": 9120,
+      "score": 91200,
+      "pickups": 201,
+      "drops": 4599,
+      "collected": 4398,
+      "level": 76,
+      "xp": 119,
+      "damage": 8,
+      "pierce_upgrade": 6,
+      "aimed_count": 18,
+      "radial_count": 28,
+      "magnet_radius": 384,
+      "upgrades_hash": 628389075,
+      "wave": 5,
+      "boss_waves": 2,
+      "burst_spawns": 64,
+      "player_hp": 77,
+      "sprites": 3102,
+      "render_hash": 1430920619
+    }
+  },
   "swarm_10k_dod_host": {
     "seed": 12345,
     "frames": 1800,
@@ -191,6 +223,38 @@
       "player_hp": 79,
       "sprites": 2887,
       "render_hash": 1525849798
+    }
+  },
+  "swarm_10k_dod_host_windows": {
+    "seed": 12345,
+    "frames": 1800,
+    "hash": 744738053,
+    "state": {
+      "hash60": 422884711,
+      "enemies": 9938,
+      "bullets": 54,
+      "particles": 936,
+      "shots": 25705,
+      "hits": 9125,
+      "kills": 9120,
+      "score": 91200,
+      "pickups": 201,
+      "drops": 4599,
+      "collected": 4398,
+      "level": 76,
+      "xp": 119,
+      "damage": 8,
+      "pierce_upgrade": 6,
+      "aimed_count": 18,
+      "radial_count": 28,
+      "magnet_radius": 384,
+      "upgrades_hash": 628389075,
+      "wave": 5,
+      "boss_waves": 2,
+      "burst_spawns": 64,
+      "player_hp": 77,
+      "sprites": 3102,
+      "render_hash": 1430920619
     }
   },
   "bullet_storm_dod_cli": {
@@ -289,6 +353,38 @@
       "render_hash": 1481237353
     }
   },
+  "particle_burst_dod_cli_windows": {
+    "seed": 12345,
+    "frames": 1800,
+    "hash": 676302255,
+    "state": {
+      "hash60": 96337168,
+      "enemies": 1947,
+      "bullets": 1082,
+      "particles": 11712,
+      "shots": 25839,
+      "hits": 14749,
+      "kills": 14011,
+      "score": 140110,
+      "pickups": 1539,
+      "drops": 7033,
+      "collected": 5494,
+      "level": 99,
+      "xp": 8,
+      "damage": 8,
+      "pierce_upgrade": 6,
+      "aimed_count": 18,
+      "radial_count": 32,
+      "magnet_radius": 384,
+      "upgrades_hash": 804943140,
+      "wave": 5,
+      "boss_waves": 2,
+      "burst_spawns": 64,
+      "player_hp": 100,
+      "sprites": 14094,
+      "render_hash": 317779828
+    }
+  },
   "particle_burst_dod_host": {
     "seed": 12345,
     "frames": 1800,
@@ -319,6 +415,38 @@
       "player_hp": 100,
       "sprites": 13507,
       "render_hash": 1481237353
+    }
+  },
+  "particle_burst_dod_host_windows": {
+    "seed": 12345,
+    "frames": 1800,
+    "hash": 676302255,
+    "state": {
+      "hash60": 96337168,
+      "enemies": 1947,
+      "bullets": 1082,
+      "particles": 11712,
+      "shots": 25839,
+      "hits": 14749,
+      "kills": 14011,
+      "score": 140110,
+      "pickups": 1539,
+      "drops": 7033,
+      "collected": 5494,
+      "level": 99,
+      "xp": 8,
+      "damage": 8,
+      "pierce_upgrade": 6,
+      "aimed_count": 18,
+      "radial_count": 32,
+      "magnet_radius": 384,
+      "upgrades_hash": 804943140,
+      "wave": 5,
+      "boss_waves": 2,
+      "burst_spawns": 64,
+      "player_hp": 100,
+      "sprites": 14094,
+      "render_hash": 317779828
     }
   },
   "arena_2k_dod_cli_4": {

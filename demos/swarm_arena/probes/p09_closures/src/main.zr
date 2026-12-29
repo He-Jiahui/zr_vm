@@ -1,5 +1,6 @@
 let {Array} = import("zr.container");
 let system = import("zr.system");
+let exception = import("zr.system.exception");
 class Listener {
     pub var callback: fn(int) -> int;
     pub @constructor(callback: fn(int) -> int) { this.callback = callback; }
@@ -13,6 +14,6 @@ var callback = factory(5);
 var listener = new Listener(callback);
 var callbacks = new Array<fn(int) -> int>();
 callbacks.add(callback);
-if (listener.call(2) != 7 || callbacks[0](3) != 10 || listener.call(1) != 11) { throw "P09 captured state/field/array"; }
+if (listener.call(2) != 7 || callbacks[0](3) != 10 || listener.call(1) != 11) { throw new exception.RuntimeError("P09 captured state/field/array"); }
 system.console.printLine("PROBE_OK P09 escaping shared capture field array");
 return 0;

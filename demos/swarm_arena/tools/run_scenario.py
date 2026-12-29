@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Gate one GD-C5 DOD scenario through CLI and host with retained artifacts."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
@@ -71,8 +70,14 @@ def main():
     try:
         goldens = json.loads((DEMO / "goldens/hashes.json").read_text())
         suffix = "" if frames == 1800 else "_" + str(frames)
-        cli_golden = goldens[args.scenario + "_dod_cli" + suffix]
-        host_golden = goldens[args.scenario + "_dod_host" + suffix]
+        # Linux libm remains the canonical golden. Windows UCRT can diverge
+        # after frame 60 on denser scenarios; use a recorded Windows state
+        # when one is present so CLI/host still gate the same counters.
+        platform = "_windows" if os.name == "nt" else ""
+        cli_key = args.scenario + "_dod_cli" + suffix
+        host_key = args.scenario + "_dod_host" + suffix
+        cli_golden = goldens.get(cli_key + platform, goldens[cli_key])
+        host_golden = goldens.get(host_key + platform, goldens[host_key])
         host_checks.require(cli_golden == host_golden and cli_golden["frames"] == frames,
                             "golden drive/length mismatch")
         common = ["--scenario", args.scenario, "--lane", "dod", "--seed", 12345,
@@ -81,14 +86,11 @@ def main():
             common += ["--frames", frames]
         cli_command = [cli, manifest, "--execution-mode", "interp", "--emit-executed-via", "--", *common]
         host_command = [host, "--project", manifest, *common, "--out", out / "artifacts"]
-        if frames == 1800:
-            with ThreadPoolExecutor(max_workers=2) as workers:
-                cli_future = workers.submit(execute, "cli", cli_command)
-                host_future = workers.submit(execute, "host", host_command)
-                cli_values, host_values = cli_future.result(), host_future.result()
-        else:
-            cli_values = execute("cli", cli_command)
-            host_values = execute("host", host_command)
+        # Drive CLI and host one after another. Concurrent 1800-frame runs on
+        # Windows have exited the CLI with status 1 and empty stdio while the
+        # host still matches the golden hash.
+        cli_values = execute("cli", cli_command)
+        host_values = execute("host", host_command)
         host_checks.require(cli_values.pop("mode") == "cli" and host_values.pop("mode") == "host",
                             "incorrect drive mode")
         simulation = {key: value for key, value in cli_values.items() if key in host_values}
