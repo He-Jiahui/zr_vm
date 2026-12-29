@@ -1,0 +1,42 @@
+// Array literals whose elements are converted to the element type of the target.
+interface Shape { fn area(): float; }
+class Square: Shape { pub var a: float; pub @constructor(a: float) { this.a = a; } pub fn area(): float { return this.a * this.a; } }
+class Rect: Shape {
+    pub var a: float; pub var b: float = 2;
+    pub @constructor(a: float) { this.a = a; }
+    pub fn area(): float { return this.a * this.b; }
+}
+class Animal { pub var n: int; pub @constructor(n: int) { this.n = n; } pub virtual fn sound(): int { return this.n; } }
+class Dog: Animal { pub @constructor(n: int) super(n) { } pub override fn sound(): int { return this.n * 3; } }
+union Reading { Level(v: float); Bytes(v: u8[]); Off; }
+
+fn sum(a: float[]): float { var s = 0.0; for (var i = 0; i < a.length; i = i + 1) { s = s + a[i]; } return s; }
+fn area(a: Shape[]): float { var s = 0.0; for (var i = 0; i < a.length; i = i + 1) { s = s + a[i].area(); } return s; }
+fn sounds(a: Animal[]): int { var s = 0; for (var i = 0; i < a.length; i = i + 1) { s = s + a[i].sound(); } return s; }
+fn pair(n: int): float[] { return [n, 1]; }
+fn read(r: Reading): float {
+    switch (r) {
+        (Reading.Level(v)) { return v * 0.5; }
+        (Reading.Bytes(v)) { return v[0] + v[1]; }
+        () { return 1.0; }
+    }
+}
+
+fn run(): int {
+    var total = 0.0;
+    var count = 0;
+    var grid: float[][] = [[1, 2], [3], []];
+    var animals: Animal[] = [];
+    for (var i = 0; i < 1000; i = i + 1) {
+        var k = i % 10;
+        total = total + sum([k, 1, 0.5]) + sum(pair(k)) * 0.5;
+        total = total + area([new Square(k), new Rect(3)]);
+        total = total + read(Reading.Level(k)) + read(Reading.Bytes([k, 7])) + read(Reading.Off);
+        grid[2] = [i, 4];
+        total = total + grid[i % 3][0] * 0.5;
+        if (i % 2 == 1) { animals = [new Dog(k), new Animal(1)]; }
+        count = count + sounds(animals) + animals.length;
+    }
+    return <int>(total * 4.0) + count;
+}
+return run();

@@ -11,6 +11,9 @@
 #define ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC (1u << 9)
 #define ZR_TYPE_MODIFIER_FLAG_IMPORTED_LAYOUT_ONLY (1u << 31)
 
+/* The field of a type's metadata object that describes its type parameters, for modules that import the type. */
+#define ZR_TYPE_METADATA_GENERIC_PARAMETERS_FIELD "genericParameters"
+
 /** @brief 编译器与运行时共用的成员角色编号；descriptor 不靠拼写猜测迭代、任务和池协议入口。 */
 typedef enum EZrMemberContractRole {
     ZR_MEMBER_CONTRACT_ROLE_NONE = 0,

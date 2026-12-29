@@ -282,6 +282,12 @@ TZrBool try_resolve_union_variant_pattern_annotation(SZrCompilerState *cs,
                                                      SZrString **outVariantName,
                                                      SZrAstNodeArray **outBindings,
                                                      SZrAstNode **outVariant);
+/* targetType can be null. With checkType, a value that does not fit is a compile error. */
+TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
+                                          SZrAstNode *value,
+                                          TZrUInt32 targetSlot,
+                                          const SZrInferredType *targetType,
+                                          TZrBool checkType);
 void register_union_variant_payload_binding_type(SZrCompilerState *cs,
                                                  SZrAstNode *variant,
                                                  SZrString *resourceTypeName,

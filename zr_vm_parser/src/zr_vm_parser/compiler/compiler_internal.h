@@ -1023,6 +1023,7 @@ TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberIn
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,
                                                          SZrString *fieldName,
+                                                         const SZrType *fieldType,
                                                          SZrAstNode *expression,
                                                          TZrUInt8 memberFlags);
 

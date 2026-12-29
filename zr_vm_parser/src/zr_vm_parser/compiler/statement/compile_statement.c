@@ -2601,6 +2601,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 return;
             }
             initializerConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&initializerType, &resolvedType);
+            type_inference_array_literal_set_target(decl->value, &resolvedType);
             compile_statement_trace("var decl compatibility check done baseType=%d typeName=%p",
                                     (int)initializerType.baseType,
                                     (void *)initializerType.typeName);
@@ -3455,9 +3456,14 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
     ZrParser_InferredType_Init(cs->state, &actualType, ZR_VALUE_TYPE_OBJECT);
     if (ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType) &&
         ((ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable) ||
-         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE) &&
+         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || expression->type == ZR_AST_ARRAY_LITERAL) &&
         ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
-        if (declaredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
+        if (expression->type == ZR_AST_ARRAY_LITERAL) {
+            if (declaredType.baseType == ZR_VALUE_TYPE_ARRAY && declaredType.elementTypes.length == 1u &&
+                ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location)) {
+                type_inference_array_literal_set_target(expression, &declaredType);
+            }
+        } else if (declaredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
             /* Calls of the returned function use the declared parameter and return types. */
             if (actualType.baseType == ZR_VALUE_TYPE_CLOSURE && actualType.typeName != ZR_NULL &&
                 declaredType.typeName != ZR_NULL) {

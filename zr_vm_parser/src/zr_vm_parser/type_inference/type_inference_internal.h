@@ -364,6 +364,12 @@ void type_inference_select_assignment_target_type(SZrCompilerState *cs,
                                                   SZrInferredType *targetType);
 /* Records that the variable now holds a value of this type. */
 void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, const SZrInferredType *valueType);
+TZrBool type_inference_array_literal_fits(SZrCompilerState *cs, const SZrInferredType *literalType,
+                                          const SZrInferredType *targetType);
+TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType);
+void type_inference_array_literal_set_target(SZrAstNode *node, const SZrInferredType *targetType);
+/* Copies the type of an argument that is still being matched to its parameter. */
+void type_inference_copy_argument_type(SZrState *state, SZrInferredType *dest, const SZrInferredType *src);
 void type_inference_record_array_index_bounds_diagnostic_fact(SZrCompilerState *cs,
                                                               SZrAstNode *memberNode,
                                                               const SZrInferredType *elementType,

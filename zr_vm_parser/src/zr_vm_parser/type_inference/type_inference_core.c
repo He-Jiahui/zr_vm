@@ -702,6 +702,11 @@ static SZrTypePrototypeInfo *lookup_exact_active(SZrCompilerState *cs, SZrString
                             return find_compiler_type_prototype_inference_exact(cs, candidateTypeName);
                         }
                     }
+                    if (candidateTypeName != ZR_NULL && ZrCore_String_Equal(candidateTypeName, typeName)) {
+                        /* `module.Box<int>` is its own name when two modules have a `Box`. The definition is not the
+                         * instance: the caller builds the instance. */
+                        return ZR_NULL;
+                    }
                     if (!ZrCore_String_Equal(memberInfo->fieldTypeName, typeName)) {
                         SZrTypePrototypeInfo *fieldExact =
                                 find_registered_type_prototype_inference_exact_only_local(cs,
@@ -1841,6 +1846,10 @@ static TZrBool inferred_type_is_own_generic_type(const SZrCompilerState *cs,
 TZrBool inferred_type_can_use_named_constraint_fallback(SZrCompilerState *cs,
                                                         const SZrInferredType *actualType,
                                                         const SZrInferredType *expectedType) {
+    if (type_inference_array_literal_fits(cs, actualType, expectedType)) {
+        return ZR_TRUE;
+    }
+
     if (cs == ZR_NULL || actualType == ZR_NULL || expectedType == ZR_NULL || expectedType->typeName == ZR_NULL) {
         return ZR_FALSE;
     }
@@ -2722,7 +2731,7 @@ TZrBool infer_function_call_argument_types_for_candidate(SZrCompilerState *cs,
                         }
                         if (existing != ZR_NULL) {
                             ZrParser_InferredType_Free(cs->state, existing);
-                            ZrParser_InferredType_Copy(cs->state, existing, &argType);
+                            type_inference_copy_argument_type(cs->state, existing, &argType);
                         }
                         ZrParser_InferredType_Free(cs->state, &argType);
                     }
@@ -2926,7 +2935,7 @@ TZrBool infer_function_call_argument_types_for_candidate(SZrCompilerState *cs,
                     }
                     if (existing != ZR_NULL) {
                         ZrParser_InferredType_Free(cs->state, existing);
-                        ZrParser_InferredType_Copy(cs->state, existing, &argType);
+                        type_inference_copy_argument_type(cs->state, existing, &argType);
                     }
                     ZrParser_InferredType_Free(cs->state, &argType);
                 }
@@ -3007,7 +3016,7 @@ TZrBool infer_function_call_argument_types_for_candidate(SZrCompilerState *cs,
             }
             if (existing != ZR_NULL) {
                 ZrParser_InferredType_Free(cs->state, existing);
-                ZrParser_InferredType_Copy(cs->state, existing, &argType);
+                type_inference_copy_argument_type(cs->state, existing, &argType);
             }
             ZrParser_InferredType_Free(cs->state, &argType);
         }
@@ -3120,7 +3129,7 @@ static TZrInt32 score_function_overload_candidate(SZrCompilerState *cs,
                 return ZR_TYPE_INFERENCE_OVERLOAD_SCORE_INCOMPATIBLE;
             }
 
-            score += 1;
+            score += type_inference_argument_match_score(argType, paramType);
         }
         return score;
     }

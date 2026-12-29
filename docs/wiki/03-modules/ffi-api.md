@@ -8,6 +8,10 @@ related_code:
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/ffi_runtime/ffi_runtime_callback.c
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/ffi_runtime/ffi_runtime_support.c
   - zr_vm_common/include/zr_vm_common/zr_ffi_contract.h
+  - zr_vm_library/include/zr_vm_library/native_library.h
+  - zr_vm_library/include/zr_vm_library/project.h
+  - zr_vm_library/src/zr_vm_library/project/project_native.c
+  - zr_vm_library/src/zr_vm_library/native_binding/native_binding_registry_plugin.c
 implementation_files:
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/module.c
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/runtime.c
@@ -15,6 +19,8 @@ implementation_files:
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/ffi_runtime/ffi_runtime_callback.c
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/ffi_runtime/ffi_runtime_support.c
   - zr_vm_lib_ffi/src/zr_vm_lib_ffi/ffi_runtime/ffi_runtime_pointer_view.c
+  - zr_vm_library/src/zr_vm_library/project/project_native.c
+  - zr_vm_library/src/zr_vm_library/native_binding/native_binding_registry_plugin.c
 plan_sources:
   - user: 2026-09-09 在 docs/wiki 构建完整 ZrVm 说明书
   - docs/plans/syntax/2026-07-19-10-native-ffi-module-package-design.md
@@ -23,6 +29,7 @@ tests:
   - tests/ffi/test_native_extern_contract.c
   - tests/ffi/test_ffi_native_call_pin_contract.c
   - tests/ffi/ffi_fixture.c
+  - tests/library/test_project_manifest_v2.c
 doc_type: api-reference
 ---
 

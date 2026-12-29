@@ -1,5 +1,6 @@
 let core = import("@swarmcore");
 let system = import("zr.system");
-if (core.value() != 5) { throw "P14 package value"; }
+let exception = import("zr.system.exception");
+if (core.value() != 5) { throw new exception.RuntimeError("P14 package value"); }
 system.console.printLine("PROBE_OK P14 local-package");
 return 0;
