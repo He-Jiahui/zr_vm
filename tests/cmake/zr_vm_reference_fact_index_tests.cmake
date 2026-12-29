@@ -3,7 +3,10 @@
 # The node index finds the facts of an AST node and follows changes to the fact arrays.
 # The ownership map gives each symbol the qualifier of its reference, declaration or type.
 # The scalar local queries of the AOT C writer answer the same with and without stored facts.
-foreach(name IN ITEMS reference_fact_index flow_facts ownership_symbol_map semantic_node_index aot_scalar_local_facts)
+# Function objects are the same definition only when every identifying field agrees.
+foreach(name IN ITEMS
+        reference_fact_index flow_facts ownership_symbol_map semantic_node_index aot_scalar_local_facts
+        function_identity)
     zr_vm_add_unity_test_target(zr_vm_${name}_test
             ${CMAKE_SOURCE_DIR}/tests/parser/test_${name}.c)
     target_include_directories(zr_vm_${name}_test PRIVATE
