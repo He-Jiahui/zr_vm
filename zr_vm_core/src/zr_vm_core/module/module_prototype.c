@@ -493,6 +493,62 @@ static TZrBool module_prototype_add_property_accessor_descriptor(SZrState *state
 /* 编译成员行投影为运行时描述符及迭代协议入口，供反射与绑定器共用。
  * TODO: 迭代协议函数指针直接写入永久原型后未见显式写屏障；与访问器同查
  * young GC 扫描范围，勿仅以完整 GC 的 mark/rewrite 路径推断安全。 */
+TZrSize ZrCore_Module_FormatOverloadName(TZrChar *buffer, TZrSize bufferSize, SZrString *typeName,
+                                         SZrString *methodName, TZrUInt32 declarationOrder) {
+    const TZrChar *type = ZrCore_String_GetNativeString(typeName);
+    const TZrChar *arguments = strchr(type, '<');
+    const TZrChar *end = arguments != ZR_NULL ? arguments : type + strlen(type);
+    const TZrChar *start = end;
+    TZrInt32 length;
+
+    /* The module of the type and its type arguments depend on where the type is used. */
+    while (start > type && start[-1] != '.') {
+        start--;
+    }
+    length = snprintf(buffer, bufferSize, "%s#%u@%.*s",
+                      methodName != ZR_NULL ? ZrCore_String_GetNativeString(methodName) : "__constructor",
+                      (unsigned)declarationOrder, (int)(end - start), start);
+    return length > 0 && (TZrSize)length < bufferSize ? (TZrSize)length : 0u;
+}
+
+static TZrBool module_prototype_is_callable_member(const SZrCompiledMemberInfo *member) {
+    return (TZrBool)(member->memberType == ZR_AST_CONSTANT_CLASS_METHOD ||
+                     member->memberType == ZR_AST_CONSTANT_STRUCT_METHOD ||
+                     member->memberType == ZR_AST_CONSTANT_CLASS_META_FUNCTION ||
+                     member->memberType == ZR_AST_CONSTANT_STRUCT_META_FUNCTION);
+}
+
+/* Methods are stored under their names, so the last overload replaces the others. Each also gets its own name. */
+static void module_prototype_add_overload(SZrState *state, SZrPrototypeCreationInfo *protoInfo,
+                                          SZrFunction *entryFunction, const SZrCompiledMemberInfo *member,
+                                          SZrString *memberName, const SZrTypeValue *function) {
+    const TZrBool isConstructor = (TZrBool)(member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR);
+    TZrChar buffer[ZR_RUNTIME_QUALIFIED_NAME_BUFFER_LENGTH];
+    TZrSize length;
+
+    if (member->isMetaMethod && !isConstructor) {
+        return;
+    }
+    for (TZrUInt32 index = 0u; index < protoInfo->membersCount; index++) {
+        const SZrCompiledMemberInfo *other = &protoInfo->members[index];
+        SZrString *otherName = module_prototype_get_string_constant(state, entryFunction, other->nameStringIndex);
+
+        if (other == member || !module_prototype_is_callable_member(other) ||
+            other->isMetaMethod != member->isMetaMethod || otherName == ZR_NULL ||
+            (isConstructor ? other->metaType != member->metaType : !ZrCore_String_Equal(otherName, memberName))) {
+            continue;
+        }
+        length = ZrCore_Module_FormatOverloadName(buffer, sizeof(buffer), protoInfo->typeName,
+                                                  isConstructor ? ZR_NULL : memberName, member->declarationOrder);
+        if (length > 0u) {
+            SZrTypeValue key;
+            zr_module_init_string_key(state, &key, ZrCore_String_Create(state, buffer, length));
+            ZrCore_Object_SetValue(state, &protoInfo->prototype->super, &key, function);
+        }
+        return;
+    }
+}
+
 static void module_prototype_add_runtime_descriptor(SZrState *state,
                                                     SZrObjectPrototype *prototype,
                                                     SZrFunction *entryFunction,
@@ -1530,6 +1586,8 @@ TZrSize ZrCore_Module_CreatePrototypesFromData(SZrState *state,
                                 continue;
                             }
 
+                            module_prototype_add_overload(state, protoInfo, entryFunction, member, memberName,
+                                                          functionConstant);
                             if (member->isMetaMethod) {
                                 ZrCore_ObjectPrototype_AddMeta(
                                         state, protoInfo->prototype, (EZrMetaType)member->metaType, function);

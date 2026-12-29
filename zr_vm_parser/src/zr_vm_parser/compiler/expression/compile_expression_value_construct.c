@@ -1,6 +1,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 
 #include "semantic/bound_expression.h"
+#include "type_inference/type_inference_internal.h"
 
 static EZrCanonicalCallSiteMarker value_construct_call_site_marker(
         const SZrStructInitExpression *expression,
@@ -277,7 +278,13 @@ static TZrBool value_construct_emit_explicit_constructor(
             (constructor_parameter_is_reference(member, argument->parameterIndex)
                      ? !compile_constructor_argument_into_slot(
                                cs, member, argument->parameterIndex, argumentNode, sourceSlot)
-                     : compile_expression_into_slot(cs, argumentNode, sourceSlot) == ZR_PARSER_SLOT_NONE)) {
+                     : compile_value_of_type_into_slot(
+                               cs, argumentNode, sourceSlot,
+                               argument->parameterIndex < member->parameterTypes.length
+                                       ? (const SZrInferredType *)ZrCore_Array_Get(
+                                                 (SZrArray *)&member->parameterTypes, argument->parameterIndex)
+                                       : ZR_NULL,
+                               ZR_FALSE) == ZR_PARSER_SLOT_NONE)) {
             goto cleanup;
         }
         sourceArgumentSlots[index] = sourceSlot;
@@ -431,6 +438,38 @@ cleanup:
     return success;
 }
 
+/* The arguments have to be converted when no constructor takes exactly their types. The best constructor is then
+ * bound with the types of its parameters. */
+static EZrValueConstructorResolution value_construct_bind_converted(SZrCompilerState *cs,
+                                                                    SZrString *typeName,
+                                                                    TZrTypeId typeId,
+                                                                    const SZrStructInitExpression *expression,
+                                                                    SZrBoundValueConstructArgumentInput *inputs,
+                                                                    TZrSize argumentCount,
+                                                                    SZrFileRange location,
+                                                                    SZrBoundValueConstruct *bound) {
+    const SZrFunctionCall call = {.args = expression->args,
+                                  .argNames = expression->argNames,
+                                  .hasNamedArgs = expression->hasNamedArgs,
+                                  .argumentMarkers = expression->argumentMarkers};
+    TZrBool isAmbiguous = ZR_FALSE;
+    const SZrTypeMemberInfo *member = type_inference_best_constructor(cs, typeName, &call, &isAmbiguous);
+
+    if (member == ZR_NULL) {
+        return isAmbiguous ? ZR_VALUE_CONSTRUCTOR_AMBIGUOUS : ZR_VALUE_CONSTRUCTOR_NO_MATCH;
+    }
+    for (TZrSize index = 0u; index < argumentCount; index++) {
+        const TZrSize parameterIndex = type_inference_constructor_parameter_index(member, &call, index);
+
+        if (inputs[index].callSiteMarker == ZR_CANONICAL_CALL_SITE_NONE) {
+            inputs[index].typeId = ZrParser_CanonicalType_FromInferred(
+                    cs->semanticContext,
+                    (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&member->parameterTypes, parameterIndex));
+        }
+    }
+    return ZrParser_BoundValueConstruct_Bind(cs->semanticContext, typeId, inputs, argumentCount, location, bound);
+}
+
 TZrUInt32 compile_struct_init_expression_into_slot_and_place(
         SZrCompilerState *cs,
         SZrAstNode *node,
@@ -518,6 +557,10 @@ TZrUInt32 compile_struct_init_expression_into_slot_and_place(
             argumentCount,
             node->location,
             &bound);
+    if (resolution == ZR_VALUE_CONSTRUCTOR_NO_MATCH) {
+        resolution = value_construct_bind_converted(
+                cs, typeName, typeId, expression, inputs, argumentCount, node->location, &bound);
+    }
     if (resolution != ZR_VALUE_CONSTRUCTOR_RESOLVED) {
         ZrParser_Compiler_Error(
                 cs, value_construct_resolution_message(resolution), node->location);

@@ -101,9 +101,7 @@ static TZrBool member_resolution_infer_call_arguments(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
-static TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo,
-                                         TZrSize index,
-                                         SZrString **outName) {
+TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo, TZrSize index, SZrString **outName) {
     SZrString **namePtr;
 
     if (outName != ZR_NULL) {
