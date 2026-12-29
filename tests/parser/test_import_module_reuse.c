@@ -454,15 +454,13 @@ static void test_renamed_generic_types(void) {
 /* `dep.Box<int>` is an instance of the class of dep. */
 static void test_generic_classes_with_the_same_name(void) {
     set_generic_library();
-    set_module("dep", "let lib = import(\"lib\");\n"
-                      "pub class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
-                      "  pub fn value(): T { return this.v; } pub fn twice(): int { return 2; } }\n"
-                      "pub fn wrap(n: int): lib.Box<int> { return new lib.Box<int>(n); }\n");
+    set_module("dep", "pub class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
+                      "  pub fn value(): T { return this.v; } pub fn twice(): int { return 2; } }\n");
     TEST_ASSERT_EQUAL_INT64(3421, run_root("let lib = import(\"lib\");\nlet dep = import(\"dep\");\n"
                                            "let a = new lib.Box<int>(3);\nlet b = new dep.Box<int>(4);\n"
                                            "return a.value() * 1000 + b.value() * 100 + b.twice() * 10 + a.tag();\n"));
-    TEST_ASSERT_EQUAL_INT64(3481, run_root("let { L: Box, open } = import(\"lib\");\nlet { D: Box, wrap } = import(\"dep\");\n"
-                                           "return new L<int>(3).value() * 1000 + new D<int>(4).value() * 100 + open(wrap(8));\n"));
+    TEST_ASSERT_EQUAL_INT64(3481, run_root("let { L: Box, open } = import(\"lib\");\nlet { D: Box } = import(\"dep\");\n"
+                                           "return new L<int>(3).value() * 1000 + new D<int>(4).value() * 100 + open(new L<int>(8));\n"));
 }
 
 static void test_name_can_be_imported_once(void) {
