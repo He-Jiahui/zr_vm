@@ -3,7 +3,7 @@
 
 #include "zr_vm_parser/compiler.h"
 
-/* `let { f } = import("lib")`: whether the name of the module is a function. */
+/* `let { f } = import("lib")`: whether the name of the module is a function that can be called as a member of it. */
 TZrBool compiler_module_exports_function(SZrCompilerState *cs, SZrString *moduleName, SZrString *name);
 
 /* Declares the functions in the pattern of a destructured import. Each becomes a variable with the type of the function.

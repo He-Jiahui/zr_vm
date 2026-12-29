@@ -550,6 +550,7 @@ typedef struct SZrTypeMemberInfo {
     SZrString *returnTypeName;          // 返回类型名称（字符串表示，用于运行时类型查找）
     TZrBool hasStructuredReturnType;
     SZrInferredType structuredReturnType;
+    TZrBool hasRestParameter;             // imported functions only: the last parameter takes the remaining arguments
     EZrModuleExportKind moduleExportKind; // module prototype member 对应的导出种类
     EZrModuleExportReadiness moduleExportReadiness; // module prototype member 对应的导出就绪阶段
     TZrMetadataToken metadataToken;       // module export/member def token, if available

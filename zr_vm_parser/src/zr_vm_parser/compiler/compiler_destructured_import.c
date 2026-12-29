@@ -86,7 +86,9 @@ TZrBool compiler_module_exports_function(SZrCompilerState *cs, SZrString *module
         return ZR_FALSE;
     }
     member = find_compiler_type_member(cs, moduleName, name);
-    return (TZrBool)(member != ZR_NULL && member->memberType == ZR_AST_CLASS_METHOD && member->isStatic);
+    /* Calls of members do not collect remaining arguments, so such a function stays an untyped value. */
+    return (TZrBool)(member != ZR_NULL && member->memberType == ZR_AST_CLASS_METHOD && member->isStatic &&
+                     !member->hasRestParameter);
 }
 
 static TZrBool declare_variable(SZrCompilerState *cs, const SZrIdentifier *name, SZrFileRange location,

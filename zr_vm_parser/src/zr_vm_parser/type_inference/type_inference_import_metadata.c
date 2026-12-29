@@ -978,6 +978,12 @@ static void import_add_field_member(SZrState *state,
                                           0);
 }
 
+/* The name of a type does not say that it is nullable, and a primitive type has no prototype to find by name. */
+static TZrBool return_type_name_is_incomplete(EZrValueType baseType, TZrBool isNullable, TZrBool isArray) {
+    return (TZrBool)(!isArray && (isNullable || ZR_VALUE_IS_TYPE_NULL(baseType) || ZR_VALUE_IS_TYPE_BOOL(baseType) ||
+                                  ZR_VALUE_IS_TYPE_NUMBER(baseType) || ZR_VALUE_IS_TYPE_STRING(baseType)));
+}
+
 static void import_add_function_member_from_symbol(SZrCompilerState *cs,
                                                    SZrTypePrototypeInfo *modulePrototype,
                                                    const SZrFunctionTypedExportSymbol *symbol,
@@ -1005,11 +1011,7 @@ static void import_add_function_member_from_symbol(SZrCompilerState *cs,
     memberInfo.isStatic = ZR_TRUE;
     memberInfo.parameterCount = symbol->parameterCount;
     memberInfo.returnTypeName = typed_type_ref_to_type_name(cs, &symbol->valueType);
-    if (!symbol->valueType.isArray &&
-            (ZR_VALUE_IS_TYPE_NULL(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_BOOL(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_NUMBER(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_STRING(symbol->valueType.baseType))) {
+    if (return_type_name_is_incomplete(symbol->valueType.baseType, symbol->valueType.isNullable, symbol->valueType.isArray)) {
         function_typed_type_ref_to_inferred(cs, &symbol->valueType,
                 &memberInfo.structuredReturnType);
         memberInfo.hasStructuredReturnType = ZR_TRUE;
@@ -1047,6 +1049,7 @@ static void import_add_function_member_from_symbol(SZrCompilerState *cs,
     metadataFunction = import_runtime_callable_metadata_by_child_index(
             moduleFunction, symbol->callableChildIndex);
     import_copy_runtime_parameter_metadata(cs, &memberInfo, metadataFunction);
+    memberInfo.hasRestParameter = (TZrBool)(metadataFunction != ZR_NULL && metadataFunction->hasVariableArguments);
 
     import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
 
@@ -1080,11 +1083,7 @@ static void import_add_function_member_from_io_symbol(SZrCompilerState *cs,
     memberInfo.isStatic = ZR_TRUE;
     memberInfo.parameterCount = (TZrUInt32)symbol->parameterCount;
     memberInfo.returnTypeName = io_typed_type_ref_to_type_name(cs, &symbol->valueType);
-    if (!symbol->valueType.isArray &&
-            (ZR_VALUE_IS_TYPE_NULL(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_BOOL(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_NUMBER(symbol->valueType.baseType) ||
-             ZR_VALUE_IS_TYPE_STRING(symbol->valueType.baseType))) {
+    if (return_type_name_is_incomplete(symbol->valueType.baseType, symbol->valueType.isNullable, symbol->valueType.isArray)) {
         io_typed_type_ref_to_inferred(cs, &symbol->valueType,
                 &memberInfo.structuredReturnType);
         memberInfo.hasStructuredReturnType = ZR_TRUE;
@@ -1122,6 +1121,7 @@ static void import_add_function_member_from_io_symbol(SZrCompilerState *cs,
     metadataFunction = import_io_callable_metadata_by_child_index(
             moduleFunction, symbol->callableChildIndex);
     import_copy_io_parameter_metadata(cs, &memberInfo, metadataFunction);
+    memberInfo.hasRestParameter = (TZrBool)(metadataFunction != ZR_NULL && metadataFunction->hasVarArgs != 0u);
 
     import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
 
@@ -2075,11 +2075,7 @@ static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
             memberInfo.isStatic = ZR_TRUE;
             memberInfo.parameterCount = exportInfo->parameterCount;
             memberInfo.returnTypeName = typed_type_ref_to_type_name(cs, &exportInfo->valueType);
-            if (!exportInfo->valueType.isArray &&
-                    (ZR_VALUE_IS_TYPE_NULL(exportInfo->valueType.baseType) ||
-                     ZR_VALUE_IS_TYPE_BOOL(exportInfo->valueType.baseType) ||
-                     ZR_VALUE_IS_TYPE_NUMBER(exportInfo->valueType.baseType) ||
-                     ZR_VALUE_IS_TYPE_STRING(exportInfo->valueType.baseType))) {
+            if (return_type_name_is_incomplete(exportInfo->valueType.baseType, exportInfo->valueType.isNullable, exportInfo->valueType.isArray)) {
                 function_typed_type_ref_to_inferred(cs, &exportInfo->valueType,
                         &memberInfo.structuredReturnType);
                 memberInfo.hasStructuredReturnType = ZR_TRUE;
