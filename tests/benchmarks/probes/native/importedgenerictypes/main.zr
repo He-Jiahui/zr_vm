@@ -1,0 +1,61 @@
+let lib = import("lib");
+let { Box: Cell, Maybe } = import("lib");
+
+class Heavy : lib.Cell<int> {
+    pub @constructor(value: int) super(value) { }
+    pub override fn weight(): int { return 3; }
+}
+
+class Steps : lib.Source<int> {
+    pub var base: int;
+    pub @constructor(base: int) { this.base = base; }
+    pub fn next(step: int): int { return this.base + step; }
+}
+
+class Dog : lib.Animal {
+    pub @constructor() super(4) { }
+}
+
+fn count(value: lib.Maybe<int>): int {
+    switch (value) { (lib.Maybe.Some(n)) { return n; } () { return 1; } }
+    return 0;
+}
+
+fn length(value: Maybe<string>): int {
+    switch (value) { (Maybe.Some(text)) { return text.length; } () { return 7; } }
+    return 0;
+}
+
+fn cells(i: int): int {
+    let number = new Box<int>(i % 13);
+    let text = new lib.Cell<string>("ab");
+    number.put(number.get() + 2);
+    text.put(text.get() + "cde");
+    return lib.heavy(number) + lib.heavy(new Heavy(i % 5)) + text.get().length + text.weight();
+}
+
+fn pairs(i: int): int {
+    let mixed = init lib.Pair<string, int>("four", i % 9);
+    let turned = lib.turn(init lib.Pair<int, int>(i % 7, i % 3));
+    let nested = new Box<lib.Pair<int, int>>(turned);
+    return mixed.first().length + mixed.b + turned.a * 10 + nested.get().b + nested.value.second();
+}
+
+fn unions(i: int): int {
+    return count(lib.half(i)) + count(lib.Maybe<int>.Some(i % 4)) +
+           length(Maybe<string>.Some("abc")) + length(lib.Maybe<string>.None);
+}
+
+fn run(rounds: int): int {
+    let steps = new Steps(2);
+    let pen = new lib.Pen<Dog>(new Dog());
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        total = total + cells(i) + pairs(i) + unions(i);
+        total = total + lib.drain(steps, i % 4) + pen.animal.legs;
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run(8000);

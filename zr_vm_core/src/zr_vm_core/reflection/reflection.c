@@ -2740,6 +2740,13 @@ static void reflection_record_property_member(SZrState *state,
 
 }
 
+/* The compiler stores the type parameters of a public generic type for the modules that import it. */
+static TZrBool reflection_metadata_is_only_type_parameters(SZrState *state, SZrObject *metadata) {
+    return (TZrBool)(metadata->nodeMap.elementCount == 1u &&
+                     reflection_get_field_object(state, metadata, ZR_TYPE_METADATA_GENERIC_PARAMETERS_FIELD,
+                                                 ZR_VALUE_TYPE_ARRAY) != ZR_NULL);
+}
+
 static void reflection_populate_type_decorator_metadata(SZrState *state,
                                                         SZrObject *typeReflection,
                                                         SZrFunction *entryFunction,
@@ -2753,7 +2760,8 @@ static void reflection_populate_type_decorator_metadata(SZrState *state,
     if (prototypeInfo->hasDecoratorMetadata &&
         prototypeInfo->decoratorMetadataConstantIndex < entryFunction->constantValueLength) {
         const SZrTypeValue *metadataValue = &entryFunction->constantValueList[prototypeInfo->decoratorMetadataConstantIndex];
-        if (metadataValue->type == ZR_VALUE_TYPE_OBJECT && metadataValue->value.object != ZR_NULL) {
+        if (metadataValue->type == ZR_VALUE_TYPE_OBJECT && metadataValue->value.object != ZR_NULL &&
+            !reflection_metadata_is_only_type_parameters(state, ZR_CAST_OBJECT(state, metadataValue->value.object))) {
             reflection_set_field_object(state,
                                         typeReflection,
                                         "metadata",
