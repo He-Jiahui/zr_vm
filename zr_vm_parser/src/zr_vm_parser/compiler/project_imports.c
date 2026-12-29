@@ -1,4 +1,5 @@
 #include "zr_vm_parser/project_imports.h"
+#include "parser/parser_ownership.h"
 
 #include "zr_vm_library/project.h"
 #include "zr_vm_library/file.h"
@@ -77,7 +78,8 @@ static TZrBool project_imports_replace_string_literal_value(SZrState *state,
     }
 
     value = ZrCore_String_CreateFromNative(state, (TZrNativeString)text);
-    if (value == ZR_NULL) {
+    /* The replacement must stay alive as long as the parsed literal. */
+    if (value == ZR_NULL || !ZrParser_Ownership_HoldString(stringLiteralNode->ownership, value)) {
         return ZR_FALSE;
     }
 

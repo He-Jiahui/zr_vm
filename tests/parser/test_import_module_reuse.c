@@ -8,17 +8,20 @@
 #include <string.h>
 
 #define MODULE_CAPACITY 16u
-#define SOURCE_CAPACITY 1024u
+#define SOURCE_CAPACITY 2048u
 
 typedef struct ModuleSource {
     char name[16];
     char text[SOURCE_CAPACITY];
     unsigned compiles;
+    TZrByte *binary; /* the module without its source */
+    TZrSize binaryLength;
 } ModuleSource;
 
 static SZrState *g_state;
 static ModuleSource g_modules[MODULE_CAPACITY];
 static size_t g_moduleCount;
+static TZrBool g_binaryModules;
 
 static ModuleSource *find_module(const char *name) {
     for (size_t i = 0; i < g_moduleCount; ++i) {
@@ -37,6 +40,13 @@ static void set_module(const char *name, const char *text) {
     }
     snprintf(module->name, sizeof(module->name), "%s", name);
     snprintf(module->text, sizeof(module->text), "%s", text);
+    if (g_binaryModules) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/import_module_reuse_%s.zro", ZR_VM_TESTS_BINARY_DIR, name);
+        module->binary = ZrTests_Fixture_BuildBinaryFile(g_state, text, path, ZR_FALSE, &module->binaryLength);
+        remove(path);
+        TEST_ASSERT_NOT_NULL_MESSAGE(module->binary, name);
+    }
 }
 
 static unsigned compiles_of(const char *name) {
@@ -57,9 +67,10 @@ static TZrBool load_source(SZrState *state, TZrNativeString path, TZrNativeStrin
     if (reader == NULL) {
         return ZR_FALSE;
     }
-    reader->bytes = (const TZrByte *)module->text;
-    reader->length = strlen(module->text);
+    reader->bytes = module->binary != NULL ? module->binary : (const TZrByte *)module->text;
+    reader->length = module->binary != NULL ? module->binaryLength : strlen(module->text);
     ZrCore_Io_Init(state, io, ZrTests_Fixture_ReaderRead, ZrTests_Fixture_ReaderClose, reader);
+    io->isBinary = (TZrBool)(module->binary != NULL);
     return ZR_TRUE;
 }
 
@@ -119,7 +130,13 @@ void setUp(void) {
     g_state->global->compileSource = compile_counted;
 }
 
-void tearDown(void) { ZrTests_Runtime_State_Destroy(g_state); }
+void tearDown(void) {
+    ZrTests_Runtime_State_Destroy(g_state);
+    for (size_t i = 0; i < g_moduleCount; ++i) {
+        free(g_modules[i].binary);
+    }
+    g_binaryModules = ZR_FALSE;
+}
 
 static void test_shared_import_compiles_once(void) {
     set_diamond();
@@ -380,10 +397,114 @@ static void test_classes_with_the_same_name(void) {
                                          "return f(new lib.Base(4), new dep.Base());\n"));
 }
 
+static void set_generic_library(void) {
+    set_module("lib", "pub class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
+                      "  pub fn value(): T { return this.v; } pub virtual fn tag(): int { return 1; } }\n"
+                      "pub struct Pair<A, B> { pub var a: A; pub var b: B;\n"
+                      "  pub @constructor(a: A, b: B) { this.a = a; this.b = b; } pub fn first(): A { return this.a; } }\n"
+                      "pub union Opt<T> { Some(v: T); None; }\n"
+                      "pub interface Src<T> { fn next(): T; }\n"
+                      "pub class Animal { pub var legs: int; pub @constructor(l: int) { this.legs = l; } }\n"
+                      "pub class Holder<T> where T: Animal { pub var it: T; pub @constructor(it: T) { this.it = it; } }\n"
+                      "pub fn open(b: Box<int>): int { return b.value() * 10 + b.tag(); }\n"
+                      "pub fn pull(s: Src<int>): int { return s.next() + s.next(); }\n"
+                      "pub fn sum(p: Pair<int, int>): int { return p.a + p.b; }\n"
+                      "pub fn take(o: Opt<int>): int { switch (o) { (Opt.Some(v)) { return v; } () { return 9; } } return 0; }\n");
+}
+
+/* The type arguments give the members their types, in the module that imports the type and in the one that declares it. */
+static void test_generic_classes_and_structs_of_a_module(void) {
+    set_generic_library();
+    TEST_ASSERT_EQUAL_INT64(4137, run_root("let lib = import(\"lib\");\n"
+                                           "let b = new lib.Box<string>(\"four\");\n"
+                                           "let p = init lib.Pair<int, string>(3, \"seven77\");\n"
+                                           "return b.value().length * 1000 + b.tag() * 100 + p.first() * 10 + p.b.length;\n"));
+    TEST_ASSERT_EQUAL_INT64(519, run_root("let lib = import(\"lib\");\n"
+                                          "return lib.open(new lib.Box<int>(5)) * 10 + lib.sum(init lib.Pair<int, int>(4, 5));\n"));
+    TEST_ASSERT_EQUAL_INT64(34, run_root("let lib = import(\"lib\");\n"
+                                         "let b = new lib.Box<lib.Pair<int, int>>(init lib.Pair<int, int>(3, 4));\n"
+                                         "return b.value().a * 10 + b.v.b;\n"));
+    TEST_ASSERT_NULL(compile_root("let lib = import(\"lib\");\nlet b = new lib.Box<int>(\"5\");\nreturn 1;\n"));
+    TEST_ASSERT_NULL(compile_root("let lib = import(\"lib\");\nreturn lib.open(new lib.Box<string>(\"5\"));\n"));
+    TEST_ASSERT_NULL(compile_root("let lib = import(\"lib\");\nlet p = init lib.Pair<int>(5, 5);\nreturn 1;\n"));
+}
+
+static void test_constraints_of_generic_types_of_a_module(void) {
+    set_generic_library();
+    TEST_ASSERT_EQUAL_INT64(4, run_root("let lib = import(\"lib\");\n"
+                                        "class Dog : lib.Animal { pub @constructor() super(4) { } }\n"
+                                        "return new lib.Holder<Dog>(new Dog()).it.legs;\n"));
+    TEST_ASSERT_NULL(compile_root("let lib = import(\"lib\");\nlet h = new lib.Holder<string>(\"a\");\nreturn 1;\n"));
+}
+
+static void test_generic_bases_of_a_module(void) {
+    set_generic_library();
+    TEST_ASSERT_EQUAL_INT64(6214, run_root("let lib = import(\"lib\");\n"
+                                           "class Big : lib.Box<int> { pub @constructor(v: int) super(v) { }\n"
+                                           "  pub override fn tag(): int { return 2; } }\n"
+                                           "class Seven : lib.Src<int> { pub @constructor() { } pub fn next(): int { return 7; } }\n"
+                                           "return lib.open(new Big(6)) * 100 + lib.pull(new Seven());\n"));
+}
+
+/* `lib.Opt<int>.Some(5)` is a value of the instance. */
+static void test_generic_unions_of_a_module(void) {
+    set_generic_library();
+    TEST_ASSERT_EQUAL_INT64(593, run_root("let lib = import(\"lib\");\n"
+                                          "fn size(o: lib.Opt<string>): int {\n"
+                                          "  switch (o) { (lib.Opt.Some(s)) { return s.length; } () { return 9; } } return 0; }\n"
+                                          "return lib.take(lib.Opt<int>.Some(5)) * 100 + size(lib.Opt<string>.None) * 10 +\n"
+                                          "       size(lib.Opt<string>.Some(\"abc\"));\n"));
+    TEST_ASSERT_EQUAL_INT64(59, run_root("let { Opt, take } = import(\"lib\");\n"
+                                         "return take(Opt<int>.Some(5)) * 10 + take(Opt<int>.None);\n"));
+    TEST_ASSERT_NULL(compile_root("let lib = import(\"lib\");\nreturn lib.take(lib.Opt<string>.Some(\"5\"));\n"));
+}
+
+static void test_renamed_generic_types(void) {
+    set_generic_library();
+    TEST_ASSERT_EQUAL_INT64(5344, run_root("let { B: Box, P: Pair, O: Opt, A: Animal } = import(\"lib\");\n"
+                                           "fn f(b: B<P<int, int>>): int { return b.v.a * 10 + b.value().b; }\n"
+                                           "fn g(o: O<int>): int { switch (o) { (O.Some(v)) { return v; } () { return 0; } } return 1; }\n"
+                                           "let a = new B<A>(new A(4));\n"
+                                           "return g(O<int>.Some(5)) * 1000 + f(new B<P<int, int>>(init P<int, int>(3, 4))) * 10 + a.v.legs;\n"));
+}
+
+/* `dep.Box<int>` is an instance of the class of dep. */
+static void test_generic_classes_with_the_same_name(void) {
+    set_generic_library();
+    set_module("dep", "pub class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; }\n"
+                      "  pub fn value(): T { return this.v; } pub fn twice(): int { return 2; } }\n");
+    TEST_ASSERT_EQUAL_INT64(3421, run_root("let lib = import(\"lib\");\nlet dep = import(\"dep\");\n"
+                                           "let a = new lib.Box<int>(3);\nlet b = new dep.Box<int>(4);\n"
+                                           "return a.value() * 1000 + b.value() * 100 + b.twice() * 10 + a.tag();\n"));
+    TEST_ASSERT_EQUAL_INT64(3481, run_root("let { L: Box, open } = import(\"lib\");\nlet { D: Box } = import(\"dep\");\n"
+                                           "return new L<int>(3).value() * 1000 + new D<int>(4).value() * 100 + open(new L<int>(8));\n"));
+}
+
 static void test_name_can_be_imported_once(void) {
     set_library();
     TEST_ASSERT_NULL(compile_root("let { P } = import(\"lib\");\nlet { P } = import(\"lib\");\nreturn 1;\n"));
 }
+
+/* A module that is available only as .zro gives the importer the same types and signatures as its source. */
+#define BINARY_TEST(name)              \
+    static void name##_binary(void) {  \
+        g_binaryModules = ZR_TRUE;     \
+        name();                        \
+    }
+
+BINARY_TEST(test_destructured_types_in_signatures)
+BINARY_TEST(test_destructured_functions_keep_their_signature)
+BINARY_TEST(test_variadic_functions_of_a_module)
+BINARY_TEST(test_spread_arguments_of_members)
+BINARY_TEST(test_imported_functions_return_null_structs)
+BINARY_TEST(test_static_methods_of_destructured_structs)
+BINARY_TEST(test_classes_with_the_same_name)
+BINARY_TEST(test_generic_classes_and_structs_of_a_module)
+BINARY_TEST(test_constraints_of_generic_types_of_a_module)
+BINARY_TEST(test_generic_bases_of_a_module)
+BINARY_TEST(test_generic_unions_of_a_module)
+BINARY_TEST(test_renamed_generic_types)
+BINARY_TEST(test_generic_classes_with_the_same_name)
 
 int main(void) {
     UNITY_BEGIN();
@@ -398,7 +519,26 @@ int main(void) {
     RUN_TEST(test_static_methods_of_destructured_structs);
     RUN_TEST(test_receiver_of_an_argument_call_has_a_slot);
     RUN_TEST(test_classes_with_the_same_name);
+    RUN_TEST(test_generic_classes_and_structs_of_a_module);
+    RUN_TEST(test_constraints_of_generic_types_of_a_module);
+    RUN_TEST(test_generic_bases_of_a_module);
+    RUN_TEST(test_generic_unions_of_a_module);
+    RUN_TEST(test_renamed_generic_types);
+    RUN_TEST(test_generic_classes_with_the_same_name);
     RUN_TEST(test_name_can_be_imported_once);
+    RUN_TEST(test_destructured_types_in_signatures_binary);
+    RUN_TEST(test_destructured_functions_keep_their_signature_binary);
+    RUN_TEST(test_variadic_functions_of_a_module_binary);
+    RUN_TEST(test_spread_arguments_of_members_binary);
+    RUN_TEST(test_imported_functions_return_null_structs_binary);
+    RUN_TEST(test_static_methods_of_destructured_structs_binary);
+    RUN_TEST(test_classes_with_the_same_name_binary);
+    RUN_TEST(test_generic_classes_and_structs_of_a_module_binary);
+    RUN_TEST(test_constraints_of_generic_types_of_a_module_binary);
+    RUN_TEST(test_generic_bases_of_a_module_binary);
+    RUN_TEST(test_generic_unions_of_a_module_binary);
+    RUN_TEST(test_renamed_generic_types_binary);
+    RUN_TEST(test_generic_classes_with_the_same_name_binary);
     RUN_TEST(test_shared_import_compiles_once);
     RUN_TEST(test_layers_compile_once_each);
     RUN_TEST(test_reused_modules_run);

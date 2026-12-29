@@ -1,4 +1,5 @@
 let system = import("zr.system");
+let exception = import("zr.system.exception");
 struct Vec2 {
     pub var x: float;
     pub var y: float;
@@ -12,6 +13,6 @@ var a = init Vec2(2.0, 3.0);
 var b = init Vec2(1.0, 2.0);
 var c = (a + b) * 2.0 - b;
 var d = -a;
-if (c.x != 5.0 || c.y != 8.0 || d.x != -2.0 || d.y != -3.0) { throw "P02 operator mismatch"; }
+if (c.x != 5.0 || c.y != 8.0 || d.x != -2.0 || d.y != -3.0) { throw new exception.RuntimeError("P02 operator mismatch"); }
 system.console.printLine("PROBE_OK P02 mixed-operators");
 return 0;

@@ -245,7 +245,7 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
                 goto error;
             }
             ZrParser_InferredType_Free(cs->state, slotType);
-            ZrParser_InferredType_Copy(cs->state, slotType, sourceType);
+            type_inference_copy_argument_type(cs->state, slotType, sourceType);
             provided[index] = ZR_TRUE;
         }
 
@@ -278,7 +278,7 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
                     goto error;
                 }
                 ZrParser_InferredType_Free(cs->state, slotType);
-                ZrParser_InferredType_Copy(cs->state, slotType, sourceType);
+                type_inference_copy_argument_type(cs->state, slotType, sourceType);
                 provided[paramIndex] = ZR_TRUE;
                 matched = ZR_TRUE;
                 break;
@@ -307,7 +307,7 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
                 goto error;
             }
             ZrParser_InferredType_Free(cs->state, slotType);
-            ZrParser_InferredType_Copy(cs->state, slotType, sourceType);
+            type_inference_copy_argument_type(cs->state, slotType, sourceType);
             provided[index] = ZR_TRUE;
         }
     }
@@ -394,7 +394,7 @@ static TZrInt32 member_resolution_score_candidate(SZrCompilerState *cs,
                 !inferred_type_can_use_named_constraint_fallback(cs, argType, paramType)) {
                 return -1;
             }
-            score += 1;
+            score += type_inference_argument_match_score(argType, paramType);
         }
         return score;
     }

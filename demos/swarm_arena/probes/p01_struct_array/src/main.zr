@@ -1,6 +1,7 @@
 let {Array} = import("zr.container");
 let system = import("zr.system");
 
+let exception = import("zr.system.exception");
 struct Vec2 {
     pub var x: float;
     pub var y: float;
@@ -14,12 +15,12 @@ var initial = init Vec2(1.0, 2.0);
 points.add(initial);
 var copy = points[0];
 copy.x = 7.0;
-if (points[0].x != 1.0) { throw "P01 local struct read unexpectedly aliases element"; }
+if (points[0].x != 1.0) { throw new exception.RuntimeError("P01 local struct read unexpectedly aliases element"); }
 points[0] = copy;
-if (points[0].x != 7.0) { throw "P01 explicit element writeback failed"; }
+if (points[0].x != 7.0) { throw new exception.RuntimeError("P01 explicit element writeback failed"); }
 points[0].x = 9.0;
 var fieldWriteThrough = points[0].x == 9.0;
-if (!fieldWriteThrough) { throw "P01 direct field writeback failed"; }
+if (!fieldWriteThrough) { throw new exception.RuntimeError("P01 direct field writeback failed"); }
 var scalars = new Array<float>();
 scalars.add(1.0);
 var i = 0;
@@ -30,6 +31,6 @@ while (i < 10000) {
     scalars[0] = scalars[0] + 1.0;
     i += 1;
 }
-if (points[0].y != 10002.0 || scalars[0] != 10001.0) { throw "P01 loop mismatch"; }
+if (points[0].y != 10002.0 || scalars[0] != 10001.0) { throw new exception.RuntimeError("P01 loop mismatch"); }
 system.console.printLine("PROBE_OK P01 writeThrough=" + <string> fieldWriteThrough + " iterations=10000");
 return 0;

@@ -91,6 +91,8 @@ var {name: displayName, id} = record;
 
 数组模式按位置绑定；对象模式按键绑定，`{field}` 是 key/value 同名简写，`{source: local}` 把 `source` 映射为 `local`。模式只在声明、`for`/`foreach` 和 `using` 的守卫位置有特殊意义；普通表达式中的 `{}` 是 object literal。
 
+数组字面量按目标的元素类型逐个检查元素：`var a: Animal[] = [new Dog(1), new Cat(2)];`、`var b: float[] = [1, 2.5];` 和 `var c: P[] = [];` 都合法，其中的整数会转换为 `float`。这只适用于字面量。已有的数组只能赋给元素类型相同的数组变量，因为两个名称指向同一个数组：`Dog[]` 不能当作 `Animal[]`，`int[]` 不能当作 `float[]`。
+
 ## 函数声明
 
 ```ebnf

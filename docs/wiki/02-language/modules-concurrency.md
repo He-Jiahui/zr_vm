@@ -71,6 +71,22 @@ return magnitude(-7);
 
 取出的类型可以写在函数签名、字段和变量的类型里。调用取出的函数与写 `lib.f(...)` 相同，编译器检查参数，默认参数、`ref` 参数、泛型参数和可变参数都可以使用。
 
+其他模块的泛型类、结构体、联合和接口也可以使用，类型参数由导入方给出：
+
+```text
+let lib = import("lib");
+let { B: Box } = import("lib");
+
+let a = new lib.Box<int>(3);          // a.value() 的类型是 int
+let b = new B<string>("abc");         // 与 lib.Box<string> 相同
+let c = lib.Opt<int>.Some(5);         // 联合的变体前写类型参数
+class Big : lib.Box<int> { pub @constructor(v: int) super(v) { } }
+```
+
+编译器检查类型参数的个数和 `where` 约束。两个模块可以有同名的泛型类型，`lib.Box<int>` 与 `dep.Box<int>` 是不同的类型。
+
+只有 `.zro` 而没有源文件的模块提供相同的类型和函数签名。
+
 `import` 是 contextual keyword，必须是 module-scope 静态表达式，括号内只能有一个 string literal。裸 `import path`、`import(variable)`、`zr.import(...)` 和 `%import` 都会得到明确诊断；动态加载应使用 provider/runtime API，而不是绕过静态 module graph。
 
 ### 解析 kind 与规范化

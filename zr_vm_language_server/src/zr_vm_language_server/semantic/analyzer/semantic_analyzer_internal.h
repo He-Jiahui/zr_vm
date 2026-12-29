@@ -89,6 +89,9 @@ void ZrLanguageServer_SemanticAnalyzer_InvalidateScopedQueryAnalyzerBorrowingAst
         SZrSemanticAnalyzer *analyzer,
         const SZrAstNode *borrowedAst);
 
+TZrBool ZrLanguageServer_Diagnostic_HoldStrings(
+        SZrState *state, SZrDiagnostic *diagnostic, SZrString *const *strings, TZrSize count);
+
 void ZrLanguageServer_SemanticAnalyzer_ClearCachedDiagnosticRefs(
     SZrSemanticAnalyzer *analyzer);
 void ZrLanguageServer_SemanticAnalyzer_ReleaseDiagnostics(

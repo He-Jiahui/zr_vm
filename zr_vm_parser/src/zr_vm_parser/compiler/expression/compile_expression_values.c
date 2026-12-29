@@ -589,7 +589,9 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
 
 /* Reading a member of a struct can leave the struct in the slot after the array. A plain value must not be moved into
  * that struct storage, so it is stored from the slot where it was computed. */
-static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot) {
+static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot,
+                                       EZrValueType elementType) {
+    EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrInferredType type;
     TZrBool isPlainValue;
 
@@ -599,6 +601,14 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
                              type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
                              (ZR_VALUE_IS_TYPE_NUMBER(type.baseType) || type.baseType == ZR_VALUE_TYPE_BOOL ||
                               type.baseType == ZR_VALUE_TYPE_STRING));
+    if (isPlainValue && !type.isNullable && ZR_VALUE_IS_TYPE_NUMBER(type.baseType) &&
+        ZR_VALUE_IS_TYPE_NUMBER(elementType)) {
+        SZrInferredType target;
+
+        ZrParser_InferredType_Init(cs->state, &target, elementType);
+        conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&type, &target);
+        ZrParser_InferredType_Free(cs->state, &target);
+    }
     ZrParser_InferredType_Free(cs->state, &type);
     if (cs->hasError) {
         return ZR_PARSER_SLOT_NONE;
@@ -607,10 +617,36 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
         return compile_expression_into_slot(cs, node, targetSlot);
     }
     compile_expression_non_tail(cs, node);
+    if (!cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+        /* The element can be a variable, which keeps its value. */
+        const TZrUInt32 sourceSlot = cs->lastExpressionSlot;
+        const TZrUInt32 convertedSlot = allocate_stack_slot(cs);
+
+        emit_type_conversion(cs, convertedSlot, sourceSlot, conversionOpcode);
+        return cs->hasError ? ZR_PARSER_SLOT_NONE : convertedSlot;
+    }
     return cs->hasError ? ZR_PARSER_SLOT_NONE : cs->lastExpressionSlot;
 }
 
+/* Without a target, the elements get the type that they have in common. */
+static EZrValueType array_literal_element_type(SZrCompilerState *cs, SZrAstNode *node) {
+    EZrValueType elementType = node->data.arrayLiteral.targetElementType;
+    SZrInferredType type;
+
+    if (elementType != ZR_VALUE_TYPE_NULL) {
+        return elementType;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    if (ZrParser_ExpressionType_Infer(cs, node, &type) && type.elementTypes.length == 1u) {
+        elementType = ((const SZrInferredType *)ZrCore_Array_Get(&type.elementTypes, 0u))->baseType;
+    }
+    ZrParser_InferredType_Free(cs->state, &type);
+    return elementType;
+}
+
 void compile_array_literal(SZrCompilerState *cs, SZrAstNode *node) {
+    EZrValueType elementType;
+
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
     }
@@ -621,6 +657,11 @@ void compile_array_literal(SZrCompilerState *cs, SZrAstNode *node) {
     }
     
     SZrArrayLiteral *arrayLiteral = &node->data.arrayLiteral;
+
+    elementType = array_literal_element_type(cs, node);
+    if (cs->hasError) {
+        return;
+    }
     
     // Allocate the literal's length before emitting checked indexed stores.
     TZrUInt32 destSlot = allocate_stack_slot(cs);
@@ -641,7 +682,7 @@ void compile_array_literal(SZrCompilerState *cs, SZrAstNode *node) {
                 continue;
             }
             
-            TZrUInt32 valueSlot = compile_array_element(cs, elemNode, destSlot + 1u);
+            TZrUInt32 valueSlot = compile_array_element(cs, elemNode, destSlot + 1u, elementType);
             if (valueSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
                 return;
             }

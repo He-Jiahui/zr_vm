@@ -673,14 +673,77 @@ static TZrBool emit_union_carrier_string_member(SZrCompilerState *cs,
     return !cs->hasError;
 }
 
+/* The declared type of a payload. In a generic union, a payload of type T has the type argument of typeName.
+ * outIsOpen is set for other payload types that mention the type parameters, such as T[]. */
+static TZrBool union_variant_payload_type(SZrCompilerState *cs,
+                                          SZrAstNode *variant,
+                                          SZrString *typeName,
+                                          TZrSize payloadIndex,
+                                          SZrInferredType *outType,
+                                          TZrBool *outIsOpen) {
+    SZrParameter *field = union_variant_payload_field_parameter(variant, payloadIndex);
+    SZrAstNode *unionDeclaration;
+    SZrString *baseName = ZR_NULL;
+    SZrString *fieldTypeName;
+    SZrString *argumentName = ZR_NULL;
+    SZrArray argumentNames;
+
+    *outIsOpen = ZR_FALSE;
+    if (field == ZR_NULL || field->typeInfo == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    unionDeclaration = typeName != ZR_NULL ? find_union_declaration_for_constructor_type(cs, typeName) : ZR_NULL;
+    if (unionDeclaration != ZR_NULL && unionDeclaration->type == ZR_AST_UNION_DECLARATION &&
+        unionDeclaration->data.unionDeclaration.generic != ZR_NULL &&
+        unionDeclaration->data.unionDeclaration.generic->params != ZR_NULL) {
+        const SZrAstNodeArray *params = unionDeclaration->data.unionDeclaration.generic->params;
+
+        *outIsOpen = ZR_TRUE;
+        ZrCore_Array_Construct(&argumentNames);
+        fieldTypeName = extract_type_name_string(cs, field->typeInfo);
+        if (fieldTypeName != ZR_NULL &&
+            try_parse_generic_instance_type_name(cs->state, typeName, &baseName, &argumentNames)) {
+            for (TZrSize index = 0; index < params->count && index < argumentNames.length; index++) {
+                const SZrAstNode *param = params->nodes[index];
+                SZrString **name = (SZrString **)ZrCore_Array_Get(&argumentNames, index);
+
+                if (param != ZR_NULL && param->type == ZR_AST_PARAMETER && param->data.parameter.name != ZR_NULL &&
+                    param->data.parameter.name->name != ZR_NULL && name != ZR_NULL && *name != ZR_NULL &&
+                    ZrCore_String_Equal(param->data.parameter.name->name, fieldTypeName)) {
+                    argumentName = *name;
+                    break;
+                }
+            }
+        }
+        if (argumentNames.isValid && argumentNames.head != ZR_NULL) {
+            ZrCore_Array_Free(cs->state, &argumentNames);
+        }
+        if (argumentName != ZR_NULL && inferred_type_from_type_name(cs, argumentName, outType)) {
+            *outIsOpen = ZR_FALSE;
+            return ZR_TRUE;
+        }
+    }
+    ZrParser_InferredType_Init(cs->state, outType, ZR_VALUE_TYPE_OBJECT);
+    if (!ZrParser_AstTypeToInferredType_Convert(cs, field->typeInfo, outType)) {
+        ZrParser_InferredType_Free(cs->state, outType);
+        return ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
 static TZrBool emit_union_carrier_payload_member(SZrCompilerState *cs,
                                                  TZrUInt32 destSlot,
+                                                 SZrString *typeName,
+                                                 SZrAstNode *variant,
                                                  TZrSize payloadIndex,
                                                  SZrAstNode *argument,
                                                  SZrFileRange location) {
     TZrChar memberNameBuffer[ZR_PARSER_DECLARATION_BUFFER_LENGTH];
     TZrInt32 written;
     SZrString *memberName;
+    SZrInferredType payloadType;
+    TZrBool hasPayloadType;
+    TZrBool isOpen;
     TZrUInt32 valueSlot;
     TZrUInt32 memberId;
 
@@ -703,8 +766,20 @@ static TZrBool emit_union_carrier_payload_member(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    valueSlot = compile_expression_into_slot(cs, argument, destSlot + 1u);
-    if (valueSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
+    hasPayloadType = union_variant_payload_type(cs, variant, typeName, payloadIndex, &payloadType, &isOpen);
+    if (hasPayloadType && isOpen) {
+        ZrParser_InferredType_Free(cs->state, &payloadType);
+        hasPayloadType = ZR_FALSE;
+    }
+    valueSlot = compile_value_of_type_into_slot(
+            cs, argument, destSlot + 1u, hasPayloadType ? &payloadType : ZR_NULL, ZR_TRUE);
+    if (hasPayloadType) {
+        ZrParser_InferredType_Free(cs->state, &payloadType);
+    }
+    if (cs->hasError) {
+        return ZR_FALSE;
+    }
+    if (valueSlot == ZR_PARSER_SLOT_NONE) {
         ZrParser_Compiler_Error(cs, "Failed to compile union variant payload", location);
         return ZR_FALSE;
     }
@@ -758,6 +833,8 @@ static TZrBool emit_union_variant_carrier(SZrCompilerState *cs,
         for (TZrSize index = 0; index < call->args->count; index++) {
             if (!emit_union_carrier_payload_member(cs,
                                                    destSlot,
+                                                   typeName,
+                                                   variant,
                                                    index,
                                                    call->args->nodes[index],
                                                    call->args->nodes[index] != ZR_NULL
@@ -786,6 +863,8 @@ static TZrBool emit_union_variant_carrier(SZrCompilerState *cs,
 
             if (!emit_union_carrier_payload_member(cs,
                                                    destSlot,
+                                                   typeName,
+                                                   variant,
                                                    index,
                                                    propertyNode->data.keyValuePair.value,
                                                    propertyNode->data.keyValuePair.value->location)) {
@@ -1324,83 +1403,20 @@ void register_union_variant_payload_binding_type(SZrCompilerState *cs,
                                                  TZrSize payloadIndex,
                                                  SZrString *bindingName,
                                                  TZrBool moveBinding) {
-    SZrParameter *field;
     SZrInferredType bindingType;
-    TZrBool bindingTypeInitialized = ZR_FALSE;
+    TZrBool isOpen;
 
     if (cs == ZR_NULL ||
         cs->typeEnv == ZR_NULL ||
         variant == ZR_NULL ||
         variant->type != ZR_AST_UNION_VARIANT ||
-        bindingName == ZR_NULL) {
+        bindingName == ZR_NULL ||
+        !union_variant_payload_type(cs, variant, resourceTypeName, payloadIndex, &bindingType, &isOpen)) {
         return;
     }
-
-    field = union_variant_payload_field_parameter(variant, payloadIndex);
-    if (field == ZR_NULL || field->typeInfo == ZR_NULL) {
-        return;
-    }
-
-    if (resourceTypeName != ZR_NULL) {
-        SZrAstNode *unionDeclaration = find_union_declaration_for_constructor_type(cs, resourceTypeName);
-        SZrString *resourceBaseName = ZR_NULL;
-        SZrArray argumentTypeNames;
-        SZrString *fieldTypeName = ZR_NULL;
-        SZrString *resolvedFieldTypeName = ZR_NULL;
-
-        ZrCore_Array_Construct(&argumentTypeNames);
-        if (unionDeclaration != ZR_NULL &&
-            unionDeclaration->type == ZR_AST_UNION_DECLARATION &&
-            unionDeclaration->data.unionDeclaration.generic != ZR_NULL &&
-            unionDeclaration->data.unionDeclaration.generic->params != ZR_NULL &&
-            try_parse_generic_instance_type_name(cs->state, resourceTypeName, &resourceBaseName, &argumentTypeNames)) {
-            fieldTypeName = extract_type_name_string(cs, field->typeInfo);
-            if (fieldTypeName != ZR_NULL) {
-                SZrAstNodeArray *params = unionDeclaration->data.unionDeclaration.generic->params;
-
-                for (TZrSize index = 0; index < params->count && index < argumentTypeNames.length; index++) {
-                    SZrAstNode *paramNode = params->nodes[index];
-                    SZrString **argumentTypeNamePtr =
-                            (SZrString **)ZrCore_Array_Get(&argumentTypeNames, index);
-                    if (paramNode != ZR_NULL &&
-                        paramNode->type == ZR_AST_PARAMETER &&
-                        paramNode->data.parameter.name != ZR_NULL &&
-                        paramNode->data.parameter.name->name != ZR_NULL &&
-                        argumentTypeNamePtr != ZR_NULL &&
-                        *argumentTypeNamePtr != ZR_NULL &&
-                        ZrCore_String_Equal(paramNode->data.parameter.name->name, fieldTypeName)) {
-                        resolvedFieldTypeName = *argumentTypeNamePtr;
-                        break;
-                    }
-                }
-            }
-            if (resolvedFieldTypeName != ZR_NULL &&
-                inferred_type_from_type_name(cs, resolvedFieldTypeName, &bindingType)) {
-                bindingTypeInitialized = ZR_TRUE;
-            }
-        }
-        if (argumentTypeNames.isValid && argumentTypeNames.head != ZR_NULL) {
-            ZrCore_Array_Free(cs->state, &argumentTypeNames);
-        }
-    }
-
-    if (!bindingTypeInitialized) {
-        ZrParser_InferredType_Init(cs->state, &bindingType, ZR_VALUE_TYPE_OBJECT);
-        bindingTypeInitialized = ZR_TRUE;
-        if (!ZrParser_AstTypeToInferredType_Convert(cs, field->typeInfo, &bindingType)) {
-            ZrParser_InferredType_Free(cs->state, &bindingType);
-            return;
-        }
-    }
-
-    if (bindingTypeInitialized) {
-        bindingType.ownershipQualifier =
-                union_variant_payload_default_binding_qualifier(variant, payloadIndex, moveBinding);
-        ZrParser_TypeEnvironment_RegisterVariable(cs->state, cs->typeEnv, bindingName, &bindingType);
-    }
-    if (bindingTypeInitialized) {
-        ZrParser_InferredType_Free(cs->state, &bindingType);
-    }
+    bindingType.ownershipQualifier = union_variant_payload_default_binding_qualifier(variant, payloadIndex, moveBinding);
+    ZrParser_TypeEnvironment_RegisterVariable(cs->state, cs->typeEnv, bindingName, &bindingType);
+    ZrParser_InferredType_Free(cs->state, &bindingType);
 }
 
 TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,

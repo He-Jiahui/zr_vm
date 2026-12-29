@@ -3,6 +3,7 @@
 #endif
 /* 测试用文件描述符劫持真实 stdout，让通知发送状态可被解析或强制写失败。 */
 #include "zr_vm_language_server_stdio_internal.h"
+#include "zr_vm_core/gc.h"
 #include "unity.h"
 
 #ifdef _WIN32
@@ -170,6 +171,23 @@ void tearDown(void) { /* 无论 Unity 在何处终止，先恢复 stdout，再�
     TEST_ASSERT_EQUAL_UINT64(0, g_liveJson);
 }
 
+/* 诊断回拉可能复用一个未打开的项目 URI，文档 AST 并不持有它。 */
+static void test_cached_uri_survives_collection(void) {
+    static const char uri[] =
+        "file:///workspace/long-project-name/dependencies/this-path-is-long-enough-to-avoid-"
+        "short-string-interning/another-directory/src/game_session.zr";
+    SZrString *value = server_get_cached_uri(g_server, uri);
+    TEST_ASSERT_NOT_NULL(value);
+    ZrCore_GarbageCollector_GcFull(g_server->state, ZR_TRUE);
+    SZrRawObject *object = g_server->global->garbageCollector->gcObjectList;
+    while (object != ZR_NULL && object != (SZrRawObject *)value) {
+        object = object->next;
+    }
+    TEST_ASSERT_NOT_NULL(object);
+    TEST_ASSERT_EQUAL_PTR(value, server_get_cached_uri(g_server, uri));
+    TEST_ASSERT_EQUAL_STRING(uri, ZrCore_String_GetNativeString(value));
+}
+
 static void test_empty_diagnostics_cache_commits_after_successful_publication(void) { /* 首次清空须发送，重复清空须被已提交快照去重。 */
     long bytes = capture_diagnostics(ZR_TRUE);
 
@@ -317,6 +335,7 @@ static void test_uri_text_failure_drops_document_diagnostics(void) { /* 新版�
 
 int main(void) { /* CMake 单独注册本 Unity 可执行文件，使发送缓存回归可独立运行。 */
     UNITY_BEGIN();
+    RUN_TEST(test_cached_uri_survives_collection);
     RUN_TEST(test_empty_diagnostics_cache_commits_after_successful_publication);
     RUN_TEST(test_empty_diagnostics_write_failure_does_not_update_cache);
     RUN_TEST(test_diagnostic_write_failure_preserves_previous_published_version);

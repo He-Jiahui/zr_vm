@@ -1885,6 +1885,7 @@ static void compile_assignment(SZrCompilerState *cs,
                 return;
             }
             assignmentConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&rightType, &leftType);
+            type_inference_array_literal_set_target(right, &leftType);
             hasCompatibleSimpleAssignment = ZR_TRUE;
             if (assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
                 useDirectInlineRightSlot =

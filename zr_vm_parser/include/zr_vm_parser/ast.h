@@ -599,6 +599,7 @@ typedef struct SZrStructInitExpression {
 // 字面量表达式
 typedef struct SZrArrayLiteral {
     SZrAstNodeArray *elements; // Expression 数组
+    EZrValueType targetElementType; // element type of the target, or ZR_VALUE_TYPE_NULL when there is no target
 } SZrArrayLiteral;
 
 typedef struct SZrObjectLiteral {

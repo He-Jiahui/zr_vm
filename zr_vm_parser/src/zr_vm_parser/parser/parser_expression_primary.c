@@ -136,6 +136,57 @@ static TZrBool reject_legacy_ownership_generic_call(SZrParserState *ps,
     return ZR_TRUE;
 }
 
+/* `lib.Opt<`: a path whose last segment has type arguments. The parser is moved back to the first token. */
+static TZrBool generic_type_path_can_start(SZrParserState *ps) {
+    SZrParserCursor cursor;
+    TZrBool matches = ZR_FALSE;
+
+    save_parser_cursor(ps, &cursor);
+    while (ps->lexer->t.token == ZR_TK_IDENTIFIER && !ps->lexer->hasSourceEvidenceError) {
+        ZrParser_Lexer_Next(ps->lexer);
+        if (ps->lexer->t.token != ZR_TK_DOT) {
+            matches = (TZrBool)(ps->lexer->t.token == ZR_TK_LESS_THAN);
+            break;
+        }
+        ZrParser_Lexer_Next(ps->lexer);
+    }
+    restore_parser_cursor(ps, &cursor);
+    return matches;
+}
+
+/* Parses `lib.Opt<int>` and stops there. The members that follow belong to the expression. */
+static SZrAstNode *parse_generic_type_path(SZrParserState *ps) {
+    SZrFileRange startLoc = get_current_location(ps);
+    SZrAstNode *base = parse_identifier(ps);
+
+    while (base != ZR_NULL && !ps->hasError && ps->lexer->t.token == ZR_TK_DOT) {
+        SZrFileRange dotLocation = get_current_token_location(ps);
+        SZrFileRange memberLocation;
+        SZrAstNode *property;
+        SZrAstNode *memberNode;
+        TZrBool isGeneric;
+
+        consume_token(ps, ZR_TK_DOT);
+        isGeneric = (TZrBool)(peek_token(ps) == ZR_TK_LESS_THAN);
+        property = isGeneric ? parse_generic_construct_target(ps) : parse_identifier(ps);
+        if (property == ZR_NULL || ps->hasError ||
+            !ZrParser_MergeLocations(ps, dotLocation, property->location, &memberLocation) ||
+            (memberNode = create_ast_node(ps, ZR_AST_MEMBER_EXPRESSION, memberLocation)) == ZR_NULL) {
+            ZrParser_Ast_Free(ps->state, property);
+            break;
+        }
+        memberNode->data.memberExpression.property = property;
+        memberNode->data.memberExpression.computed = ZR_FALSE;
+        memberNode->data.memberExpression.accessMode = ZR_POSTFIX_ACCESS_DIRECT;
+        base = append_primary_member(ps, base, memberNode, startLoc);
+        if (isGeneric) {
+            return base;
+        }
+    }
+    ZrParser_Ast_Free(ps->state, base);
+    return ZR_NULL;
+}
+
 // 投机识别泛型类型后的点号成员根；不匹配时释放目标并完整回滚游标与诊断回调。
 static SZrAstNode *try_parse_generic_type_member_root(SZrParserState *ps) {
     SZrParserCursor cursor;
@@ -144,8 +195,13 @@ static SZrAstNode *try_parse_generic_type_member_root(SZrParserState *ps) {
     TZrParserStructuredErrorCallback savedStructuredErrorCallback;
     TZrPtr savedErrorUserData;
     SZrAstNode *target;
+    TZrBool isPath;
 
-    if (ps == ZR_NULL || ps->lexer->t.token != ZR_TK_IDENTIFIER || peek_token(ps) != ZR_TK_LESS_THAN) {
+    if (ps == ZR_NULL || ps->lexer->t.token != ZR_TK_IDENTIFIER) {
+        return ZR_NULL;
+    }
+    isPath = (TZrBool)(peek_token(ps) == ZR_TK_DOT);
+    if (!isPath && peek_token(ps) != ZR_TK_LESS_THAN) {
         return ZR_NULL;
     }
 
@@ -161,7 +217,11 @@ static SZrAstNode *try_parse_generic_type_member_root(SZrParserState *ps) {
     ps->hasError = ZR_FALSE;
     ps->errorMessage = ZR_NULL;
 
-    target = parse_generic_construct_target(ps);
+    if (isPath) {
+        target = generic_type_path_can_start(ps) ? parse_generic_type_path(ps) : ZR_NULL;
+    } else {
+        target = parse_generic_construct_target(ps);
+    }
     if (target != ZR_NULL && !ps->hasError && !ps->lexer->hasSourceEvidenceError &&
         ps->lexer->t.token == ZR_TK_DOT) {
         ps->suppressErrorOutput = savedSuppressErrorOutput;

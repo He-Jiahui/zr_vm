@@ -6,6 +6,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/semantic_type_use.h"
 #include "compiler/compiler_destructured_import.h"
+#include "compiler/compiler_import_type_alias.h"
 #include "compiler/compiler_internal.h"
 #include "type_inference/type_inference_internal.h"
 #include "type_inference/type_inference_semantic_facts.h"
@@ -2218,6 +2219,7 @@ TZrBool ZrParser_ArrayLiteralType_Infer(SZrCompilerState *cs, SZrAstNode *node, 
 
     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
     result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
+    result->arrayLiteral = node;
     arrayLiteral = &node->data.arrayLiteral;
     if (arrayLiteral->elements == ZR_NULL || arrayLiteral->elements->count == 0) {
         return ZR_TRUE;
@@ -2514,11 +2516,13 @@ void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, co
         type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
         /* The storage of a nullable struct differs from the storage of the struct, so the variable keeps its type. */
         if (compiler_type_is_nullable_struct(cs, &targetType) ||
+            type_inference_array_literal_fits(cs, valueType, &targetType) ||
             ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
             (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
             /* The variable holds the converted value. Null says nothing about the next value. */
             ZrParser_InferredType_Free(cs->state, &newType);
             ZrParser_InferredType_Copy(cs->state, &newType, &targetType);
+            newType.hasPackedStructElements = ZR_FALSE;
             newType.hasRangeConstraint = ZR_FALSE;
             newType.minValue = newType.maxValue = 0;
             ZrParser_InferredType_ResetRangeSegments(&newType);
@@ -2656,10 +2660,12 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
             ZrParser_InferredType_Free(cs->state, &leftType);
             return ZR_FALSE;
         }
-        if (ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+        if (type_inference_array_literal_fits(cs, result, &leftType) ||
+            ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
             /* The value of the assignment is the converted value. */
             ZrParser_InferredType_Free(cs->state, result);
             ZrParser_InferredType_Copy(cs->state, result, &leftType);
+            result->hasPackedStructElements = ZR_FALSE;
             result->referenceAccess = ZR_REFERENCE_ACCESS_NONE;
             result->hasRangeConstraint = ZR_FALSE;
             result->minValue = result->maxValue = 0;
@@ -3446,6 +3452,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
     if (astType->name->type == ZR_AST_GENERIC_TYPE) {
         SZrGenericType *genericType = &astType->name->data.genericType;
         SZrString *canonicalName;
+        SZrString *genericName;
         TZrTypeId registeredTypeId;
         EZrOwnershipQualifier ownershipGenericQualifier = ZR_OWNERSHIP_QUALIFIER_NONE;
         const SZrType *ownershipGenericInnerType = ZR_NULL;
@@ -3531,7 +3538,9 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
             return ZR_TRUE;
         }
 
+        genericName = compiler_imported_generic_name(cs, genericType->name->name, genericType->name->syntaxContext);
         if (!astType->isImplicitBuiltinType &&
+            genericName == genericType->name->name &&
             !type_name_is_explicitly_available_with_context_inference(
                     cs, genericType->name->name, genericType->name->syntaxContext)) {
             return ast_type_report_missing_explicit_binding(cs,
@@ -3543,8 +3552,8 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
                                        result,
                                        ZR_VALUE_TYPE_OBJECT,
                                        ZR_FALSE,
-                                       genericType->name->name);
-        if (!type_inference_bind_nominal_identity(cs, genericType->name->name,
+                                       genericName);
+        if (!type_inference_bind_nominal_identity(cs, genericName,
                     genericType->name->syntaxContext, result)) {
             return ZR_FALSE;
         }
@@ -3616,7 +3625,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
         }
 
         canonicalName = build_generic_instance_name(cs->state,
-                                                    genericType->name->name,
+                                                    genericName,
                                                     &result->elementTypes);
         if (canonicalName != ZR_NULL) {
             result->typeName = canonicalName;
@@ -3639,7 +3648,7 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
                     ? ZrParser_CanonicalType_FromInferred(cs->semanticContext, result)
                     : ZrParser_Semantic_RegisterNamedType(
                     cs->semanticContext,
-                    genericType->name->name,
+                    genericName,
                     ZR_SEMANTIC_TYPE_KIND_UNKNOWN,
                     astType->name);
             if (registeredTypeId != ZR_SEMANTIC_ID_INVALID) {

@@ -26,6 +26,8 @@ static const TZrChar *kModulePrototypeEnumValueTypeFieldName = "__zr_enumValueTy
 static const TZrChar *kModulePrototypeEnumValueFieldName = "__zr_enumValue";
 static const TZrChar *kModulePrototypeEnumNameFieldName = "__zr_enumName";
 
+static SZrString *module_prototype_extract_open_generic_base_name(SZrState *state, SZrString *typeName);
+
 /* 内建/加载类型加入全局查找域，供继承解析和非限定类型名回退。 */
 static void register_prototype_in_global_scope(SZrState *state,
                                                SZrString *typeName,
@@ -84,6 +86,70 @@ static SZrObjectPrototype *find_prototype_in_global_scope(SZrState *state, SZrSt
     return prototype;
 }
 
+static SZrObjectPrototype *module_prototype_public_export(SZrState *state, struct SZrObjectModule *module,
+                                                          SZrString *typeName) {
+    const SZrTypeValue *value = ZrCore_Module_GetPubExport(state, module, typeName);
+    SZrObject *object = value != ZR_NULL && value->type == ZR_VALUE_TYPE_OBJECT && value->value.object != ZR_NULL
+                                ? ZR_CAST_OBJECT(state, value->value.object)
+                                : ZR_NULL;
+
+    return object != ZR_NULL && object->internalType == ZR_OBJECT_INTERNAL_TYPE_OBJECT_PROTOTYPE
+                   ? (SZrObjectPrototype *)object
+                   : ZR_NULL;
+}
+
+SZrObjectPrototype *zr_module_find_generic_instance(SZrState *state, struct SZrObjectModule *module,
+                                                    SZrString *typeName) {
+    SZrObjectPrototype *instance;
+    SZrObjectPrototype *definition;
+    SZrString *definitionName;
+    SZrTypeValue instanceValue;
+
+    if (state == ZR_NULL || module == ZR_NULL || typeName == ZR_NULL) {
+        return ZR_NULL;
+    }
+    instance = module_prototype_public_export(state, module, typeName);
+    if (instance != ZR_NULL) {
+        return instance;
+    }
+    definitionName = module_prototype_extract_open_generic_base_name(state, typeName);
+    definition = definitionName != ZR_NULL ? module_prototype_public_export(state, module, definitionName) : ZR_NULL;
+    if (definition == ZR_NULL || (definition->modifierFlags & ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC) == 0u ||
+        (definition->type != ZR_OBJECT_PROTOTYPE_TYPE_CLASS &&
+         definition->type != ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE)) {
+        /* Every instance of a generic struct has the layout and the methods of its definition. */
+        return definition;
+    }
+
+    instance = ZrCore_ObjectPrototype_New(state, typeName, definition->type);
+    if (instance == ZR_NULL) {
+        return ZR_NULL;
+    }
+    zr_module_init_object_value(state, &instanceValue, ZR_CAST_RAW_OBJECT_AS_SUPER(instance));
+    ZrCore_Module_AddPubExport(state, module, typeName, &instanceValue);
+    if (definition->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+        ZrCore_ObjectPrototype_InitMetaTable(state, instance);
+    } else {
+        for (TZrUInt32 index = 0u; index < definition->memberDescriptorCount; index++) {
+            if (!ZrCore_ObjectPrototype_AddMemberDescriptor(state, instance, &definition->memberDescriptors[index])) {
+                return ZR_NULL;
+            }
+        }
+    }
+    instance->modifierFlags = definition->modifierFlags & ~ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC;
+    instance->nextVirtualSlotIndex = definition->nextVirtualSlotIndex;
+    instance->nextPropertyIdentity = definition->nextPropertyIdentity;
+    instance->layoutByteSize = definition->layoutByteSize;
+    instance->layoutByteAlign = definition->layoutByteAlign;
+    instance->indexContract = definition->indexContract;
+    instance->iterableContract = definition->iterableContract;
+    instance->iteratorContract = definition->iteratorContract;
+    instance->protocolMask = definition->protocolMask;
+    ZrCore_ObjectPrototype_SetSuper(state, instance, definition);
+    ZrCore_Reflection_AttachPrototypeRuntimeMetadata(state, instance, module, ZR_NULL);
+    return instance;
+}
+
 /* 限定类型名先定位指定模块公开导出，必要时触发导入。 */
 static SZrObjectPrototype *find_prototype_in_qualified_module(SZrState *state, const TZrChar *typeNameText) {
     const TZrChar *genericStart;
@@ -101,10 +167,13 @@ static SZrObjectPrototype *find_prototype_in_qualified_module(SZrState *state, c
         return ZR_NULL;
     }
 
+    /* A dot inside the type arguments does not belong to the module. */
     genericStart = strchr(typeNameText, '<');
-    lastDot = strrchr(typeNameText, '.');
-    if (lastDot == ZR_NULL || lastDot == typeNameText || lastDot[1] == '\0' ||
-        (genericStart != ZR_NULL && lastDot > genericStart)) {
+    lastDot = ZR_NULL;
+    for (const TZrChar *cursor = typeNameText; *cursor != '\0' && cursor != genericStart; cursor++) {
+        if (*cursor == '.') lastDot = cursor;
+    }
+    if (lastDot == ZR_NULL || lastDot == typeNameText || lastDot[1] == '\0') {
         return ZR_NULL;
     }
 
@@ -135,6 +204,15 @@ static SZrObjectPrototype *find_prototype_in_qualified_module(SZrState *state, c
     }
     if (qualifiedModule == ZR_NULL) {
         return ZR_NULL;
+    }
+
+    if (genericStart != ZR_NULL) {
+        SZrString *instanceName =
+                ZrCore_String_Create(state, (TZrNativeString)(lastDot + 1), strlen(lastDot + 1));
+        SZrObjectPrototype *instance = zr_module_find_generic_instance(state, qualifiedModule, instanceName);
+        if (instance != ZR_NULL) {
+            return instance;
+        }
     }
 
     exportedValue = ZrCore_Module_GetPubExport(state, qualifiedModule, exportName);

@@ -296,6 +296,7 @@ void ZrParser_InferredType_Init(SZrState *state, SZrInferredType *type, EZrValue
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
     type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
+    type->arrayLiteral = ZR_NULL;
 }
 
 // 初始化类型（完整版本）
@@ -334,6 +335,7 @@ void ZrParser_InferredType_InitFull(SZrState *state, SZrInferredType *type, EZrV
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
     type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
+    type->arrayLiteral = ZR_NULL;
 }
 
 void ZrParser_InferredType_InitConstIntGenericArgument(
@@ -448,6 +450,7 @@ void ZrParser_InferredType_Copy(SZrState *state, SZrInferredType *dest, const SZ
     dest->hasArraySizeConstraint = src->hasArraySizeConstraint;
     dest->hasPackedStructElements = src->hasPackedStructElements;
     dest->parameterForm = src->parameterForm;
+    dest->arrayLiteral = ZR_NULL;
 }
 
 EZrParameterSourcePassingForm ZrParser_InferredType_ParameterForm(const SZrInferredType *type,
@@ -668,7 +671,10 @@ static TZrBool inferred_type_element_types_are_compatible(const SZrInferredType 
             continue;
         }
 
-        if (!ZrParser_InferredType_IsCompatible(fromElementType, toElementType)) {
+        /* The elements stay as they are, so an int[] cannot be used as a float[]. */
+        if (!ZrParser_InferredType_IsCompatible(fromElementType, toElementType) ||
+            (fromElementType->baseType != toElementType->baseType &&
+             ZR_VALUE_IS_TYPE_NUMBER(fromElementType->baseType) && ZR_VALUE_IS_TYPE_NUMBER(toElementType->baseType))) {
             return ZR_FALSE;
         }
     }

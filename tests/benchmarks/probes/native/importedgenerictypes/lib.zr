@@ -1,0 +1,45 @@
+// Generic types of a module. main.zr chooses the type arguments.
+pub class Cell<T> {
+    pub var value: T;
+    pub @constructor(value: T) { this.value = value; }
+    pub fn read(): T { return this.value; }
+    pub fn put(value: T): void { this.value = value; }
+    pub virtual fn weight(): int { return 1; }
+}
+
+pub struct Pair<A, B> {
+    pub var a: A;
+    pub var b: B;
+    pub @constructor(a: A, b: B) { this.a = a; this.b = b; }
+    pub fn first(): A { return this.a; }
+    pub fn second(): B { return this.b; }
+}
+
+pub union Maybe<T> { Some(value: T); None; }
+
+pub interface Source<T> { fn next(step: int): T; }
+
+pub class Animal {
+    pub var legs: int;
+    pub @constructor(legs: int) { this.legs = legs; }
+}
+
+pub class Pen<T> where T: Animal {
+    pub var animal: T;
+    pub @constructor(animal: T) { this.animal = animal; }
+}
+
+pub fn heavy(cell: Cell<int>): int { return cell.read() * cell.weight(); }
+
+pub fn drain(source: Source<int>, count: int): int {
+    var total = 0;
+    for (var i = 0; i < count; i = i + 1) { total = total + source.next(i); }
+    return total;
+}
+
+pub fn half(n: int): Maybe<int> {
+    if (n % 2 == 0) { return Maybe<int>.Some(n / 2); }
+    return Maybe<int>.None;
+}
+
+pub fn turn(pair: Pair<int, int>): Pair<int, int> { return init Pair<int, int>(pair.b, pair.a); }
