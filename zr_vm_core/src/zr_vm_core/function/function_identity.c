@@ -36,15 +36,17 @@ static TZrBool same_constant_pool(const SZrFunction *left, const SZrFunction *ri
 TZrBool ZrCore_Function_HasSameDefinition(const SZrFunction *left, const SZrFunction *right) {
     if (left == ZR_NULL || right == ZR_NULL) return ZR_FALSE;
     if (left == right) return ZR_TRUE;
+    /* Lookups compare one function with many others, so the cheap checks come first. */
+    if (left->instructionsLength != right->instructionsLength || left->parameterCount != right->parameterCount ||
+        left->lineInSourceStart != right->lineInSourceStart || left->lineInSourceEnd != right->lineInSourceEnd)
+        return ZR_FALSE;
     if (left->instructionsList != ZR_NULL && right->instructionsList != ZR_NULL &&
-        left->instructionsLength == right->instructionsLength &&
+        left->instructionsList != right->instructionsList &&
         memcmp(left->instructionsList, right->instructionsList,
                (TZrSize)left->instructionsLength * sizeof(*left->instructionsList)) != 0) return ZR_FALSE;
     if (!same_string(left->functionName, right->functionName) ||
         !same_string(left->sourceCodeList, right->sourceCodeList) ||
-        !same_string(left->sourceHash, right->sourceHash) ||
-        left->parameterCount != right->parameterCount || left->instructionsLength != right->instructionsLength ||
-        left->lineInSourceStart != right->lineInSourceStart || left->lineInSourceEnd != right->lineInSourceEnd)
+        !same_string(left->sourceHash, right->sourceHash))
         return ZR_FALSE;
     /* Shared storage proves an alias only after declaration identity agrees.
      * A copied body at another source location is still a separate function. */
