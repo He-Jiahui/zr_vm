@@ -1,4 +1,5 @@
 #include "ffi_runtime/ffi_runtime_internal.h"
+#include "zr_vm_library/native_library.h"
 
 /* 将 handle 私有的 pinned 字节长度投影给脚本和 Span 协议；字段本身不拥有地址。 */
 static void zr_ffi_pointer_set_length_field(
@@ -30,9 +31,24 @@ TZrBool ZrFfi_LoadLibrary(ZrLibCallContext *context, SZrTypeValue *result) {
     }
 
     pathText = ZrCore_String_GetNativeString(pathString);
-    libraryHandle = zr_ffi_open_dynamic_library(pathText, errorBuffer, sizeof(errorBuffer));
+    char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
+    EZrLibrary_NativeSource source = ZrLibrary_Project_ResolveNativeLibrary(
+            ZrLibrary_Project_GetFromGlobal(context->state->global), ZR_LIBRARY_NATIVE_FFI,
+            pathText, resolved, sizeof(resolved));
+    if (source == ZR_LIBRARY_NATIVE_INVALID) {
+        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD,
+                           "cannot resolve ffiLibraries entry '%s' for this platform", pathText);
+        return ZR_FALSE;
+    }
+    const char *loadPath = source == ZR_LIBRARY_NATIVE_UNMAPPED ? pathText : resolved;
+    libraryHandle = ZrLibrary_NativeLibrary_Open(loadPath, source, errorBuffer, sizeof(errorBuffer));
     if (libraryHandle == ZR_NULL) {
-        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "failed to load '%s': %s", pathText, errorBuffer);
+        if (source == ZR_LIBRARY_NATIVE_UNMAPPED) {
+            zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "failed to load '%s': %s", pathText, errorBuffer);
+        } else {
+            zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "failed to load ffiLibraries '%s' from '%s': %s",
+                               pathText, loadPath, errorBuffer);
+        }
         return ZR_FALSE;
     }
 
@@ -44,12 +60,14 @@ TZrBool ZrFfi_LoadLibrary(ZrLibCallContext *context, SZrTypeValue *result) {
     }
     libraryData->base.kind = ZR_FFI_HANDLE_LIBRARY;
     libraryData->libraryHandle = libraryHandle;
-    /* BUG: 仅路径副本的 malloc 失败、其后对象构造成功时，loadLibrary 仍返回成功。
-     * getContractSymbol 的活动帧匹配要求 libraryPath 非空，故同库有效契约也会报
-     * AbiMismatch；getSymbol 不读此字段，finalizer 则允许 free(NULL)。
-     * 静态证据为 support 的 strdup 与本文件的匹配循环；未执行 OOM 注入。
-     */
+    /* Contracts in source and .zro files contain the logical locator, never the resolved host path. */
     libraryData->libraryPath = zr_ffi_strdup(pathText);
+    if (!libraryData->libraryPath) {
+        zr_ffi_close_dynamic_library(libraryHandle);
+        free(libraryData);
+        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "out of memory while storing library locator");
+        return ZR_FALSE;
+    }
 
     libraryObject = zr_ffi_new_handle_object_with_finalizer(context->state, "LibraryHandle", &libraryData->base,
                                                             ZR_NULL, ZR_NULL);

@@ -2,24 +2,24 @@ let system = import("zr.system");
 let config = import("config");
 let game_session = import("game_session");
 let metrics = import("metrics");
-let host = import("zrgame.host");
+let host = import("arena_ffi");
 let exception = import("zr.system.exception");
 
 fn run(cfg: config.Config, session: game_session.Session): void {
-    var runtimeHost: object = host;
+
     system.gc.set_budget(cfg.gcBudgetUs);
     session.boot(cfg);
     if (cfg.gcPolicy == "manual") { system.gc.disable(); }
     var stats = new metrics.Metrics(cfg.frames);
     var frame = 0;
     while (frame < cfg.frames) {
-        var start = <int>runtimeHost.nowMicros();
-        runtimeHost.zoneBegin(0);
-        try { session.tick(frame); } finally { runtimeHost.zoneEnd(0); }
-        var tickEnd = <int>runtimeHost.nowMicros();
-        runtimeHost.zoneBegin(1);
-        try { session.render(frame); } finally { runtimeHost.zoneEnd(1); }
-        var renderEnd = <int>runtimeHost.nowMicros();
+        var start = <int>host.nowMicros();
+        host.zoneBegin(0);
+        try { session.tick(frame); } finally { host.zoneEnd(0); }
+        var tickEnd = <int>host.nowMicros();
+        host.zoneBegin(1);
+        try { session.render(frame); } finally { host.zoneEnd(1); }
+        var renderEnd = <int>host.nowMicros();
         if (cfg.gcPolicy == "manual" && (frame + 1) % cfg.minorInterval == 0) {
             system.gc.collect("minor");
         } else if (cfg.gcPolicy == "slack" && cfg.gcBudgetUs > 0 && renderEnd - start < 16667) {

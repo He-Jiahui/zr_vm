@@ -17,6 +17,7 @@
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/function.h"
 #include "zr_vm_core/gc.h"
+#include "zr_vm_core/global.h"
 #include "zr_vm_core/log.h"
 #include "zr_vm_core/module.h"
 #include "zr_vm_core/reflection.h"
@@ -694,6 +695,7 @@ static TZrBool zr_cli_runtime_load_entry_function(SZrState *state,
 
     /* Prefer current bytecode; missing or stale artifacts fall back to source. */
     if (preferBinary && ZrLibrary_File_Exist(entryBinaryPath) == ZR_LIBRARY_FILE_IS_FILE) {
+        ZrCore_GlobalState_ClearModuleLoadDiagnostic(state->global);
         SZrIoSource *ioSource = zr_cli_runtime_read_binary_source(state, entryBinaryPath, hasSource);
         if (ioSource != ZR_NULL) {
             if (!hasSource || zr_cli_runtime_binary_matches_source(ioSource, entrySourcePath)) {
@@ -709,7 +711,9 @@ static TZrBool zr_cli_runtime_load_entry_function(SZrState *state,
             return ZR_TRUE;
         }
         if (!hasSource) {
-            ZrCore_Log_Error(state, "cannot load bytecode '%s': unreadable or invalid; no source available\n", entryBinaryPath);
+            const char *reason = ZrCore_GlobalState_GetModuleLoadDiagnostic(state->global);
+            ZrCore_Log_Error(state, "cannot load bytecode '%s': %s\n", entryBinaryPath,
+                             reason ? reason : "unreadable or invalid; no source available");
             return ZR_FALSE;
         }
         zr_cli_runtime_trace("bytecode miss: %s", entryBinaryPath);

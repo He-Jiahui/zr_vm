@@ -33,8 +33,9 @@ pub fn gcMinor(): int {
 }
 pub fn shutdown(): string {
     if (!hostBooted) { return ""; }
-    var backend: object = import("zrgame.gfx");
-    hosted.rendered(<int>backend.snapshot(""));
+
+    let arena = import("arena_ffi");
+    hosted.rendered(arena.snapshot());
     var summary = hosted.summary(hosted.fullHash(), "host");
     hosted.shutdown(); hostBooted = false;
     return summary;

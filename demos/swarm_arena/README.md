@@ -3,7 +3,7 @@
 GD-C5 implements full v1 gameplay on the existing DOD lane: separation,
 Grunt/Runner/Tank enemies, nearest and radial weapons, pierce, XP pickups,
 magnet collection, deterministic upgrades, boss waves and cosmetic particles.
-CLI and DOD host drive share one Session and support null rendering with bulk
+CLI and DOD host drive share one Session and support null rendering with sprite
 submission. GD-H1 adds independent host `--lane c` reference gameplay and a
 DOD==C smoke gate under the same rules; see [GD-H1 decisions](docs/gd-h1-decisions.md).
 The default 120-frame smoke golden is **552988638** for seed
@@ -27,6 +27,24 @@ See [rules](docs/rules.md), [native APIs](docs/native-runtime.md),
 and the [acceptance note](../../tests/acceptance/2026-10-21-swarm-gd-c5-gameplay.md).
 Host metric precision and GC policy semantics remain in
 [GD-C4 decisions](docs/gd-c4-decisions.md).
+
+## Run with an installed CLI
+
+Use a CLI with project FFI support. From the repository root, build just the
+game's C library with CMake and a C11 compiler. This also works with the
+standalone `swarm_arena` directory and requires no VM headers.
+
+```sh
+cmake -S demos/swarm_arena -B build/arena -DCMAKE_BUILD_TYPE=Release
+cmake --build build/arena --config Release
+zr_vm_cli demos/swarm_arena/game/swarm_arena.zrp -- --frames 120 --expect-hash 552988638
+```
+
+The build stages the platform library under `game/native/`. To make a
+relocatable copy with the manifest, sources, package and library, run
+`cmake --install build/arena --config Release --prefix build/arena-dist`.
+Run `zr_vm_cli build/arena-dist/swarm_arena.zrp` from any installation of the
+updated CLI. VS Code can use the same project with its general-purpose CLI.
 
 ## Build with the system toolchain
 
@@ -54,10 +72,20 @@ logs and Ninja logs symlinked under `/tmp/zr-swarm-gd-c5-*`. Create and set
 `TMPDIR=/tmp/zr-swarm-gd-c5-runtime` for private runner evidence. Relocate any
 recreated `.ninja_log` after a build. All raw logs belong under that prefix.
 
+## Project-owned FFI libraries
+
+`game/swarm_arena.zrp` maps `native extern("zrgame_runtime")` to a file under
+`game/native/`. The full VM build also stages this file when building the
+`zrgame_runtime` target. The CLI smoke scenario uses the null backend and
+submits each visible sprite through the C ABI.
+
+Use `ffiLibraries` for C functions and `nativePlugins` for descriptor
+modules. Both support manifest-relative paths, absolute paths and explicit
+system library names. See the [FFI reference](../../docs/wiki/03-modules/ffi-api.md).
+
 ## Run and test
 
 ```sh
-export ZR_VM_NATIVE_PATH="$PWD/build/demo-release/demos/swarm_arena/native"
 export TMPDIR=/tmp/zr-swarm-gd-c5-runtime
 mkdir -p "$TMPDIR"
 build/demo-release/bin/zr_vm_cli demos/swarm_arena/game/swarm_arena.zrp \
@@ -143,7 +171,7 @@ still bridges the stock CLI's source discovery to `game/tests`.
 
 Demos remain off by default with CTest label `demo`. Core inventory stays 515;
 use `-LE demo -E '^performance_report$'` to inspect it. Native plugins share
-`libzrgame_runtime.so` and load from `ZR_VM_NATIVE_PATH`. OOP/Hybrid lanes, `sweep`,
+the project runtime and load through the smoke manifest. OOP/Hybrid lanes, `sweep`,
 software/GL rendering, images, interactive input and full GD-H2+ / M milestone
 acceptance remain deferred. The null backend writes no image.
 

@@ -5,5 +5,17 @@
   "kind": "application",
   "source": "src",
   "binary": "bin",
-  "entry": "main"
+  "entry": "main",
+  "nativePlugins": {
+    "zrgame.host": {
+      "windows": "extensions/zrvm_native_zrgame_host.dll",
+      "linux": "extensions/zrvm_native_zrgame_host.so",
+      "macos": "extensions/zrvm_native_zrgame_host.dylib"
+    },
+    "zrgame.gfx": {
+      "windows": "extensions/zrvm_native_zrgame_gfx.dll",
+      "linux": "extensions/zrvm_native_zrgame_gfx.so",
+      "macos": "extensions/zrvm_native_zrgame_gfx.dylib"
+    }
+  }
 }

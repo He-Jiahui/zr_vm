@@ -5,6 +5,8 @@
 
 #include "zr_vm_library/project.h"
 
+TZrBool library_project_validate_native_map(const cJSON *map);
+
 /** @brief 构造项目时选择 v1/v2 清单语义；无显式版本按 v1 兼容。 */
 TZrBool library_project_manifest_validate_version(cJSON *manifestJson, TZrUInt32 *outManifestVersion);
 EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *manifestJson,

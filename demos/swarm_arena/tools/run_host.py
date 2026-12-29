@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -147,6 +148,19 @@ def artifacts(directory, frames, seed, policy, interval=30, scenario="smoke", ca
     return summary, rows
 
 
+def stage_host_project(project, native):
+    """Exercise an independent project copy with its own runtime and unmodified manifest."""
+    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "native", "test-bin", ".zrcache"))
+    manifest = project / "swarm_arena.zrp"
+    data = json.loads(manifest.read_text())
+    platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    mapping = data["ffiLibraries"]["zrgame_runtime"]
+    runtime = project / mapping[platform]
+    runtime.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(native / runtime.name, runtime)
+    return manifest, runtime
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True)
@@ -159,16 +173,15 @@ def main():
     native = Path(args.native_dir).resolve(strict=True)
     out = Path(tempfile.mkdtemp(prefix="zr-swarm-gd-c4-host-" + args.check + "-", dir=tempfile.gettempdir()))
     project = out / "project"
-    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "test-bin"))
-    manifest = project / "swarm_arena.zrp"
+    manifest, runtime = stage_host_project(project, native)
     golden = json.loads((DEMO / "goldens/hashes.json").read_text())["smoke_dod_cli"]
     env = os.environ.copy()
-    env["ZR_VM_NATIVE_PATH"] = str(native)
+    env.pop("ZR_VM_NATIVE_PATH", None)
     steps = []
     result = dict(schema="zr-swarm-gd-c4-host/1", status="FAIL", check=args.check, steps=steps,
                   host_sha256=hashlib.sha256(host.read_bytes()).hexdigest(),
                   cli_sha256=hashlib.sha256(cli.read_bytes()).hexdigest(),
-                  runtime_sha256=hashlib.sha256((native / "libzrgame_runtime.so").read_bytes()).hexdigest())
+                  runtime_sha256=hashlib.sha256(runtime.read_bytes()).hexdigest())
 
     def execute(name, command, expected=0):
         started = time.monotonic()

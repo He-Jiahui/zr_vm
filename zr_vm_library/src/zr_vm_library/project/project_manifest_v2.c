@@ -65,6 +65,11 @@ EZrLibrary_ProjectMemoryPolicy library_project_manifest_memory_policy(cJSON *man
                 return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
             }
             hasVersion = ZR_TRUE;
+        } else if (strcmp(entry->string, "ffiLibraries") == 0 || strcmp(entry->string, "nativePlugins") == 0) {
+            if (cJSON_GetObjectItemCaseSensitive(manifestJson, entry->string) != entry ||
+                !library_project_validate_native_map(entry)) {
+                return ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID;
+            }
         } else if (strcmp(entry->string, "typing") == 0) {
             if (hasTyping || !cJSON_IsString(entry) || !entry->valuestring ||
                 (strcmp(entry->valuestring, "strict") && strcmp(entry->valuestring, "gradual")))
@@ -1591,6 +1596,12 @@ ZR_LIBRARY_API TZrBool ZrLibrary_ProjectManifestV2_Write(const SZrLibrary_Projec
         cJSON_AddStringToObject(manifestJson, "source", library_project_manifest_v2_string_text(project->source)) == ZR_NULL ||
         cJSON_AddStringToObject(manifestJson, "binary", library_project_manifest_v2_string_text(project->binary)) == ZR_NULL ||
         cJSON_AddStringToObject(manifestJson, "entry", library_project_manifest_v2_string_text(project->entry)) == ZR_NULL) {
+        goto cleanup;
+    }
+    if ((project->ffiLibraries &&
+         !cJSON_AddItemReferenceToObject(manifestJson, "ffiLibraries", project->ffiLibraries)) ||
+        (project->nativePlugins &&
+         !cJSON_AddItemReferenceToObject(manifestJson, "nativePlugins", project->nativePlugins))) {
         goto cleanup;
     }
     /* Omitting a false policy preserves the legacy canonical spelling. When

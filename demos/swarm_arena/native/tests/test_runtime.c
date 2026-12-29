@@ -5,7 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #define CHECK(CONDITION) do { if (!(CONDITION)) { \
     fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #CONDITION); return false; \
@@ -127,10 +131,17 @@ static bool zone_errors_and_capacity(void) {
 }
 
 static bool sinks(void) {
+#ifdef _WIN32
+    char directory[MAX_PATH], path[MAX_PATH];
+    DWORD length = GetTempPathA(sizeof(directory), directory);
+    CHECK(length > 0 && length < sizeof(directory));
+    CHECK(GetTempFileNameA(directory, "zrg", 0, path));
+#else
     char path[] = "/tmp/zr-swarm-gd-c2-sink-XXXXXX";
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     close(fd);
+#endif
     int64_t handle = zrg_sink_open(path);
     CHECK(handle > 0);
     CHECK(zrg_sink_write(handle, "one", 3));
@@ -150,7 +161,7 @@ static bool sinks(void) {
     }
     CHECK(zrg_sink_open(path) == 0);
     for (uint32_t i = 0; i < ZRG_SINK_CAPACITY; ++i) CHECK(zrg_sink_close(handles[i]));
-    unlink(path);
+    remove(path);
     CHECK(zrg_sink_open("") == 0);
     return true;
 }

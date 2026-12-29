@@ -316,9 +316,16 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     TZrBool implicitSource; /* file names the entry source, not a manifest */
     EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
     TZrBool strictTyping;
+    /* Owned manifest subtrees. Keep other platforms intact when writing a project. */
+    struct cJSON *ffiLibraries;
+    struct cJSON *nativePlugins;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;
+
+/** Resolve native extern and ffi.loadLibrary names. Unmapped names retain OS lookup semantics. */
+ZR_LIBRARY_API TZrBool ZrLibrary_Project_ResolveFfiLibrary(const SZrLibrary_Project *project,
+        const char *name, char *out, TZrSize capacity);
 
 /* Fingerprint the manifest text given to the project parser. */
 static inline TZrUInt64 ZrLibrary_Project_HashManifest(const char *text) {

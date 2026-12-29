@@ -3,6 +3,8 @@
 #include "harness/runtime_support.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_library/project.h"
+#include "zr_vm_library/file.h"
+#include "zr_vm_library/native_library.h"
 
 void setUp(void) {
 }
@@ -729,10 +731,71 @@ static void test_project_manifest_v3_selects_memory_policy_without_a_vm(void) {
 #undef V3_PREFIX
 }
 
+static void test_project_native_sources_round_trip_and_remain_distinct(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    static const char manifest[] =
+            "{\"manifestVersion\":2,\"name\":\"app\",\"version\":\"1.0.0\",\"kind\":\"application\","
+            "\"source\":\"src\",\"binary\":\"bin\",\"entry\":\"main\","
+            "\"ffiLibraries\":{\"clock\":\"libs/../lib/clock\","
+            "\"sys\":{\"windows\":\"system:kernel32.dll\",\"linux\":\"system:libc.so.6\","
+            "\"macos\":\"system:libSystem.B.dylib\"}},"
+            "\"nativePlugins\":{\"clock\":\"system:clock_plugin\"}}";
+    char output[2048], resolved[ZR_LIBRARY_MAX_PATH_LENGTH], expected[ZR_LIBRARY_MAX_PATH_LENGTH];
+    TEST_ASSERT_NOT_NULL(state);
+    SZrLibrary_Project *project = new_project(state, manifest);
+    TEST_ASSERT_NOT_NULL(project);
+    TEST_ASSERT_TRUE(ZrLibrary_ProjectManifestV2_Write(project, output, sizeof(output)));
+    ZrLibrary_Project_Free(state, project);
+    project = new_project(state, output);
+    TEST_ASSERT_NOT_NULL(project);
+    TEST_ASSERT_TRUE(ZrLibrary_File_NormalizePath("E:/repo/manifest-v2/lib/clock", expected, sizeof(expected)));
+    TEST_ASSERT_TRUE(ZrLibrary_Project_ResolveFfiLibrary(project, "clock", resolved, sizeof(resolved)));
+    TEST_ASSERT_EQUAL_STRING(expected, resolved);
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_NATIVE_SYSTEM, ZrLibrary_Project_ResolveNativeLibrary(
+            project, ZR_LIBRARY_NATIVE_PLUGIN, "clock", resolved, sizeof(resolved)));
+    TEST_ASSERT_EQUAL_STRING("clock_plugin", resolved);
+    TEST_ASSERT_TRUE(ZrLibrary_Project_ResolveFfiLibrary(project, "sys", resolved, sizeof(resolved)));
+#if defined(_WIN32)
+    TEST_ASSERT_EQUAL_STRING("kernel32.dll", resolved);
+#elif defined(__APPLE__)
+    TEST_ASSERT_EQUAL_STRING("libSystem.B.dylib", resolved);
+#else
+    TEST_ASSERT_EQUAL_STRING("libc.so.6", resolved);
+#endif
+    TEST_ASSERT_FALSE(ZrLibrary_Project_ResolveFfiLibrary(project, "clock", resolved, 3));
+    TEST_ASSERT_TRUE(ZrLibrary_Project_ResolveFfiLibrary(project, "./original", resolved, sizeof(resolved)));
+    TEST_ASSERT_EQUAL_STRING("./original", resolved);
+    TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_NATIVE_UNMAPPED, ZrLibrary_Project_ResolveNativeLibrary(
+            project, ZR_LIBRARY_NATIVE_PLUGIN, "sys", resolved, sizeof(resolved)));
+    ZrLibrary_Project_Free(state, project);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
+static void test_project_rejects_ambiguous_or_invalid_native_sources(void) {
+    const char *invalid[] = {
+        "{\"ffiLibraries\":[],\"nativePlugins\":{}}",
+        "{\"ffiLibraries\":{},\"ffiLibraries\":{}}",
+        "{\"nativePlugins\":{\"\":\"file\"}}",
+        "{\"nativePlugins\":{\"m\":\"one\",\"m\":\"two\"}}",
+        "{\"ffiLibraries\":{\"m\":{\"windows\":\"one\",\"windows\":\"two\"}}}",
+        "{\"ffiLibraries\":{\"m\":{\"unknown\":\"file\"}}}",
+        "{\"ffiLibraries\":{\"m\":{}}}",
+        "{\"ffiLibraries\":{\"m\":\"system:\"}}",
+        "{\"nativePlugins\":{\"m\":\"system:../file\"}}",
+        "{\"ffiLibraries\":{\"m\":{\"linux\":false}}}"
+    };
+    for (TZrSize i = 0; i < ZR_ARRAY_COUNT(invalid); ++i) {
+        TEST_ASSERT_EQUAL_INT(ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID,
+                              ZrLibrary_Project_InspectMemoryPolicy(invalid[i]));
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
 
     RUN_TEST(test_project_manifest_v2_reads_required_base_envelope);
+    RUN_TEST(test_project_native_sources_round_trip_and_remain_distinct);
+    RUN_TEST(test_project_rejects_ambiguous_or_invalid_native_sources);
     RUN_TEST(test_project_manifest_v3_selects_memory_policy_without_a_vm);
     RUN_TEST(test_project_manifest_v2_rejects_incomplete_or_unsupported_base_envelopes);
     RUN_TEST(test_project_manifest_v1_remains_an_explicit_migration_input);

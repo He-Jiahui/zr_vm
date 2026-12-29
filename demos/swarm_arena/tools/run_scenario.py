@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -39,10 +38,9 @@ def main():
     frames = args.frames or 1800
     out = Path(tempfile.mkdtemp(prefix="zr-swarm-gd-c5-" + args.scenario + "-"))
     project = out / "project"
-    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "test-bin"))
-    manifest = project / "swarm_arena.zrp"
+    manifest, _ = host_checks.stage_host_project(project, native)
     env = os.environ.copy()
-    env["ZR_VM_NATIVE_PATH"] = str(native)
+    env.pop("ZR_VM_NATIVE_PATH", None)
     steps = []
     result = dict(schema="zr-swarm-gd-c5-scenario/1", status="FAIL", scenario=args.scenario,
                   frames=frames, steps=steps,

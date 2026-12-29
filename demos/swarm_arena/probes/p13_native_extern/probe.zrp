@@ -5,5 +5,12 @@
   "kind": "application",
   "source": "src",
   "binary": "bin",
-  "entry": "main"
+  "entry": "main",
+  "ffiLibraries": {
+    "zrgame_ffi": {
+      "windows": "native/zrgame_ffi.dll",
+      "linux": "native/libzrgame_ffi.so",
+      "macos": "native/libzrgame_ffi.dylib"
+    }
+  }
 }
