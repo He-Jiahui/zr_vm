@@ -2353,8 +2353,8 @@ static void test_zr_ffi_source_extern_struct_offset_overlay_controls_pointer_rea
     static const TZrChar *kSourceTemplate =
             "native extern(\"%s\") {\n"
             "  struct Overlay32 {\n"
-            "    #zr.ffi.offset(0)# var raw:u32;\n"
-            "    #zr.ffi.offset(0)# var asFloat:f32;\n"
+            "    #zr.ffi.offset(0)# pub var raw:u32;\n"
+            "    #zr.ffi.offset(0)# pub var asFloat:f32;\n"
             "  }\n"
             "}\n"
             "var ffi = import(\"zr.ffi\");\n"

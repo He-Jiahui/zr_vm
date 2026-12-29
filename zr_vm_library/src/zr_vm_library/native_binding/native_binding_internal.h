@@ -668,9 +668,6 @@ TZrBool native_registry_register_module_record(SZrGlobalState *global,
                                                       EZrLibNativeModuleRegistrationKind registrationKind,
                                                       const TZrChar *sourcePath,
                                                       TZrBool isDescriptorPlugin);
-void *native_registry_open_library(const TZrChar *path);
-void native_registry_close_library(void *handle);
-TZrPtr native_registry_find_symbol(void *handle, const TZrChar *symbolName);
 const TZrChar *native_registry_dynamic_library_extension(void);
 void native_registry_release_plugin_handle_record(SZrGlobalState *global, ZrLibPluginHandleRecord *handleRecord);
 void native_registry_remove_plugin_handles_for_module(SZrState *state, ZrLibrary_NativeRegistryState *registry,

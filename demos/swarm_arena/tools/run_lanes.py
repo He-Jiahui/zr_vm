@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -46,15 +45,14 @@ def main():
     native = Path(args.native_dir).resolve(strict=True)
     out = Path(tempfile.mkdtemp(prefix="zr-swarm-gd-h1-" + args.check + "-"))
     project = out / "project"
-    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "test-bin"))
-    manifest = project / "swarm_arena.zrp"
+    manifest, runtime = checks.stage_host_project(project, native)
     golden = json.loads((DEMO / "goldens/hashes.json").read_text())["smoke_dod_host"]
     env = os.environ.copy()
-    env["ZR_VM_NATIVE_PATH"] = str(native)
+    env.pop("ZR_VM_NATIVE_PATH", None)
     steps = []
     result = dict(schema="zr-swarm-gd-h1/1", status="FAIL", check=args.check, steps=steps,
                   host_sha256=hashlib.sha256(host.read_bytes()).hexdigest(),
-                  runtime_sha256=hashlib.sha256((native / "libzrgame_runtime.so").read_bytes()).hexdigest())
+                  runtime_sha256=hashlib.sha256(runtime.read_bytes()).hexdigest())
 
     def execute(name, command, expected=0):
         started = time.monotonic()

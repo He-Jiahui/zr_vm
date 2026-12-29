@@ -28,6 +28,24 @@ and the [acceptance note](../../tests/acceptance/2026-10-21-swarm-gd-c5-gameplay
 Host metric precision and GC policy semantics remain in
 [GD-C4 decisions](docs/gd-c4-decisions.md).
 
+## Run with an installed CLI
+
+Use a CLI with project FFI support. From the repository root, build just the
+game's C library with CMake and a C11 compiler. This also works with the
+standalone `swarm_arena` directory and requires no VM headers.
+
+```sh
+cmake -S demos/swarm_arena -B build/arena -DCMAKE_BUILD_TYPE=Release
+cmake --build build/arena --config Release
+zr_vm_cli demos/swarm_arena/game/swarm_arena.zrp -- --frames 120 --expect-hash 552988638
+```
+
+The build stages the platform library under `game/native/`. To make a
+relocatable copy with the manifest, sources, package and library, run
+`cmake --install build/arena --config Release --prefix build/arena-dist`.
+Run `zr_vm_cli build/arena-dist/swarm_arena.zrp` from any installation of the
+updated CLI. VS Code can use the same project with its general-purpose CLI.
+
 ## Build with the system toolchain
 
 From the repository root, using system CMake, Ninja, Clang/LLVM 19 and libffi:
@@ -56,14 +74,18 @@ recreated `.ninja_log` after a build. All raw logs belong under that prefix.
 
 ## Project-owned FFI libraries
 
-`game/swarm_arena.zrp` maps the `native extern("zrgame_runtime")` declaration to a file under `game/native/`. Build `zrgame_runtime` with `ZR_VM_BUILD_DEMOS=ON` to stage the current platform's library. To distribute the game, include the actual library file at that relative path (dereference the build symlink on Unix). Run the `.zrp` with a CLI built with `ffiLibraries` support. The CLI smoke scenario uses the null backend and submits each visible sprite through the C ABI.
+`game/swarm_arena.zrp` maps `native extern("zrgame_runtime")` to a file under
+`game/native/`. The full VM build also stages this file when building the
+`zrgame_runtime` target. The CLI smoke scenario uses the null backend and
+submits each visible sprite through the C ABI.
 
-Each `ffiLibraries` key names a library used by `native extern` or `zr.ffi.loadLibrary`. Its `windows`, `linux`, and `macos` entries can specify a manifest-relative file, an absolute file, or `system:<name>` for OS loader lookup (for example `system:kernel32.dll` or `system:libm.so.6`). A configured key requires an entry for the running platform. Unmapped requests keep their existing loader behavior.
+Use `ffiLibraries` for C functions and `nativePlugins` for descriptor
+modules. Both support manifest-relative paths, absolute paths and explicit
+system library names. See the [FFI reference](../../docs/wiki/03-modules/ffi-api.md).
 
 ## Run and test
 
 ```sh
-export ZR_VM_NATIVE_PATH="$PWD/build/demo-release/demos/swarm_arena/native"
 export TMPDIR=/tmp/zr-swarm-gd-c5-runtime
 mkdir -p "$TMPDIR"
 build/demo-release/bin/zr_vm_cli demos/swarm_arena/game/swarm_arena.zrp \
@@ -149,7 +171,7 @@ still bridges the stock CLI's source discovery to `game/tests`.
 
 Demos remain off by default with CTest label `demo`. Core inventory stays 515;
 use `-LE demo -E '^performance_report$'` to inspect it. Native plugins share
-`libzrgame_runtime.so` and load from `ZR_VM_NATIVE_PATH`. OOP/Hybrid lanes, `sweep`,
+the project runtime and load through the smoke manifest. OOP/Hybrid lanes, `sweep`,
 software/GL rendering, images, interactive input and full GD-H2+ / M milestone
 acceptance remain deferred. The null backend writes no image.
 

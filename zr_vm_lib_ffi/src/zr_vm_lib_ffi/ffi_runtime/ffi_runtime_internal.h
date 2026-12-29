@@ -337,7 +337,6 @@ SZrObject *zr_ffi_new_handle_object_with_finalizer(SZrState *state, const char *
                                                           const SZrTypeValue *ownerValue,
                                                           const SZrTypeValue *callbackValue);
 void zr_ffi_close_dynamic_library(void *libraryHandle);
-void *zr_ffi_open_dynamic_library(const char *path, char *errorBuffer, TZrSize errorBufferSize);
 void *zr_ffi_lookup_symbol(void *libraryHandle, const char *symbolName, char *errorBuffer,
                                   TZrSize errorBufferSize);
 void zr_ffi_destroy_type(ZrFfiTypeLayout *type);

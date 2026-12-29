@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -107,16 +108,20 @@ def run(args):
     manifest["entry"] = args.variant
     manifest_path = project / "probe.zrp"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    for path in project.rglob("*.zr"):
-        content = path.read_text()
-        content = content.replace("@FFI_LIBRARY@", str(Path(args.native_dir).resolve() / "libzrgame_ffi.so"))
-        path.write_text(content)
     env = os.environ.copy()
-    if args.native_dir:
+    if "ffiLibraries" in manifest:
+        env.pop("ZR_VM_NATIVE_PATH", None)
+        platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+        for mapping in manifest["ffiLibraries"].values():
+            target = project / mapping[platform]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(args.native_dir) / target.name, target)
+    elif args.native_dir:
         env["ZR_VM_NATIVE_PATH"] = str(Path(args.native_dir).resolve())
         if args.plugin_search == "project":
             (project / "native").mkdir(exist_ok=True)
-            shutil.copy2(Path(args.native_dir) / "zrvm_native_zrgame_probe.so", project / "native")
+            ext = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+            shutil.copy2(Path(args.native_dir) / ("zrvm_native_zrgame_probe" + ext), project / "native")
             env.pop("ZR_VM_NATIVE_PATH", None)
     steps = []
 

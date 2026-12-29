@@ -5,11 +5,12 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#if defined(__linux__)
 #include <sched.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #ifndef ZR_SWARM_GIT
 #define ZR_SWARM_GIT "unknown"
@@ -118,6 +119,7 @@ static bool summary_file(const char *path, const char *temporary, const ZrgOptio
     sorted_values(frames, options->frames, offsetof(Frame, alloc_estimate), allocations);
     fprintf(file, "{\n  \"schema\": \"zr-swarm-perf/1\",\n  \"git\": \"%s\", \"build\": \"%s\",\n",
         ZR_SWARM_GIT, ZR_SWARM_BUILD);
+#if defined(__linux__)
     int cpu = sched_getcpu();
     if (cpu < 0) fputs("  \"cpu\": null,", file);
     else fprintf(file, "  \"cpu\": %d,", cpu);
@@ -125,6 +127,9 @@ static bool summary_file(const char *path, const char *temporary, const ZrgOptio
     if (getloadavg(load, 3) == 3)
         fprintf(file, " \"load_avg\": [%.6f, %.6f, %.6f],\n", load[0], load[1], load[2]);
     else fputs(" \"load_avg\": null,\n", file);
+#else
+    fputs("  \"cpu\": null, \"load_avg\": null,\n", file);
+#endif
     bool native = !strcmp(options->lane, "c");
     fprintf(file, "  \"scenario\": \"%s\", \"lane\": \"%s\", \"drive\": \"host\", \"exec\": \"%s\",\n"
         "  \"render\": \"null\", \"submit\": \"bulk\", \"gc_policy\": \"%s\", \"gc_budget_us\": %u,\n"
@@ -159,7 +164,7 @@ static bool summary_file(const char *path, const char *temporary, const ZrgOptio
     bool ok = !ferror(file);
     if (fclose(file) != 0) ok = false;
     if (ok) ok = rename(temporary, path) == 0;
-    if (!ok) (void)unlink(temporary);
+    if (!ok) (void)remove(temporary);
     return ok;
 }
 
@@ -181,7 +186,7 @@ int zrg_host_loop(ZrgHostVm *vm, const ZrgOptions *options) {
         return 2;
     }
     /* Reusing --out must not leave a successful summary from a previous failed run. */
-    if (unlink(json_path) != 0 && errno != ENOENT) {
+    if (remove(json_path) != 0 && errno != ENOENT) {
         fprintf(stderr, "SWARM_ERROR --out cannot replace summary.json\n");
         return 2;
     }
@@ -203,7 +208,7 @@ int zrg_host_loop(ZrgHostVm *vm, const ZrgOptions *options) {
         if (!zrg_host_vm_call_int(vm, "render", &argument, 1, &row->sprites)) goto done;
         uint64_t t2 = zrg_now_us();
         /* Both lanes leave the shared bulk batch active for this owner. */
-        if (zrg_end_frame() != row->sprites) {
+        if (vm->end_frame() != row->sprites) {
             fprintf(stderr, "SWARM_ERROR backend sprite count mismatch\n");
             goto done;
         }

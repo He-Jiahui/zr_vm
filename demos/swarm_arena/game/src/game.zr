@@ -1,4 +1,3 @@
-let arena = import("arena_ffi");
 let game_session = import("game_session");
 let config = import("config");
 let exception = import("zr.system.exception");
@@ -35,6 +34,7 @@ pub fn gcMinor(): int {
 pub fn shutdown(): string {
     if (!hostBooted) { return ""; }
 
+    let arena = import("arena_ffi");
     hosted.rendered(arena.snapshot());
     var summary = hosted.summary(hosted.fullHash(), "host");
     hosted.shutdown(); hostBooted = false;

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -44,11 +45,14 @@ def main():
     kind = "bad" if args.bad else args.mode
     out = Path(tempfile.mkdtemp(prefix="zr-swarm-gd-c3-game-" + kind + "-", dir=tempfile.gettempdir()))
     env = os.environ.copy()
-    env["ZR_VM_NATIVE_PATH"] = str(native)
+    env.pop("ZR_VM_NATIVE_PATH", None)
+    platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    mapping = json.loads((DEMO / "game/swarm_arena.zrp").read_text())["ffiLibraries"]["zrgame_runtime"]
+    runtime = native / Path(mapping[platform]).name
     steps = []
     result = {"schema": "zr-swarm-gd-c3-game/1", "status": "FAIL", "steps": steps,
               "cli_sha256": hashlib.sha256(cli.read_bytes()).hexdigest(),
-              "runtime_sha256": hashlib.sha256((native / "libzrgame_runtime.so").read_bytes()).hexdigest()}
+              "runtime_sha256": hashlib.sha256(runtime.read_bytes()).hexdigest()}
 
     def execute(name, command):
         started = time.monotonic()
@@ -67,7 +71,7 @@ def main():
 
     def project_for(mode):
         project = out / mode
-        shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "test-bin"))
+        shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "native", "test-bin", ".zrcache"))
         manifest = str(project / "swarm_arena.zrp")
         if mode == "binary":
             code, _ = execute("compile", [str(cli), "--compile", manifest])
@@ -81,6 +85,13 @@ def main():
                 raise ValueError("binary source removal failed")
             result["source_removed"] = True
             result["artifacts"] = sorted(str(p.relative_to(project)) for p in project.rglob("*.zro"))
+            # Resolve from the deployed manifest even after moving all artifacts.
+            project = project.rename(out / "deployed game")
+            manifest = str(project / "swarm_arena.zrp")
+        # Even compilation with no native files must preserve the logical contract.
+        target = project / mapping[platform]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(runtime, target)
         return manifest
 
     try:

@@ -8,6 +8,7 @@
 #include "zr_vm_core/task_runtime.h"
 #include "zr_vm_library/common_state.h"
 #include "zr_vm_library/native_registry.h"
+#include "zr_vm_library/native_library.h"
 #include "zr_vm_lib_math/module.h"
 #include "zr_vm_lib_system/module.h"
 #include "zr_vm_lib_container/module.h"
@@ -112,9 +113,34 @@ static void bootstrap(SZrState *state, TZrPtr data) {
     boot->ok = true;
 }
 
+/* Resolve the same image as arena_ffi even when the project was relocated.
+ * Hold one loader reference through shutdown, independently of script GC. */
+static bool open_project_runtime(ZrgHostVm *vm) {
+    char path[ZR_LIBRARY_MAX_PATH_LENGTH], error[256] = {0};
+    EZrLibrary_NativeSource source = ZrLibrary_Project_ResolveNativeLibrary(
+        ZrLibrary_Project_GetFromGlobal(vm->global), ZR_LIBRARY_NATIVE_FFI, "zrgame_runtime", path, sizeof(path));
+    if (source != ZR_LIBRARY_NATIVE_FILE && source != ZR_LIBRARY_NATIVE_SYSTEM) {
+        fprintf(stderr, "SWARM_ERROR --project requires ffiLibraries.zrgame_runtime for this platform\n");
+        return false;
+    }
+    vm->runtime = ZrLibrary_NativeLibrary_Open(path, source, error, sizeof(error));
+    if (!vm->runtime) {
+        fprintf(stderr, "SWARM_ERROR --project cannot load %s: %s\n", path, error);
+        return false;
+    }
+    void *drive = ZrLibrary_NativeLibrary_FindSymbol(vm->runtime, "zrg_set_host_driven");
+    void *finish = ZrLibrary_NativeLibrary_FindSymbol(vm->runtime, "zrg_end_frame");
+    if (!drive || !finish) {
+        fprintf(stderr, "SWARM_ERROR --project incompatible runtime %s\n", path);
+        return false;
+    }
+    memcpy(&vm->set_host_driven, &drive, sizeof(vm->set_host_driven));
+    memcpy(&vm->end_frame, &finish, sizeof(vm->end_frame));
+    vm->set_host_driven(true);
+    return true;
+}
+
 bool zrg_host_vm_open(ZrgHostVm *vm, const ZrgOptions *options) {
-    zrg_set_host_driven(true);
-    zrg_zones_reset();
     if (!strcmp(options->lane, "c")) {
         /* Retain the host's --project path contract. Native gameplay does not
          * import or execute the project and does not create a managed heap. */
@@ -124,6 +150,9 @@ bool zrg_host_vm_open(ZrgHostVm *vm, const ZrgOptions *options) {
             return false;
         }
         fclose(project);
+        vm->end_frame = zrg_end_frame;
+        zrg_set_host_driven(true);
+        zrg_zones_reset();
         vm->csim = zrg_csim_new(options->scenario, options->seed, options->frames);
         vm->booted = vm->csim != NULL;
         return vm->booted;
@@ -134,6 +163,7 @@ bool zrg_host_vm_open(ZrgHostVm *vm, const ZrgOptions *options) {
         return false;
     }
     vm->state = vm->global->mainThreadState;
+    if (!open_project_runtime(vm)) return false;
     Bootstrap boot = {.vm = vm, .options = options};
     EZrThreadStatus status = ZrCore_Exception_TryRun(vm->state, bootstrap, &boot);
     for (unsigned i = 2; i > 0; --i) ZrLib_TempValueRoot_End(&boot.roots[i - 1]);
@@ -187,6 +217,8 @@ void zrg_host_vm_close(ZrgHostVm *vm) {
         ZrCore_State_Exit(vm->state);
     }
     ZrLibrary_CommonState_CommonGlobalState_Free(vm->global);
+    if (vm->set_host_driven) vm->set_host_driven(false);
+    ZrLibrary_NativeLibrary_Close(vm->runtime);
     *vm = (ZrgHostVm){0};
     zrg_set_host_driven(false);
 }

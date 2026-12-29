@@ -316,7 +316,9 @@ struct ZR_STRUCT_ALIGN SZrLibrary_Project {
     TZrBool implicitSource; /* file names the entry source, not a manifest */
     EZrLibrary_ProjectNativeCacheRequest nativeCacheRequest;
     TZrBool strictTyping;
-    struct cJSON *ffiLibraries; /* Owned platform-specific shared library mappings. */
+    /* Owned manifest subtrees. Keep other platforms intact when writing a project. */
+    struct cJSON *ffiLibraries;
+    struct cJSON *nativePlugins;
 };
 
 typedef struct SZrLibrary_Project SZrLibrary_Project;

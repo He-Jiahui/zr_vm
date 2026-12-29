@@ -10,8 +10,9 @@ Linux C11 targets, enabled by `ZR_VM_BUILD_DEMOS=ON`:
 | `zrgame_ffi` | Existing `native/libzrgame_ffi.so` |
 | `zrgame_native_tests` | Standalone C runner; eight tests, registered as `demo_native_runtime` |
 
-`native/` above is `${CMAKE_BINARY_DIR}/demos/swarm_arena/native/`. Set
-`ZR_VM_NATIVE_PATH` to that directory when using the stock CLI. The plugins
+`native/` above is `${CMAKE_BINARY_DIR}/demos/swarm_arena/native/`. The
+smoke runner copies both plugins and their runtime to the project's
+`extensions/` directory, selected by `nativePlugins` in `smoke.zrp`. The plugins
 both depend on the same `libzrgame_runtime.so`, so runtime state is shared.
 Each exports `ZrVm_GetNativeModule_v1()` and returns the descriptor also
 available for static registration. GD-C4 adds the `zr_swarm` host using those
