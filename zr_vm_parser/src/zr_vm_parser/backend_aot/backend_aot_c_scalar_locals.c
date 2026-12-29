@@ -2551,6 +2551,9 @@ struct SZrAotScalarLocalFacts {
     EZrAotScalarLocalKind *declaredKinds;
     /* Kinds at the start of every block, by the boolValueOnly argument: block index * slotCount + slot. */
     EZrAotScalarLocalKind *blockEntryKinds[2];
+    /* The SemIR records of an instruction, in list order. Both hold a record index + 1, and 0 ends a chain. */
+    TZrUInt32 *firstSemIrOfInstruction;
+    TZrUInt32 *nextSemIrOfRecord;
 };
 
 struct SZrAotScalarLocalFacts *backend_aot_c_scalar_locals_facts_new(void) {
@@ -2562,6 +2565,8 @@ void backend_aot_c_scalar_locals_facts_free(struct SZrAotScalarLocalFacts *facts
         free(facts->declaredKinds);
         free(facts->blockEntryKinds[0]);
         free(facts->blockEntryKinds[1]);
+        free(facts->firstSemIrOfInstruction);
+        free(facts->nextSemIrOfRecord);
         free(facts);
     }
 }
@@ -2724,30 +2729,78 @@ static TZrBool backend_aot_c_scalar_locals_semir_describes_exec_instruction(
                       record->opcode == typedOpcode));
 }
 
+/* Null when the function has no store or memory runs out. The caller then looks at all records. */
+static const struct SZrAotScalarLocalFacts *backend_aot_c_scalar_locals_semir_chains(
+        const SZrAotExecIrFunction *functionIr) {
+    struct SZrAotScalarLocalFacts *facts = functionIr != ZR_NULL ? functionIr->scalarLocalFacts : ZR_NULL;
+    const SZrFunction *function;
+
+    if (facts == ZR_NULL || facts->firstSemIrOfInstruction != ZR_NULL) {
+        return facts;
+    }
+    function = functionIr->function;
+    if (function->semIrInstructionLength == 0u || function->instructionsLength == 0u) {
+        return ZR_NULL;
+    }
+    facts->firstSemIrOfInstruction = (TZrUInt32 *)calloc(function->instructionsLength, sizeof(TZrUInt32));
+    facts->nextSemIrOfRecord = (TZrUInt32 *)calloc(function->semIrInstructionLength, sizeof(TZrUInt32));
+    if (facts->firstSemIrOfInstruction == ZR_NULL || facts->nextSemIrOfRecord == ZR_NULL) {
+        free(facts->firstSemIrOfInstruction);
+        free(facts->nextSemIrOfRecord);
+        facts->firstSemIrOfInstruction = ZR_NULL;
+        facts->nextSemIrOfRecord = ZR_NULL;
+        return ZR_NULL;
+    }
+    for (TZrUInt32 record = function->semIrInstructionLength; record > 0u; record--) {
+        TZrUInt32 instructionIndex = function->semIrInstructions[record - 1u].execInstructionIndex;
+
+        if (instructionIndex < function->instructionsLength) {
+            facts->nextSemIrOfRecord[record - 1u] = facts->firstSemIrOfInstruction[instructionIndex];
+            facts->firstSemIrOfInstruction[instructionIndex] = record;
+        }
+    }
+    return facts;
+}
+
+static void backend_aot_c_scalar_locals_record_semir_write(EZrAotScalarLocalKind *slotKinds,
+                                                           TZrUInt32 slotCount,
+                                                           const SZrFunction *function,
+                                                           const SZrSemIrInstruction *record,
+                                                           TZrUInt32 execInstructionIndex) {
+    if (backend_aot_c_scalar_locals_semir_describes_exec_instruction(function, record, execInstructionIndex)) {
+        backend_aot_c_scalar_locals_set_slot(
+                slotKinds,
+                slotCount,
+                record->destinationSlot,
+                backend_aot_c_scalar_locals_kind_for_semir_instruction(function, record));
+    }
+}
+
+/* execInstructionIndex is an instruction of the function, which is the one of functionIr. */
 static void backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction(
         EZrAotScalarLocalKind *slotKinds,
         TZrUInt32 slotCount,
+        const SZrAotExecIrFunction *functionIr,
         const SZrFunction *function,
         TZrUInt32 execInstructionIndex) {
-    TZrUInt32 semIrInstructionIndex;
+    const struct SZrAotScalarLocalFacts *chains;
 
     if (slotKinds == ZR_NULL || function == ZR_NULL || function->semIrInstructions == ZR_NULL) {
         return;
     }
 
-    for (semIrInstructionIndex = 0u;
-         semIrInstructionIndex < function->semIrInstructionLength;
-         semIrInstructionIndex++) {
-        const SZrSemIrInstruction *instruction = &function->semIrInstructions[semIrInstructionIndex];
-        EZrAotScalarLocalKind kind;
-
-        if (!backend_aot_c_scalar_locals_semir_describes_exec_instruction(
-                    function, instruction, execInstructionIndex)) {
-            continue;
+    chains = backend_aot_c_scalar_locals_semir_chains(functionIr);
+    if (chains != ZR_NULL) {
+        for (TZrUInt32 record = chains->firstSemIrOfInstruction[execInstructionIndex]; record != 0u;
+             record = chains->nextSemIrOfRecord[record - 1u]) {
+            backend_aot_c_scalar_locals_record_semir_write(
+                    slotKinds, slotCount, function, &function->semIrInstructions[record - 1u], execInstructionIndex);
         }
-
-        kind = backend_aot_c_scalar_locals_kind_for_semir_instruction(function, instruction);
-        backend_aot_c_scalar_locals_set_slot(slotKinds, slotCount, instruction->destinationSlot, kind);
+        return;
+    }
+    for (TZrUInt32 record = 0u; record < function->semIrInstructionLength; record++) {
+        backend_aot_c_scalar_locals_record_semir_write(
+                slotKinds, slotCount, function, &function->semIrInstructions[record], execInstructionIndex);
     }
 }
 
@@ -3099,7 +3152,7 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_write(EZrAotScal
     }
 
     backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction(
-            slotKinds, slotCount, function, execInstructionIndex);
+            slotKinds, slotCount, functionIr, function, execInstructionIndex);
 
     instruction = &function->instructionsList[execInstructionIndex];
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
@@ -3302,9 +3355,8 @@ static void backend_aot_c_scalar_locals_record_exec_instruction_bool_value_write
         return;
     }
 
-    (void)functionIr;
     backend_aot_c_scalar_locals_record_semir_writes_for_exec_instruction(
-            slotKinds, slotCount, function, execInstructionIndex);
+            slotKinds, slotCount, functionIr, function, execInstructionIndex);
 
     instruction = &function->instructionsList[execInstructionIndex];
     opcode = (EZrInstructionCode)instruction->instruction.operationCode;
