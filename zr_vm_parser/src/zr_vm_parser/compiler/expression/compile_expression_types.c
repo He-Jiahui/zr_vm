@@ -2685,6 +2685,10 @@ static TZrBool compile_arguments_against_imported_member_metadata(SZrCompilerSta
         }
     }
 
+    if (memberInfo->hasRestParameter && !hasNamedArguments && callArgCount > slotCount) {
+        /* The called function collects the arguments after its parameters. */
+        slotCount = callArgCount;
+    }
     if (memberInfo->parameterCount == ZR_MEMBER_PARAMETER_COUNT_UNKNOWN) {
         if (hasNamedArguments && memberInfo->parameterNames.length == 0) {
             ZrParser_Compiler_Error(cs,
@@ -4790,7 +4794,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             call,
                             spreadParameterTypes,
                             spreadParameterPassingModes,
-                            type_inference_function_rest_parameter(resolvedFunctionType) != ZR_NULL,
+                            (TZrBool)(type_inference_function_rest_parameter(resolvedFunctionType) != ZR_NULL ||
+                                      (activeCallMemberInfo != ZR_NULL && activeCallMemberInfo->hasRestParameter)),
                             member->location)) {
                     free_resolved_call_signature(cs->state, &resolvedFunctionSignature);
                     free_resolved_call_signature(cs->state, &resolvedMemberSignature);

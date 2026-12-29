@@ -139,10 +139,14 @@ TZrBool type_inference_rest_argument_types_match(const SZrArray *argumentTypes,
                                                 const SZrInferredType *elementType);
 TZrBool type_inference_rest_arguments_match(SZrCompilerState *cs,
                                            const SZrFunctionCall *call,
-                                           const SZrFunctionTypeInfo *function,
+                                           const SZrInferredType *restParameterType,
                                            TZrSize fixedCount,
                                            TZrSize positionalCount,
                                            const SZrInferredType *spreadType);
+const SZrInferredType *type_inference_rest_element_type(const SZrInferredType *array);
+TZrBool type_inference_member_rest_arguments_match(SZrCompilerState *cs,
+                                                  const SZrFunctionCall *call,
+                                                  const SZrTypeMemberInfo *member);
 TZrBool infer_function_call_argument_types_for_candidate(SZrCompilerState *cs,
                                                          SZrTypeEnvironment *env,
                                                          SZrString *funcName,

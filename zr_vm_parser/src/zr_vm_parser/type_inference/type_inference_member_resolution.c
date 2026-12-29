@@ -131,6 +131,22 @@ static TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo,
     return ZR_TRUE;
 }
 
+/* The parameters that a trailing spread argument reaches get the type of its elements. */
+static SZrInferredType *member_resolution_argument_type_at(const SZrFunctionCall *call,
+                                                           const SZrArray *callArgTypes,
+                                                           TZrBool hasTrailingSpread,
+                                                           TZrSize index) {
+    const TZrSize argCount = call->args != ZR_NULL ? call->args->count : 0u;
+
+    if (hasTrailingSpread && index + 1u >= argCount) {
+        const SZrInferredType *spreadType =
+                (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)callArgTypes, argCount - 1u);
+
+        return spreadType != ZR_NULL ? (SZrInferredType *)type_inference_rest_element_type(spreadType) : ZR_NULL;
+    }
+    return (SZrInferredType *)ZrCore_Array_Get((SZrArray *)callArgTypes, index);
+}
+
 static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
                                                       const SZrTypeMemberInfo *memberInfo,
                                                       SZrFunctionCall *call,
@@ -142,6 +158,7 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
     TZrUInt32 minArgumentCount;
     TZrBool *provided = ZR_NULL;
     TZrBool mismatch = ZR_FALSE;
+    TZrBool hasTrailingSpread = ZR_FALSE;
 
     if (outMismatch != ZR_NULL) {
         *outMismatch = ZR_FALSE;
@@ -163,6 +180,18 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
     minArgumentCount = member_resolution_min_argument_count(memberInfo);
 
     ZrCore_Array_Construct(orderedArgTypes);
+    if (memberInfo->hasRestParameter && call != ZR_NULL && !call->hasNamedArgs) {
+        if (!type_inference_member_rest_arguments_match(cs, call, memberInfo)) {
+            if (outMismatch != ZR_NULL) {
+                *outMismatch = ZR_TRUE;
+            }
+            return ZR_TRUE;
+        }
+        hasTrailingSpread = compiler_call_has_spread_argument(call);
+        if (hasTrailingSpread || argCount > slotCount) {
+            argCount = slotCount;
+        }
+    }
     if (slotCount == 0) {
         if (argCount != 0) {
             if (outMismatch != ZR_NULL) {
@@ -264,7 +293,8 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
             goto cleanup;
         }
         for (TZrSize index = 0; index < argCount; index++) {
-            SZrInferredType *sourceType = (SZrInferredType *)ZrCore_Array_Get((SZrArray *)callArgTypes, index);
+            SZrInferredType *sourceType =
+                    member_resolution_argument_type_at(call, callArgTypes, hasTrailingSpread, index);
             SZrInferredType *slotType = (SZrInferredType *)ZrCore_Array_Get(orderedArgTypes, index);
             if (sourceType == ZR_NULL || slotType == ZR_NULL) {
                 goto error;

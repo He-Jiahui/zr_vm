@@ -13,6 +13,10 @@ void compiler_type_member_free_owned_metadata(
         ZrParser_InferredType_Free(state, &memberInfo->structuredReturnType);
         memberInfo->hasStructuredReturnType = ZR_FALSE;
     }
+    if (memberInfo->hasRestParameter) {
+        ZrParser_InferredType_Free(state, &memberInfo->restParameterType);
+        memberInfo->hasRestParameter = ZR_FALSE;
+    }
     if (memberInfo != ZR_NULL &&
         memberInfo->parameterTypes.isValid &&
         memberInfo->parameterTypes.head != ZR_NULL &&

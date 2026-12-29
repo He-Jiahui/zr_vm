@@ -2542,6 +2542,19 @@ static TZrBool validate_member_call_arguments(SZrCompilerState *cs,
         parameterCount = memberInfo->parameterCount;
     }
     argCount = (call != ZR_NULL && call->args != ZR_NULL) ? call->args->count : 0;
+    if (memberInfo->hasRestParameter && call != ZR_NULL && !call->hasNamedArgs) {
+        if (compiler_call_has_spread_argument(call)) {
+            /* The overload resolution has compared the elements with the parameters. */
+            return ZR_TRUE;
+        }
+        if (!type_inference_member_rest_arguments_match(cs, call, memberInfo)) {
+            ZrParser_Compiler_Error(cs, "Remaining arguments do not match the element type of the last parameter", location);
+            return ZR_FALSE;
+        }
+        if (argCount > parameterTypes->length) {
+            argCount = parameterTypes->length;
+        }
+    }
     if (memberInfo->parameterCount == ZR_MEMBER_PARAMETER_COUNT_UNKNOWN &&
         memberInfo->parameterTypes.length == 0 &&
         parameterTypes->length == 0) {
