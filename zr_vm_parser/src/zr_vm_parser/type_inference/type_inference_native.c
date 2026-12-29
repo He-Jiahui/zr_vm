@@ -17,6 +17,7 @@
 #include "type_inference_call_diagnostics.h"
 #include "type_inference_nominal_member.h"
 #include "type_inference_function_type.h"
+#include "type_inference_import_reuse.h"
 #include "zr_vm_parser/ast.h"
 
 #include "zr_vm_core/array.h"
@@ -494,6 +495,7 @@ static TZrBool native_module_compile_info_stack_contains(SZrGlobalState *global,
     for (TZrSize index = 0; index < global->importCompileInfoStack.length; index++) {
         SZrString **entryPtr = (SZrString **)ZrCore_Array_Get(&global->importCompileInfoStack, index);
         if (entryPtr != ZR_NULL && *entryPtr != ZR_NULL && ZrCore_String_Equal(*entryPtr, moduleName)) {
+            import_reuse_note_cycle(global, index);
             return ZR_TRUE;
         }
     }

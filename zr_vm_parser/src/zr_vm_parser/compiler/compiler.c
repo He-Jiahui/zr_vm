@@ -13,6 +13,7 @@
 #include "zr_vm_parser/semantic_calls.h"
 #include "zr_vm_parser/strict_no_gc.h"
 #include "semantic/semantic_scope_facts.h"
+#include "type_inference/type_inference_import_reuse.h"
 
 static TZrBool compiler_check_callable_annotations(const SZrAstNode *node, void *context) {
     SZrCompilerState *cs = context;
@@ -1339,6 +1340,7 @@ static SZrFunction *zr_parser_compiler_compile_mode(
         return ZR_NULL;
     }
 
+    import_reuse_begin_compile(state, mode != ZR_SCRIPT_IMPORT_METADATA);
     previousPhase = ZrLibrary_State_GetProviderPhase(state);
     ZrLibrary_State_SetProviderPhase(
             state,

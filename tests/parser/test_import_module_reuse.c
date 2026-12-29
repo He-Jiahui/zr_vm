@@ -1,0 +1,237 @@
+/* An importer reuses the compiled function of an unchanged module. */
+#include "unity.h"
+#include "module_fixture_support.h"
+#include "runtime_support.h"
+#include "zr_vm_parser/compiler.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define MODULE_CAPACITY 16u
+#define SOURCE_CAPACITY 512u
+
+typedef struct ModuleSource {
+    char name[16];
+    char text[SOURCE_CAPACITY];
+    unsigned compiles;
+} ModuleSource;
+
+static SZrState *g_state;
+static ModuleSource g_modules[MODULE_CAPACITY];
+static size_t g_moduleCount;
+
+static ModuleSource *find_module(const char *name) {
+    for (size_t i = 0; i < g_moduleCount; ++i) {
+        if (strcmp(g_modules[i].name, name) == 0) {
+            return &g_modules[i];
+        }
+    }
+    return NULL;
+}
+
+static void set_module(const char *name, const char *text) {
+    ModuleSource *module = find_module(name);
+    if (module == NULL) {
+        TEST_ASSERT_LESS_THAN(MODULE_CAPACITY, g_moduleCount);
+        module = &g_modules[g_moduleCount++];
+    }
+    snprintf(module->name, sizeof(module->name), "%s", name);
+    snprintf(module->text, sizeof(module->text), "%s", text);
+}
+
+static unsigned compiles_of(const char *name) {
+    ModuleSource *module = find_module(name);
+    TEST_ASSERT_NOT_NULL_MESSAGE(module, name);
+    return module->compiles;
+}
+
+static TZrBool load_source(SZrState *state, TZrNativeString path, TZrNativeString md5, SZrIo *io) {
+    ModuleSource *module = find_module(path);
+    ZrTestsFixtureReader *reader;
+
+    ZR_UNUSED_PARAMETER(md5);
+    if (module == NULL) {
+        return ZR_FALSE;
+    }
+    reader = calloc(1u, sizeof(*reader));
+    if (reader == NULL) {
+        return ZR_FALSE;
+    }
+    reader->bytes = (const TZrByte *)module->text;
+    reader->length = strlen(module->text);
+    ZrCore_Io_Init(state, io, ZrTests_Fixture_ReaderRead, ZrTests_Fixture_ReaderClose, reader);
+    return ZR_TRUE;
+}
+
+static void count_compile(SZrString *name) {
+    ModuleSource *module = name != ZR_NULL ? find_module(ZrCore_String_GetNativeString(name)) : NULL;
+    if (module != NULL) {
+        module->compiles++;
+    }
+}
+
+static SZrFunction *compile_counted(SZrState *state, const TZrChar *source, TZrSize length, SZrString *name) {
+    count_compile(name);
+    return ZrParser_Source_Compile(state, source, length, name);
+}
+
+static SZrFunction *compile_metadata_counted(SZrState *state, const TZrChar *source, TZrSize length, SZrString *name) {
+    count_compile(name);
+    return ZrParser_Source_CompileImportMetadata(state, source, length, name);
+}
+
+static SZrFunction *compile_root(const char *source) {
+    SZrString *name = ZrCore_String_CreateFromNative(g_state, "root");
+    return ZrParser_Source_Compile(g_state, source, strlen(source), name);
+}
+
+static void release_root(SZrFunction *function) {
+    TEST_ASSERT_NOT_NULL(function);
+    ZrCore_Function_ReleaseHostRoot(g_state, function);
+}
+
+static TZrInt64 run_root(const char *source) {
+    TZrInt64 result = 0;
+    SZrFunction *function = compile_root(source);
+    TEST_ASSERT_NOT_NULL(function);
+    TEST_ASSERT_TRUE(ZrTests_Runtime_Function_ExecuteExpectInt64(g_state, function, &result));
+    ZrCore_Function_ReleaseHostRoot(g_state, function);
+    return result;
+}
+
+static void set_diamond(void) {
+    set_module("shared", "pub fn value(): int { return 10; }\n");
+    set_module("left", "let s = import(\"shared\");\npub fn value(): int { return s.value() + 1; }\n");
+    set_module("right", "let s = import(\"shared\");\npub fn value(): int { return s.value() + 2; }\n");
+}
+
+static const char *const kDiamondRoot =
+        "let l = import(\"left\");\n"
+        "let r = import(\"right\");\n"
+        "return l.value() + r.value();\n";
+
+void setUp(void) {
+    g_state = ZrTests_Runtime_State_Create(ZR_NULL);
+    TEST_ASSERT_NOT_NULL(g_state);
+    memset(g_modules, 0, sizeof(g_modules));
+    g_moduleCount = 0u;
+    g_state->global->sourceLoader = load_source;
+    g_state->global->compileSource = compile_counted;
+}
+
+void tearDown(void) { ZrTests_Runtime_State_Destroy(g_state); }
+
+static void test_shared_import_compiles_once(void) {
+    set_diamond();
+    release_root(compile_root(kDiamondRoot));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("shared"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("left"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("right"));
+}
+
+/* Two modules in each of five layers used to take 2 + 4 + 8 + 16 + 32 compiles. */
+static void test_layers_compile_once_each(void) {
+    char name[16];
+    char text[SOURCE_CAPACITY];
+
+    for (int layer = 0; layer < 5; ++layer) {
+        for (int side = 0; side < 2; ++side) {
+            snprintf(name, sizeof(name), "m%d_%d", layer, side);
+            if (layer == 0) {
+                snprintf(text, sizeof(text), "pub fn value(): int { return %d; }\n", side + 1);
+            } else {
+                snprintf(text, sizeof(text),
+                         "let a = import(\"m%d_0\");\nlet b = import(\"m%d_1\");\n"
+                         "pub fn value(): int { return a.value() + b.value(); }\n",
+                         layer - 1, layer - 1);
+            }
+            set_module(name, text);
+        }
+    }
+    release_root(compile_root("let a = import(\"m4_0\");\nlet b = import(\"m4_1\");\n"
+                              "return a.value() + b.value();\n"));
+    for (size_t i = 0; i < g_moduleCount; ++i) {
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(1u, g_modules[i].compiles, g_modules[i].name);
+    }
+}
+
+static void test_reused_modules_run(void) {
+    set_diamond();
+    TEST_ASSERT_EQUAL_INT64(23, run_root(kDiamondRoot));
+}
+
+static void test_unchanged_sources_are_reused_by_a_later_compile(void) {
+    set_diamond();
+    release_root(compile_root(kDiamondRoot));
+    release_root(compile_root(kDiamondRoot));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("shared"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("left"));
+}
+
+/* right does not import extra, so only the changed path is compiled again. */
+static void test_changed_source_recompiles_its_importers(void) {
+    set_diamond();
+    set_module("extra", "pub fn value(): int { return 5; }\n");
+    set_module("left", "let e = import(\"extra\");\npub fn value(): int { return e.value(); }\n");
+    release_root(compile_root(kDiamondRoot));
+    set_module("extra", "pub fn value(): int { return 6; }\npub fn added(): int { return 7; }\n");
+    release_root(compile_root(kDiamondRoot));
+    TEST_ASSERT_EQUAL_UINT(2u, compiles_of("extra"));
+    TEST_ASSERT_EQUAL_UINT(2u, compiles_of("left"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("right"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("shared"));
+}
+
+static void test_changed_export_type_reaches_the_importer(void) {
+    set_module("shared", "pub fn value(): int { return 1; }\n");
+    release_root(compile_root("let s = import(\"shared\");\nvar v: int = s.value();\nreturn v;\n"));
+    set_module("shared", "pub fn value(): string { return \"one\"; }\n");
+    release_root(compile_root("let s = import(\"shared\");\nvar v: string = s.value();\nreturn 0;\n"));
+    TEST_ASSERT_EQUAL_UINT(2u, compiles_of("shared"));
+}
+
+/* What a cycle member sees depends on where the cycle was entered. */
+static void test_cycle_members_are_not_reused(void) {
+    static const char *const root = "let a = import(\"a\");\nreturn a.value();\n";
+    unsigned first;
+
+    set_module("leaf", "pub fn value(): int { return 3; }\n");
+    set_module("a", "let b = import(\"b\");\npub fn value(): int { return 1; }\n"
+                    "pub fn viaB(): int { return b.value(); }\n");
+    set_module("b", "let a = import(\"a\");\nlet leaf = import(\"leaf\");\n"
+                    "pub fn value(): int { return leaf.value(); }\npub fn viaA(): int { return a.value(); }\n");
+    release_root(compile_root(root));
+    first = compiles_of("a");
+    release_root(compile_root(root));
+    TEST_ASSERT_EQUAL_UINT(first * 2u, compiles_of("a"));
+    TEST_ASSERT_EQUAL_UINT(1u, compiles_of("leaf"));
+}
+
+static void test_metadata_compiles_do_not_reuse(void) {
+    set_diamond();
+    g_state->global->compileSource = compile_metadata_counted;
+    release_root(ZrParser_Source_CompileImportMetadata(
+            g_state, kDiamondRoot, strlen(kDiamondRoot), ZrCore_String_CreateFromNative(g_state, "root")));
+    TEST_ASSERT_EQUAL_UINT(2u, compiles_of("shared"));
+}
+
+static void test_failed_import_is_retried(void) {
+    set_module("broken", "pub fn value(): int { return missingName; }\n");
+    TEST_ASSERT_NULL(compile_root("let b = import(\"broken\");\nreturn b.value();\n"));
+    set_module("broken", "pub fn value(): int { return 4; }\n");
+    release_root(compile_root("let b = import(\"broken\");\nreturn b.value();\n"));
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_shared_import_compiles_once);
+    RUN_TEST(test_layers_compile_once_each);
+    RUN_TEST(test_reused_modules_run);
+    RUN_TEST(test_unchanged_sources_are_reused_by_a_later_compile);
+    RUN_TEST(test_changed_source_recompiles_its_importers);
+    RUN_TEST(test_changed_export_type_reaches_the_importer);
+    RUN_TEST(test_cycle_members_are_not_reused);
+    RUN_TEST(test_metadata_compiles_do_not_reuse);
+    RUN_TEST(test_failed_import_is_retried);
+    return UNITY_END();
+}
