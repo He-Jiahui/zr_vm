@@ -24,7 +24,7 @@ def main():
     cli = Path(args.cli).resolve(strict=True)
     out = Path(tempfile.mkdtemp(prefix="zr-swarm-gd-c3-units-", dir=tempfile.gettempdir()))
     project = out / "project"
-    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "test-bin"))
+    shutil.copytree(DEMO / "game", project, ignore=shutil.ignore_patterns("bin", "native", "test-bin", ".zrcache"))
     # testSource is not consumed by the CLI. Keep canonical tests outside src,
     # but stage them under src/tests only in this isolated, disposable project.
     shutil.copytree(project / "tests", project / "src/tests")
@@ -43,7 +43,7 @@ def main():
     manifest["entry"] = "tests/rng_tests"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     env = os.environ.copy()
-    env["ZR_VM_NATIVE_PATH"] = str(Path(args.native_dir).resolve(strict=True))
+    env.pop("ZR_VM_NATIVE_PATH", None)
     command = [str(cli), "test", str(manifest_path),
                "--jobs", "2", "--timeout", "600s"]
     started = time.monotonic()

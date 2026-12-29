@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "zr_vm_core/exception.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_library/common_state.h"
@@ -11,9 +14,16 @@
 #include "zr_vm_parser/compiler.h"
 
 static double now_us(void) {
+#ifdef _WIN32
+    LARGE_INTEGER ticks, frequency;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&ticks);
+    return (double)ticks.QuadPart * 1000000.0 / (double)frequency.QuadPart;
+#else
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000000.0 + t.tv_nsec / 1000.0;
+#endif
 }
 
 int main(int argc, char **argv) {

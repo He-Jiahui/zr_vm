@@ -389,24 +389,6 @@ void zr_ffi_close_dynamic_library(void *libraryHandle) {
 #endif
 }
 
-/* 加载库并将所有权交给 LibraryHandle；POSIX 采用 RTLD_LOCAL 隔离动态符号。 */
-void *zr_ffi_open_dynamic_library(const char *path, char *errorBuffer, TZrSize errorBufferSize) {
-#if defined(ZR_PLATFORM_WIN)
-    HMODULE module = LoadLibraryA(path);
-    if (module == NULL && errorBuffer != ZR_NULL && errorBufferSize > 0) {
-        snprintf(errorBuffer, errorBufferSize, "LoadLibraryA failed with code %lu", (unsigned long) GetLastError());
-    }
-    return (void *) module;
-#else
-    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (handle == ZR_NULL && errorBuffer != ZR_NULL && errorBufferSize > 0) {
-        const char *dlError = dlerror();
-        snprintf(errorBuffer, errorBufferSize, "%s", dlError != ZR_NULL ? dlError : "dlopen failed");
-    }
-    return handle;
-#endif
-}
-
 /* 查得的地址借用 LibraryHandle 的加载器生命期；SymbolHandle 必须保持库活着。 */
 void *zr_ffi_lookup_symbol(void *libraryHandle, const char *symbolName, char *errorBuffer,
                                   TZrSize errorBufferSize) {

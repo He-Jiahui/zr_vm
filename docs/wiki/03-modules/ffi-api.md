@@ -50,6 +50,45 @@ function pointer 都会被拒绝或要求显式 contract。
 `native extern` 的 library 名称是编译期 literal；运行时变量应使用 `loadLibrary`，但仍需
 提供 signature object。
 
+## 在项目中配置动态库
+
+`native extern("libsample")` 和 `ffi.loadLibrary("libsample")` 共用项目清单的
+`ffiLibraries`。带 ZR 模块描述符的扩展则由 `nativePlugins` 按导入名定位。
+例如，下面的配置让 `import("scene.draw")` 从项目的 `plugins` 目录加载插件。
+
+```json
+{
+  "ffiLibraries": {
+    "libsample": {
+      "windows": "native/sample.dll",
+      "linux": "native/libsample.so",
+      "macos": "native/libsample.dylib"
+    },
+    "process": {
+      "windows": "system:kernel32.dll",
+      "linux": "system:libc.so.6",
+      "macos": "system:libSystem.B.dylib"
+    }
+  },
+  "nativePlugins": {
+    "scene.draw": {
+      "windows": "plugins/draw.dll",
+      "linux": "plugins/draw.so",
+      "macos": "plugins/draw.dylib"
+    }
+  }
+}
+```
+
+两个字段都可以直接写文件路径字符串，也可以按平台提供不同文件名。相对路径以
+`.zrp` 所在目录为基准，绝对路径指向指定文件。`system:` 后只允许库名。
+Windows 使用系统目录，Linux 和 macOS 使用系统动态加载器的名称查找规则。
+没有配置的名称保留原来的查找行为。已配置但缺少当前平台、文件缺失或加载失败时会报错。
+宿主已注册的模块仍然优先。插件必须导出 `ZrVm_GetNativeModule_v1` 并通过 ABI 与模块名检查。
+
+分发时一起保留清单、编译产物和对应平台的库。二进制中的 FFI 契约记录逻辑库名，
+移动项目后仍按新位置解析。动态库在进程内执行，请只加载可信的代码。
+
 ## 模块函数
 
 | 函数 | 签名 | 失败边界 |

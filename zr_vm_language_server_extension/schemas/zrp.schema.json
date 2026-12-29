@@ -3,12 +3,43 @@
   "title": "ZR Project",
   "description": "Project manifest for zr_vm. Relative paths are resolved from the directory containing the .zrp file.",
   "type": "object",
+  "definitions": {
+    "nativeTarget": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!system:)|^system:(?!\\.{1,2}$)[^/\\\\:]+$",
+      "description": "A file relative to this manifest, an absolute file, or system:<library-name>."
+    },
+    "nativeMap": {
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/definitions/nativeTarget" },
+          {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "enum": ["windows", "linux", "macos"] },
+            "additionalProperties": { "$ref": "#/definitions/nativeTarget" }
+          }
+        ]
+      }
+    }
+  },
   "properties": {
     "name": {
       "type": "string",
       "minLength": 1,
       "pattern": "^[^\\s/\\\\@$]+(?:\\.[^\\s/\\\\@$.]+)*$",
       "description": "Legacy assembly identity name used when assembly.name is absent."
+    },
+    "ffiLibraries": {
+      "description": "Resolve native extern and zr.ffi.loadLibrary names for this project.",
+      "allOf": [{ "$ref": "#/definitions/nativeMap" }]
+    },
+    "nativePlugins": {
+      "description": "Resolve imported module names to ZR descriptor plugins exporting ZrVm_GetNativeModule_v1.",
+      "allOf": [{ "$ref": "#/definitions/nativeMap" }]
     },
     "manifestVersion": {
       "type": "integer",

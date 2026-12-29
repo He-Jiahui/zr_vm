@@ -7,6 +7,13 @@
   "binary": "bin",
   "entry": "main",
   "testSource": "tests",
+  "ffiLibraries": {
+    "zrgame_runtime": {
+      "windows": "native/zrgame_runtime.dll",
+      "linux": "native/libzrgame_runtime.so",
+      "macos": "native/libzrgame_runtime.dylib"
+    }
+  },
   "dependencies": {
     "$swarmcore": { "version": "0.1.0", "path": "packages/swarmcore/swarmcore.zrp" }
   }

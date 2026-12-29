@@ -1,6 +1,7 @@
 #include "native_binding/native_binding_internal.h"
 
 #include "native_binding/native_binding_plugin_shadow_io.h"
+#include "zr_vm_library/native_library.h"
 #include "zr_vm_core/ownership.h"
 
 /* descriptor/回调来自动态库；调用者负责保证无活跃 owner，并同步清理注册记录。 */
@@ -10,7 +11,7 @@ void native_registry_release_plugin_handle_record(SZrGlobalState *global, ZrLibP
     }
 
     if (handleRecord->handle != ZR_NULL) {
-        native_registry_close_library(handleRecord->handle);
+        ZrLibrary_NativeLibrary_Close(handleRecord->handle);
         handleRecord->handle = ZR_NULL;
     }
     if (handleRecord->loadedPath != ZR_NULL &&
@@ -41,42 +42,6 @@ void native_registry_release_plugin_handle_record(SZrGlobalState *global, ZrLibP
                           ZR_MEMORY_NATIVE_TYPE_GLOBAL);
         handleRecord->sourcePath = ZR_NULL;
     }
-}
-
-/* 系统加载入口仅取得句柄；ABI、导出名和模块身份由上层加载事务检查。 */
-void *native_registry_open_library(const TZrChar *path) {
-    if (path == ZR_NULL) {
-        return ZR_NULL;
-    }
-#if defined(ZR_PLATFORM_WIN)
-    return (void *)LoadLibraryA(path);
-#else
-    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
-#endif
-}
-
-/* 与 open_library 成对，由插件记录或失败清理路径调用。 */
-void native_registry_close_library(void *handle) {
-    if (handle == ZR_NULL) {
-        return;
-    }
-#if defined(ZR_PLATFORM_WIN)
-    FreeLibrary((HMODULE)handle);
-#else
-    dlclose(handle);
-#endif
-}
-
-/* 仅查找裸导出地址；宿主在调用前须把它绑定到对应插件句柄的生存期。 */
-TZrPtr native_registry_find_symbol(void *handle, const TZrChar *symbolName) {
-    if (handle == ZR_NULL || symbolName == ZR_NULL) {
-        return ZR_NULL;
-    }
-#if defined(ZR_PLATFORM_WIN)
-    return (TZrPtr)GetProcAddress((HMODULE)handle, symbolName);
-#else
-    return (TZrPtr)dlsym(handle, symbolName);
-#endif
 }
 
 /* 项目 native 目录及环境搜索路径均使用与当前平台匹配的插件后缀。 */
@@ -200,10 +165,9 @@ void native_registry_sanitize_module_name(const TZrChar *moduleName,
 }
 
 /* 装载后验证导出 ABI/模块名并登记 descriptor；返回指针只在相应动态库仍装载时有效。 */
-const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *state,
-                                                                           ZrLibrary_NativeRegistryState *registry,
-                                                                           const TZrChar *candidatePath,
-                                                                           const TZrChar *requestedModuleName) {
+static const ZrLibModuleDescriptor *load_plugin_descriptor(
+        SZrState *state, ZrLibrary_NativeRegistryState *registry, const TZrChar *candidatePath,
+        const TZrChar *requestedModuleName, EZrLibrary_NativeSource source) {
     void *handle;
     TZrChar shadowPath[ZR_LIBRARY_MAX_PATH_LENGTH];
     const TZrChar *loadPath = candidatePath;
@@ -215,33 +179,33 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
         return ZR_NULL;
     }
 
-    if (native_registry_prepare_shadow_plugin_path(requestedModuleName,
-                                                   candidatePath,
-                                                   shadowPath,
-                                                   sizeof(shadowPath))) {
+    /* Explicit mappings load in place so sibling DLLs and $ORIGIN dependencies resolve. */
+    if (source == ZR_LIBRARY_NATIVE_UNMAPPED &&
+        native_registry_prepare_shadow_plugin_path(requestedModuleName, candidatePath, shadowPath, sizeof(shadowPath))) {
         loadPath = shadowPath;
         loadedFromShadow = ZR_TRUE;
     }
 
-    handle = native_registry_open_library(loadPath);
+    char error[256] = {0};
+    handle = ZrLibrary_NativeLibrary_Open(loadPath, source, error, sizeof(error));
     if (handle == ZR_NULL) {
         native_registry_set_error(registry,
                                   ZR_LIB_NATIVE_REGISTRY_ERROR_LOAD,
-                                  "failed to load native plugin '%s'",
-                                  candidatePath);
+                                  "failed to load native plugin '%s' from '%s': %s",
+                                  requestedModuleName, candidatePath, error);
         if (loadedFromShadow) {
             remove(loadPath);
         }
         return ZR_NULL;
     }
 
-    symbol = native_registry_cast_module_symbol(native_registry_find_symbol(handle, "ZrVm_GetNativeModule_v1"));
+    symbol = native_registry_cast_module_symbol(ZrLibrary_NativeLibrary_FindSymbol(handle, "ZrVm_GetNativeModule_v1"));
     if (symbol == ZR_NULL) {
         native_registry_set_error(registry,
                                   ZR_LIB_NATIVE_REGISTRY_ERROR_SYMBOL,
                                   "native plugin '%s' does not export ZrVm_GetNativeModule_v1",
                                   candidatePath);
-        native_registry_close_library(handle);
+        ZrLibrary_NativeLibrary_Close(handle);
         if (loadedFromShadow) {
             remove(loadPath);
         }
@@ -254,7 +218,7 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
                                   ZR_LIB_NATIVE_REGISTRY_ERROR_LOAD,
                                   "native plugin '%s' returned a null module descriptor",
                                   candidatePath);
-        native_registry_close_library(handle);
+        ZrLibrary_NativeLibrary_Close(handle);
         if (loadedFromShadow) {
             remove(loadPath);
         }
@@ -268,7 +232,7 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
                                   candidatePath,
                                   descriptor->abiVersion,
                                   ZR_VM_NATIVE_PLUGIN_ABI_VERSION);
-        native_registry_close_library(handle);
+        ZrLibrary_NativeLibrary_Close(handle);
         if (loadedFromShadow) {
             remove(loadPath);
         }
@@ -283,7 +247,7 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
                                   candidatePath,
                                   descriptor->moduleName != ZR_NULL ? descriptor->moduleName : "<null>",
                                   requestedModuleName);
-        native_registry_close_library(handle);
+        ZrLibrary_NativeLibrary_Close(handle);
         if (loadedFromShadow) {
             remove(loadPath);
         }
@@ -295,7 +259,7 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
                 native_registry_find_live_descriptor_plugin_record_for_module(registry, requestedModuleName);
         if (liveRecord != ZR_NULL) {
             native_registry_set_descriptor_plugin_in_use_error(registry, liveRecord, "reload");
-            native_registry_close_library(handle);
+            ZrLibrary_NativeLibrary_Close(handle);
             if (loadedFromShadow) {
                 remove(loadPath);
             }
@@ -304,7 +268,7 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
     }
 
     if (!native_registry_validate_descriptor_compatibility(registry, descriptor)) {
-        native_registry_close_library(handle);
+        ZrLibrary_NativeLibrary_Close(handle);
         if (loadedFromShadow) {
             remove(loadPath);
         }
@@ -361,6 +325,12 @@ const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(SZrState *st
     }
     native_registry_clear_error(registry);
     return descriptor;
+}
+
+const ZrLibModuleDescriptor *native_registry_load_plugin_descriptor(
+        SZrState *state, ZrLibrary_NativeRegistryState *registry, const TZrChar *candidatePath,
+        const TZrChar *requestedModuleName) {
+    return load_plugin_descriptor(state, registry, candidatePath, requestedModuleName, ZR_LIBRARY_NATIVE_UNMAPPED);
 }
 
 /* 将一个搜索目录里的标准插件文件名映射为 descriptor；真实模块名仍由导出表校验。 */
@@ -529,18 +499,29 @@ const ZrLibModuleDescriptor *native_registry_try_plugin_paths(SZrState *state,
         return ZR_NULL;
     }
 
-    if (state->global != ZR_NULL && state->global->userData != ZR_NULL) {
-        SZrLibrary_Project *project = (SZrLibrary_Project *)state->global->userData;
-        if (project != ZR_NULL && project->directory != ZR_NULL) {
-            ZrLibrary_File_PathJoin(ZrCore_String_GetNativeString(project->directory), "native", nativeDirectory);
-            {
-                const ZrLibModuleDescriptor *descriptor =
-                        native_registry_try_plugin_directory(state, registry, nativeDirectory, moduleName);
-                if (descriptor != ZR_NULL) {
-                    return descriptor;
-                }
+    const SZrLibrary_Project *project = ZrLibrary_Project_GetFromGlobal(state->global);
+    if (project && project->directory) {
+        char path[ZR_LIBRARY_MAX_PATH_LENGTH];
+        EZrLibrary_NativeSource source = ZrLibrary_Project_ResolveNativeLibrary(
+                project, ZR_LIBRARY_NATIVE_PLUGIN, moduleName, path, sizeof(path));
+        if (source != ZR_LIBRARY_NATIVE_UNMAPPED) {
+            if (source == ZR_LIBRARY_NATIVE_INVALID) {
+                native_registry_set_error(registry, ZR_LIB_NATIVE_REGISTRY_ERROR_LOAD,
+                                          "cannot resolve nativePlugins entry '%s' for this platform", moduleName);
+            } else {
+                const ZrLibModuleDescriptor *mapped = load_plugin_descriptor(state, registry, path, moduleName, source);
+                if (mapped) return mapped;
             }
+            /* Bytecode relinking can discover plugins before any import expression runs. */
+            ZrCore_GlobalState_SetModuleLoadDiagnostic(state->global,
+                    "loader=native-plugin result=descriptor-load-failed module='%s' error='%s'",
+                    moduleName, registry->lastErrorMessage);
+            return ZR_NULL;
         }
+        ZrLibrary_File_PathJoin(ZrCore_String_GetNativeString(project->directory), "native", nativeDirectory);
+        const ZrLibModuleDescriptor *descriptor =
+                native_registry_try_plugin_directory(state, registry, nativeDirectory, moduleName);
+        if (descriptor) return descriptor;
     }
 
     if (native_registry_get_executable_directory(executableDirectory, sizeof(executableDirectory))) {

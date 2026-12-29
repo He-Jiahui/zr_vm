@@ -3,8 +3,13 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
 #include <time.h>
 #include <unistd.h>
+#endif
 
 static bool host_driven;
 static ZrgZoneStats zones[ZRG_ZONE_CAPACITY];
@@ -12,12 +17,25 @@ static struct { uint32_t id; uint64_t start; } zone_stack[ZRG_ZONE_STACK_CAPACIT
 static uint32_t zone_depth;
 
 uint64_t zrg_now_us(void) {
+#ifdef _WIN32
+    LARGE_INTEGER counter, frequency;
+    if (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&counter)) return 0;
+    uint64_t ticks = (uint64_t)counter.QuadPart;
+    uint64_t hz = (uint64_t)frequency.QuadPart;
+    return ticks / hz * UINT64_C(1000000) + ticks % hz * UINT64_C(1000000) / hz;
+#else
     struct timespec time;
     if (clock_gettime(CLOCK_MONOTONIC, &time) != 0) return 0;
     return (uint64_t)time.tv_sec * UINT64_C(1000000) + (uint64_t)time.tv_nsec / 1000u;
+#endif
 }
 
 int64_t zrg_rss_kb(void) {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) return 0;
+    return (int64_t)(counters.WorkingSetSize / 1024u);
+#else
     unsigned long pages = 0;
     unsigned long resident = 0;
     long page_size = sysconf(_SC_PAGESIZE);
@@ -26,6 +44,7 @@ int64_t zrg_rss_kb(void) {
     int read = fscanf(file, "%lu %lu", &pages, &resident);
     fclose(file);
     return read == 2 && page_size > 0 ? (int64_t)((uint64_t)resident * (uint64_t)page_size / 1024u) : 0;
+#endif
 }
 
 bool zrg_is_host_driven(void) { return host_driven; }

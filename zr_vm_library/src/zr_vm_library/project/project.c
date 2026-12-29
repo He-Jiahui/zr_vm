@@ -2412,9 +2412,8 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
         ZrCore_Memory_RawFreeWithType(global, project, sizeof(SZrLibrary_Project), ZR_MEMORY_NATIVE_TYPE_PROJECT);
         return ZR_NULL;
     }
-    cJSON_Delete(projectJson);
-
     if (project->source == ZR_NULL || project->binary == ZR_NULL || project->entry == ZR_NULL) {
+        cJSON_Delete(projectJson);
         library_project_manifest_v2_free_declarations(global, project);
         library_project_free_feature_switches(global, project);
         library_project_free_resources(global, project);
@@ -2425,6 +2424,10 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
         ZrCore_Memory_RawFreeWithType(global, project, sizeof(SZrLibrary_Project), ZR_MEMORY_NATIVE_TYPE_PROJECT);
         return ZR_NULL;
     }
+
+    project->ffiLibraries = cJSON_DetachItemFromObjectCaseSensitive(projectJson, "ffiLibraries");
+    project->nativePlugins = cJSON_DetachItemFromObjectCaseSensitive(projectJson, "nativePlugins");
+    cJSON_Delete(projectJson);
 
     SZrObject *owner = ZrCore_Object_New(state, ZR_NULL);
     if (owner == ZR_NULL || !ZrCore_GarbageCollector_IgnoreObject(state, &owner->super)) {
@@ -2458,6 +2461,8 @@ void ZrLibrary_Project_Free(SZrState *state, SZrLibrary_Project *project) {
         project->gcOwner = ZR_NULL;
     }
     ZrLibrary_AotRuntime_FreeProjectState(state, project);
+    cJSON_Delete(project->ffiLibraries);
+    cJSON_Delete(project->nativePlugins);
     library_project_manifest_v2_free_declarations(global, project);
     library_project_free_feature_switches(global, project);
     library_project_free_resources(global, project);

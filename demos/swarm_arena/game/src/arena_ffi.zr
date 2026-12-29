@@ -1,0 +1,23 @@
+let exception = import("zr.system.exception");
+native extern("zrgame_runtime") {
+    #zr.ffi.entry("swarm_now")# fn now(): i64;
+    #zr.ffi.entry("swarm_zone_begin")# fn zoneStart(id: i64): i64;
+    #zr.ffi.entry("swarm_zone_end")# fn zoneStop(id: i64): i64;
+    #zr.ffi.entry("swarm_begin")# fn begin(frame: i64, x: f64, y: f64): i64;
+    #zr.ffi.entry("swarm_sprite")# fn sprite(x: f64, y: f64, size: f64, color: i64): i64;
+    #zr.ffi.entry("swarm_end")# fn finish(): i64;
+    #zr.ffi.entry("swarm_hash")# fn hash(): i64;
+    #zr.ffi.entry("swarm_hosted")# fn driven(): i64;
+}
+pub fn nowMicros(): int { return <int>now(); }
+pub fn zoneBegin(id: int): void { if (zoneStart(id) == 0) { throw new exception.RuntimeError("zone begin failed"); } }
+pub fn zoneEnd(id: int): void { if (zoneStop(id) == 0) { throw new exception.RuntimeError("zone end failed"); } }
+pub fn beginFrame(frame: int, x: float, y: float): void {
+    if (begin(frame, x, y) == 0) { throw new exception.RuntimeError("invalid camera"); }
+}
+pub fn append(x: float, y: float, size: float, color: int): void {
+    if (sprite(x, y, size, color) == 0) { throw new exception.RuntimeError("sprite submission failed"); }
+}
+pub fn endFrame(): int { return <int>finish(); }
+pub fn snapshot(): int { return <int>hash(); }
+pub fn isHostDriven(): bool { return driven() != 0; }

@@ -24,6 +24,9 @@ typedef struct ZrgHostVm {
     SZrGlobalState *global;
     SZrState *state;
     struct ZrgCSim *csim;
+    void *runtime;
+    void (*set_host_driven)(bool);
+    int (*end_frame)(void);
     bool booted;
 } ZrgHostVm;
 
