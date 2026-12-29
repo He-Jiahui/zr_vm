@@ -5,6 +5,11 @@
 
 #include "backend_aot/backend_aot_exec_ir.h"
 
+/** @brief Creates the empty store of a function for the answers of the queries below. The function must not change
+ *  while the store is in use. @return Null when memory runs out; the queries work without it. */
+struct SZrAotScalarLocalFacts *backend_aot_c_scalar_locals_facts_new(void);
+void backend_aot_c_scalar_locals_facts_free(struct SZrAotScalarLocalFacts *facts);
+
 /** @brief 根据类型绑定、SemIR 和执行指令为候选槽声明 C 标量局部变量。 */
 void backend_aot_write_c_scalar_locals(FILE *file, const SZrAotExecIrFunction *functionIr);
 /* A direct child closure shares this slot, so its value slot must stay current. */

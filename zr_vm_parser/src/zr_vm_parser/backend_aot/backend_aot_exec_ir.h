@@ -218,6 +218,8 @@ typedef struct SZrAotExecIrFunction {
     SZrAotExecIrFrameLayout frameLayout;
     SZrAotExecIrBasicBlock *basicBlocks;
     TZrUInt32 basicBlockCount;
+    /* Filled by the scalar local queries while code is written; null means that they compute each answer. */
+    struct SZrAotScalarLocalFacts *scalarLocalFacts;
 } SZrAotExecIrFunction;
 
 /** @brief 仅返回已知的可调用返回类型；指针生命周期受函数投影约束。 */
