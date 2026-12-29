@@ -66,6 +66,17 @@ zr_link_library_for_executable(${zr_curr_module_name} "zr_vm_lib_container")
 zr_link_library_for_executable(${zr_curr_module_name} "zr_vm_parser")
 zr_link_library_for_executable(${zr_curr_module_name} "zr_vm_lib_testing")
 
+if (BUILD_LANGUAGE_SERVER AND (TARGET zr_vm_language_server_shared OR TARGET zr_vm_language_server_static))
+    zr_link_library_for_executable(${zr_curr_module_name} "zr_vm_language_server")
+    target_compile_definitions(${zr_curr_module_exec} PRIVATE ZR_VM_CLI_HAS_LANGUAGE_SERVER=1)
+    target_include_directories(${zr_curr_module_exec} PRIVATE
+            ${CMAKE_SOURCE_DIR}/zr_vm_language_server/src/zr_vm_language_server)
+endif ()
+
+if (WIN32)
+    target_link_libraries(${zr_curr_module_exec} PRIVATE winhttp)
+endif ()
+
 if (TARGET zr_vm_lib_network_shared OR TARGET zr_vm_lib_network_static)
     zr_link_library_for_executable(${zr_curr_module_name} "zr_vm_lib_network")
     target_compile_definitions(${zr_curr_module_exec} PRIVATE

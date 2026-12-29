@@ -521,3 +521,132 @@ TZrBool ZrCli_ReplInput_ShouldWrapExpression(const TZrChar *code) {
 
     return ZR_TRUE;
 }
+
+TZrBool ZrCli_ReplInput_IsBalanced(const TZrChar *code) {
+    TZrBool inSingleQuote = ZR_FALSE;
+    TZrBool inDoubleQuote = ZR_FALSE;
+    TZrBool inLineComment = ZR_FALSE;
+    TZrBool inBlockComment = ZR_FALSE;
+    TZrBool escaped = ZR_FALSE;
+    TZrSize parenDepth = 0u;
+    TZrSize bracketDepth = 0u;
+    TZrSize braceDepth = 0u;
+
+    if (code == ZR_NULL) {
+        return ZR_TRUE;
+    }
+
+    for (; *code != '\0'; ++code) {
+        TZrChar current = *code;
+        TZrChar next = code[1];
+
+        if (inLineComment) {
+            if (current == '\n' || current == '\r') {
+                inLineComment = ZR_FALSE;
+            }
+            continue;
+        }
+
+        if (inBlockComment) {
+            if (current == '*' && next == '/') {
+                inBlockComment = ZR_FALSE;
+                ++code;
+            }
+            continue;
+        }
+
+        if (inSingleQuote || inDoubleQuote) {
+            if (escaped) {
+                escaped = ZR_FALSE;
+                continue;
+            }
+            if (current == '\\') {
+                escaped = ZR_TRUE;
+                continue;
+            }
+            if ((inSingleQuote && current == '\'') || (inDoubleQuote && current == '"')) {
+                inSingleQuote = ZR_FALSE;
+                inDoubleQuote = ZR_FALSE;
+            }
+            continue;
+        }
+
+        if (current == '/' && next == '/') {
+            inLineComment = ZR_TRUE;
+            ++code;
+            continue;
+        }
+        if (current == '/' && next == '*') {
+            inBlockComment = ZR_TRUE;
+            ++code;
+            continue;
+        }
+        if (current == '\'') {
+            inSingleQuote = ZR_TRUE;
+            continue;
+        }
+        if (current == '"') {
+            inDoubleQuote = ZR_TRUE;
+            continue;
+        }
+        if (current == '(') {
+            ++parenDepth;
+            continue;
+        }
+        if (current == ')') {
+            if (parenDepth == 0u) {
+                return ZR_FALSE;
+            }
+            --parenDepth;
+            continue;
+        }
+        if (current == '[') {
+            ++bracketDepth;
+            continue;
+        }
+        if (current == ']') {
+            if (bracketDepth == 0u) {
+                return ZR_FALSE;
+            }
+            --bracketDepth;
+            continue;
+        }
+        if (current == '{') {
+            ++braceDepth;
+            continue;
+        }
+        if (current == '}') {
+            if (braceDepth == 0u) {
+                return ZR_FALSE;
+            }
+            --braceDepth;
+        }
+    }
+
+    return (TZrBool)(!inSingleQuote && !inDoubleQuote && !inBlockComment &&
+                     parenDepth == 0u && bracketDepth == 0u && braceDepth == 0u);
+}
+
+TZrBool ZrCli_ReplInput_NeedsMoreInput(const TZrChar *code) {
+    const TZrChar *trimmed = ZrCli_ReplInput_SkipSpace(code);
+    const TZrChar *end;
+
+    if (trimmed == ZR_NULL || *trimmed == '\0') {
+        return ZR_FALSE;
+    }
+    if (!ZrCli_ReplInput_IsBalanced(trimmed)) {
+        return ZR_TRUE;
+    }
+    if (repl_input_ends_with_incomplete_expression_marker(trimmed)) {
+        return ZR_TRUE;
+    }
+    if (ZrCli_ReplInput_ShouldWrapExpression(trimmed)) {
+        return ZR_FALSE;
+    }
+
+    end = trimmed + strlen(trimmed);
+    while (end > trimmed && ZrCli_ReplInput_IsSpace(end[-1])) {
+        --end;
+    }
+    return (TZrBool)(end == trimmed || end[-1] != ';');
+}

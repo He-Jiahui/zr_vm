@@ -47,7 +47,7 @@ typedef struct SZrDiagnosticFix {
 
 /**
  * @brief 汇集 parser 错误、语义事实和可选修复，供发布诊断与 code action 复用。
- * @note 结构本体及两个附属数组由 Diagnostic_Free 释放；字符串由 GC 管理。
+ * @note 诊断持有文本和来源的 GC 引用，Diagnostic_Free 统一解除并释放附属数组。
  */
 typedef struct SZrDiagnostic {
     EZrDiagnosticSeverity severity;
@@ -61,6 +61,7 @@ typedef struct SZrDiagnostic {
     TZrUInt32 descriptorId;
     SZrString *codeDescriptionHref;
     EZrDiagnosticNoFixReason noFixReason;
+    SZrArray stringPins;              // SZrGcNativeCallPin，随诊断快照一起释放
 } SZrDiagnostic;
 
 /**

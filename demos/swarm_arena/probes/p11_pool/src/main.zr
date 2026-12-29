@@ -1,5 +1,6 @@
 let {Pool, PoolRef, PoolReadRef} = import("zr.pooling");
 let system = import("zr.system");
+let exception = import("zr.system.exception");
 struct Particle { pub var x: int = 0; pub var y: int = 0; }
 fn run(): void {
     var pool = new Pool<Particle>();
@@ -8,19 +9,19 @@ fn run(): void {
     var handle = pool.deliver(particle);
     {
         var view: PoolRef<Particle>;
-        if (!pool.tryBorrow(handle, out view)) { throw "P11 borrow"; }
+        if (!pool.tryBorrow(handle, out view)) { throw new exception.RuntimeError("P11 borrow"); }
         view.value.x = 41;
         view.close();
     }
     {
         var view: PoolReadRef<Particle>;
-        if (!pool.tryRead(handle, out view)) { throw "P11 read"; }
-        if (view.value.x != 41 || view.value.y != 29) { throw "P11 writeback"; }
+        if (!pool.tryRead(handle, out view)) { throw new exception.RuntimeError("P11 read"); }
+        if (view.value.x != 41 || view.value.y != 29) { throw new exception.RuntimeError("P11 writeback"); }
         view.close();
     }
-    if (!pool.recycle(handle)) { throw "P11 recycle"; }
+    if (!pool.recycle(handle)) { throw new exception.RuntimeError("P11 recycle"); }
     var stale: PoolReadRef<Particle>;
-    if (pool.tryRead(handle, out stale)) { throw "P11 stale handle accepted"; }
+    if (pool.tryRead(handle, out stale)) { throw new exception.RuntimeError("P11 stale handle accepted"); }
 }
 run();
 system.console.printLine("PROBE_OK P11 deliver borrow close recycle stale-rejection");

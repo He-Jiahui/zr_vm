@@ -27,7 +27,7 @@ static int zr_cli_app_maybe_run_interactive_tail(const SZrCliCommand *command, i
         return result;
     }
 
-    return ZrCli_Repl_Run();
+    return ZrCli_Repl_RunWithOptions(command->preferTui);
 }
 
 /* The resolved path lives through dispatch, including StrictNoGC selection. */
@@ -69,7 +69,7 @@ static const char *const verbs[][2] = {
     {"package", "zr package add <source> | restore | pack [project]"},
     {"test", "zr test [project-or-module] [--list|--filter pattern]"},
     {"cache", "zr cache clean [project]"}, {"new", "zr new [--native-plugin] <name>"}, {"fmt", "zr fmt <file.zr>"},
-    {"check", "zr check [file.zr|directory|project.zrp]"}, {"repl", "zr repl"}, {"help", "zr help [verb]"}
+    {"check", "zr check [file.zr|directory|project.zrp]"}, {"repl", "zr repl [--tui]"}, {"help", "zr help [verb]"}
 };
 static const char *verb_usage(const char *verb) {
     for (size_t i = 0; i < sizeof(verbs)/sizeof(verbs[0]); ++i) if (!strcmp(verbs[i][0], verb)) return verbs[i][1];
@@ -152,7 +152,7 @@ int ZrCli_App_Run(int argc, char **argv) {
             return 0;
 
         case ZR_CLI_MODE_REPL:
-            return ZrCli_Repl_Run();
+            return ZrCli_Repl_RunWithOptions(command.preferTui);
 
         case ZR_CLI_MODE_RUN_PROJECT:
         case ZR_CLI_MODE_RUN_PROJECT_MODULE:

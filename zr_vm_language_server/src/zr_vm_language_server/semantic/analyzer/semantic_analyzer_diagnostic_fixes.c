@@ -1,4 +1,4 @@
-#include "zr_vm_language_server/semantic_analyzer.h"
+#include "semantic/analyzer/semantic_analyzer_internal.h"
 
 #include <string.h>
 
@@ -34,7 +34,9 @@ TZrBool ZrLanguageServer_Diagnostic_AddFix(
     fix.editRange = structuredFix->editRange;
     fix.editText = ZrCore_String_Create(state, (TZrNativeString)editText, strlen(editText));
     fix.applicability = structuredFix->applicability;
-    if (fix.title == ZR_NULL || fix.editText == ZR_NULL) {
+    SZrString *strings[] = {fix.editRange.source, fix.title, fix.editText};
+    if (fix.title == ZR_NULL || fix.editText == ZR_NULL ||
+        !ZrLanguageServer_Diagnostic_HoldStrings(state, diagnostic, strings, ZR_ARRAY_COUNT(strings))) {
         return ZR_FALSE;
     }
 

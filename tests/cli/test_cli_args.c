@@ -273,6 +273,38 @@ static int test_interactive_modifier_parse_and_validate(void) {
     return 0;
 }
 
+/* --tui 只附着 REPL 或 --interactive 尾随会话，避免无交互路径误进全屏界面。 */
+static int test_tui_modifier_parse_and_validate(void) {
+    char *argv1[] = {"zr_vm_cli", "--tui"};
+    char *argv2[] = {"zr_vm_cli", "repl", "--tui"};
+    char *argv3[] = {"zr_vm_cli", "demo.zrp", "-i", "--tui"};
+    char *argv4[] = {"zr_vm_cli", "demo.zrp", "--tui"};
+    char *argv5[] = {"zr_vm_cli", "--help", "--tui"};
+    char error[256];
+    SZrCliCommand command;
+
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(2, argv1, &command, error, sizeof(error)), "parse bare --tui");
+    CLI_ASSERT_INT_EQ(ZR_CLI_MODE_REPL, command.mode, "--tui should enter repl");
+    CLI_ASSERT_TRUE(command.preferTui, "--tui should request the terminal UI");
+
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(3, argv2, &command, error, sizeof(error)), "parse zr repl --tui");
+    CLI_ASSERT_INT_EQ(ZR_CLI_MODE_REPL, command.mode, "repl --tui should stay in repl");
+    CLI_ASSERT_TRUE(command.preferTui, "repl --tui should request the terminal UI");
+
+    CLI_ASSERT_TRUE(ZrCli_Command_Parse(4, argv3, &command, error, sizeof(error)), "parse run + interactive + tui");
+    CLI_ASSERT_INT_EQ(ZR_CLI_MODE_RUN_PROJECT, command.mode, "mode should stay run project");
+    CLI_ASSERT_TRUE(command.interactiveAfterRun, "interactive follow-up should stay enabled");
+    CLI_ASSERT_TRUE(command.preferTui, "interactive follow-up should keep the tui request");
+
+    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(3, argv4, &command, error, sizeof(error)),
+                    "run without interactive should reject --tui");
+    CLI_ASSERT_TRUE(strstr(error, "--tui") != ZR_NULL, "tui run error should mention --tui");
+
+    CLI_ASSERT_TRUE(!ZrCli_Command_Parse(3, argv5, &command, error, sizeof(error)), "help + tui should fail");
+    CLI_ASSERT_TRUE(strstr(error, "cannot be combined") != ZR_NULL, "tui help error should mention combine");
+    return 0;
+}
+
 /* 带值选项缺参必须被解析层拒绝，不能把后续选项错当其值。 */
 static int test_missing_required_values_fail(void) {
     char *argv1[] = {"zr_vm_cli", "--compile"};
@@ -953,6 +985,9 @@ int main(void) {
         return 1;
     }
     if (test_interactive_modifier_parse_and_validate() != 0) {
+        return 1;
+    }
+    if (test_tui_modifier_parse_and_validate() != 0) {
         return 1;
     }
     if (test_missing_required_values_fail() != 0) {

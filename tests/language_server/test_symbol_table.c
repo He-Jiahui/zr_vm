@@ -10,6 +10,7 @@
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/global.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/callback.h"
 #include "zr_vm_parser/parser.h"
 #include "zr_vm_parser/location.h"
@@ -155,7 +156,8 @@ static void test_symbol_table_add_and_lookup(SZrState *state) {
     }
     
     // 查找符号
-    SZrSymbol *found = ZrLanguageServer_SymbolTable_Lookup(table, name, ZR_NULL);
+    ZrCore_GarbageCollector_GcFull(state, ZR_TRUE);
+    SZrSymbol *found = ZrLanguageServer_SymbolTable_LookupAtPosition(table, name, location);
     if (found == ZR_NULL) {
         ZrLanguageServer_SymbolTable_Free(state, table);
         TEST_FAIL(timer, "Symbol Table Add and Lookup", "Failed to lookup symbol");

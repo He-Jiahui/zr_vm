@@ -88,6 +88,7 @@ zr_vm_cli migrate syntax path (--check | --write) [migration-options]
 | `--execution-mode interp|binary` | `executionMode` | 仅 active run path 有意义 |
 | `--emit-executed-via` | `emitExecutedVia` | 运行路径的可观测输出 |
 | `-i` / `--interactive` | `interactiveAfterRun` | 运行结束后进入 REPL；不适用于 compile-only/help/version |
+| `--tui` | `preferTui` | 进入全屏 REPL；单独使用或与 `--interactive` 组合，非交互终端回退到行模式 |
 
 例子：
 
@@ -145,19 +146,24 @@ zr_vm_cli --help --debug
 
 ## 4. REPL 与 inline
 
-无显式目标时 CLI 进入 REPL。`:help`、`:quit`、`:reset`、`:type <expression>` 是 REPL
-命令；空行可以提交多行缓冲。成功声明的 source prefix 会在下一次提交时重新编译，以便名称
-可见，但这不表示每次提交共享同一个 runtime object 或 native handle。
+无显式目标时 CLI 进入 REPL。`:help`、`:quit`、`:reset`、`:type <expression>`、
+`:bindings`、`:history`、`:load <file>`、`:clear`、`:tui`、`:workspace`、`:project`、
+`:files`、`:open`、`:symbols`、`:search` 是 REPL 命令。管道输入继续用
+空行提交多行缓冲；交互终端可对完整 cell 直接回车提交。`:open` 只把文件装入缓冲，
+`:load` 会立刻编译运行。成功提交发布 successor closure，
+名称可见，但这不表示每次提交共享同一个 runtime object 或 native handle。
 
 `:type` 是静态查询，不执行目标 expression；它可报告 Type、constant、数值 range、flow、
 ownership/reference 和 call facts。普通裸 expression 会被 REPL 包装为 return form，以显示
-结果；声明、控制流和显式 `return` 不做这种包装。
+结果；声明、控制流和显式 `return` 不做这种包装。交互终端提供行编辑、历史和 Tab 补全。
+`--tui` / `zr repl --tui` / `:tui` 进入全屏界面。
 
 ```text
 zr_vm_cli
-> let limit: int = 8;
-> :type limit + 1
-> limit + 1
+zr> let limit: int = 8;
+zr> :type limit + 1
+zr> limit + 1
+zr_vm_cli --tui
 ```
 
 若编写脚本自动化，优先 `-e`/`-c` 或项目命令，而不是依赖 REPL 提示符和人类可读输出。

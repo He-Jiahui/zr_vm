@@ -94,8 +94,8 @@
     "probe": "P19",
     "required": false,
     "expect": {
-      "interp": "import_load_unavailable: module 'zr.reflection'",
-      "binary": "import_load_unavailable: module 'zr.reflection'"
+      "interp": "Unknown module member 'zr.reflection.resolve'",
+      "binary": "Unknown module member 'zr.reflection.resolve'"
     }
   },
   {
@@ -151,11 +151,7 @@
     "name": "p14-package",
     "probe": "P14",
     "variant": "package",
-    "required": false,
-    "expect": {
-      "interp": "unknown import alias '@swarmcore'",
-      "binary": "unknown import alias '@swarmcore'"
-    }
+    "required": false
   },
   {
     "name": "p16-add-overflow",

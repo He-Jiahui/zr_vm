@@ -1,4 +1,5 @@
 #include "semantic/analyzer/semantic_analyzer_internal.h"
+#include "parser/parser_ownership.h"
 #include "zr_vm_parser/semantic_type_use.h"
 
 #include <stdarg.h>
@@ -475,7 +476,8 @@ static SZrString *semantic_type_prototypes_render_type(SZrSemanticAnalyzer *anal
         }
     }
 
-    return ZrCore_String_Create(analyzer->compilerState->state, buffer, offset);
+    SZrString *name = ZrCore_String_Create(analyzer->compilerState->state, buffer, offset);
+    return ZrParser_Ownership_HoldString(typeNode->name->ownership, name) ? name : ZR_NULL;
 }
 
 /* 泛型实参优先按声明引用表示，表达式只在可求值时折叠为整数文本；失败不应阻断后续声明扫描。 */
@@ -526,6 +528,20 @@ static SZrString *semantic_type_prototypes_render_generic_argument(SZrSemanticAn
     /* TODO: 求值失败只清除 hasError，未恢复 errorMessage/结构化错误等字段；核对失败诊断是否会被后续节点误消费。 */
     analyzer->compilerState->hasError = ZR_FALSE;
     return ZR_NULL;
+}
+
+/* 原型和推断结果保存在原生数组中。导入下一模块时可能触发 GC，
+ * 限定名等拼合字符串必须和声明 AST 一起存活，包括嵌套的类型实参。 */
+static TZrBool semantic_type_prototypes_hold_names(SZrAstOwnership *owner, SZrInferredType *type) {
+    if (!ZrParser_Ownership_HoldString(owner, type->typeName)) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0; index < type->elementTypes.length; ++index) {
+        if (!semantic_type_prototypes_hold_names(owner, ZrCore_Array_Get(&type->elementTypes, index))) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
 }
 
 /* 简单标识符先借用 parser 的权威类型转换；临时屏蔽语义发布以免同一类型引用出现重复事实。 */
@@ -856,7 +872,8 @@ static TZrBool semantic_type_prototypes_build_inferred_type(SZrSemanticAnalyzer 
         SZrInferredType parserType;
 
         ZrParser_InferredType_Init(state, &parserType, ZR_VALUE_TYPE_OBJECT);
-        if (semantic_type_prototypes_try_parser_conversion(analyzer, typeNode, &parserType)) {
+        if (semantic_type_prototypes_try_parser_conversion(analyzer, typeNode, &parserType) &&
+            semantic_type_prototypes_hold_names(typeNode->name->ownership, &parserType)) {
             ZrParser_InferredType_Free(state, outType);
             ZrParser_InferredType_Init(state, outType, ZR_VALUE_TYPE_OBJECT);
             ZrParser_InferredType_Copy(state, outType, &parserType);
@@ -1023,7 +1040,7 @@ static TZrBool semantic_type_prototypes_build_generic_argument_inferred_type(
     }
 
     argumentText = semantic_type_prototypes_render_generic_argument(analyzer, argumentNode);
-    if (argumentText == ZR_NULL) {
+    if (argumentText == ZR_NULL || !ZrParser_Ownership_HoldString(argumentNode->ownership, argumentText)) {
         return ZR_FALSE;
     }
 
@@ -1134,7 +1151,7 @@ static void semantic_type_prototypes_collect_generic_parameters(SZrSemanticAnaly
     }
 }
 
-/* 字段、返回值与继承关系共享该类型名投影；借出的字符串由 state/GC 持有，推断临时数组立即释放。 */
+/* 字段、返回值与继承关系共享该类型名投影；声明持有类型名，推断临时数组立即释放。 */
 static SZrString *semantic_type_prototypes_type_name_from_type_node(SZrSemanticAnalyzer *analyzer,
                                                                      SZrAstNode *ownerTypeNode,
                                                                      SZrAstNode *functionNode,
@@ -1163,7 +1180,10 @@ static SZrString *semantic_type_prototypes_type_name_from_type_node(SZrSemanticA
             if (formattedTypeNameText != ZR_NULL && formattedTypeNameText[0] != '\0') {
                 typeName = ZrCore_String_CreateFromNative(
                         compilerState->state,
-                        formattedTypeNameText);
+                        (TZrNativeString)formattedTypeNameText);
+                if (!ZrParser_Ownership_HoldString(typeNode->name->ownership, typeName)) {
+                    typeName = ZR_NULL;
+                }
             }
         }
     }
@@ -1690,6 +1710,9 @@ static void semantic_type_prototypes_populate_class(SZrState *state,
 
     if (primarySuperTypeName == ZR_NULL) {
         primarySuperTypeName = ZrCore_String_Create(state, "zr.builtin.Object", strlen("zr.builtin.Object"));
+        if (!ZrParser_Ownership_HoldString(node->ownership, primarySuperTypeName)) {
+            primarySuperTypeName = ZR_NULL;
+        }
         if (primarySuperTypeName != ZR_NULL) {
             ZrCore_Array_Push(state, &prototype->inherits, &primarySuperTypeName);
         }

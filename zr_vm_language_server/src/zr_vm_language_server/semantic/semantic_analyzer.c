@@ -6,6 +6,7 @@
 #include "semantic/analyzer/semantic_analyzer_query_source.h"
 #include "module/lsp_module_metadata.h"
 #include "semantic/lsp_stable_slot_contract.h"
+#include "zr_vm_core/gc.h"
 
 #include "zr_vm_parser/canonical_type.h"
 #include "zr_vm_parser/semantic_query.h"
@@ -2092,6 +2093,31 @@ TZrBool ZrLanguageServer_SemanticAnalyzer_GetHoverInfo(SZrState *state,
     return *result != ZR_NULL;
 }
 
+/* 诊断缓存位于原生内存。另一文档的分析可在下次拉取诊断前触发 GC。 */
+static void diagnostic_release_pins(SZrState *state, SZrDiagnostic *diagnostic, TZrSize keep) {
+    while (diagnostic->stringPins.length > keep) {
+        ZrCore_Gc_NativeCallUnpin(state->global, ZrCore_Array_Pop(&diagnostic->stringPins));
+    }
+}
+
+TZrBool ZrLanguageServer_Diagnostic_HoldStrings(
+        SZrState *state, SZrDiagnostic *diagnostic, SZrString *const *strings, TZrSize count) {
+    TZrSize start = diagnostic->stringPins.length;
+    for (TZrSize index = 0; index < count; ++index) {
+        SZrGcNativeCallPin pin = {0};
+        if (strings[index] == ZR_NULL) {
+            continue;
+        }
+        if (!ZrCore_Gc_NativeCallPinObject(state, &strings[index]->super, &pin) ||
+            !ZrCore_Array_TryPush(state, &diagnostic->stringPins, &pin)) {
+            ZrCore_Gc_NativeCallUnpin(state->global, &pin);
+            diagnostic_release_pins(state, diagnostic, start);
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 SZrDiagnostic *ZrLanguageServer_Diagnostic_New(SZrState *state,
                                 EZrDiagnosticSeverity severity,
                                 SZrFileRange location,
@@ -2118,8 +2144,12 @@ SZrDiagnostic *ZrLanguageServer_Diagnostic_New(SZrState *state,
     diagnostic->codeDescriptionHref = ZR_NULL;
     diagnostic->noFixReason = ZR_DIAGNOSTIC_NO_FIX_REASON_UNSPECIFIED;
     
-    if (diagnostic->message == ZR_NULL) {
-        ZrCore_Memory_RawFree(state->global, diagnostic, sizeof(SZrDiagnostic));
+    SZrString *strings[] = {location.source, diagnostic->message, diagnostic->code};
+    ZrCore_Array_Construct(&diagnostic->stringPins);
+    if (diagnostic->message == ZR_NULL || (code != ZR_NULL && diagnostic->code == ZR_NULL) ||
+        !ZrCore_Array_TryInit(state, &diagnostic->stringPins, sizeof(SZrGcNativeCallPin), 6) ||
+        !ZrLanguageServer_Diagnostic_HoldStrings(state, diagnostic, strings, ZR_ARRAY_COUNT(strings))) {
+        ZrLanguageServer_Diagnostic_Free(state, diagnostic);
         return ZR_NULL;
     }
     
@@ -2146,7 +2176,9 @@ TZrBool ZrLanguageServer_Diagnostic_AddRelatedInformation(SZrState *state,
     memset(&related, 0, sizeof(related));
     related.location = location;
     related.message = ZrCore_String_Create(state, (TZrNativeString)message, strlen(message));
-    if (related.message == ZR_NULL) {
+    SZrString *strings[] = {location.source, related.message};
+    if (related.message == ZR_NULL ||
+        !ZrLanguageServer_Diagnostic_HoldStrings(state, diagnostic, strings, ZR_ARRAY_COUNT(strings))) {
         return ZR_FALSE;
     }
 
@@ -2160,17 +2192,9 @@ void ZrLanguageServer_Diagnostic_Free(SZrState *state, SZrDiagnostic *diagnostic
         return;
     }
     
-    if (diagnostic->message != ZR_NULL) {
-        // SZrString 由 GC 管理，不需要手动释放
-    }
-    if (diagnostic->code != ZR_NULL) {
-        // SZrString 由 GC 管理，不需要手动释放
-    }
-    if (diagnostic->cause != ZR_NULL) {
-        // SZrString 由 GC 管理，不需要手动释放
-    }
-    if (diagnostic->suggestion != ZR_NULL) {
-        // SZrString 由 GC 管理，不需要手动释放
+    if (diagnostic->stringPins.isValid) {
+        diagnostic_release_pins(state, diagnostic, 0);
+        ZrCore_Array_Free(state, &diagnostic->stringPins);
     }
     if (diagnostic->relatedInformation.isValid) {
         ZrCore_Array_Free(state, &diagnostic->relatedInformation);

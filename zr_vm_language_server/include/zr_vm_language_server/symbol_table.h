@@ -12,6 +12,7 @@
 #include "zr_vm_parser/location.h"
 #include "zr_vm_core/state.h"
 #include "zr_vm_core/array.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/hash_set.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/object.h"
@@ -87,6 +88,7 @@ typedef struct SZrSymbolTable {
     SZrObject *nameToSymbolsMap;      // 名称到符号数组的映射对象（使用 nodeMap 存储）
     SZrHashSet nameToSymbolsHashSet;  // 名称到符号的哈希表（用于快速查找）
     TZrBool useHashTable;                // 是否使用哈希表（默认使用 Object）
+    SZrGcNativeCallPin nameToSymbolsMapPin;
 } SZrSymbolTable;
 
 /**

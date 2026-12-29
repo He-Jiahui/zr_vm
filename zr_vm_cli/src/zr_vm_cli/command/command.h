@@ -69,6 +69,7 @@ typedef struct SZrCliCommand {
     const TZrChar *heapSummaryOutputPath;
     TZrBool runAfterCompile;
     TZrBool interactiveAfterRun;
+    TZrBool preferTui;
     TZrBool emitIntermediate;
     TZrBool emitZrm;
     TZrBool emitAotC;

@@ -106,6 +106,11 @@ SZrDiagnostic *ZrLanguageServer_Diagnostic_FromStructured(
         ZrLanguageServer_Diagnostic_Free(state, diagnostic);
         return ZR_NULL;
     }
+    SZrString *strings[] = {diagnostic->cause, diagnostic->suggestion, diagnostic->codeDescriptionHref};
+    if (!ZrLanguageServer_Diagnostic_HoldStrings(state, diagnostic, strings, ZR_ARRAY_COUNT(strings))) {
+        ZrLanguageServer_Diagnostic_Free(state, diagnostic);
+        return ZR_NULL;
+    }
     for (index = 0; structured->fixes.isValid && index < structured->fixes.length; index++) {
         const SZrStructuredDiagnosticFix *fix =
             (const SZrStructuredDiagnosticFix *)ZrCore_Array_Get((SZrArray *)&structured->fixes, index);
