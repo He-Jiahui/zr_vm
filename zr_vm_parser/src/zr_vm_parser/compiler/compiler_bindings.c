@@ -1003,6 +1003,9 @@ void ZrParser_Compiler_PredeclareFunctionBindings(SZrCompilerState *cs, SZrAstNo
             compiler_register_function_type_binding(cs, funcDecl);
             cs->currentFunctionNode = previousFunctionNode;
         }
+        if (!cs->hasError) {
+            compiler_check_function_overload(cs, statements, stmt);
+        }
         if (cs->hasError) {
             return;
         }

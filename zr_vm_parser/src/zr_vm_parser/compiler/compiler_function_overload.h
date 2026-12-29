@@ -7,6 +7,9 @@
  * get names that no source text can contain. */
 void compiler_number_function_overloads(SZrAstNodeArray *statements);
 
+/* Reports a function whose parameters are the same as those of an earlier overload. */
+void compiler_check_function_overload(SZrCompilerState *cs, const SZrAstNodeArray *statements, SZrAstNode *function);
+
 /* The variable of overload `index` of a function. */
 SZrString *compiler_function_overload_name(SZrState *state, SZrString *name, TZrUInt32 index);
 SZrString *compiler_function_variable_name(SZrState *state, const SZrFunctionDeclaration *declaration);
