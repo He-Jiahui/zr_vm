@@ -849,26 +849,22 @@ static TZrBool compile_script_statement(SZrCompilerState *cs, SZrAstNode *statem
     return ZR_TRUE;
 }
 
-static TZrBool compile_script_statements_in_order(SZrCompilerState *cs, SZrTypeOrder *order, SZrArray *laterTypes,
+static TZrBool compile_script_statements_in_order(SZrCompilerState *cs, SZrTypeOrder *order, SZrArray *nodes,
                                                   EZrScriptCompileMode mode) {
     for (TZrSize index = 0; index < order->statements->count; index++) {
         SZrAstNode *statement = order->statements->nodes[index];
 
-        if (statement == ZR_NULL || !compiler_type_order_enter(order, index)) {
+        if (statement == ZR_NULL) {
             continue;
         }
-        laterTypes->length = 0;
-        if (!compiler_type_order_collect(cs, order, index, laterTypes)) {
+        if (!compiler_type_order_collect(cs, order, index, nodes)) {
             ZrParser_Compiler_Error(cs, "Failed to order type declarations", statement->location);
             return ZR_FALSE;
         }
-        for (TZrSize position = 0; position < laterTypes->length; position++) {
-            if (!compile_script_statement(cs, *(SZrAstNode **)ZrCore_Array_Get(laterTypes, position), index, mode)) {
+        for (TZrSize position = 0; position < nodes->length; position++) {
+            if (!compile_script_statement(cs, *(SZrAstNode **)ZrCore_Array_Get(nodes, position), index, mode)) {
                 return ZR_FALSE;
             }
-        }
-        if (!compile_script_statement(cs, statement, index, mode)) {
-            return ZR_FALSE;
         }
     }
     return ZR_TRUE;
@@ -877,17 +873,21 @@ static TZrBool compile_script_statements_in_order(SZrCompilerState *cs, SZrTypeO
 static TZrBool compile_script_statements(SZrCompilerState *cs, SZrAstNodeArray *statements,
                                          EZrScriptCompileMode mode) {
     SZrTypeOrder order;
-    SZrArray laterTypes;
+    SZrArray nodes;
     TZrBool success = ZR_FALSE;
 
-    ZrCore_Array_Init(cs->state, &laterTypes, sizeof(SZrAstNode *), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(cs->state, &nodes, sizeof(SZrAstNode *), ZR_PARSER_INITIAL_CAPACITY_TINY);
     if (compiler_type_order_init(cs, &order, statements)) {
-        success = compile_script_statements_in_order(cs, &order, &laterTypes, mode);
+        compiler_type_order_check_struct_sizes(cs, &order);
+        if (cs->hasError && !cs->hasFatalError) {
+            cs->hasError = ZR_FALSE; /* reported; the statements can have more errors */
+        }
+        success = compile_script_statements_in_order(cs, &order, &nodes, mode);
     } else {
         ZrParser_Compiler_Error(cs, "Failed to order type declarations", statements->nodes[0]->location);
     }
     compiler_type_order_free(cs, &order);
-    ZrCore_Array_Free(cs->state, &laterTypes);
+    ZrCore_Array_Free(cs->state, &nodes);
     return success;
 }
 
