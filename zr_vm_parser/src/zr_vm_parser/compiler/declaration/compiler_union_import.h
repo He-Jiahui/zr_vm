@@ -4,7 +4,7 @@
 #include "zr_vm_parser/compiler.h"
 
 /* The declaration of a union as source text, for modules that import it. Null for a union that another module cannot
- * use, such as a generic one. */
+ * use, such as one with a `const N: int` parameter. */
 SZrString *compiler_union_build_import_text(SZrCompilerState *cs, const SZrUnionDeclaration *declaration);
 
 /* The metadata field of the first variant that holds this text. */

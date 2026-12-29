@@ -5,6 +5,7 @@
 #include "compiler_internal.h"
 #include "module_init_analysis.h"
 #include "type_inference_internal.h"
+#include "compiler/declaration/compiler_generic_import.h"
 #include "compiler/declaration/compiler_union_import.h"
 #include "type_inference_import_call_binding.h"
 #include "type_inference_import_reuse.h"
@@ -1717,6 +1718,7 @@ static TZrBool register_runtime_prototypes(
         if ((protoInfo->modifierFlags &
              ZR_TYPE_MODIFIER_FLAG_IMPORTED_LAYOUT_ONLY) == 0u &&
             prototypeName != ZR_NULL &&
+            !compiler_generic_import_builds_instance(cs, moduleName, exportName) &&
             (existingPrototype == ZR_NULL || mergeImportedPlaceholder)) {
             const TZrUInt32 *prototypeDecoratorIndices =
                     (const TZrUInt32 *)(currentPos + sizeof(SZrCompiledPrototypeInfo) +
@@ -1753,6 +1755,9 @@ static TZrBool register_runtime_prototypes(
                 protoInfo->decoratorMetadataConstantIndex < function->constantValueLength) {
                 typePrototype.decoratorMetadataValue = function->constantValueList[protoInfo->decoratorMetadataConstantIndex];
                 typePrototype.hasDecoratorMetadata = ZR_TRUE;
+                if (!compiler_generic_import_parameters(cs, &typePrototype)) {
+                    return ZR_FALSE;
+                }
             }
 
             if (inheritsCount > 0) {

@@ -61,6 +61,11 @@ typedef struct {
 TZrBool zr_module_bind_interface_dispatch(SZrState *state, SZrObjectPrototype *receiver,
                                           SZrObjectPrototype *interfacePrototype);
 
+/* The prototype of typeName, such as Box<int>, in the module that declares Box. An instance that no code of this module
+ * mentions is created here, so that all modules share it. */
+SZrObjectPrototype *zr_module_find_generic_instance(SZrState *state, struct SZrObjectModule *module,
+                                                    SZrString *typeName);
+
 /* 哈希表对模块名使用字符串类型值作键；只借用 GC 管理的字符串。 */
 static inline void zr_module_init_string_key(SZrState *state, SZrTypeValue *key, SZrString *stringValue) {
     ZrCore_Value_InitAsRawObject(state, key, ZR_CAST_RAW_OBJECT_AS_SUPER(stringValue));

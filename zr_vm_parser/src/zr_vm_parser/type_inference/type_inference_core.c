@@ -702,6 +702,11 @@ static SZrTypePrototypeInfo *lookup_exact_active(SZrCompilerState *cs, SZrString
                             return find_compiler_type_prototype_inference_exact(cs, candidateTypeName);
                         }
                     }
+                    if (candidateTypeName != ZR_NULL && ZrCore_String_Equal(candidateTypeName, typeName)) {
+                        /* `module.Box<int>` is its own name when two modules have a `Box`. The definition is not the
+                         * instance: the caller builds the instance. */
+                        return ZR_NULL;
+                    }
                     if (!ZrCore_String_Equal(memberInfo->fieldTypeName, typeName)) {
                         SZrTypePrototypeInfo *fieldExact =
                                 find_registered_type_prototype_inference_exact_only_local(cs,

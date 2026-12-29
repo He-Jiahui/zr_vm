@@ -1141,11 +1141,23 @@ SZrString *compiler_imported_type_export_name(SZrCompilerState *cs, const SZrTyp
 TZrUInt32 emit_load_base_prototype(SZrCompilerState *cs, SZrString *typeName, SZrFileRange location) {
     const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
     SZrString *exportName = compiler_imported_type_export_name(cs, info);
+    const TZrChar *arguments = exportName != ZR_NULL
+                                       ? strchr(ZrCore_String_GetNativeString(exportName), '<')
+                                       : ZR_NULL;
     TZrUInt32 slot;
     TZrUInt32 memberId;
 
     if (exportName == ZR_NULL) {
         return emit_load_global_identifier(cs, typeName);
+    }
+    if (arguments != ZR_NULL) {
+        /* The module exports the definition, which has the methods of every instance. */
+        const TZrChar *text = ZrCore_String_GetNativeString(exportName);
+
+        exportName = ZrCore_String_Create(cs->state, (TZrNativeString)text, (TZrSize)(arguments - text));
+        if (exportName == ZR_NULL) {
+            return ZR_PARSER_SLOT_NONE;
+        }
     }
 
     slot = ZrParser_Compiler_EmitImportModuleExpression(cs, info->importModuleName, location);

@@ -93,10 +93,29 @@ static TZrBool union_import_append_variant(SZrCompilerState *cs, SZrUnionImportT
     return union_import_append(text, "; ");
 }
 
+/* The constraints of the parameters were checked in the module that declares the union, and the importer finds them in
+ * the metadata of the type. */
+static TZrBool union_import_append_type_parameters(SZrUnionImportText *text, const SZrGenericDeclaration *generic) {
+    if (generic == ZR_NULL || generic->params == ZR_NULL || generic->params->count == 0U) {
+        return ZR_TRUE;
+    }
+    for (TZrSize index = 0U; index < generic->params->count; index++) {
+        const SZrAstNode *parameter = generic->params->nodes[index];
+
+        if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER || parameter->data.parameter.name == ZR_NULL ||
+            parameter->data.parameter.genericKind != ZR_GENERIC_PARAMETER_TYPE ||
+            !union_import_append(text, index == 0U ? "<" : ", ") ||
+            !union_import_append_name(text, parameter->data.parameter.name->name)) {
+            return ZR_FALSE;
+        }
+    }
+    return union_import_append(text, ">");
+}
+
 static TZrBool union_import_append_declaration(SZrCompilerState *cs, SZrUnionImportText *text,
                                                const SZrUnionDeclaration *declaration) {
     if (!union_import_append(text, "union ") || !union_import_append_name(text, declaration->name->name) ||
-        !union_import_append(text, " { ")) {
+        !union_import_append_type_parameters(text, declaration->generic) || !union_import_append(text, " { ")) {
         return ZR_FALSE;
     }
     for (TZrSize index = 0U; index < declaration->variants->count; index++) {
@@ -115,7 +134,7 @@ SZrString *compiler_union_build_import_text(SZrCompilerState *cs, const SZrUnion
     SZrString *result = ZR_NULL;
     TZrSize length;
 
-    if (cs == ZR_NULL || declaration == ZR_NULL || declaration->name == ZR_NULL || declaration->generic != ZR_NULL ||
+    if (cs == ZR_NULL || declaration == ZR_NULL || declaration->name == ZR_NULL ||
         declaration->variants == ZR_NULL || !union_import_append_declaration(cs, &text, declaration)) {
         return ZR_NULL;
     }
@@ -181,6 +200,16 @@ static SZrAstNode *union_import_script_declaration(const SZrAstNode *script) {
                    : ZR_NULL;
 }
 
+/* Opt<int> is an instance of the generic union Opt. */
+static TZrBool union_import_declaration_has_name(const SZrUnionDeclaration *declaration, SZrString *typeName) {
+    const TZrChar *name = ZrCore_String_GetNativeString(declaration->name->name);
+    const TZrChar *text = ZrCore_String_GetNativeString(typeName);
+    const TZrSize length = name != ZR_NULL ? strlen(name) : 0U;
+
+    return (TZrBool)(length != 0U && text != ZR_NULL && strncmp(name, text, length) == 0 &&
+                     (text[length] == '\0' || (text[length] == '<' && declaration->generic != ZR_NULL)));
+}
+
 SZrAstNode *compiler_union_find_registered_import(SZrCompilerState *cs, SZrString *typeName) {
     if (cs == ZR_NULL || typeName == ZR_NULL) {
         return ZR_NULL;
@@ -189,8 +218,7 @@ SZrAstNode *compiler_union_find_registered_import(SZrCompilerState *cs, SZrStrin
         SZrAstNode **script = (SZrAstNode **)ZrCore_Array_Get(&cs->importedUnionScripts, index);
         SZrAstNode *declaration = script != ZR_NULL ? union_import_script_declaration(*script) : ZR_NULL;
 
-        if (declaration != ZR_NULL &&
-            ZrCore_String_Equal(declaration->data.unionDeclaration.name->name, typeName)) {
+        if (declaration != ZR_NULL && union_import_declaration_has_name(&declaration->data.unionDeclaration, typeName)) {
             return declaration;
         }
     }
@@ -210,8 +238,22 @@ SZrAstNode *compiler_union_find_imported_declaration(SZrCompilerState *cs, SZrSt
                    : ZR_NULL;
 }
 
+/* `Opt` of `lib.Opt.None` and of `lib.Opt<int>.None`. */
+static SZrString *union_import_member_type_name(const SZrAstNode *property) {
+    const SZrAstNode *name = property;
+
+    if (property->type == ZR_AST_TYPE) {
+        name = property->data.type.name;
+        if (name != ZR_NULL && name->type == ZR_AST_GENERIC_TYPE) {
+            return name->data.genericType.name != ZR_NULL ? name->data.genericType.name->name : ZR_NULL;
+        }
+    }
+    return name != ZR_NULL && name->type == ZR_AST_IDENTIFIER_LITERAL ? name->data.identifier.name : ZR_NULL;
+}
+
 static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const SZrPrimaryExpression *primary) {
     const SZrAstNode *member;
+    SZrString *memberName;
     SZrInferredType rootType;
     SZrAstNode *declaration = ZR_NULL;
 
@@ -222,8 +264,11 @@ static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const S
     }
     member = primary->members->nodes[0];
     if (member == ZR_NULL || member->type != ZR_AST_MEMBER_EXPRESSION || member->data.memberExpression.computed ||
-        member->data.memberExpression.property == ZR_NULL ||
-        member->data.memberExpression.property->type != ZR_AST_IDENTIFIER_LITERAL) {
+        member->data.memberExpression.property == ZR_NULL) {
+        return ZR_NULL;
+    }
+    memberName = union_import_member_type_name(member->data.memberExpression.property);
+    if (memberName == ZR_NULL) {
         return ZR_NULL;
     }
 
@@ -238,7 +283,7 @@ static SZrAstNode *union_import_find_module_member(SZrCompilerState *cs, const S
                 const SZrTypeMemberInfo *info = (const SZrTypeMemberInfo *)ZrCore_Array_Get(&module->members, index);
 
                 if (info != ZR_NULL && info->name != ZR_NULL &&
-                    ZrCore_String_Equal(info->name, member->data.memberExpression.property->data.identifier.name)) {
+                    ZrCore_String_Equal(info->name, memberName)) {
                     declaration = compiler_union_find_registered_import(cs, info->fieldTypeName);
                 }
             }
@@ -266,7 +311,18 @@ SZrAstNode *compiler_union_find_expression_target(SZrCompilerState *cs, const SZ
         return ZR_NULL;
     }
     if (compiler_union_find_registered_import(cs, declaration->data.unionDeclaration.name->name) == declaration) {
-        *typeName = declaration->data.unionDeclaration.name->name;
+        SZrString *requestedName = *typeName;
+
+        if (first != 0U) {
+            const SZrAstNode *property = primary->members->nodes[0]->data.memberExpression.property;
+
+            requestedName = property->type == ZR_AST_TYPE
+                                    ? extract_type_name_string(cs, (SZrType *)&property->data.type)
+                                    : ZR_NULL;
+        }
+        /* The definition gives the name and the expression gives the type arguments. */
+        *typeName = compile_expression_build_canonical_module_member_type_name(
+                cs, declaration->data.unionDeclaration.name->name, requestedName);
     }
     *members = *primary->members;
     members->nodes += first;

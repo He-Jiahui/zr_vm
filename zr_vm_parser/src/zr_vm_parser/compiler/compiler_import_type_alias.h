@@ -16,4 +16,9 @@ TZrBool compiler_destructuring_entry(SZrAstNode *entry,
 TZrBool compiler_register_imported_destructured_type_aliases(
         SZrCompilerState *cs, SZrAstNode *node);
 
+/* The name of the generic type that `name` stands for: `let { P: Pair } = import("lib")` declares `P` for `Pair`.
+ * Returns `name` itself when it is not a declared name of an imported type. */
+SZrString *compiler_imported_generic_name(
+        SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext);
+
 #endif
