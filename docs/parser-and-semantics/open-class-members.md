@@ -3,6 +3,7 @@ related_code:
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler_type_order.c
   - zr_vm_parser/src/zr_vm_parser/compiler/declaration/compiler_announced_members.c
   - zr_vm_parser/src/zr_vm_parser/compiler/declaration/compiler_class.c
+  - zr_vm_parser/src/zr_vm_parser/compiler/declaration/compiler_property.c
   - zr_vm_parser/src/zr_vm_parser/compiler/declaration/compiler_struct.c
   - zr_vm_parser/src/zr_vm_parser/compiler/compiler_bindings.c
   - zr_vm_parser/src/zr_vm_parser/compiler/expression/compile_expression_types.c
@@ -12,6 +13,7 @@ related_code:
 tests:
   - tests/parser/test_open_class_members.c
   - tests/parser/test_type_declaration_order.c
+  - tests/benchmarks/probes/native/laterproperties.zr
   - tests/benchmarks/probes/native/mutualtypes.zr
   - tests/benchmarks/probes/native/openmembers.zr
 doc_type: module-detail
@@ -20,13 +22,16 @@ doc_type: module-detail
 # Members of an open class
 
 A class or struct is open while its members are compiled: first the fields, then the methods and properties,
-then the meta functions such as the constructor. A body can use every method and constructor of its own type, in any
-order. That covers recursion, a method that comes later, and `new` or `init` of the type itself.
+then the meta functions such as the constructor. A body can use every method, property and constructor of its own type,
+in any order. That covers recursion, a member that comes later, and `new` or `init` of the type itself.
 
 `compiler_type_announce_members` makes this work. After the fields and before the first body, it adds one entry for
 each method and meta function with everything a call needs: name, parameters, result, access and modifiers, but no
 function (`SZrTypeMemberInfo.isAnnounced`). A class that will get a constructor from the compiler has that announced
 too. `compiler_type_publish_member` later puts the finished member in the same place, so member indexes do not change.
+
+A property is announced by `compiler_property_bind`, which adds the property and its accessors with their symbols and
+contract. Only the accessors have a body, and `compiler_property_compile_accessors` adds it to them later.
 
 ## Types that use each other
 
@@ -48,6 +53,8 @@ name when it runs. `emit_load_announced_member` loads it from the type for a con
 methods are looked up on the receiver, which also selects an override. A member that is already complete keeps its
 direct call. In a hot path it is therefore still faster to declare the callee first.
 
+A getter or setter that is announced is called in the same way, under its hidden accessor name.
+
 The compiler checks the arguments of both kinds alike. The result of a later method without a declared return type
 is `object` if its body returns a value.
 
@@ -59,7 +66,5 @@ and once more when the class is complete.
 
 ## Limits
 
-- A property must be declared before the members that use it. A type cannot use the properties of another type that uses
-  it, unless those bodies are compiled already.
 - An object made with `new Box<T>` while `T` is still open does not know its type argument at run time. Its fields can
   be read, but a method call on it through `Box<int>` fails with `layout-mismatch`.
