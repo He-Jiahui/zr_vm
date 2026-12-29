@@ -7,6 +7,17 @@ static TZrBool backend_aot_llvm_slot_is_inline_struct(const SZrFunction *functio
     return (TZrBool)(layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT);
 }
 
+static TZrBool backend_aot_llvm_slot_is_inline_union(const SZrAotLlvmLoweringContext *context, TZrUInt32 slot) {
+    const SZrFunctionFrameSlotLayout *layout = ZrCore_Function_FindFrameSlotLayout(context->entry->function, slot);
+    const SZrTypeLayout *typeLayout =
+            layout != ZR_NULL && layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT
+                    ? ZrCore_Function_ResolvePrototypeFrameTypeLayout(
+                              context->entry->function, layout->typeLayoutId, context->state)
+                    : ZR_NULL;
+
+    return (TZrBool)(typeLayout != ZR_NULL && typeLayout->kind == (TZrUInt8)ZR_TYPE_LAYOUT_KIND_UNION);
+}
+
 static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLoweringContext *context,
                                                              const SZrAotLlvmInstructionContext *instruction) {
     TZrUInt32 destinationValueTemp;
@@ -38,6 +49,40 @@ static TZrBool backend_aot_llvm_lower_stack_copy_instruction(const SZrAotLlvmLow
     TZrChar weakCheckLabel[96];
     TZrChar fastCheckLabel[96];
     TZrChar argsBuffer[256];
+
+    if (instruction->opcode == ZR_INSTRUCTION_ENUM(SET_STACK) &&
+        instruction->destinationSlot == (TZrUInt32)instruction->operandA2 &&
+        backend_aot_llvm_slot_is_inline_union(context, instruction->destinationSlot)) {
+        /* A call leaves a returned union as an object in the dense slot. This copy moves it to frame storage. */
+        TZrUInt32 slotValueTemp = backend_aot_llvm_emit_stack_value_pointer(
+                context->file, context->tempCounter, instruction->destinationSlot);
+        TZrUInt32 slotTypeTemp =
+                backend_aot_llvm_emit_load_value_type(context->file, context->tempCounter, slotValueTemp);
+        TZrUInt32 slotEmptyTemp = backend_aot_llvm_next_temp(context->tempCounter);
+
+        snprintf(slowCopyLabel, sizeof(slowCopyLabel), "zr_aot_stack_copy_object_%u", (unsigned)slotEmptyTemp);
+        fprintf(context->file,
+                "  %%t%u = icmp eq i32 %%t%u, %u\n  br i1 %%t%u, label %%%s, label %%%s\n%s:\n",
+                (unsigned)slotEmptyTemp,
+                (unsigned)slotTypeTemp,
+                (unsigned)ZR_VALUE_TYPE_NULL,
+                (unsigned)slotEmptyTemp,
+                instruction->nextLabel,
+                slowCopyLabel,
+                slowCopyLabel);
+        snprintf(argsBuffer,
+                 sizeof(argsBuffer),
+                 "ptr %%state, ptr %%frame, i32 %u, i32 %u",
+                 (unsigned)instruction->destinationSlot,
+                 (unsigned)instruction->destinationSlot);
+        backend_aot_llvm_write_guarded_call_text(context->file,
+                                                 context->tempCounter,
+                                                 "ZrLibrary_AotRuntime_CopyStack",
+                                                 argsBuffer,
+                                                 instruction->nextLabel,
+                                                 context->failLabel);
+        return ZR_TRUE;
+    }
 
     /* The copy below moves a dense value. A struct in frame storage needs the runtime. */
     if (instruction->operandA2 < 0 ||

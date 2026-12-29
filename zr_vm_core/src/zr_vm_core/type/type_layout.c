@@ -68,6 +68,15 @@ static TZrBool type_layout_field_is_nested(const SZrTypeLayoutField *field) {
                      (field->flags & ZR_TYPE_LAYOUT_FIELD_FLAG_NESTED_LAYOUT) != 0u);
 }
 
+static TZrBool type_layout_has_nested_field(const SZrTypeLayout *layout) {
+    for (TZrUInt32 index = 0u; layout->fields != ZR_NULL && index < layout->fieldCount; index++) {
+        if (type_layout_field_is_nested(&layout->fields[index])) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static const SZrTypeLayout *type_layout_registry_resolve(
         const SZrTypeLayoutRegistryView *registry,
         TZrUInt32 typeLayoutIndex) {
@@ -382,8 +391,10 @@ TZrBool ZrCore_TypeLayout_Validate(const SZrTypeLayout *layout) {
         (layout->customDrop != ZR_NULL)) {
         return ZR_FALSE;
     }
+    /* A layout without managed fields of its own is still scanned for those of a nested layout. */
     if ((layout->gcFieldCount == 0u) !=
-        (layout->gcScanKind == (TZrUInt8)ZR_TYPE_LAYOUT_GC_SCAN_FREE)) {
+                (layout->gcScanKind == (TZrUInt8)ZR_TYPE_LAYOUT_GC_SCAN_FREE) &&
+        (layout->gcFieldCount != 0u || !type_layout_has_nested_field(layout))) {
         return ZR_FALSE;
     }
 
@@ -465,7 +476,8 @@ static TZrBool type_layout_can_visit_gc_offset_table(const SZrTypeLayout *layout
     return (TZrBool)(layout != ZR_NULL &&
                      !type_layout_is_union(layout) &&
                      layout->gcFieldCount > 0u &&
-                     layout->gcFieldOffsets != ZR_NULL);
+                     layout->gcFieldOffsets != ZR_NULL &&
+                     !type_layout_has_nested_field(layout));
 }
 
 static const SZrTypeValue *type_layout_const_value_at(const void *storage, TZrUInt32 byteOffset) {
@@ -921,10 +933,7 @@ static TZrBool type_layout_visit_gc_values_with_registry(
         return ZR_FALSE;
     }
 
-    /* 非联合布局可直接扫描显式 GC 表；联合布局必须先选择活动成员。
-     * BUG: 即使显式表准确覆盖直接字段，此快速返回仍会跳过嵌套布局。
-     * pool 测试构造出可通过 Validate 的直接 GC 槽加托管嵌套字段描述符；在此扫描会
-     * 漏掉嵌套根，pool 层的额外拒绝不能保护帧与内联数组的直接调用。 */
+    /* 非联合布局可直接扫描显式 GC 表；联合布局必须先选择活动成员，含嵌套布局时须逐字段递归。 */
     if (type_layout_can_visit_gc_offset_table(layout)) {
         for (TZrUInt32 index = 0; index < layout->gcFieldCount; index++) {
             TZrUInt32 byteOffset = layout->gcFieldOffsets[index];

@@ -222,6 +222,7 @@ typedef struct SZrCompilerState {
     SZrArray compileTimeFunctions;            // 编译期函数表（SZrCompileTimeFunction*）
     SZrArray importedCompileTimeModules;      // 跨文件导入模块的 compile-time 元数据（SZrImportedCompileTimeModule*）
     SZrArray importedCompileTimeModuleAliases; // 模块别名表（SZrImportedCompileTimeModuleAlias）
+    SZrArray importedUnionScripts;            // parsed declarations of imported unions (SZrAstNode *)
     struct SZrImportedCompileTimeModule *activeImportedCompileTimeModule; // 当前 compiler-only provider 执行域
     SZrArray typeValueAliases;                // 类型值别名表（SZrTypeBinding）
     SZrArray compileToolBindings;             // phase-tagged lexical CompileTool bindings

@@ -380,6 +380,49 @@ static void test_generated_struct_results(void) {
                  ZR_TRUE, 1011);
 }
 
+static void test_generated_unions_in_structs(void) {
+    unsigned n = 320;
+
+    check_source(n++,
+                 "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } } "
+                 "union U { A(c: C); D(a: int, b: int, c: int, d: int); N(c: C?); Z; } "
+                 "struct W { pub var k: int; pub var u: U; pub @constructor(u: U, k: int) { this.k = k; this.u = u; } } "
+                 "fn val(u: U): int { switch (u) { (U.A(c)) { return c.n; } (U.D(a, b, c, d)) { return a + b + c + d; } (U.N(c)) { if (c == null) { return 7; } return c.n; } () { return 0; } } return -1; } "
+                 "fn mk(i: int): U { if (i == 0) { return U.A(new C(41)); } if (i == 1) { return U.D(17, 18, 17, 18); } if (i == 2) { return U.N(new C(5)); } if (i == 3) { return U.N(null); } return U.Z; } "
+                 "fn f(): int { var t = 0; for (var i = 0; i < 5; i = i + 1) { var w = init W(mk(i), i); var x = w; w.u = U.Z; t = t + val(x.u) + x.k + val(w.u); } return t; } "
+                 "return f(); ",
+                 ZR_TRUE, 133);
+    check_source(n++,
+                 "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } } "
+                 "union U { A(c: C); I(i: int); } "
+                 "fn val(u: U): int { switch (u) { (U.A(c)) { return c.n; } (U.I(i)) { return i; } } return -1; } "
+                 "fn mk(i: int): U { return U.I(i); } "
+                 "fn add(u: ref U): void { u = U.A(new C(val(u) + 10)); } "
+                 "var u = mk(4); var before = u; add(ref u); return val(before) * 100 + val(u); ",
+                 ZR_TRUE, 414);
+    /* The collector must not read the numbers of one variant as the objects of another. */
+    check_source(n++,
+                 "class C { pub var n: int; pub var s: string; pub @constructor(n: int) { this.n = n; this.s = \"v\" + n; } } "
+                 "union U { A(c: C); D(a: int, b: int, c: int, d: int); N(c: C, e: C); } "
+                 "fn mk(i: int): U { if (i % 3 == 0) { return U.A(new C(i)); } if (i % 3 == 1) { return U.D(17, 18, 17, 18); } return U.N(new C(i), new C(1)); } "
+                 "fn val(u: U): int { switch (u) { (U.A(c)) { return c.n + c.s.length; } (U.D(a, b, c, d)) { return a + b + c + d; } (U.N(c, e)) { return c.n + e.n + c.s.length; } } return -1; } "
+                 "fn f(): int { var keep = mk(3000); var t = 0; for (var i = 0; i < 3000; i = i + 1) { var u = mk(i); var g = new C(i); t = t + val(u) + g.s.length; } return t + val(keep); } "
+                 "return f(); ",
+                 ZR_TRUE, 3096154);
+}
+
+static void test_generated_nested_struct_fields_as_arguments(void) {
+    unsigned n = 330;
+
+    check_source(n++,
+                 "struct P { pub var a: int; pub var s: string; pub @constructor(a: int) { this.a = a; this.s = \"xy\"; } } "
+                 "struct W { pub var k: int; pub var u: P; pub @constructor(u: P, k: int) { this.k = k; this.u = u; } } "
+                 "fn val(u: P): int { return u.a + u.s.length; } "
+                 "fn f(): int { var w = init W(init P(70), 2); return val(w.u); } "
+                 "return f(); ",
+                 ZR_TRUE, 72);
+}
+
 static void test_deep_recursion_raises_an_error(void) {
     unsigned n = 9000;
 
@@ -448,6 +491,8 @@ int main(void) {
     RUN_TEST(test_generated_locals_match_the_frame);
     RUN_TEST(test_generated_object_operations);
     RUN_TEST(test_generated_struct_results);
+    RUN_TEST(test_generated_unions_in_structs);
+    RUN_TEST(test_generated_nested_struct_fields_as_arguments);
     RUN_TEST(test_deep_recursion_raises_an_error);
     RUN_TEST(test_errors_from_dynamic_calls_are_caught);
     RUN_TEST(test_compile_time_integer_boundaries);

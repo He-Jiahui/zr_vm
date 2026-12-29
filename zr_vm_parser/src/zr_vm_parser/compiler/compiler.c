@@ -8,6 +8,7 @@
 #include "compiler/compiler_type_prototype_lookup.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "compiler/compiler_top_level_duplicate.h"
 #include "compiler/semantic/compiler_source_retention_internal.h"
 #include "zr_vm_parser/semantic_calls.h"
@@ -323,7 +324,11 @@ TZrBool compiler_type_prototype_serializes_to_runtime(SZrCompilerState *cs, cons
     if ((info->protocolMask & contiguousViewProtocols) != 0u) {
         return ZR_TRUE;
     }
-    if (info->type != ZR_OBJECT_PROTOTYPE_TYPE_STRUCT || info->genericParameters.length != 0u ||
+    if (info->type == ZR_OBJECT_PROTOTYPE_TYPE_UNION) {
+        /* Every payload is a scalar or a value slot, so the layout does not depend on other types. */
+        return (TZrBool)(compiler_union_find_registered_import(cs, info->name) != ZR_NULL);
+    }
+    if (info->genericParameters.length != 0u ||
         !info->allowValueConstruction || (info->modifierFlags & ZR_DECLARATION_MODIFIER_REF_LIKE) != 0u) {
         return ZR_FALSE;
     }

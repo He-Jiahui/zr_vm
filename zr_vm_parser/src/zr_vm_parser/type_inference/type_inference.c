@@ -19,6 +19,7 @@
 #include "type_inference/type_environment_context_lookup.h"
 #include "zr_vm_parser/ast.h"
 #include "type_inference/type_inference_constant_eval.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "compiler/tool/compile_tool_binding.h"
 
 #include "zr_vm_core/array.h"
@@ -484,23 +485,6 @@ static TZrBool type_inference_report_ownership_flow_escape(SZrCompilerState *cs,
     return ZR_FALSE;
 }
 
-static SZrString *union_constructor_lookup_name(SZrCompilerState *cs, SZrString *typeName) {
-    SZrString *baseName = ZR_NULL;
-    SZrArray argumentTypeNames;
-
-    if (cs == ZR_NULL || typeName == ZR_NULL) {
-        return ZR_NULL;
-    }
-
-    ZrCore_Array_Construct(&argumentTypeNames);
-    if (try_parse_generic_instance_type_name(cs->state, typeName, &baseName, &argumentTypeNames)) {
-        ZrCore_Array_Free(cs->state, &argumentTypeNames);
-        return baseName != ZR_NULL ? baseName : typeName;
-    }
-
-    return typeName;
-}
-
 static TZrBool union_constructor_target_type_name(SZrCompilerState *cs,
                                                   SZrAstNode *property,
                                                   SZrString **outTypeName) {
@@ -522,56 +506,6 @@ static TZrBool union_constructor_target_type_name(SZrCompilerState *cs,
     }
 
     return ZR_FALSE;
-}
-
-static SZrAstNode *find_union_declaration_in_array(SZrCompilerState *cs,
-                                                   SZrAstNodeArray *declarations,
-                                                   SZrString *lookupName) {
-    if (cs == ZR_NULL || declarations == ZR_NULL || declarations->nodes == ZR_NULL || lookupName == ZR_NULL) {
-        return ZR_NULL;
-    }
-
-    for (TZrSize index = 0; index < declarations->count; index++) {
-        SZrAstNode *declaration = declarations->nodes[index];
-
-        if (declaration == ZR_NULL) {
-            continue;
-        }
-
-        if (declaration->type == ZR_AST_UNION_DECLARATION &&
-            declaration->data.unionDeclaration.name != ZR_NULL &&
-            declaration->data.unionDeclaration.name->name != ZR_NULL &&
-            ZrCore_String_Equal(declaration->data.unionDeclaration.name->name, lookupName)) {
-            return declaration;
-        }
-
-        if (declaration->type == ZR_AST_EXTERN_BLOCK) {
-            SZrAstNode *match = find_union_declaration_in_array(cs,
-                                                                declaration->data.externBlock.declarations,
-                                                                lookupName);
-            if (match != ZR_NULL) {
-                return match;
-            }
-        }
-    }
-
-    return ZR_NULL;
-}
-
-static SZrAstNode *find_union_declaration_for_constructor_type(SZrCompilerState *cs, SZrString *typeName) {
-    SZrString *lookupName;
-
-    if (cs == ZR_NULL || typeName == ZR_NULL ||
-        cs->scriptAst == ZR_NULL || cs->scriptAst->type != ZR_AST_SCRIPT) {
-        return ZR_NULL;
-    }
-
-    lookupName = union_constructor_lookup_name(cs, typeName);
-    if (lookupName == ZR_NULL) {
-        return ZR_NULL;
-    }
-
-    return find_union_declaration_in_array(cs, cs->scriptAst->data.script.statements, lookupName);
 }
 
 static SZrString *union_variant_member_name(SZrAstNode *memberNode) {
@@ -903,6 +837,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
     SZrAstNode *variant;
     SZrFunctionCall *call = ZR_NULL;
     SZrObjectLiteral *objectLiteral = ZR_NULL;
+    SZrAstNodeArray members;
 
     if (outHandled != ZR_NULL) {
         *outHandled = ZR_FALSE;
@@ -916,13 +851,13 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
         return ZR_TRUE;
     }
 
-    unionDeclaration = find_union_declaration_for_constructor_type(cs, typeName);
+    unionDeclaration = compiler_union_find_expression_target(cs, primary, &typeName, &members);
     if (unionDeclaration == ZR_NULL) {
         return ZR_TRUE;
     }
 
     *outHandled = ZR_TRUE;
-    variantName = union_variant_member_name(primary->members->nodes[0]);
+    variantName = union_variant_member_name(members.nodes[0]);
     if (variantName == ZR_NULL) {
         ZrParser_Compiler_Error(cs, "Union constructor must name a variant", node->location);
         return ZR_FALSE;
@@ -936,13 +871,13 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
                  sizeof(errorMsg),
                  "Unknown union variant '%s'",
                  variantText != ZR_NULL ? variantText : "<unknown>");
-        ZrParser_Compiler_Error(cs, errorMsg, primary->members->nodes[0]->location);
+        ZrParser_Compiler_Error(cs, errorMsg, members.nodes[0]->location);
         return ZR_FALSE;
     }
 
-    if (primary->members->count > 1) {
-        SZrAstNode *payloadNode = primary->members->nodes[1];
-        if (payloadNode == ZR_NULL || primary->members->count > 2) {
+    if (members.count > 1) {
+        SZrAstNode *payloadNode = members.nodes[1];
+        if (payloadNode == ZR_NULL || members.count > 2) {
             ZrParser_Compiler_Error(cs, "Union variant constructor cannot be followed by additional member access",
                                     payloadNode != ZR_NULL ? payloadNode->location : node->location);
             return ZR_FALSE;
@@ -963,7 +898,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
                                                             unionDeclaration,
                                                             variant,
                                                             objectLiteral,
-                                                            primary->members->nodes[1]->location)) {
+                                                            members.nodes[1]->location)) {
             return ZR_FALSE;
         }
 
@@ -974,8 +909,8 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
                                                       unionDeclaration,
                                                       variant,
                                                       call,
-                                                      call != ZR_NULL ? primary->members->nodes[1]->location
-                                                                      : primary->members->nodes[0]->location)) {
+                                                      call != ZR_NULL ? members.nodes[1]->location
+                                                                      : members.nodes[0]->location)) {
         return ZR_FALSE;
     }
 

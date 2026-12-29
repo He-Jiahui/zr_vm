@@ -1,6 +1,7 @@
 #include "compiler/metadata/compiler_metadata_type_def.h"
 #include "compiler/metadata/compiler_metadata_type_def_layout.h"
 #include "compiler/metadata/compiler_metadata_signature.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference/type_inference_internal.h"
 
 typedef struct SZrMetadataTypeDefUniqueEntry {
@@ -608,7 +609,8 @@ static TZrBool metadata_type_def_visit_named_type(SZrMetadataTypeDefScanContext 
 
     unionDeclaration = metadata_type_def_find_union_declaration(context->compiler, baseName);
     if (unionDeclaration == ZR_NULL) {
-        return ZR_FALSE;
+        /* The module that declares the union has its definition. */
+        return (TZrBool)(compiler_union_find_registered_import(context->compiler, baseName) != ZR_NULL);
     }
 
     if (context->stringCollector != ZR_NULL) {

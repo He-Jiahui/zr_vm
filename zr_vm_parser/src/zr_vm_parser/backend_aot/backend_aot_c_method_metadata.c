@@ -472,10 +472,14 @@ static TZrBool backend_aot_c_gc_root_map_can_emit_field(const SZrTypeLayout *typ
     return ZR_TRUE;
 }
 
+/* The static map cannot say which variant of a union is active, and other variants use the same bytes for plain
+ * numbers. The scan of the frame layout reads the tag and marks the objects of unions. */
 static const SZrTypeLayout *backend_aot_c_gc_root_map_resolve_layout(
         SZrState *state,
         const SZrAotExecIrFunction *functionIr,
         const SZrAotExecIrFrameSlotLayout *slotLayout) {
+    const SZrTypeLayout *typeLayout;
+
     if (state == ZR_NULL ||
         functionIr == ZR_NULL ||
         functionIr->function == ZR_NULL ||
@@ -487,9 +491,10 @@ static const SZrTypeLayout *backend_aot_c_gc_root_map_resolve_layout(
         return ZR_NULL;
     }
 
-    return ZrCore_Function_ResolvePrototypeFrameTypeLayout(functionIr->function,
-                                                           slotLayout->typeLayoutId,
-                                                           state);
+    typeLayout = ZrCore_Function_ResolvePrototypeFrameTypeLayout(functionIr->function,
+                                                                 slotLayout->typeLayoutId,
+                                                                 state);
+    return typeLayout != ZR_NULL && typeLayout->kind == (TZrUInt8)ZR_TYPE_LAYOUT_KIND_UNION ? ZR_NULL : typeLayout;
 }
 
 TZrUInt32 backend_aot_c_method_metadata_count_gc_roots(SZrState *state,

@@ -1,4 +1,5 @@
 #include "compiler/metadata/compiler_metadata_signature.h"
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference/type_inference_internal.h"
 
 #include "zr_vm_core/hash.h"
@@ -201,7 +202,8 @@ TZrBool metadata_token_try_resolve_union_signature_type(SZrCompilerState *cs,
     ZrCore_Array_Construct(&argumentTypeNames);
     parsedGeneric = try_parse_generic_instance_type_name(cs->state, typeName, &baseName, &argumentTypeNames);
     lookupName = parsedGeneric && baseName != ZR_NULL ? baseName : typeName;
-    if (metadata_token_find_union_declaration_in_array(cs->scriptAst->data.script.statements, lookupName) == ZR_NULL) {
+    if (metadata_token_find_union_declaration_in_array(cs->scriptAst->data.script.statements, lookupName) == ZR_NULL &&
+        compiler_union_find_registered_import(cs, lookupName) == ZR_NULL) {
         ZrCore_Array_Free(cs->state, &argumentTypeNames);
         return ZR_FALSE;
     }

@@ -828,6 +828,13 @@ static TZrBool function_type_layout_resolve_non_lifecycle_field(
     return ZR_TRUE;
 }
 
+/* A union keeps its own layout inside a struct, because its tag selects the fields that are in use. The managed fields
+ * of a struct are listed with those of the struct around it. */
+static TZrBool function_type_layout_field_stays_nested(const SZrTypeLayout *nestedLayout) {
+    return (TZrBool)(nestedLayout->blittable || nestedLayout->fieldCount == 0u ||
+                     nestedLayout->kind == (TZrUInt8)ZR_TYPE_LAYOUT_KIND_UNION);
+}
+
 static TZrBool function_type_layout_member_nested_layout_is_safe(const SZrCompiledPrototypeInfo *prototype,
                                                                  const SZrCompiledMemberInfo *member,
                                                                  const SZrTypeLayout *nestedLayout) {
@@ -1316,11 +1323,9 @@ static TZrBool function_type_layout_build_managed_fields(SZrState *state,
             }
             if (!function_type_layout_member_nested_layout_is_safe(prototype, member, resolvedField.nestedLayout) ||
                 !function_type_layout_checked_add_u32(managedFieldCount,
-                                                      resolvedField.nestedLayout->blittable
+                                                      function_type_layout_field_stays_nested(resolvedField.nestedLayout)
                                                               ? 1u
-                                                              : resolvedField.nestedLayout->fieldCount > 0u
-                                                              ? resolvedField.nestedLayout->fieldCount
-                                                              : 1u,
+                                                              : resolvedField.nestedLayout->fieldCount,
                                                       &managedFieldCount)) {
                 return ZR_FALSE;
             }
@@ -1397,8 +1402,7 @@ static TZrBool function_type_layout_build_managed_fields(SZrState *state,
             if (!function_type_layout_member_nested_layout_is_safe(prototype, member, resolvedField.nestedLayout)) {
                 return ZR_FALSE;
             }
-            if (resolvedField.nestedLayout->blittable ||
-                resolvedField.nestedLayout->fieldCount == 0u) {
+            if (function_type_layout_field_stays_nested(resolvedField.nestedLayout)) {
                 fields[fieldCursor].byteOffset = member->fieldOffset;
                 fields[fieldCursor].byteSize = member->fieldSize;
                 fields[fieldCursor].typeLayoutIndex = resolvedField.nestedTypeLayoutId;
@@ -1837,14 +1841,31 @@ static TZrBool function_type_layout_union_tag_size(SZrState *state,
     return (TZrBool)(*outTagSize != 0u);
 }
 
-static void function_type_layout_select_operations(const SZrTypeLayoutField *fields,
+static void function_type_layout_select_operations(const SZrFunction *function,
+                                                   const SZrTypeLayoutField *fields,
                                                    TZrUInt32 fieldCount,
                                                    EZrTypeLayoutCopyKind *outCopyKind,
-                                                   EZrTypeLayoutDropKind *outDropKind) {
+                                                   EZrTypeLayoutDropKind *outDropKind,
+                                                   EZrTypeLayoutGcScanKind *outGcScanKind) {
     EZrTypeLayoutCopyKind copyKind = ZR_TYPE_LAYOUT_COPY_KIND_BITWISE;
     EZrTypeLayoutDropKind dropKind = ZR_TYPE_LAYOUT_DROP_KIND_NONE;
 
+    *outGcScanKind = ZR_TYPE_LAYOUT_GC_SCAN_FREE;
     for (TZrUInt32 index = 0u; fields != ZR_NULL && index < fieldCount; index++) {
+        if ((fields[index].flags & ZR_TYPE_LAYOUT_FIELD_FLAG_NESTED_LAYOUT) != 0u) {
+            const SZrTypeLayout *nestedLayout = &function->prototypeFrameTypeLayouts[fields[index].typeLayoutIndex];
+
+            if (!nestedLayout->blittable) {
+                copyKind = ZR_TYPE_LAYOUT_COPY_KIND_FIELDWISE;
+            }
+            if (nestedLayout->dropKind != (TZrUInt8)ZR_TYPE_LAYOUT_DROP_KIND_NONE) {
+                dropKind = ZR_TYPE_LAYOUT_DROP_KIND_FIELDWISE;
+            }
+            if (nestedLayout->gcScanKind != (TZrUInt8)ZR_TYPE_LAYOUT_GC_SCAN_FREE) {
+                *outGcScanKind = ZR_TYPE_LAYOUT_GC_SCAN_MAPPED;
+            }
+            continue;
+        }
         if ((fields[index].flags & ZR_TYPE_LAYOUT_FIELD_FLAG_VALUE_SLOT) != 0u) {
             copyKind = ZR_TYPE_LAYOUT_COPY_KIND_FIELDWISE;
         }
@@ -1960,7 +1981,8 @@ zr_function_type_layout_retry_record:
             return ZR_NULL;
         }
 
-        function_type_layout_select_operations(fields, fieldCount, &copyKind, &dropKind);
+        function_type_layout_select_operations(
+                entryFunction, fields, fieldCount, &copyKind, &dropKind, &layoutContract.gcScanKind);
 
         ZrCore_TypeLayout_InitUnionWithContract(
                 &entryFunction->prototypeFrameTypeLayouts[typeLayoutId],
@@ -1993,7 +2015,8 @@ zr_function_type_layout_retry_record:
             return ZR_NULL;
         }
 
-        function_type_layout_select_operations(fields, fieldCount, &copyKind, &dropKind);
+        function_type_layout_select_operations(
+                entryFunction, fields, fieldCount, &copyKind, &dropKind, &layoutContract.gcScanKind);
 
         ZrCore_TypeLayout_InitStructWithContract(
                 &entryFunction->prototypeFrameTypeLayouts[typeLayoutId],
