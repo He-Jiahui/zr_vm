@@ -33,36 +33,47 @@ void compiler_number_function_overloads(SZrAstNodeArray *statements) {
     }
 }
 
-static const SZrFunctionTypeInfo *find_function_type(const SZrTypeEnvironment *env, const SZrAstNode *declaration) {
-    for (TZrSize index = env->functionReturnTypes.length; index > 0u; index--) {
-        SZrFunctionTypeInfo *const *info =
-                (SZrFunctionTypeInfo *const *)ZrCore_Array_Get((SZrArray *)&env->functionReturnTypes, index - 1u);
-
-        if ((*info)->declarationNode == declaration) {
-            return *info;
+static void parameter_type(SZrCompilerState *cs, const SZrParameter *parameter, SZrInferredType *type) {
+    ZrParser_InferredType_Init(cs->state, type, ZR_VALUE_TYPE_OBJECT);
+    if (parameter->typeInfo != ZR_NULL) {
+        ZrParser_InferredType_Free(cs->state, type);
+        if (!ZrParser_AstTypeToInferredType_Convert(cs, parameter->typeInfo, type)) {
+            ZrParser_InferredType_Init(cs->state, type, ZR_VALUE_TYPE_OBJECT);
         }
     }
-    return ZR_NULL;
 }
 
-static TZrBool function_parameters_are_equal(const SZrFunctionTypeInfo *left, const SZrFunctionTypeInfo *right) {
-    if (left->paramTypes.length != right->paramTypes.length ||
-        left->parameterPassingModes.length != right->parameterPassingModes.length ||
-        left->genericParameters.length != 0u || right->genericParameters.length != 0u ||
-        (left->declarationNode->data.functionDeclaration.args != ZR_NULL) !=
-                (right->declarationNode->data.functionDeclaration.args != ZR_NULL)) {
+static TZrBool parameters_are_equal(SZrCompilerState *cs, const SZrParameter *left, const SZrParameter *right) {
+    SZrInferredType leftType;
+    SZrInferredType rightType;
+    TZrBool isEqual;
+
+    if (left == ZR_NULL || right == ZR_NULL) {
+        return (TZrBool)(left == right);
+    }
+    if (left->passingMode != right->passingMode) {
         return ZR_FALSE;
     }
-    for (TZrSize index = 0u; index < left->paramTypes.length; index++) {
-        if (!ZrParser_InferredType_Equal(
-                    (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&left->paramTypes, index),
-                    (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&right->paramTypes, index))) {
-            return ZR_FALSE;
-        }
+    parameter_type(cs, left, &leftType);
+    parameter_type(cs, right, &rightType);
+    isEqual = ZrParser_InferredType_Equal(&leftType, &rightType);
+    ZrParser_InferredType_Free(cs->state, &leftType);
+    ZrParser_InferredType_Free(cs->state, &rightType);
+    return isEqual;
+}
+
+static TZrBool function_parameters_are_equal(SZrCompilerState *cs, const SZrFunctionDeclaration *left,
+                                             const SZrFunctionDeclaration *right) {
+    const TZrSize count = left->params != ZR_NULL ? left->params->count : 0u;
+
+    if (left->generic != ZR_NULL || right->generic != ZR_NULL ||
+        count != (right->params != ZR_NULL ? right->params->count : 0u) ||
+        !parameters_are_equal(cs, left->args, right->args)) {
+        return ZR_FALSE;
     }
-    for (TZrSize index = 0u; index < left->parameterPassingModes.length; index++) {
-        if (*(const EZrParameterPassingMode *)ZrCore_Array_Get((SZrArray *)&left->parameterPassingModes, index) !=
-            *(const EZrParameterPassingMode *)ZrCore_Array_Get((SZrArray *)&right->parameterPassingModes, index)) {
+    for (TZrSize index = 0u; index < count; index++) {
+        if (!parameters_are_equal(cs, &left->params->nodes[index]->data.parameter,
+                                  &right->params->nodes[index]->data.parameter)) {
             return ZR_FALSE;
         }
     }
@@ -70,23 +81,16 @@ static TZrBool function_parameters_are_equal(const SZrFunctionTypeInfo *left, co
 }
 
 void compiler_check_function_overload(SZrCompilerState *cs, const SZrAstNodeArray *statements, SZrAstNode *function) {
-    const SZrFunctionTypeInfo *type;
+    const SZrFunctionDeclaration *declaration = &function->data.functionDeclaration;
 
-    if (function->data.functionDeclaration.overloadIndex == 0u || cs->typeEnv == ZR_NULL ||
-        (type = find_function_type(cs->typeEnv, function)) == ZR_NULL) {
-        return;
-    }
-    for (TZrSize index = 0u; index < statements->count && statements->nodes[index] != function; index++) {
-        const SZrFunctionTypeInfo *earlier = function_names_match(statements->nodes[index], function)
-                                                     ? find_function_type(cs->typeEnv, statements->nodes[index])
-                                                     : ZR_NULL;
-
-        if (earlier != ZR_NULL && function_parameters_are_equal(earlier, type)) {
+    for (TZrSize index = 0u; declaration->overloadIndex != 0u && statements->nodes[index] != function; index++) {
+        if (function_names_match(statements->nodes[index], function) &&
+            function_parameters_are_equal(cs, &statements->nodes[index]->data.functionDeclaration, declaration)) {
             TZrChar message[ZR_RUNTIME_ERROR_BUFFER_LENGTH];
 
             snprintf(message, sizeof(message), "Function '%s' is already declared with the same parameters",
-                     ZrCore_String_GetNativeString(function->data.functionDeclaration.name->name));
-            ZrParser_Compiler_Error(cs, message, function->data.functionDeclaration.nameLocation);
+                     ZrCore_String_GetNativeString(declaration->name->name));
+            ZrParser_Compiler_Error(cs, message, declaration->nameLocation);
             return;
         }
     }
