@@ -85,6 +85,8 @@ class Big : lib.Box<int> { pub @constructor(v: int) super(v) { } }
 
 编译器检查类型参数的个数和 `where` 约束。两个模块可以有同名的泛型类型，`lib.Box<int>` 与 `dep.Box<int>` 是不同的类型。
 
+只有 `.zro` 而没有源文件的模块提供相同的类型和函数签名。
+
 `import` 是 contextual keyword，必须是 module-scope 静态表达式，括号内只能有一个 string literal。裸 `import path`、`import(variable)`、`zr.import(...)` 和 `%import` 都会得到明确诊断；动态加载应使用 provider/runtime API，而不是绕过静态 module graph。
 
 ### 解析 kind 与规范化
