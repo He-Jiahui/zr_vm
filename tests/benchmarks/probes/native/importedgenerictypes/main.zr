@@ -29,16 +29,16 @@ fn length(value: Maybe<string>): int {
 fn cells(i: int): int {
     let number = new Box<int>(i % 13);
     let text = new lib.Cell<string>("ab");
-    number.put(number.get() + 2);
-    text.put(text.get() + "cde");
-    return lib.heavy(number) + lib.heavy(new Heavy(i % 5)) + text.get().length + text.weight();
+    number.put(number.read() + 2);
+    text.put(text.read() + "cde");
+    return lib.heavy(number) + lib.heavy(new Heavy(i % 5)) + text.read().length + text.weight();
 }
 
 fn pairs(i: int): int {
     let mixed = init lib.Pair<string, int>("four", i % 9);
     let turned = lib.turn(init lib.Pair<int, int>(i % 7, i % 3));
     let nested = new Box<lib.Pair<int, int>>(turned);
-    return mixed.first().length + mixed.b + turned.a * 10 + nested.get().b + nested.value.second();
+    return mixed.first().length + mixed.b + turned.a * 10 + nested.read().b + nested.value.second();
 }
 
 fn unions(i: int): int {

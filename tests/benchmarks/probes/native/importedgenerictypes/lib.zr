@@ -2,7 +2,7 @@
 pub class Cell<T> {
     pub var value: T;
     pub @constructor(value: T) { this.value = value; }
-    pub fn get(): T { return this.value; }
+    pub fn read(): T { return this.value; }
     pub fn put(value: T): void { this.value = value; }
     pub virtual fn weight(): int { return 1; }
 }
@@ -29,7 +29,7 @@ pub class Pen<T> where T: Animal {
     pub @constructor(animal: T) { this.animal = animal; }
 }
 
-pub fn heavy(cell: Cell<int>): int { return cell.get() * cell.weight(); }
+pub fn heavy(cell: Cell<int>): int { return cell.read() * cell.weight(); }
 
 pub fn drain(source: Source<int>, count: int): int {
     var total = 0;
