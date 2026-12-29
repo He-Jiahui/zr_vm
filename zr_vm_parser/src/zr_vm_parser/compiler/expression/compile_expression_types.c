@@ -1265,9 +1265,10 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
     SZrString *runtimeName = typeName;
     if (prototypeType == ZR_OBJECT_PROTOTYPE_TYPE_CLASS && prototypeInfo != ZR_NULL &&
         prototypeInfo->importModuleName != ZR_NULL) {
+        /* The local name can be another one: `let { Local: Exported } = import("lib")`. */
         SZrString *qualified = compile_expression_build_qualified_module_member_type_name(
-                cs, prototypeInfo->importModuleName, typeName);
-        if (qualified != ZR_NULL) runtimeName = qualified;
+                cs, prototypeInfo->importModuleName, prototypeInfo->name);
+        runtimeName = qualified != ZR_NULL ? qualified : prototypeInfo->name;
     }
     ZrCore_Value_InitAsRawObject(cs->state, &typeNameValue, ZR_CAST_RAW_OBJECT_AS_SUPER(runtimeName));
     typeNameValue.type = ZR_VALUE_TYPE_STRING;
@@ -1749,7 +1750,7 @@ static TZrBool note_call_result_stack_slot_type(SZrCompilerState *cs,
     return compiler_register_stack_slot_type_hint(cs, resultSlot, returnType);
 }
 
-static void compiler_ensure_stack_slot_available(SZrCompilerState *cs, TZrUInt32 stackSlot) {
+void compiler_ensure_stack_slot_available(SZrCompilerState *cs, TZrUInt32 stackSlot) {
     TZrSize requiredCount;
 
     if (cs == ZR_NULL || stackSlot == ZR_PARSER_SLOT_NONE) {

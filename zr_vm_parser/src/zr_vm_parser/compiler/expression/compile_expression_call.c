@@ -1100,6 +1100,7 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
         return compile_expression_into_slot(cs, property, targetSlot);
     }
     ZrParser_InferredType_Free(cs->state, &propertyType);
+    compiler_ensure_stack_slot_available(cs, targetSlot);
 
     if (cs->preSemanticIrInitialized) {
         if (!compiler_semantic_ir_lower_load(
