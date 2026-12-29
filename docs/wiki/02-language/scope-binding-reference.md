@@ -126,7 +126,11 @@ let result = callable(7);
 函数声明会登记进 function/overload namespace；call binding 再根据实际 argument、generic
 argument、named argument、receiver 和 parameter passing form 选择候选。把函数赋给变量后，
 compiler 可把它登记为 callable value function，使后续 `callable(...)` 仍通过函数类型 contract
-验证，而不是当作动态 `object` 随意调用。
+验证，而不是当作动态 `object` 随意调用。重载函数名作为值使用时表示第一个声明，所以上面的
+`callable` 只接受 `int`。
+
+同一作用域中参数完全相同的两个同名函数是编译错误；仅返回类型不同也不行。其他模块导出的重载按同样的
+规则选择，`let { format } = import("lib")` 会引入全部重载。
 
 有以下差别：
 

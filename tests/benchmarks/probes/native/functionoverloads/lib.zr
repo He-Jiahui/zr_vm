@@ -1,0 +1,19 @@
+pub fn size(value: int): int {
+    return value;
+}
+
+pub fn size(value: string): int {
+    return value.length * 3;
+}
+
+pub fn size(value: float[]): int {
+    return value.length + size(<int>value[0]);
+}
+
+pub fn size(value: string, scale: float): int {
+    return <int>(size(value) * scale);
+}
+
+pub fn both(n: int): int {
+    return size(n) + size("lib");
+}
