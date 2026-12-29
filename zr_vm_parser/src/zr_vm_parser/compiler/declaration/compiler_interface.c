@@ -193,7 +193,6 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                             &info,
                             member,
                             typeName,
-                            ZR_NULL,
                             ZR_COMPILER_PROPERTY_CONTAINER_INTERFACE,
                             (TZrUInt32)index,
                             ZR_TRUE)) {

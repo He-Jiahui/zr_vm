@@ -443,13 +443,12 @@ static TZrBool compiler_property_emit_accessor(
         SZrAstNode *propertyNode,
         SZrAstNode *accessorNode,
         SZrString *ownerTypeName,
-        SZrString *superTypeName,
         EZrCompilerPropertyContainerKind containerKind,
         TZrUInt32 declarationOrder,
         TZrUInt32 propertyIdentity,
         TZrSymbolId propertySymbolId,
         TZrTypeId propertyValueTypeId,
-        TZrBool compileBodies,
+        TZrBool compilesSignatures,
         TZrSymbolId *outAccessorSymbolId,
         TZrSymbolId *outValueSymbolId) {
     SZrPropertyDeclaration *property = &propertyNode->data.propertyDeclaration;
@@ -553,33 +552,9 @@ static TZrBool compiler_property_emit_accessor(
             return ZR_FALSE;
         }
     }
-    /* An abstract accessor of a class gets an empty function, like an abstract method. Its signature
-     * binds the calls, which run the accessor of the derived class. */
-    if ((!isContractOnly || containerKind == ZR_COMPILER_PROPERTY_CONTAINER_CLASS) && compileBodies) {
-        SZrFunction *compiledAccessor = compile_property_accessor_function(
-                cs,
-                propertyNode,
-                accessorNode,
-                superTypeName,
-                !property->isStatic,
-                member.receiverEffect,
-                &compiledParameterCount);
-        SZrTypeValue functionValue;
-
-        if (compiledAccessor == ZR_NULL) {
-            return ZR_FALSE;
-        }
-        ZrCore_Value_InitAsRawObject(
-                cs->state,
-                &functionValue,
-                ZR_CAST_RAW_OBJECT_AS_SUPER(compiledAccessor));
-        member.compiledFunction = compiledAccessor;
-        member.functionConstantIndex = add_constant(cs, &functionValue);
-        ZR_UNUSED_PARAMETER(compiledParameterCount);
-    }
     if (containerKind == ZR_COMPILER_PROPERTY_CONTAINER_INTERFACE) {
         member.functionConstantIndex = (TZrUInt32)-1;
-        if (compileBodies) {
+        if (compilesSignatures) {
             compiler_interface_add_signature_function(
                     cs, &member,
                     compile_property_accessor_function(cs, propertyNode, accessorNode, ZR_NULL, ZR_TRUE,
@@ -596,10 +571,9 @@ TZrBool compiler_property_bind(
         SZrTypePrototypeInfo *prototype,
         SZrAstNode *propertyNode,
         SZrString *ownerTypeName,
-        SZrString *superTypeName,
         EZrCompilerPropertyContainerKind containerKind,
         TZrUInt32 declarationOrder,
-        TZrBool compileBodies) {
+        TZrBool compilesSignatures) {
     SZrPropertyDeclaration *property;
     SZrCompilerPropertyAccessors accessors;
     SZrTypeMemberInfo visible;
@@ -686,13 +660,12 @@ TZrBool compiler_property_bind(
                 propertyNode,
                 accessors.getter,
                 ownerTypeName,
-                superTypeName,
                 containerKind,
                 declarationOrder,
                 propertyIdentity,
                 visible.symbolId,
                 propertyValueTypeId,
-                compileBodies,
+                compilesSignatures,
                 &visible.getterAccessorSymbolId,
                 ZR_NULL)) {
         return ZR_FALSE;
@@ -704,13 +677,12 @@ TZrBool compiler_property_bind(
                 propertyNode,
                 accessors.setter,
                 ownerTypeName,
-                superTypeName,
                 containerKind,
                 declarationOrder,
                 propertyIdentity,
                 visible.symbolId,
                 propertyValueTypeId,
-                compileBodies,
+                compilesSignatures,
                 &visible.setterAccessorSymbolId,
                 &setterValueSymbolId)) {
         return ZR_FALSE;
@@ -722,13 +694,12 @@ TZrBool compiler_property_bind(
                 propertyNode,
                 accessors.initializer,
                 ownerTypeName,
-                superTypeName,
                 containerKind,
                 declarationOrder,
                 propertyIdentity,
                 visible.symbolId,
                 propertyValueTypeId,
-                compileBodies,
+                compilesSignatures,
                 &visible.initAccessorSymbolId,
                 &initializerValueSymbolId)) {
         return ZR_FALSE;
@@ -800,6 +771,60 @@ TZrBool compiler_property_bind(
     return ZR_TRUE;
 }
 
+static SZrAstNode *property_accessor_node(const SZrCompilerPropertyAccessors *accessors, EZrPropertyAccessorRole role) {
+    switch (role) {
+        case ZR_PROPERTY_ACCESSOR_ROLE_GET:
+            return accessors->getter;
+        case ZR_PROPERTY_ACCESSOR_ROLE_SET:
+            return accessors->setter;
+        case ZR_PROPERTY_ACCESSOR_ROLE_INIT:
+            return accessors->initializer;
+        default:
+            return ZR_NULL;
+    }
+}
+
+TZrBool compiler_property_compile_accessors(SZrCompilerState *cs, SZrTypePrototypeInfo *prototype,
+                                            SZrAstNode *propertyNode, SZrString *superTypeName) {
+    const TZrBool isClass = (TZrBool)(prototype->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    const EZrCompilerPropertyContainerKind containerKind =
+            isClass ? ZR_COMPILER_PROPERTY_CONTAINER_CLASS : ZR_COMPILER_PROPERTY_CONTAINER_STRUCT;
+    const SZrPropertyDeclaration *property = &propertyNode->data.propertyDeclaration;
+    SZrCompilerPropertyAccessors accessors;
+
+    if (!compiler_property_validate(cs, propertyNode, containerKind, &accessors)) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < prototype->members.length; index++) {
+        SZrTypeMemberInfo *member = ZrCore_Array_Get(&prototype->members, index);
+        SZrAstNode *accessorNode = member->declarationNode == propertyNode
+                                           ? property_accessor_node(&accessors, member->accessorRole)
+                                           : ZR_NULL;
+        TZrUInt32 parameterCount = 0u;
+
+        if (accessorNode == ZR_NULL) {
+            continue;
+        }
+        /* An abstract accessor of a class gets an empty function, like an abstract method. Its signature
+         * binds the calls, which run the accessor of the derived class. */
+        if (isClass || !compiler_property_is_contract_only(property, containerKind)) {
+            SZrFunction *function = compile_property_accessor_function(cs, propertyNode, accessorNode, superTypeName,
+                                                                       !property->isStatic, member->receiverEffect,
+                                                                       &parameterCount);
+            SZrTypeValue functionValue;
+
+            if (function == ZR_NULL) {
+                return ZR_FALSE;
+            }
+            ZrCore_Value_InitAsRawObject(cs->state, &functionValue, ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+            member->compiledFunction = function;
+            member->functionConstantIndex = add_constant(cs, &functionValue);
+        }
+        member->isAnnounced = ZR_FALSE;
+    }
+    return ZR_TRUE;
+}
+
 TZrBool ZrParser_Compiler_BindPropertyDeclaration(
         SZrCompilerState *cs,
         SZrTypePrototypeInfo *prototype,
@@ -825,12 +850,12 @@ TZrBool ZrParser_Compiler_BindPropertyDeclaration(
         default:
             return ZR_FALSE;
     }
+    ZR_UNUSED_PARAMETER(superTypeName);
     return compiler_property_bind(
             cs,
             prototype,
             propertyNode,
             ownerTypeName,
-            superTypeName,
             containerKind,
             declarationOrder,
             ZR_FALSE);
