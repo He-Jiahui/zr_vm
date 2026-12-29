@@ -1,0 +1,58 @@
+pub class Node {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+}
+
+pub struct Point {
+    pub var x: int;
+    pub @constructor(x: int) { this.x = x; }
+}
+
+pub union Inner { Number(v: int); Text(s: string); }
+
+pub union Item {
+    Object(node: Node);
+    @Place(at: Point?);
+    Call(f: fn(int) -> int);
+    Both { weight: int, inner: Inner };
+    Values(nodes: Node[], parts: float[]);
+    Numbers(a: int, b: int);
+    Empty;
+}
+
+pub struct Slot {
+    pub var item: Item;
+    pub var k: int;
+    pub @constructor(item: Item, k: int) { this.item = item; this.k = k; }
+}
+
+pub fn make(i: int): Item {
+    var k = i % 8;
+    if (k == 0) { return Item.Object(new Node(i % 50)); }
+    if (k == 1) { return Item.Place(init Point(i % 9)); }
+    if (k == 2) { return Item.Place(null); }
+    if (k == 3) { return Item.Call(fn(x: int): int => x * 2 + i % 3); }
+    if (k == 4) { return Item.Both { weight: 6, inner: Inner.Text("abcd") }; }
+    if (k == 5) { return Item.Values([new Node(1), new Node(i % 7)], [1.5, 2.5]); }
+    if (k == 6) { return Item.Numbers(i, 3); }
+    return Item.Empty;
+}
+
+pub fn score(item: Item): int {
+    switch (item) {
+        (Item.Object(node)) { return node.n; }
+        (Item.Place(at)) { if (at == null) { return 40; } return at.x; }
+        (Item.Call(f)) { return f(10); }
+        (Item.Both { weight: w, inner: inner }) {
+            switch (inner) {
+                (Inner.Number(v)) { return w * 10 + v; }
+                (Inner.Text(s)) { return w * 20 + s.length; }
+            }
+            return 0;
+        }
+        (Item.Values(nodes, parts)) { return nodes[1].n * 10 + <int> parts[1]; }
+        (Item.Numbers(a, b)) { return a % 100 + b; }
+        () { return 1; }
+    }
+    return 0;
+}

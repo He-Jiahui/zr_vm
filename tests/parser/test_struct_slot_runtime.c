@@ -1484,6 +1484,44 @@ static void test_nullable_unions_hold_null(void) {
             0u));
 }
 
+#define STRUCT_WITH_UNION \
+    "class C { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n" \
+    "union U { A(c: C); D(a: int, b: int, c: int, d: int); N(c: C?); T(s: string, x: int); Z; }\n" \
+    "struct W { pub var k: int; pub var u: U; pub @constructor(u: U, k: int) { this.k = k; this.u = u; } }\n" \
+    "fn val(u: U): int { switch (u) { (U.A(c)) { return c.n; } (U.D(a, b, c, d)) { return a + b + c + d; } (U.N(c)) { if (c == null) { return 7; } return c.n; } (U.T(s, x)) { return s.length + x; } () { return 0; } } return -1; }\n" \
+    "fn mk(i: int): U { if (i == 0) { return U.A(new C(41)); } if (i == 1) { return U.D(17, 18, 17, 18); } if (i == 2) { return U.N(new C(5)); } if (i == 3) { return U.T(\"abc\", 9); } if (i == 4) { return U.N(null); } return U.Z; }\n"
+
+/* The variants of a union use the same bytes, also when the union is a field of a struct. */
+static void test_structs_hold_unions_with_several_objects(void) {
+    TEST_ASSERT_EQUAL_INT64(135 + 15, run_int64(
+            STRUCT_WITH_UNION
+            "var t = 0; for (var i = 0; i < 6; i = i + 1) { var w = init W(mk(i), i); var x = w; w.u = U.Z; t = t + val(x.u) + x.k + val(w.u); } return t;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(135 + 15, run_int64(
+            STRUCT_WITH_UNION
+            "var w = init W(U.Z, 0); var t = 0; for (var i = 0; i < 6; i = i + 1) { w = init W(mk(i), i); var ws: W[] = [w, w]; ws[0] = ws[1]; t = t + val(ws[0].u) + ws[1].k; } return t;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(70 * 1000 + 100, run_int64(
+            STRUCT_WITH_UNION
+            "struct V { pub var w: W; pub var c: C; pub @constructor(w: W) { this.w = w; this.c = new C(3); } }\n"
+            "fn f(v: V): V { v.w.u = U.N(new C(100)); return v; }\n"
+            "var v = init V(init W(mk(1), 2)); var q = f(v); return val(v.w.u) * 1000 + val(q.w.u);\n",
+            0u));
+}
+
+static void test_returned_unions_are_changed_by_reference(void) {
+    TEST_ASSERT_EQUAL_INT64(4151, run_int64(
+            STRUCT_WITH_UNION
+            "fn add(u: ref U): void { u = U.A(new C(val(u) + 10)); }\n"
+            "var u = mk(0); var before = u; add(ref u); return val(before) * 100 + val(u);\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(24, run_int64(
+            STRUCT_WITH_UNION
+            "fn add(u: ref U): void { u = U.A(new C(val(u) + 12)); }\n"
+            "var u = mk(5); for (var i = 2; i < 4; i = i + 1) { u = mk(i); add(ref u); } return val(u);\n",
+            0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -1553,5 +1591,7 @@ int main(void) {
     RUN_TEST(test_nullable_structs_are_copied_values);
     RUN_TEST(test_null_reaches_a_setter_in_a_loop);
     RUN_TEST(test_nullable_unions_hold_null);
+    RUN_TEST(test_structs_hold_unions_with_several_objects);
+    RUN_TEST(test_returned_unions_are_changed_by_reference);
     return UNITY_END();
 }

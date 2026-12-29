@@ -1524,6 +1524,51 @@ static void test_registry_aware_nested_gc_visit_reaches_nested_value_storage(voi
     TEST_ASSERT_EQUAL_PTR(&storage, visit.value);
 }
 
+/* A table with the managed fields of the layout itself does not hide those of a nested union. */
+static void test_gc_visit_reaches_nested_union_after_direct_field(void) {
+    SZrTypeLayoutField unionFields[2] = {0};
+    SZrTypeLayoutField outerFields[2] = {0};
+    SZrTypeLayoutContract outerContract = {0};
+    SZrTypeLayout unionLayout;
+    SZrTypeLayout outerLayout;
+    const SZrTypeLayout *layouts[2] = {ZR_NULL, &unionLayout};
+    SZrTypeLayoutRegistryView registry = {layouts, ZR_ARRAY_COUNT(layouts)};
+    TZrUInt32 directGcOffset = 0u;
+    SZrTypeValue storage[3];
+    TestGcValueVisit visit = {0};
+
+    /* Two variants use the same place. The tag of the union is in front of it. */
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        unionFields[index].byteOffset = (TZrUInt32)sizeof(SZrTypeValue);
+        unionFields[index].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+        unionFields[index].activeTag = index;
+        unionFields[index].flags = ZR_TYPE_LAYOUT_FIELD_FLAG_VALUE_SLOT | ZR_TYPE_LAYOUT_FIELD_FLAG_GC_VALUE;
+    }
+    ZrCore_TypeLayout_InitUnion(&unionLayout, (TZrUInt32)(2u * sizeof(SZrTypeValue)), (TZrUInt32)ZR_ALIGN_SIZE, 0u, 1u,
+                                ZR_TYPE_LAYOUT_COPY_KIND_FIELDWISE, ZR_TYPE_LAYOUT_DROP_KIND_NONE, unionFields, 2u);
+
+    outerFields[0].byteSize = (TZrUInt32)sizeof(SZrTypeValue);
+    outerFields[0].flags = ZR_TYPE_LAYOUT_FIELD_FLAG_VALUE_SLOT | ZR_TYPE_LAYOUT_FIELD_FLAG_GC_VALUE;
+    outerFields[1].byteOffset = (TZrUInt32)sizeof(SZrTypeValue);
+    outerFields[1].byteSize = (TZrUInt32)(2u * sizeof(SZrTypeValue));
+    outerFields[1].typeLayoutIndex = 1u;
+    outerFields[1].flags = ZR_TYPE_LAYOUT_FIELD_FLAG_NESTED_LAYOUT;
+    outerContract.gcScanKind = ZR_TYPE_LAYOUT_GC_SCAN_MAPPED;
+    outerContract.gcFieldOffsets = &directGcOffset;
+    outerContract.gcFieldCount = 1u;
+    ZrCore_TypeLayout_InitStructWithContract(&outerLayout, (TZrUInt32)sizeof(storage), (TZrUInt32)ZR_ALIGN_SIZE,
+                                             ZR_TYPE_LAYOUT_COPY_KIND_FIELDWISE, ZR_TYPE_LAYOUT_DROP_KIND_NONE,
+                                             outerFields, 2u, &outerContract);
+    memset(storage, 0, sizeof(storage));
+    *(TZrUInt8 *)&storage[1] = 1u;
+
+    TEST_ASSERT_TRUE(ZrCore_TypeLayout_Validate(&outerLayout));
+    TEST_ASSERT_TRUE(ZrCore_TypeLayout_VisitGcValuesWithRegistry(
+            ZR_NULL, &outerLayout, &registry, storage, test_visit_gc_value, &visit));
+    TEST_ASSERT_EQUAL_UINT32(2u, visit.count);
+    TEST_ASSERT_EQUAL_PTR(&storage[2], visit.value);
+}
+
 static const SZrTypeLayout *test_resolve_metadata_registry_layout(
         const SZrFunction *function,
         TZrUInt32 typeLayoutId,
@@ -3355,6 +3400,7 @@ int main(void) {
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_managed_value_field_layout);
     RUN_TEST(test_function_prototype_type_layout_resolver_builds_gc_value_field_for_value_sized_reference_type);
     RUN_TEST(test_registry_aware_nested_gc_visit_reaches_nested_value_storage);
+    RUN_TEST(test_gc_visit_reaches_nested_union_after_direct_field);
     RUN_TEST(test_function_frame_uses_metadata_registry_for_nested_gc_and_drop);
     RUN_TEST(test_function_frame_alias_is_not_scanned_or_dropped_twice);
     RUN_TEST(test_function_prototype_type_layout_resolver_flattens_nested_managed_struct_fields);
