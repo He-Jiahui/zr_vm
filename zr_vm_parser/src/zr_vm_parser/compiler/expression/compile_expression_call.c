@@ -1077,6 +1077,8 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
                                                             SZrAstNode *property,
                                                             TZrUInt32 targetSlot) {
     SZrInferredType propertyType;
+    SZrString *typeName = ZR_NULL;
+    TZrBool isTypeReference = ZR_FALSE;
     TZrUInt32 localSlot;
 
     if (cs == ZR_NULL || property == ZR_NULL || cs->hasError) {
@@ -1084,6 +1086,11 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
     }
 
     if (property->type != ZR_AST_IDENTIFIER_LITERAL || property->data.identifier.name == ZR_NULL) {
+        return compile_expression_into_slot(cs, property, targetSlot);
+    }
+    /* A variable that holds a type, as in `let { P } = import("lib")`, is not a value of that type. */
+    resolve_expression_root_type(cs, property, &typeName, &isTypeReference);
+    if (isTypeReference) {
         return compile_expression_into_slot(cs, property, targetSlot);
     }
 
