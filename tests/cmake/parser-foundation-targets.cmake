@@ -13,6 +13,7 @@
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_binary_metadata_source_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_compile_time_import_ownership_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_import_module_reuse_tests.cmake)
+    include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_type_declaration_order_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_reference_fact_index_tests.cmake)
 
     zr_vm_add_unity_test_target(

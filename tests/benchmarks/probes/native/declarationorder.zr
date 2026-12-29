@@ -1,0 +1,44 @@
+// Every type is declared below the code that uses it.
+fn make(i: int): Box { return init Box(init Point(i % 10, "p" + i % 3), i % 7); }
+fn area(shape: Shape): int {
+    switch (shape) {
+        (Shape.Square(side)) { return side * side; }
+        (Shape.Framed(box)) { return box.at.x * box.k + box.at.name.length; }
+        () { return 1; }
+    }
+    return 0;
+}
+fn paint(color: Color): int { return color == Color.Red ? 3 : 5; }
+
+class Store {
+    pub var box: Box;
+    pub var last: Shape;
+    pub @constructor() { this.box = init Box(init Point(1, "x"), 2); this.last = Shape.Empty; }
+    pub fn put(i: int): int {
+        this.box.at.x = this.box.at.x % 50 + i % 4;
+        this.last = i % 2 == 0 ? Shape.Square(i % 6) : Shape.Framed(this.box);
+        return this.box.at.x + new Label(i % 5).size();
+    }
+}
+
+fn run(rounds: int): int {
+    var store = new Store();
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        var box = make(i);
+        var copy = box;
+        copy.at.x = 100;
+        total = total + box.at.x + copy.at.x + store.put(i) + area(store.last) + area(Shape.Framed(copy));
+        total = (total + paint(i % 3 == 0 ? Color.Red : Color.Blue)) % 1000003;
+    }
+    return total;
+}
+
+return run(2000);
+
+enum Color { Red, Blue }
+struct Box { pub var at: Point; pub var k: int; pub @constructor(at: Point, k: int) { this.at = at; this.k = k; } }
+struct Point { pub var x: int; pub var name: string; pub @constructor(x: int, name: string) { this.x = x; this.name = name; } }
+union Shape { Square(side: int); Framed(box: Box); Empty; }
+class Label : Named { pub @constructor(n: int) : super(n) { } }
+class Named { pub var n: int; pub @constructor(n: int) { this.n = n; } pub fn size(): int { return this.n * 2; } }
