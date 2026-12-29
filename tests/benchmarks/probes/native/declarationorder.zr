@@ -40,5 +40,5 @@ enum Color { Red, Blue }
 struct Box { pub var at: Point; pub var k: int; pub @constructor(at: Point, k: int) { this.at = at; this.k = k; } }
 struct Point { pub var x: int; pub var name: string; pub @constructor(x: int, name: string) { this.x = x; this.name = name; } }
 union Shape { Square(side: int); Framed(box: Box); Empty; }
-class Label : Named { pub @constructor(n: int) : super(n) { } }
+class Label : Named { pub @constructor(n: int) super(n) { } }
 class Named { pub var n: int; pub @constructor(n: int) { this.n = n; } pub fn size(): int { return this.n * 2; } }
