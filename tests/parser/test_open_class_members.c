@@ -129,6 +129,17 @@ static void test_methods_use_later_properties(void) {
             "return s.twice() * 1000 + s.name() * 100 + s.grow();\n"));
 }
 
+/* The getter's result is copied to another slot, and the constant then goes to the slot of the call. */
+static void test_later_getter_results_are_kept_for_the_addition(void) {
+    TEST_ASSERT_EQUAL_INT64(123, run_int64(
+            "class A {\n"
+            "    pub static fn count(): int { A.made = A.made + 1; return A.made; }\n"
+            "    pub static var total: int = 0;\n"
+            "    pub static property made: int { get { return A.total; } set { A.total = value; } }\n"
+            "}\n"
+            "return (A.count() * 10 + A.count()) * 10 + A.count();\n"));
+}
+
 static void test_structs_and_generic_classes_use_later_properties(void) {
     TEST_ASSERT_EQUAL_INT64(12003, run_int64(
             "struct Point { pub var x: int; pub var y: int; pub @constructor(x: int, y: int) { this.x = x; this.y = y; } }\n"
@@ -181,6 +192,7 @@ int main(void) {
     RUN_TEST(test_struct_methods_create_and_use_their_own_struct);
     RUN_TEST(test_generic_class_uses_its_own_instances);
     RUN_TEST(test_methods_use_later_properties);
+    RUN_TEST(test_later_getter_results_are_kept_for_the_addition);
     RUN_TEST(test_structs_and_generic_classes_use_later_properties);
     RUN_TEST(test_calls_of_later_members_are_checked);
     return UNITY_END();

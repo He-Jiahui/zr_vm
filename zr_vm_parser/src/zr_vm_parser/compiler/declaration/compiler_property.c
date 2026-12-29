@@ -817,6 +817,7 @@ TZrBool compiler_property_compile_accessors(SZrCompilerState *cs, SZrTypePrototy
                 return ZR_FALSE;
             }
             ZrCore_Value_InitAsRawObject(cs->state, &functionValue, ZR_CAST_RAW_OBJECT_AS_SUPER(function));
+            member = ZrCore_Array_Get(&prototype->members, index); /* the body can add members */
             member->compiledFunction = function;
             member->functionConstantIndex = add_constant(cs, &functionValue);
         }
