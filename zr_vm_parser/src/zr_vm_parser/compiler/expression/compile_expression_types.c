@@ -3909,6 +3909,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     compiler_member_is_method_of_open_class(cs, typeMember);
                             canUseDirectKnownMemberCall =
                                     nextIsFunctionCall &&
+                                    /* A call with a spread argument takes the callable from its slot. */
+                                    !compiler_call_has_spread_argument(
+                                            &members->nodes[i + 1]->data.functionCall) &&
                                     pendingReceiverRequiresBinding &&
                                     !memberUsesSuperLookup &&
                                     typeMember != ZR_NULL &&
@@ -3935,9 +3938,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                             if (canUseInlineCompiledMemberCall &&
                                 (rootOwnershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE ||
                                  typeMember->receiverEffect != ZR_CANONICAL_RECEIVER_READONLY ||
-                                 typeMember->isMetaMethod ||
-                                 compiler_call_has_spread_argument(
-                                         &members->nodes[i + 1]->data.functionCall))) {
+                                 typeMember->isMetaMethod)) {
                                 canUseDirectKnownMemberCall = ZR_FALSE;
                             }
 
@@ -3948,7 +3949,6 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     compiler_contiguous_view_member_is_structural(typeMember);
 
                             if (nextIsFunctionCall && isStaticMember && typeMember != ZR_NULL &&
-                                /* A call with a spread argument takes the callable from its slot. */
                                 !compiler_call_has_spread_argument(&members->nodes[i + 1]->data.functionCall) &&
                                 (typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE ||
                                  compiler_native_call_binding_is_provider_contract(&typeMember->callBindingFact))) {
@@ -4732,7 +4732,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                 if (!hasSpreadArgument && memberParamList != ZR_NULL) {
                     argsToCompile = compiler_match_member_arguments(cs, call, memberParamList, member->location);
                 }
-                if (hasSpreadArgument &&
+                if (hasSpreadArgument && activeCallMemberInfo->declarationNode != ZR_NULL &&
                     activeCallMemberInfo->genericParameters.length > 0u) {
                     ZrParser_Compiler_Error(
                             cs,

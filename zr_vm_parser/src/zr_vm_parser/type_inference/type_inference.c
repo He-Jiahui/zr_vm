@@ -1309,6 +1309,12 @@ static TZrBool infer_identifier_callable_type(SZrCompilerState *cs,
     if (cs == ZR_NULL || funcTypeInfo == ZR_NULL || result == ZR_NULL) {
         return ZR_FALSE;
     }
+    if (type_inference_function_rest_parameter(funcTypeInfo) != ZR_NULL) {
+        /* A function type cannot say that the function takes more arguments. */
+        ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_CLOSURE);
+        type_inference_record_function_identifier_reference_fact(cs, node, funcTypeInfo);
+        return ZR_TRUE;
+    }
 
     callableName = type_inference_build_callable_type_name_from_signature(cs->state,
                                                            &funcTypeInfo->returnType,

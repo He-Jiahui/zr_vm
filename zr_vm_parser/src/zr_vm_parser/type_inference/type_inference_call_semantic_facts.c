@@ -701,16 +701,18 @@ TZrBool type_inference_record_external_callable_member_reference_fact(
             &memberInfo->genericParameters,
             typeId);
     if (fact.signatureDisplay == ZR_NULL ||
-        !ZrParser_TypeEnvironment_RegisterExternalCallable(
-                cs->state,
-                cs->typeEnv,
-                memberInfo->name,
-                returnType,
-                &memberInfo->parameterTypes,
-                &memberInfo->genericParameters,
-                &memberInfo->parameterPassingModes,
-                typeId,
-                fact.signatureDisplay)) {
+        /* A variable that holds a variadic function has no function type, see infer_identifier_callable_type. */
+        (!memberInfo->hasRestParameter &&
+         !ZrParser_TypeEnvironment_RegisterExternalCallable(
+                 cs->state,
+                 cs->typeEnv,
+                 memberInfo->name,
+                 returnType,
+                 &memberInfo->parameterTypes,
+                 &memberInfo->genericParameters,
+                 &memberInfo->parameterPassingModes,
+                 typeId,
+                 fact.signatureDisplay))) {
         return ZR_FALSE;
     }
     symbolId = type_inference_member_symbol_id(cs, memberInfo, typeId);
