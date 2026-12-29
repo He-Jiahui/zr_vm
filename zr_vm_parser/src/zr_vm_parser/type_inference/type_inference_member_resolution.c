@@ -298,6 +298,11 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
             SZrInferredType *sourceType =
                     member_resolution_argument_type_at(call, callArgTypes, hasTrailingSpread, index);
             SZrInferredType *slotType = (SZrInferredType *)ZrCore_Array_Get(orderedArgTypes, index);
+
+            if (sourceType == ZR_NULL && hasTrailingSpread) {
+                mismatch = ZR_TRUE;
+                goto cleanup;
+            }
             if (sourceType == ZR_NULL || slotType == ZR_NULL) {
                 goto error;
             }
