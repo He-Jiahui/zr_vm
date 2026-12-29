@@ -33,6 +33,8 @@ def main() -> int:
                 "var seed = 2;",
                 "",
                 ":bindings",
+                "1 +",
+                "",
                 "seed + 3",
                 "",
                 ":history",
@@ -50,6 +52,7 @@ def main() -> int:
     assert b":bindings" in output, output
     assert b":workspace" in output, output
     assert b"seed: int" in output, output
+    assert b"missing_right_operand" in output, output
     assert b"\n5\n" in output, output
     assert b"history:" in output, output
     assert b"bindings: empty" in output, output

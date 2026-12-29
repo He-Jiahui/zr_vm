@@ -189,16 +189,15 @@ static void zr_cli_repl_clear_buffer(ZrCliReplController *controller) {
     }
 }
 
-static int zr_cli_repl_submit_buffer(ZrCliReplController *controller) {
-    int result;
+static void zr_cli_repl_submit_buffer(ZrCliReplController *controller) {
     if (controller->bufferLength == 0u) {
-        return 0;
+        return;
     }
     (void)ZrCli_ReplHistory_Add(&controller->history, controller->buffer);
-    result = zr_cli_repl_submit_session(&controller->session, controller->buffer);
+    /* A rejected cell leaves the session available for the next submission. */
+    (void)zr_cli_repl_submit_session(&controller->session, controller->buffer);
     zr_cli_repl_clear_buffer(controller);
     ZrCore_Log_FlushDefaultSinks();
-    return result;
 }
 
 static TZrChar *zr_cli_repl_read_file(const TZrChar *path) {
@@ -394,14 +393,15 @@ static int zr_cli_repl_accept_line(ZrCliReplController *controller,
         return zr_cli_repl_handle_command(controller, line, quit);
     }
     if (lineLength == 0u) {
-        return zr_cli_repl_submit_buffer(controller);
+        zr_cli_repl_submit_buffer(controller);
+        return 0;
     }
     if (!zr_cli_repl_append_buffer(controller, line, lineLength)) {
         ZrCore_Log_Error(ZR_NULL, "out of memory\n");
         return 1;
     }
     if (autoSubmit && !ZrCli_ReplInput_NeedsMoreInput(controller->buffer)) {
-        return zr_cli_repl_submit_buffer(controller);
+        zr_cli_repl_submit_buffer(controller);
     }
     return 0;
 }
