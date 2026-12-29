@@ -201,7 +201,8 @@ static TZrBool type_order_visit_uses(SZrTypeOrderWalk *walk, SZrAstNode *node, S
         }
         if (user != ZR_NULL) {
             if (used->inOpenGroup) {
-                user->groupNumber = ZR_MIN(user->groupNumber, used->groupNumber);
+                user->groupNumber =
+                        used->groupNumber < user->groupNumber ? used->groupNumber : user->groupNumber;
             } else {
                 user->isFixed = (TZrBool)(user->isFixed || used->isFixed);
             }
