@@ -32,7 +32,8 @@ static TZrBool union_import_append_type(SZrCompilerState *cs, SZrUnionImportText
     EZrOwnershipQualifier ownership = ZR_OWNERSHIP_QUALIFIER_NONE;
     const SZrType *ownedType = ZR_NULL;
 
-    if (type == ZR_NULL || type->hasArraySizeConstraint) {
+    if (type == ZR_NULL || type->hasArraySizeConstraint || type->isReadonlyView ||
+        type->referenceAccess != ZR_REFERENCE_ACCESS_NONE) {
         return ZR_FALSE;
     }
     if (ZrParser_AstType_TryUnwrapOwnershipGeneric(type, &ownership, &ownedType)) {
@@ -49,7 +50,7 @@ static TZrBool union_import_append_type(SZrCompilerState *cs, SZrUnionImportText
             SZrInferredType inferredType;
 
             ZrParser_InferredType_Init(cs->state, &inferredType, ZR_VALUE_TYPE_OBJECT);
-            if (!type->isNullable && ZrParser_AstTypeToInferredType_Convert(cs, type, &inferredType) &&
+            if (!type->nullableAnnotation && ZrParser_AstTypeToInferredType_Convert(cs, type, &inferredType) &&
                 inferredType.baseType == ZR_VALUE_TYPE_CLOSURE) {
                 name = inferredType.typeName;
             }
@@ -59,7 +60,7 @@ static TZrBool union_import_append_type(SZrCompilerState *cs, SZrUnionImportText
             return ZR_FALSE;
         }
     }
-    return (TZrBool)(!type->isNullable || union_import_append(text, "?"));
+    return (TZrBool)(!type->nullableAnnotation || union_import_append(text, "?"));
 }
 
 static TZrBool union_import_append_variant(SZrCompilerState *cs, SZrUnionImportText *text,
