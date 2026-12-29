@@ -117,7 +117,7 @@ static void compile_binary_expression_emit(
     
     TZrUInt32 destSlot = allocate_stack_slot(cs);
     EZrInstructionCode opcode = ZR_INSTRUCTION_ENUM(ADD);  // 默认（通用加法指令）
-    if (hasTypeInfo && resultType->typeName != ZR_NULL) {
+    if (hasTypeInfo && resultType->typeName != ZR_NULL && !resultType->isNullable) {
         (void)note_inline_struct_result_slot(cs, destSlot, resultType->typeName);
     }
     

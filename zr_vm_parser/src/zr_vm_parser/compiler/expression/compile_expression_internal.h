@@ -195,6 +195,8 @@ SZrString *create_hidden_property_accessor_name(SZrCompilerState *cs,
                                                 SZrString *propertyName,
                                                 TZrBool isSetter);
 void collapse_stack_to_slot(SZrCompilerState *cs, TZrUInt32 slot);
+TZrBool type_name_is_inline_struct_or_union_prototype(SZrCompilerState *cs, SZrString *typeName);
+void compiler_ensure_stack_slot_available(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrUInt32 allocate_fresh_stack_slot_after(SZrCompilerState *cs, TZrUInt32 lowerBoundSlot);
 void reserve_argument_window(SZrCompilerState *cs, TZrUInt32 firstSlot, TZrSize slotCount);
 TZrBool argument_can_contain_call(const SZrAstNode *argument);

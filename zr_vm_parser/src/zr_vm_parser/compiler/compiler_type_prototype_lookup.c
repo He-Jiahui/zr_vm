@@ -371,7 +371,8 @@ static const TZrChar *compile_expression_find_top_level_last_dot(const TZrChar *
     const TZrChar *lastDot = ZR_NULL;
     TZrInt32 genericDepth = 0;
 
-    if (typeNameText == ZR_NULL) {
+    /* The dots of a function type belong to its parameters and its result. */
+    if (typeNameText == ZR_NULL || strncmp(typeNameText, "fn(", 3u) == 0) {
         return ZR_NULL;
     }
 

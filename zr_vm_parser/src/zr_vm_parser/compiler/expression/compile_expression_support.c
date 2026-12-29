@@ -2047,7 +2047,7 @@ TZrUInt32 compile_scalar_argument_into_slot(SZrCompilerState *cs, SZrAstNode *no
         SZrInferredType type;
         ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
         if (ZrParser_ExpressionType_Infer(cs, node, &type) &&
-            type.referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
+            type.referenceAccess == ZR_REFERENCE_ACCESS_NONE && !type.isNullable &&
             type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE) {
             SZrTypePrototypeInfo *prototype = find_compiler_type_prototype(cs, type.typeName);
             if (prototype != ZR_NULL && prototype->isImportedNative &&

@@ -225,6 +225,10 @@ typedef struct SZrCompilerState {
     SZrArray importedUnionScripts;            // parsed declarations of imported unions (SZrAstNode *)
     struct SZrImportedCompileTimeModule *activeImportedCompileTimeModule; // 当前 compiler-only provider 执行域
     SZrArray typeValueAliases;                // 类型值别名表（SZrTypeBinding）
+    SZrArray declaredTypeImports;             // destructured imports whose types are declared (SZrAstNode *)
+    SZrArray destructuredFunctions;           // functions of destructured imports, see compiler_destructured_import.c
+    SZrArray destructuredCalls;               // their calls as calls of module members
+    SZrArray syntheticNodes;                  // the nodes of those calls and declarations
     SZrArray compileToolBindings;             // phase-tagged lexical CompileTool bindings
     SZrArray attributeSchemas;                // bound readonly-struct attribute schemas
     EZrParserCompilePhase compilePhase;
@@ -546,6 +550,7 @@ typedef struct SZrTypeMemberInfo {
     SZrString *returnTypeName;          // 返回类型名称（字符串表示，用于运行时类型查找）
     TZrBool hasStructuredReturnType;
     SZrInferredType structuredReturnType;
+    TZrBool hasRestParameter;             // imported functions only: the last parameter takes the remaining arguments
     EZrModuleExportKind moduleExportKind; // module prototype member 对应的导出种类
     EZrModuleExportReadiness moduleExportReadiness; // module prototype member 对应的导出就绪阶段
     TZrMetadataToken metadataToken;       // module export/member def token, if available

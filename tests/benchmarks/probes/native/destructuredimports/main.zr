@@ -1,0 +1,38 @@
+let { At: Point, Node, Shape, add, find: point, bump, same, shape } = import("lib");
+
+class Holder {
+    pub var at: At;
+    pub @constructor(at: At) { this.at = at; }
+    pub fn moved(by: int): At { return init At(this.at.x + by, this.at.tag); }
+}
+
+fn value(at: At?): int { return at == null ? 7 : at.x; }
+
+fn size(s: Shape): int {
+    switch (s) {
+        (Shape.Dot(p)) { return p.sum(); }
+        (Shape.Size(n)) { return n; }
+    }
+    return 0;
+}
+
+fn twofold(add: int): int { return add * 2; }
+
+fn run(rounds: int): int {
+    var total = 0;
+    var count = 0;
+    let later = fn(a: int): int => add(a, 2);
+    for (var i = 0; i < rounds; i = i + 1) {
+        bump(ref count);
+        let at = find(i);
+        total = total + value(at) + value(find(i + 1)) * 2;
+        let holder = new Holder(init At(add(i % 10), "xyz"));
+        total = total + holder.moved(4).sum() + size(shape(i)) + later(i % 5) + twofold(i % 3);
+        let node = new Node(i % 8);
+        total = total + same(i % 6) + same<string>("four").length + node.twice();
+        total = total % 1000003;
+    }
+    return total * 10 + count % 10;
+}
+
+return run(603);

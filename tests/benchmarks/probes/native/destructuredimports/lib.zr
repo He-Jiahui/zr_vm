@@ -1,0 +1,30 @@
+pub struct Point {
+    pub var x: int;
+    pub var tag: string;
+    pub @constructor(x: int, tag: string) { this.x = x; this.tag = tag; }
+    pub fn sum(): int { return this.x + this.tag.length; }
+}
+
+pub class Node {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub fn twice(): int { return this.n * 2; }
+}
+
+pub union Shape { Dot(p: Point); Size(n: int); }
+
+pub fn add(a: int, b: int = 3): int { return a + b; }
+
+pub fn point(i: int): Point? {
+    if (i % 4 == 0) { return null; }
+    return init Point(i % 50, "ab");
+}
+
+pub fn bump(n: ref int): void { n = n + 1; }
+
+pub fn same<T>(x: T): T { return x; }
+
+pub fn shape(i: int): Shape {
+    if (i % 2 == 0) { return Shape.Size(i % 30); }
+    return Shape.Dot(init Point(i % 20, "c"));
+}

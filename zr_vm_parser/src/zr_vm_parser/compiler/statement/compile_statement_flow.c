@@ -5,6 +5,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "type_inference/type_inference_nominal_prototype.h"
 #include "zr_vm_library/native_registry.h"
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/statement/compile_statement_internal.h"
 #include "compiler/statement/compile_statement_union_switch_validation.h"
@@ -825,6 +826,20 @@ static TZrBool compile_destructuring_register_binding_type(SZrCompilerState *cs,
     return registered;
 }
 
+/* `let { P } = import("lib")`: the variable holds the type P, so it must not get the frame layout of a struct P. */
+static void note_destructured_struct_type(SZrCompilerState *cs, SZrString *fieldName, SZrString *fieldTypeName,
+                                          TZrUInt32 stackSlot) {
+    SZrInferredType type;
+
+    if (fieldTypeName == ZR_NULL || !ZrCore_String_Equal(fieldName, fieldTypeName) ||
+        !type_name_is_inline_struct_or_union_prototype(cs, fieldTypeName)) {
+        return;
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    compiler_note_struct_variable(cs, stackSlot, &type);
+    ZrParser_InferredType_Free(cs->state, &type);
+}
+
 static TZrBool destructuring_object_entry_names(SZrAstNode *entry,
                                                 SZrString **outBindingName,
                                                 SZrString **outFieldName,
@@ -983,6 +998,10 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
                         cs, sourceType.typeName, fieldName, bindingLocation)) {
                 break;
             }
+            if (value != ZR_NULL && value->type == ZR_AST_IMPORT_EXPRESSION && hasTypedSource &&
+                compiler_module_exports_function(cs, sourceType.typeName, fieldName)) {
+                continue; /* compiler_declare_destructured_functions */
+            }
             bindingNode = keyNode;
             if (bindingNode != ZR_NULL && bindingNode->type == ZR_AST_KEY_VALUE_PAIR) {
                 bindingNode = bindingNode->data.keyValuePair.key;
@@ -1040,6 +1059,7 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
                             bindingNode->location);
                     break;
                 }
+                note_destructured_struct_type(cs, fieldName, fieldTypeName, varIndex);
             }
             
             ZrParser_Compiler_TrimStackBy(cs, 1);

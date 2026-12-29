@@ -8,6 +8,7 @@
 #include "compiler/compiler_source_callable_identity.h"
 #include "compiler/compiler_typed_call_binding.h"
 #include "compiler/compiler_type_value_alias.h"
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_import_type_alias.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compile_time/compile_time_binding_metadata.h"
@@ -2978,7 +2979,7 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             return;
         }
         compile_destructuring_object(cs, decl->pattern, decl->value);
-        if (cs->hasError) {
+        if (cs->hasError || !compiler_declare_destructured_functions(cs, node)) {
             return;
         }
         if (decl->isConst) {

@@ -5,6 +5,7 @@
 #include "zr_vm_parser/type_inference.h"
 #include "zr_vm_parser/compiler.h"
 #include "zr_vm_parser/semantic_type_use.h"
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_internal.h"
 #include "type_inference/type_inference_internal.h"
 #include "type_inference/type_inference_semantic_facts.h"
@@ -2668,6 +2669,7 @@ TZrBool ZrParser_PrimaryExpressionType_Infer(SZrCompilerState *cs, SZrAstNode *n
     if (cs == ZR_NULL || node == ZR_NULL || result == ZR_NULL || node->type != ZR_AST_PRIMARY_EXPRESSION) {
         return ZR_FALSE;
     }
+    node = compiler_destructured_function_call(cs, node);
     SZrPrimaryExpression *primary = &node->data.primaryExpression;
     TZrBool unionVariantHandled = ZR_FALSE;
     // 如果没有members，直接推断property的类型

@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler/compiler_destructured_import.h"
 #include "compiler_internal.h"
 
 /* Borrow/Loan 是不能跨闭包边界逃逸的所有权类别；其余限定符不会在这里被拦截。 */
@@ -585,6 +586,13 @@ void ZrParser_ExternalVariables_Analyze(SZrCompilerState *cs, SZrAstNode *node, 
             TZrUInt32 parentClosureIndex =
                     find_closure_var_with_context(parentCompiler, name, syntaxContext);
             if (parentLocalIndex != ZR_PARSER_SLOT_NONE || parentClosureIndex != ZR_PARSER_INDEX_NONE) {
+                SZrSemanticBindingKey moduleKey;
+
+                moduleKey.name = compiler_destructured_function_module(cs, name, syntaxContext);
+                moduleKey.syntaxContext = ZrParser_SyntaxContext_Root();
+                if (moduleKey.name != ZR_NULL) {
+                    ZrCore_Array_Push(cs->state, &identifierNames, &moduleKey);
+                }
                 /* 捕获只追加一次；index 必须保持父级真实槽位或上值索引，不能使用当前 closureVars 长度。 */
                 if (find_closure_var_with_context(cs, name, syntaxContext) == ZR_PARSER_INDEX_NONE) {
                     SZrFunctionClosureVariable closureVar;

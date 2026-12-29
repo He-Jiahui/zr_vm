@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "zr_vm_parser/diagnostic_render.h"
 #include "type_inference/type_inference_internal.h"
@@ -763,6 +764,7 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
         return cs->stackSlotCount > 0 ? ZR_COMPILE_SLOT_U32(cs->stackSlotCount - 1) : ZR_PARSER_SLOT_NONE;
     }
 
+    node = compiler_destructured_function_call(cs, node);
     SZrPrimaryExpression *primary = &node->data.primaryExpression;
     if (cs->state->global->strictProjectTyping && !cs->suppressErrorOutput && cs->typeEnv && primary->property &&
         primary->property->type == ZR_AST_IDENTIFIER_LITERAL && primary->members && primary->members->count) {
@@ -1075,6 +1077,8 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
                                                             SZrAstNode *property,
                                                             TZrUInt32 targetSlot) {
     SZrInferredType propertyType;
+    SZrString *typeName = ZR_NULL;
+    TZrBool isTypeReference = ZR_FALSE;
     TZrUInt32 localSlot;
 
     if (cs == ZR_NULL || property == ZR_NULL || cs->hasError) {
@@ -1082,6 +1086,11 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
     }
 
     if (property->type != ZR_AST_IDENTIFIER_LITERAL || property->data.identifier.name == ZR_NULL) {
+        return compile_expression_into_slot(cs, property, targetSlot);
+    }
+    /* A variable that holds a type, as in `let { P } = import("lib")`, is not a value of that type. */
+    resolve_expression_root_type(cs, property, &typeName, &isTypeReference);
+    if (isTypeReference) {
         return compile_expression_into_slot(cs, property, targetSlot);
     }
 
@@ -1098,6 +1107,7 @@ static TZrUInt32 compile_inline_receiver_property_into_slot(SZrCompilerState *cs
         return compile_expression_into_slot(cs, property, targetSlot);
     }
     ZrParser_InferredType_Free(cs->state, &propertyType);
+    compiler_ensure_stack_slot_available(cs, targetSlot);
 
     if (cs->preSemanticIrInitialized) {
         if (!compiler_semantic_ir_lower_load(
@@ -1188,6 +1198,8 @@ TZrUInt32 compile_primary_expression_into_slot(SZrCompilerState *cs, SZrAstNode 
         return ZR_PARSER_SLOT_NONE;
     }
 
+    node = compiler_destructured_function_call(cs, node);
+    primary = &node->data.primaryExpression;
     currentSlot = ZR_PARSER_SLOT_NONE;
     if (try_compile_union_variant_constructor_expression(cs, node, &currentSlot)) {
         if (currentSlot == ZR_PARSER_SLOT_NONE || cs->hasError) {
