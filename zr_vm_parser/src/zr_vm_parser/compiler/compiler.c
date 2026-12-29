@@ -8,6 +8,7 @@
 #include "compiler/compiler_type_prototype_lookup.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
+#include "compiler/declaration/compiler_generic_import.h"
 #include "compiler/declaration/compiler_union_import.h"
 #include "compiler/compiler_top_level_duplicate.h"
 #include "compiler/compiler_type_order.h"
@@ -355,7 +356,8 @@ static SZrString *compiler_runtime_inherited_type_name(SZrCompilerState *cs, SZr
     SZrString *exportName = compiler_imported_type_export_name(cs, info);
     SZrString *qualifiedName;
 
-    if (exportName == ZR_NULL || strchr(ZrCore_String_GetNativeString(exportName), '<') != ZR_NULL) {
+    if (exportName == ZR_NULL ||
+        (info->isNativeRuntime && strchr(ZrCore_String_GetNativeString(exportName), '<') != ZR_NULL)) {
         return typeName;
     }
     qualifiedName = compile_expression_build_qualified_module_member_type_name(cs, info->importModuleName, exportName);
@@ -391,6 +393,12 @@ TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototyp
     // 但这些索引现在指向 prototype 数据内部的字符串表，而不是常量池
     // TODO: 为了简化实现，我们暂时仍然使用常量池索引，但后续会改为内部字符串表
     
+    TZrBool hasMetadata;
+    TZrUInt32 metadataConstantIndex;
+    if (!compiler_type_export_metadata(cs, info, &hasMetadata, &metadataConstantIndex)) {
+        return ZR_FALSE;
+    }
+
     // 1. 使用C原生结构收集数据，避免创建VM对象
     // 先将所有字符串添加到常量池，获取索引（临时方案，后续改为内部字符串表）
     TZrUInt32 nameStringIndex = compiler_add_serialized_string_constant(cs, info->name);
@@ -476,9 +484,8 @@ TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototyp
     protoInfo->inheritsCount = inheritsCount;
     protoInfo->membersCount = membersCount;
     protoInfo->protocolMask = compiler_protocol_mask_from_prototype_info(cs, info);
-    protoInfo->hasDecoratorMetadata = info->hasDecoratorMetadata ? ZR_TRUE : ZR_FALSE;
-    protoInfo->decoratorMetadataConstantIndex =
-            info->hasDecoratorMetadata ? add_constant(cs, &info->decoratorMetadataValue) : 0;
+    protoInfo->hasDecoratorMetadata = hasMetadata;
+    protoInfo->decoratorMetadataConstantIndex = metadataConstantIndex;
     protoInfo->decoratorsCount = decoratorsCount;
     protoInfo->modifierFlags =
             info->modifierFlags |

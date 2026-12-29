@@ -3,6 +3,7 @@
 //
 
 #include "execution/execution_internal.h"
+#include "module/module_internal.h"
 #include "zr_vm_core/ownership.h"
 
 #include <string.h>
@@ -574,7 +575,10 @@ SZrObjectPrototype *find_type_prototype(SZrState *state,
         module = ZrCore_Module_GetFromCache(state, moduleName);
         if (module != ZR_NULL) {
             SZrObjectPrototype *prototype = find_prototype_in_module(state, module, actualTypeName, expectedType);
-            if (prototype != ZR_NULL) {
+            if (prototype == ZR_NULL) {
+                prototype = zr_module_find_generic_instance(state, module, actualTypeName);
+            }
+            if (prototype != ZR_NULL && prototype_type_matches(expectedType, prototype->type)) {
                 return prototype;
             }
         }
