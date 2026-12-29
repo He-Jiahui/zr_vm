@@ -3,7 +3,7 @@
 GD-C5 implements full v1 gameplay on the existing DOD lane: separation,
 Grunt/Runner/Tank enemies, nearest and radial weapons, pierce, XP pickups,
 magnet collection, deterministic upgrades, boss waves and cosmetic particles.
-CLI and DOD host drive share one Session and support null rendering with bulk
+CLI and DOD host drive share one Session and support null rendering with sprite
 submission. GD-H1 adds independent host `--lane c` reference gameplay and a
 DOD==C smoke gate under the same rules; see [GD-H1 decisions](docs/gd-h1-decisions.md).
 The default 120-frame smoke golden is **552988638** for seed
@@ -53,6 +53,12 @@ sequentially with CTest `-j1`. Keep CTest Temporary, probe results, configure
 logs and Ninja logs symlinked under `/tmp/zr-swarm-gd-c5-*`. Create and set
 `TMPDIR=/tmp/zr-swarm-gd-c5-runtime` for private runner evidence. Relocate any
 recreated `.ninja_log` after a build. All raw logs belong under that prefix.
+
+## Project-owned FFI libraries
+
+`game/swarm_arena.zrp` maps the `native extern("zrgame_runtime")` declaration to a file under `game/native/`. Build `zrgame_runtime` with `ZR_VM_BUILD_DEMOS=ON` to stage the current platform's library. To distribute the game, include the actual library file at that relative path (dereference the build symlink on Unix). Run the `.zrp` with a CLI built with `ffiLibraries` support. The CLI smoke scenario uses the null backend and submits each visible sprite through the C ABI.
+
+Each `ffiLibraries` key names a library used by `native extern` or `zr.ffi.loadLibrary`. Its `windows`, `linux`, and `macos` entries can specify a manifest-relative file, an absolute file, or `system:<name>` for OS loader lookup (for example `system:kernel32.dll` or `system:libm.so.6`). A configured key requires an entry for the running platform. Unmapped requests keep their existing loader behavior.
 
 ## Run and test
 

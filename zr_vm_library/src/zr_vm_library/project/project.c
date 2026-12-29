@@ -2175,6 +2175,54 @@ static TZrBool library_project_attach_runtime_packages(SZrState *state,SZrLibrar
     return ZR_TRUE;
 }
 
+static TZrBool valid_ffi_libraries(const cJSON *libraries) {
+    const cJSON *library, *target;
+    if (!libraries) return ZR_TRUE;
+    if (!cJSON_IsObject(libraries)) return ZR_FALSE;
+    cJSON_ArrayForEach(library, libraries) {
+        if (!library->string[0] || !cJSON_IsObject(library) || !library->child ||
+            cJSON_GetObjectItemCaseSensitive(libraries, library->string) != library) return ZR_FALSE;
+        cJSON_ArrayForEach(target, library) {
+            if ((strcmp(target->string, "windows") && strcmp(target->string, "linux") && strcmp(target->string, "macos")) ||
+                cJSON_GetObjectItemCaseSensitive(library, target->string) != target ||
+                !cJSON_IsString(target) || !target->valuestring[0]) return ZR_FALSE;
+            if (!strncmp(target->valuestring, "system:", 7) &&
+                (!target->valuestring[7] || strpbrk(target->valuestring + 7, "/\\:"))) return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
+TZrBool ZrLibrary_Project_ResolveFfiLibrary(const SZrLibrary_Project *project,
+        const char *name, char *out, TZrSize capacity) {
+    const cJSON *library = project ? cJSON_GetObjectItemCaseSensitive(project->ffiLibraries, name) : NULL;
+    const char *path = name;
+    int written;
+    if (!name || !out || !capacity) return ZR_FALSE;
+    if (library) {
+#if defined(_WIN32)
+        const char *platform = "windows";
+#elif defined(__APPLE__)
+        const char *platform = "macos";
+#elif defined(__linux__)
+        const char *platform = "linux";
+#else
+        return ZR_FALSE;
+#endif
+        const cJSON *target = cJSON_GetObjectItemCaseSensitive(library, platform);
+        if (!target) return ZR_FALSE;
+        path = target->valuestring;
+        if (!strncmp(path, "system:", 7)) path += 7;
+        else if (!ZrLibrary_File_IsAbsolutePath(target->valuestring)) {
+            const char *dir = ZrCore_String_GetNativeString(project->directory);
+            written = snprintf(out, capacity, "%s/%s", dir && *dir ? dir : ".", path);
+            return written >= 0 && (TZrSize)written < capacity;
+        }
+    }
+    written = snprintf(out, capacity, "%s", path);
+    return written >= 0 && (TZrSize)written < capacity;
+}
+
 static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString raw,
                                                 TZrNativeString file, TZrBool analysis) {
     if (!state || !state->global || !raw || !file) return ZR_NULL;
@@ -2190,7 +2238,7 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
 
     cJSON *projectJson = cJSON_ParseWithOpts(raw, ZR_NULL, 1);
     project->memoryPolicy = library_project_manifest_memory_policy(projectJson, &project->manifestVersion);
-    if (project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID ||
+    if (!valid_ffi_libraries(cJSON_GetObjectItemCaseSensitive(projectJson, "ffiLibraries")) || project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_INVALID ||
         (!analysis && project->memoryPolicy == ZR_LIBRARY_PROJECT_MEMORY_POLICY_STRICT_NO_GC)) {
         cJSON_Delete(projectJson);
         ZrCore_Memory_RawFreeWithType(global, project, sizeof(SZrLibrary_Project), ZR_MEMORY_NATIVE_TYPE_PROJECT);
@@ -2412,9 +2460,11 @@ static SZrLibrary_Project *library_project_new(SZrState *state, TZrNativeString 
         ZrCore_Memory_RawFreeWithType(global, project, sizeof(SZrLibrary_Project), ZR_MEMORY_NATIVE_TYPE_PROJECT);
         return ZR_NULL;
     }
+    project->ffiLibraries = cJSON_DetachItemFromObjectCaseSensitive(projectJson, "ffiLibraries");
     cJSON_Delete(projectJson);
 
     if (project->source == ZR_NULL || project->binary == ZR_NULL || project->entry == ZR_NULL) {
+        cJSON_Delete(project->ffiLibraries);
         library_project_manifest_v2_free_declarations(global, project);
         library_project_free_feature_switches(global, project);
         library_project_free_resources(global, project);
@@ -2457,6 +2507,7 @@ void ZrLibrary_Project_Free(SZrState *state, SZrLibrary_Project *project) {
         ZrCore_GarbageCollector_UnignoreObject(global, &project->gcOwner->super);
         project->gcOwner = ZR_NULL;
     }
+    cJSON_Delete(project->ffiLibraries);
     ZrLibrary_AotRuntime_FreeProjectState(state, project);
     library_project_manifest_v2_free_declarations(global, project);
     library_project_free_feature_switches(global, project);

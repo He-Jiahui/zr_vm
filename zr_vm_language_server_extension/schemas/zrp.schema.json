@@ -10,6 +10,16 @@
       "pattern": "^[^\\s/\\\\@$]+(?:\\.[^\\s/\\\\@$.]+)*$",
       "description": "Legacy assembly identity name used when assembly.name is absent."
     },
+    "ffiLibraries": {
+      "type": "object",
+      "description": "Map FFI names to manifest-relative or absolute library files, or system:<loader-name>.",
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": { "enum": ["windows", "linux", "macos"] },
+        "additionalProperties": { "type": "string", "minLength": 1 }
+      }
+    },
     "manifestVersion": {
       "type": "integer",
       "minimum": 1,

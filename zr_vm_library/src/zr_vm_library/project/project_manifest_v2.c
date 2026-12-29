@@ -1593,6 +1593,7 @@ ZR_LIBRARY_API TZrBool ZrLibrary_ProjectManifestV2_Write(const SZrLibrary_Projec
         cJSON_AddStringToObject(manifestJson, "entry", library_project_manifest_v2_string_text(project->entry)) == ZR_NULL) {
         goto cleanup;
     }
+    if (project->ffiLibraries && !cJSON_AddItemReferenceToObject(manifestJson, "ffiLibraries", project->ffiLibraries)) goto cleanup;
     /* Omitting a false policy preserves the legacy canonical spelling. When
      * emitting an opt-in, retain the identity and output it was attached to. */
     if (project->assemblyAllowHotUpdate) {

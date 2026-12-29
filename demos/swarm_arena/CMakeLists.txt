@@ -1,20 +1,37 @@
 # These tests are registered after the engine's inventory under the "demo"
 # label, and have no effect when ZR_VM_BUILD_DEMOS is OFF.
-add_library(zrgame_runtime SHARED native/runtime/clock.c native/runtime/sprite_batch.c
+add_library(zrgame_runtime SHARED native/ffi/game_api.c native/runtime/clock.c native/runtime/sprite_batch.c
     native/runtime/metrics_sink.c native/runtime/backend_null.c)
 target_include_directories(zrgame_runtime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/native/runtime")
 set_target_properties(zrgame_runtime PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native")
 
+if(WIN32)
+    set_target_properties(zrgame_runtime PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_link_libraries(zrgame_runtime PRIVATE psapi)
+endif()
+
+# The embedded host and the FFI backend must share the same runtime state.
+if(UNIX)
+    set(stage_runtime create_symlink)
+else()
+    set(stage_runtime copy_if_different)
+endif()
+add_custom_command(TARGET zrgame_runtime POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/game/native"
+    COMMAND ${CMAKE_COMMAND} -E ${stage_runtime} "$<TARGET_FILE:zrgame_runtime>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/game/native/$<TARGET_FILE_NAME:zrgame_runtime>"
+    VERBATIM)
+
 # The same descriptors serve zr_swarm's static registration and CLI plugins.
 add_library(zrgame_modules STATIC native/modules/mod_host.c native/modules/mod_gfx.c)
 target_include_directories(zrgame_modules PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/native/modules"
     "${PROJECT_SOURCE_DIR}/zr_vm_core/include" "${PROJECT_SOURCE_DIR}/zr_vm_common/include")
-target_link_libraries(zrgame_modules PUBLIC zrgame_runtime zr_vm_library_shared)
+target_link_libraries(zrgame_modules PUBLIC zrgame_runtime zr_vm_library_shared zr_vm_core_shared)
 foreach(module host gfx)
     add_library(zrgame_${module}_plugin MODULE native/modules/plugin_${module}.c)
     target_link_libraries(zrgame_${module}_plugin PRIVATE zrgame_modules)
-    set_target_properties(zrgame_${module}_plugin PROPERTIES PREFIX ""
+    set_target_properties(zrgame_${module}_plugin PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON PREFIX ""
         OUTPUT_NAME "zrvm_native_zrgame_${module}"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native")
 endforeach()
@@ -26,14 +43,14 @@ add_library(zrgame_probe MODULE probes/native/probe_module.c)
 target_link_libraries(zrgame_probe PRIVATE zr_vm_library_shared)
 target_include_directories(zrgame_probe PRIVATE "${PROJECT_SOURCE_DIR}/zr_vm_core/include"
     "${PROJECT_SOURCE_DIR}/zr_vm_common/include")
-set_target_properties(zrgame_probe PROPERTIES PREFIX "" OUTPUT_NAME "zrvm_native_zrgame_probe"
+set_target_properties(zrgame_probe PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON PREFIX "" OUTPUT_NAME "zrvm_native_zrgame_probe"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native")
 add_library(zrgame_inline_probe MODULE probes/native/probe_module.c)
 target_compile_definitions(zrgame_inline_probe PRIVATE SWARM_INLINE_PROBE=1)
 target_link_libraries(zrgame_inline_probe PRIVATE zr_vm_library_shared)
 target_include_directories(zrgame_inline_probe PRIVATE "${PROJECT_SOURCE_DIR}/zr_vm_core/include"
     "${PROJECT_SOURCE_DIR}/zr_vm_common/include")
-set_target_properties(zrgame_inline_probe PROPERTIES PREFIX "" OUTPUT_NAME "zrvm_native_zrgame_inlineprobe"
+set_target_properties(zrgame_inline_probe PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON PREFIX "" OUTPUT_NAME "zrvm_native_zrgame_inlineprobe"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native")
 add_executable(zr_swarm_probe_host probes/native/host_calls.c)
 target_include_directories(zr_swarm_probe_host PRIVATE "${PROJECT_SOURCE_DIR}/zr_vm_common/include"
@@ -96,6 +113,9 @@ if (BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(zrgame_native_tests native/tests/test_runtime.c)
     target_link_libraries(zrgame_native_tests PRIVATE zrgame_runtime)
+    add_test(NAME demo_project_ffi_libraries COMMAND ${CMAKE_COMMAND}
+        "-DCLI=$<TARGET_FILE:zr_vm_cli_executable>" "-DRUNTIME=$<TARGET_FILE:zrgame_runtime>"
+        "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/ffi-resolution" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_project_ffi.cmake")
     add_test(NAME demo_native_runtime COMMAND zrgame_native_tests)
     set_tests_properties(demo_native_runtime PROPERTIES LABELS "demo;native" TIMEOUT 10)
     # Compile the actual test file in the actual game's project context. No

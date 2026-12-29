@@ -1,4 +1,6 @@
 #include "ffi_runtime/ffi_runtime_internal.h"
+#include "zr_vm_library/project.h"
+#include "zr_vm_library/file.h"
 
 /* 将 handle 私有的 pinned 字节长度投影给脚本和 Span 协议；字段本身不拥有地址。 */
 static void zr_ffi_pointer_set_length_field(
@@ -30,9 +32,15 @@ TZrBool ZrFfi_LoadLibrary(ZrLibCallContext *context, SZrTypeValue *result) {
     }
 
     pathText = ZrCore_String_GetNativeString(pathString);
-    libraryHandle = zr_ffi_open_dynamic_library(pathText, errorBuffer, sizeof(errorBuffer));
+    char resolved[ZR_LIBRARY_MAX_PATH_LENGTH];
+    if (!ZrLibrary_Project_ResolveFfiLibrary(ZrLibrary_Project_GetFromGlobal(context->state->global),
+                                             pathText, resolved, sizeof(resolved))) {
+        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "cannot resolve ffiLibraries entry '%s' for this platform", pathText);
+        return ZR_FALSE;
+    }
+    libraryHandle = zr_ffi_open_dynamic_library(resolved, errorBuffer, sizeof(errorBuffer));
     if (libraryHandle == ZR_NULL) {
-        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "failed to load '%s': %s", pathText, errorBuffer);
+        zr_ffi_raise_error(context->state, ZR_FFI_ERROR_LOAD, "failed to load '%s': %s", resolved, errorBuffer);
         return ZR_FALSE;
     }
 
