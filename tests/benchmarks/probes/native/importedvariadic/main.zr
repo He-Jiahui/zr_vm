@@ -1,0 +1,37 @@
+let lib = import("lib");
+let { sum: add, count, area, Point } = import("lib");
+
+struct Offset {
+    pub var by: int;
+    pub @constructor(by: int) { this.by = by; }
+    pub fn mix(a: int, b: int): int { return this.by + a * 2 + b; }
+}
+
+fn forward(a: int, ...rest: int[]): int { return lib.sum(a, ...rest) + count(...rest); }
+
+fn points(i: int): int {
+    let near = init Point(i % 7, "ab");
+    let far = init lib.Point(i % 11, "abc");
+    return area(near, far) + lib.last(near, far, init Point(i % 5, "")).x + lib.last(near).x + area();
+}
+
+fn run(rounds: int): int {
+    let pair: int[] = [4, 9];
+    let scale = new lib.Scale(3);
+    let offset = init Offset(5);
+    let held = lib.count;
+    var total = 0;
+    for (var i = 0; i < rounds; i = i + 1) {
+        total = total + lib.sum(i) + lib.sum(i, 1) + add(i, 1, 2, i % 3) + forward(i % 9, 2, 3, 4);
+        total = total + lib.sum(...pair) + add(i % 4, ...pair) + lib.count(i, ...pair);
+        total = total + points(i) + lib.join("-", "a", "bc", "def").length + lib.join("x").length;
+        total = total + scale.mix(...pair) + offset.mix(i % 6, ...[7]);
+        total = total + lib.pick(i % 3, 5, 6, 7) + lib.pick(1, "a", "four").length + lib.pick(0, ...pair);
+        let kept = held(i, i, 1);
+        if (kept == 3) { total = total + 1; }
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run(6000);

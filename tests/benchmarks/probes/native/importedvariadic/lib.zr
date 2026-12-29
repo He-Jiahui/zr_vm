@@ -1,0 +1,37 @@
+pub struct Point {
+    pub var x: int;
+    pub var tag: string;
+    pub @constructor(x: int, tag: string) { this.x = x; this.tag = tag; }
+}
+
+pub class Scale {
+    pub var by: int;
+    pub @constructor(by: int) { this.by = by; }
+    pub fn mix(a: int, b: int): int { return this.by * a + b; }
+}
+
+pub fn sum(a: int, b: int = 3, ...rest: int[]): int {
+    var total = a + b * 2;
+    for (var i = 0; i < rest.length; i = i + 1) { total = total + rest[i]; }
+    return total;
+}
+
+pub fn count(...rest: int[]): int { return rest.length; }
+
+pub fn join(separator: string, ...parts: string[]): string {
+    var text = "";
+    for (var i = 0; i < parts.length; i = i + 1) { text = text + parts[i] + separator; }
+    return text;
+}
+
+pub fn area(...points: Point[]): int {
+    var total = 0;
+    for (var i = 0; i < points.length; i = i + 1) { total = total + points[i].x * points[i].tag.length; }
+    return total;
+}
+
+pub fn last(first: Point, ...others: Point[]): Point {
+    return others.length > 0 ? others[others.length - 1] : first;
+}
+
+pub fn pick<T>(index: int, first: T, ...others: T[]): T { return index == 0 ? first : others[index - 1]; }
