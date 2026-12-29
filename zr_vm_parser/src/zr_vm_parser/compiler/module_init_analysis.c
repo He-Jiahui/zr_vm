@@ -2,6 +2,7 @@
 #include "compiler/metadata/compiler_script_entry_metadata.h"
 
 #include "type_inference_internal.h"
+#include "type_inference_import_reuse.h"
 #include "zr_vm_core/io.h"
 #include "zr_vm_core/memory.h"
 #include "zr_vm_core/gc.h"
@@ -389,6 +390,10 @@ static SZrParserModuleInitCache *module_init_get_cache(SZrGlobalState *global, T
     cache->gcOwner->super.finalizerData = cache;
     cache->gcOwner->super.traceGcFunction = module_init_trace_cache;
     return cache;
+}
+
+SZrParserModuleInitCache *ZrParser_ModuleInitAnalysis_GetCache(SZrGlobalState *global) {
+    return module_init_get_cache(global, ZR_TRUE);
 }
 
 static SZrParserModuleInitSummary *module_init_find_summary_mutable(SZrGlobalState *global, SZrString *moduleName) {
@@ -4533,6 +4538,8 @@ void ZrParser_ModuleInitAnalysis_GlobalCleanup(SZrGlobalState *global, TZrPtr op
     }
 
     state = global->mainThreadState;
+    import_reuse_free(global, cache->importReuse);
+    cache->importReuse = ZR_NULL;
     if (cache->gcOwner != ZR_NULL) {
         cache->gcOwner->super.traceGcFunction = ZR_NULL;
         cache->gcOwner->super.finalizerData = ZR_NULL;

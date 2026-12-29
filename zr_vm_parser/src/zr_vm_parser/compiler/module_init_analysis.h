@@ -84,7 +84,11 @@ typedef struct SZrParserModuleInitSummary {
 typedef struct SZrParserModuleInitCache {
     SZrArray summaries;
     SZrObject *gcOwner;
+    struct SZrImportReuseCache *importReuse;
 } SZrParserModuleInitCache;
+
+/** @brief Returns the global's cache, creating it when missing. */
+SZrParserModuleInitCache *ZrParser_ModuleInitAnalysis_GetCache(SZrGlobalState *global);
 
 ZR_PARSER_API const SZrParserModuleInitSummary *ZrParser_ModuleInitAnalysis_FindSummary(SZrGlobalState *global,
                                                                                         SZrString *moduleName);

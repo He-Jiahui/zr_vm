@@ -6,7 +6,9 @@
 #include "module_init_analysis.h"
 #include "type_inference_internal.h"
 #include "type_inference_import_call_binding.h"
+#include "type_inference_import_reuse.h"
 #include "zr_vm_core/closure.h"
+#include "zr_vm_core/hash.h"
 #include "zr_vm_core/io.h"
 #include "zr_vm_library/native_registry.h"
 
@@ -159,6 +161,31 @@ static TZrBytePtr read_all_import_bytes(SZrState *state, SZrIo *io, TZrSize *out
     return buffer;
 }
 
+TZrBool import_metadata_hash_source(SZrState *state, TZrNativeString name, TZrUInt64 *outHash, TZrSize *outLength) {
+    SZrGlobalState *global = state->global;
+    TZrBytePtr buffer = ZR_NULL;
+    TZrSize length = 0u;
+    SZrIo io;
+
+    ZrCore_Io_Init(state, &io, ZR_NULL, ZR_NULL, ZR_NULL);
+    if (global->sourceLoader == ZR_NULL || !global->sourceLoader(state, name, ZR_NULL, &io)) {
+        return ZR_FALSE;
+    }
+    if (!io.isBinary) {
+        buffer = read_all_import_bytes(state, &io, &length);
+    }
+    if (io.close != ZR_NULL) {
+        io.close(state, io.customData);
+    }
+    if (buffer == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    *outHash = ZrCore_Hash_CreateStable64(buffer, length);
+    *outLength = length;
+    ZrCore_Memory_RawFreeWithType(global, buffer, length + 1, ZR_MEMORY_NATIVE_TYPE_GLOBAL);
+    return length > 0u;
+}
+
 static void import_type_prototype_init(SZrState *state,
                                        SZrTypePrototypeInfo *info,
                                        SZrString *name,
@@ -247,6 +274,7 @@ static TZrBool import_compile_info_stack_contains(SZrGlobalState *global, SZrStr
     for (TZrSize index = 0; index < global->importCompileInfoStack.length; index++) {
         SZrString **entryPtr = (SZrString **)ZrCore_Array_Get(&global->importCompileInfoStack, index);
         if (entryPtr != ZR_NULL && *entryPtr != ZR_NULL && ZrCore_String_Equal(*entryPtr, moduleName)) {
+            import_reuse_note_cycle(global, index);
             return ZR_TRUE;
         }
     }
@@ -2119,6 +2147,11 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
     TZrBool loaderSuccess;
     TZrBool pushedImportStack = ZR_FALSE;
     TZrBool result = ZR_FALSE;
+    SZrImportReuseScope reuseScope;
+    const SZrFunction *reusedFunction;
+    SZrFunction *finishedFunction = ZR_NULL;
+    TZrUInt64 sourceHash = 0u;
+    TZrSize sourceLength = 0u;
 
     if (cs == ZR_NULL || cs->state == ZR_NULL || cs->state->global == ZR_NULL || moduleName == ZR_NULL) {
         return ZR_FALSE;
@@ -2165,8 +2198,20 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         return result;
     }
 
+    import_reuse_note_dependency(cs->state, moduleName);
+    reusedFunction = import_reuse_find(cs->state, moduleName);
+    if (reusedFunction != ZR_NULL) {
+        result = register_runtime_import_metadata(cs, moduleName, reusedFunction);
+        import_metadata_trace("ensure import compile info reuse result=%d", (int)result);
+        if (!result) {
+            report_import_compile_info_failure(cs, moduleName);
+        }
+        return result;
+    }
+
     ZrCore_Array_Push(cs->state, &cs->state->global->importCompileInfoStack, &moduleName);
     pushedImportStack = ZR_TRUE;
+    reuseScope = import_reuse_enter(cs->state->global);
 
     global = cs->state->global;
     if (global->sourceLoader == ZR_NULL) {
@@ -2262,6 +2307,8 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         import_metadata_trace("ensure import compile info compileSource start module='%s' size=%llu",
                               moduleNameText,
                               (unsigned long long)sourceSize);
+        sourceHash = ZrCore_Hash_CreateStable64(sourceBuffer, sourceSize);
+        sourceLength = sourceSize;
         compiledFunction = global->compileSource(cs->state,
                                                  (const TZrChar *)sourceBuffer,
                                                  sourceSize,
@@ -2280,8 +2327,7 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         import_metadata_trace("ensure import compile info register runtime result=%d func=%p",
                               (int)result,
                               (void *)compiledFunction);
-        /* Registered prototype metadata can still reference an embedded method. */
-        ZrCore_Function_ReleaseHostRoot(cs->state, compiledFunction);
+        finishedFunction = compiledFunction;
         goto cleanup;
     }
 
@@ -2290,6 +2336,15 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
     }
 
 cleanup:
+    /* Registered prototype metadata can still reference an embedded method. */
+    if (!import_reuse_leave(cs->state,
+                            &reuseScope,
+                            moduleName,
+                            result ? finishedFunction : ZR_NULL,
+                            sourceHash,
+                            sourceLength)) {
+        ZrCore_Function_ReleaseHostRoot(cs->state, finishedFunction);
+    }
     if (pushedImportStack && cs->state->global != ZR_NULL && cs->state->global->importCompileInfoStack.length > 0) {
         cs->state->global->importCompileInfoStack.length--;
     }
