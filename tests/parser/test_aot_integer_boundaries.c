@@ -400,6 +400,15 @@ static void test_generated_unions_in_structs(void) {
                  "fn add(u: ref U): void { u = U.A(new C(val(u) + 10)); } "
                  "var u = mk(4); var before = u; add(ref u); return val(before) * 100 + val(u); ",
                  ZR_TRUE, 414);
+    /* The collector must not read the numbers of one variant as the objects of another. */
+    check_source(n++,
+                 "class C { pub var n: int; pub var s: string; pub @constructor(n: int) { this.n = n; this.s = \"v\" + n; } } "
+                 "union U { A(c: C); D(a: int, b: int, c: int, d: int); N(c: C, e: C); } "
+                 "fn mk(i: int): U { if (i % 3 == 0) { return U.A(new C(i)); } if (i % 3 == 1) { return U.D(17, 18, 17, 18); } return U.N(new C(i), new C(1)); } "
+                 "fn val(u: U): int { switch (u) { (U.A(c)) { return c.n + c.s.length; } (U.D(a, b, c, d)) { return a + b + c + d; } (U.N(c, e)) { return c.n + e.n + c.s.length; } } return -1; } "
+                 "fn f(): int { var keep = mk(3000); var t = 0; for (var i = 0; i < 3000; i = i + 1) { var u = mk(i); var g = new C(i); t = t + val(u) + g.s.length; } return t + val(keep); } "
+                 "return f(); ",
+                 ZR_TRUE, 3096154);
 }
 
 static void test_generated_nested_struct_fields_as_arguments(void) {
