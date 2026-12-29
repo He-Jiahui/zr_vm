@@ -2544,9 +2544,31 @@ static void backend_aot_c_scalar_locals_clear_referenced_slots(EZrAotScalarLocal
     }
 }
 
-static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
-                                                   TZrUInt32 slotCount,
-                                                   const SZrAotExecIrFunction *functionIr) {
+/* Answers that depend on the function alone. The queries below ask for them once per instruction and slot. */
+struct SZrAotScalarLocalFacts {
+    TZrBool hasSlotCount;
+    TZrUInt32 slotCount;
+    EZrAotScalarLocalKind *declaredKinds;
+    /* Kinds at the start of every block, by the boolValueOnly argument: block index * slotCount + slot. */
+    EZrAotScalarLocalKind *blockEntryKinds[2];
+};
+
+struct SZrAotScalarLocalFacts *backend_aot_c_scalar_locals_facts_new(void) {
+    return (struct SZrAotScalarLocalFacts *)calloc(1u, sizeof(struct SZrAotScalarLocalFacts));
+}
+
+void backend_aot_c_scalar_locals_facts_free(struct SZrAotScalarLocalFacts *facts) {
+    if (facts != ZR_NULL) {
+        free(facts->declaredKinds);
+        free(facts->blockEntryKinds[0]);
+        free(facts->blockEntryKinds[1]);
+        free(facts);
+    }
+}
+
+static void backend_aot_c_scalar_locals_compute_declared_kinds(EZrAotScalarLocalKind *slotKinds,
+                                                               TZrUInt32 slotCount,
+                                                               const SZrAotExecIrFunction *functionIr) {
     const SZrFunction *function = functionIr->function;
     /* ExecIR has no edges from a faulting instruction to catch or finally. A
      * handler would read a frame slot whose write a scalar local made redundant,
@@ -2567,6 +2589,25 @@ static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKi
     backend_aot_c_scalar_locals_record_generic_bool_compare_destinations(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_clear_captured_slots(slotKinds, slotCount, function);
     backend_aot_c_scalar_locals_clear_referenced_slots(slotKinds, slotCount, function);
+}
+
+/* slotKinds holds zeros and slotCount is the slot count of the function. */
+static void backend_aot_c_scalar_locals_record_all(EZrAotScalarLocalKind *slotKinds,
+                                                   TZrUInt32 slotCount,
+                                                   const SZrAotExecIrFunction *functionIr) {
+    struct SZrAotScalarLocalFacts *facts = functionIr->scalarLocalFacts;
+
+    if (facts != ZR_NULL && facts->declaredKinds != ZR_NULL) {
+        memcpy(slotKinds, facts->declaredKinds, (size_t)slotCount * sizeof(*slotKinds));
+        return;
+    }
+    backend_aot_c_scalar_locals_compute_declared_kinds(slotKinds, slotCount, functionIr);
+    if (facts != ZR_NULL && slotCount != 0u) {
+        facts->declaredKinds = (EZrAotScalarLocalKind *)malloc((size_t)slotCount * sizeof(*slotKinds));
+        if (facts->declaredKinds != ZR_NULL) {
+            memcpy(facts->declaredKinds, slotKinds, (size_t)slotCount * sizeof(*slotKinds));
+        }
+    }
 }
 
 static const SZrTypeValue *backend_aot_c_scalar_locals_get_constant_value(const SZrFunction *function,
@@ -3512,6 +3553,7 @@ static TZrBool backend_aot_c_scalar_locals_compute_block_entry_state(
         TZrUInt32 targetBlockIndex,
         TZrBool boolValueOnly,
         EZrAotScalarLocalKind *outEntryKinds) {
+    EZrAotScalarLocalKind **cachedKinds;
     EZrAotScalarLocalKind *declaredKinds;
     EZrAotScalarLocalKind *blockInKinds;
     EZrAotScalarLocalKind *blockOutKinds;
@@ -3530,6 +3572,15 @@ static TZrBool backend_aot_c_scalar_locals_compute_block_entry_state(
         slotCount == 0u ||
         outEntryKinds == ZR_NULL) {
         return ZR_FALSE;
+    }
+    cachedKinds = functionIr->scalarLocalFacts != ZR_NULL
+                          ? &functionIr->scalarLocalFacts->blockEntryKinds[boolValueOnly ? 1 : 0]
+                          : ZR_NULL;
+    if (cachedKinds != ZR_NULL && *cachedKinds != ZR_NULL) {
+        memcpy(outEntryKinds,
+               *cachedKinds + (size_t)targetBlockIndex * slotCount,
+               (size_t)slotCount * sizeof(EZrAotScalarLocalKind));
+        return ZR_TRUE;
     }
     if ((size_t)functionIr->basicBlockCount > ((size_t)-1) / (size_t)slotCount) {
         return ZR_FALSE;
@@ -3657,7 +3708,11 @@ static TZrBool backend_aot_c_scalar_locals_compute_block_entry_state(
            blockInKinds + (size_t)targetBlockIndex * slotCount,
            (size_t)slotCount * sizeof(EZrAotScalarLocalKind));
     free(declaredKinds);
-    free(blockInKinds);
+    if (cachedKinds != ZR_NULL) {
+        *cachedKinds = blockInKinds;
+    } else {
+        free(blockInKinds);
+    }
     free(blockOutKinds);
     free(mergedKinds);
     free(transferredKinds);
@@ -3665,7 +3720,7 @@ static TZrBool backend_aot_c_scalar_locals_compute_block_entry_state(
     return ZR_TRUE;
 }
 
-static TZrUInt32 backend_aot_c_scalar_locals_slot_count(const SZrAotExecIrFunction *functionIr) {
+static TZrUInt32 backend_aot_c_scalar_locals_compute_slot_count(const SZrAotExecIrFunction *functionIr) {
     const SZrFunction *function;
     TZrUInt32 slotCount;
     TZrUInt32 index;
@@ -3731,6 +3786,19 @@ static TZrUInt32 backend_aot_c_scalar_locals_slot_count(const SZrAotExecIrFuncti
     }
 
     return slotCount;
+}
+
+static TZrUInt32 backend_aot_c_scalar_locals_slot_count(const SZrAotExecIrFunction *functionIr) {
+    struct SZrAotScalarLocalFacts *facts = functionIr != ZR_NULL ? functionIr->scalarLocalFacts : ZR_NULL;
+
+    if (facts == ZR_NULL) {
+        return backend_aot_c_scalar_locals_compute_slot_count(functionIr);
+    }
+    if (!facts->hasSlotCount) {
+        facts->slotCount = backend_aot_c_scalar_locals_compute_slot_count(functionIr);
+        facts->hasSlotCount = ZR_TRUE;
+    }
+    return facts->slotCount;
 }
 
 TZrBool backend_aot_c_scalar_locals_instruction_writes_primitive(

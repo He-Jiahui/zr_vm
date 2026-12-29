@@ -1,5 +1,6 @@
 #include "backend_aot/backend_aot_exec_ir.h"
 
+#include "backend_aot/backend_aot_c_scalar_locals.h"
 #include "backend_aot/backend_aot_exec_ir_frame.h"
 #include "backend_aot/backend_aot_exec_ir_return_layout.h"
 #include "backend_aot/backend_aot_exec_ir_source_location.h"
@@ -931,6 +932,7 @@ TZrBool backend_aot_exec_ir_build_module(SZrState *state, SZrFunction *function,
             return ZR_FALSE;
         }
         outModule->runtimeContracts |= outModule->functions[functionIndex].runtimeContracts;
+        outModule->functions[functionIndex].scalarLocalFacts = backend_aot_c_scalar_locals_facts_new();
     }
 
     backend_aot_release_function_table(state, &functionTable);
@@ -946,6 +948,7 @@ void backend_aot_exec_ir_release_module(SZrState *state, SZrAotExecIrModule *mod
         for (TZrUInt32 functionIndex = 0; functionIndex < module->functionCount; functionIndex++) {
             backend_aot_exec_ir_release_frame_layout(
                     state, &module->functions[functionIndex].frameLayout);
+            backend_aot_c_scalar_locals_facts_free(module->functions[functionIndex].scalarLocalFacts);
             if (module->functions[functionIndex].basicBlocks != ZR_NULL &&
                 module->functions[functionIndex].basicBlockCount > 0) {
                 ZrCore_Memory_RawFreeWithType(state->global,
