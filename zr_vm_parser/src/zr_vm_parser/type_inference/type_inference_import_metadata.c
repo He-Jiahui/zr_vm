@@ -21,71 +21,6 @@
 static TZrBool import_metadata_trace_enabled(void);
 static void import_metadata_trace(const TZrChar *format, ...);
 
-static void io_typed_type_ref_to_inferred(SZrCompilerState *cs,
-                                          const SZrIoFunctionTypedTypeRef *typeRef,
-                                          SZrInferredType *result);
-
-static TZrBool import_io_constant_to_value(SZrState *state,
-                                           const SZrIoFunctionConstantVariable *source,
-                                           SZrTypeValue *result) {
-    if (state == ZR_NULL || source == ZR_NULL || result == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    ZrCore_Value_ResetAsNull(result);
-    switch (source->type) {
-        case ZR_VALUE_TYPE_NULL:
-            return ZR_TRUE;
-
-        case ZR_VALUE_TYPE_BOOL:
-            result->type = ZR_VALUE_TYPE_BOOL;
-            result->value.nativeObject.nativeBool = source->value.nativeObject.nativeBool;
-            result->isGarbageCollectable = ZR_FALSE;
-            result->isNative = ZR_TRUE;
-            return ZR_TRUE;
-
-        case ZR_VALUE_TYPE_INT8:
-        case ZR_VALUE_TYPE_INT16:
-        case ZR_VALUE_TYPE_INT32:
-        case ZR_VALUE_TYPE_INT64:
-            result->type = source->type;
-            result->value.nativeObject.nativeInt64 = source->value.nativeObject.nativeInt64;
-            result->isGarbageCollectable = ZR_FALSE;
-            result->isNative = ZR_TRUE;
-            return ZR_TRUE;
-
-        case ZR_VALUE_TYPE_UINT8:
-        case ZR_VALUE_TYPE_UINT16:
-        case ZR_VALUE_TYPE_UINT32:
-        case ZR_VALUE_TYPE_UINT64:
-            result->type = source->type;
-            result->value.nativeObject.nativeUInt64 = source->value.nativeObject.nativeUInt64;
-            result->isGarbageCollectable = ZR_FALSE;
-            result->isNative = ZR_TRUE;
-            return ZR_TRUE;
-
-        case ZR_VALUE_TYPE_FLOAT:
-        case ZR_VALUE_TYPE_DOUBLE:
-            result->type = source->type;
-            result->value.nativeObject.nativeDouble = source->value.nativeObject.nativeDouble;
-            result->isGarbageCollectable = ZR_FALSE;
-            result->isNative = ZR_TRUE;
-            return ZR_TRUE;
-
-        case ZR_VALUE_TYPE_STRING:
-        case ZR_VALUE_TYPE_OBJECT:
-        case ZR_VALUE_TYPE_ARRAY:
-            if (source->value.object == ZR_NULL) {
-                return ZR_FALSE;
-            }
-            ZrCore_Value_InitAsRawObject(state, result, source->value.object);
-            result->type = source->type;
-            return ZR_TRUE;
-
-        default:
-            return ZR_FALSE;
-    }
-}
 
 static TZrBool refill_import_io(SZrIo *io) {
     SZrState *state;
@@ -474,19 +409,6 @@ static const SZrFunction *import_runtime_callable_metadata_by_child_index(
     return &moduleFunction->childFunctionList[callableChildIndex];
 }
 
-static const SZrIoFunction *import_io_callable_metadata_by_child_index(
-        const SZrIoFunction *moduleFunction,
-        TZrUInt32 callableChildIndex) {
-    if (moduleFunction == ZR_NULL ||
-        callableChildIndex == ZR_FUNCTION_CALLABLE_CHILD_INDEX_NONE ||
-        callableChildIndex >= moduleFunction->closuresLength ||
-        moduleFunction->closures == ZR_NULL) {
-        return ZR_NULL;
-    }
-
-    return moduleFunction->closures[callableChildIndex].subFunction;
-}
-
 static EZrParameterSourcePassingForm import_parameter_source_form(TZrUInt32 roleFlags) {
     switch (roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) {
         case ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_IN:
@@ -549,32 +471,6 @@ static void import_copy_runtime_parameter_passing(SZrCompilerState *cs,
     }
 }
 
-static void import_copy_io_parameter_passing(SZrCompilerState *cs,
-                                             SZrTypeMemberInfo *memberInfo,
-                                             const SZrIoFunction *function) {
-    const TZrUInt32 receiverCount = memberInfo->isStatic ? 0u : 1u;
-
-    ZrCore_Array_Init(cs->state, &memberInfo->parameterPassingModes, sizeof(EZrParameterPassingMode),
-                      function->parameterMetadataLength);
-    ZrCore_Array_Init(cs->state, &memberInfo->parameterSourceForms, sizeof(EZrParameterSourcePassingForm),
-                      function->parameterMetadataLength);
-    for (TZrSize index = 0u; index < function->parameterMetadataLength; index++) {
-        EZrParameterSourcePassingForm form = ZR_PARAMETER_SOURCE_VALUE;
-
-        for (TZrSize local = 0u; function->typedLocalBindings != ZR_NULL && local < function->typedLocalBindingsLength;
-             local++) {
-            const SZrIoFunctionTypedLocalBinding *binding = &function->typedLocalBindings[local];
-
-            if (binding->stackSlot == index + receiverCount &&
-                (binding->roleFlags & ZR_FUNCTION_TYPED_LOCAL_ROLE_PARAMETER_PASSING_MASK) != 0u) {
-                form = import_parameter_source_form(binding->roleFlags);
-                break;
-            }
-        }
-        import_append_parameter_passing(cs, memberInfo, form);
-    }
-}
-
 static void import_copy_runtime_parameter_metadata(SZrCompilerState *cs,
                                                    SZrTypeMemberInfo *memberInfo,
                                                    const SZrFunction *function) {
@@ -625,57 +521,6 @@ static void import_copy_runtime_parameter_metadata(SZrCompilerState *cs,
     import_copy_runtime_parameter_passing(cs, memberInfo, function);
 }
 
-static void import_copy_io_parameter_metadata(SZrCompilerState *cs,
-                                              SZrTypeMemberInfo *memberInfo,
-                                              const SZrIoFunction *function) {
-    TZrBool preserveParameterTypes;
-
-    if (cs == ZR_NULL || memberInfo == ZR_NULL || function == ZR_NULL || function->parameterMetadata == ZR_NULL ||
-        function->parameterMetadataLength == 0) {
-        return;
-    }
-
-    preserveParameterTypes = memberInfo->parameterTypes.length > 0;
-    if (!preserveParameterTypes) {
-        ZrCore_Array_Init(cs->state,
-                          &memberInfo->parameterTypes,
-                          sizeof(SZrInferredType),
-                          function->parameterMetadataLength);
-    }
-    ZrCore_Array_Init(cs->state,
-                      &memberInfo->parameterNames,
-                      sizeof(SZrString *),
-                      function->parameterMetadataLength);
-    ZrCore_Array_Init(cs->state,
-                      &memberInfo->parameterHasDefaultValues,
-                      sizeof(TZrBool),
-                      function->parameterMetadataLength);
-    ZrCore_Array_Init(cs->state,
-                      &memberInfo->parameterDefaultValues,
-                      sizeof(SZrTypeValue),
-                      function->parameterMetadataLength);
-    for (TZrSize index = 0; index < function->parameterMetadataLength; index++) {
-        SZrString *name = function->parameterMetadata[index].name;
-        TZrBool hasDefaultValue = function->parameterMetadata[index].hasDefaultValue ? ZR_TRUE : ZR_FALSE;
-        SZrTypeValue defaultValue;
-        ZrCore_Value_ResetAsNull(&defaultValue);
-        if (hasDefaultValue &&
-            !import_io_constant_to_value(cs->state, &function->parameterMetadata[index].defaultValue, &defaultValue)) {
-            return;
-        }
-        if (!preserveParameterTypes) {
-            SZrInferredType parameterType;
-            ZrParser_InferredType_Init(cs->state, &parameterType, ZR_VALUE_TYPE_OBJECT);
-            io_typed_type_ref_to_inferred(cs, &function->parameterMetadata[index].type, &parameterType);
-            ZrCore_Array_Push(cs->state, &memberInfo->parameterTypes, &parameterType);
-        }
-        ZrCore_Array_Push(cs->state, &memberInfo->parameterNames, &name);
-        ZrCore_Array_Push(cs->state, &memberInfo->parameterHasDefaultValues, &hasDefaultValue);
-        ZrCore_Array_Push(cs->state, &memberInfo->parameterDefaultValues, &defaultValue);
-    }
-    import_copy_io_parameter_passing(cs, memberInfo, function);
-}
-
 static TZrBool import_copy_runtime_typed_export_generic_parameters(
         SZrCompilerState *cs,
         SZrTypeMemberInfo *memberInfo,
@@ -704,70 +549,6 @@ static TZrBool import_copy_runtime_typed_export_generic_parameters(
                       symbol->genericParameterCount);
     for (TZrUInt32 index = 0U; index < symbol->genericParameterCount; index++) {
         const SZrFunctionTypedGenericParameter *source = &symbol->genericParameters[index];
-        SZrTypeGenericParameterInfo destination;
-
-        ZrCore_Memory_RawSet(&destination, 0, sizeof(destination));
-        destination.name = source->name;
-        destination.genericKind = (EZrGenericParameterKind)source->genericKind;
-        destination.variance = (EZrGenericVariance)source->variance;
-        destination.requiresClass = source->requiresClass ? ZR_TRUE : ZR_FALSE;
-        destination.requiresStruct = source->requiresStruct ? ZR_TRUE : ZR_FALSE;
-        destination.requiresNew = source->requiresNew ? ZR_TRUE : ZR_FALSE;
-        destination.requiresOwner = source->requiresOwner ? ZR_TRUE : ZR_FALSE;
-        destination.requiredOwnershipQualifier =
-                (EZrOwnershipQualifier)source->requiredOwnershipQualifier;
-        ZrCore_Array_Construct(&destination.constraintTypeNames);
-        if (source->constraintTypeCount > 0U) {
-            ZrCore_Array_Init(cs->state,
-                              &destination.constraintTypeNames,
-                              sizeof(SZrString *),
-                              source->constraintTypeCount);
-            for (TZrUInt32 constraintIndex = 0U;
-                 constraintIndex < source->constraintTypeCount;
-                 constraintIndex++) {
-                SZrString *constraintTypeName = source->constraintTypeNames[constraintIndex];
-                if (constraintTypeName == ZR_NULL) {
-                    return ZR_FALSE;
-                }
-                ZrCore_Array_Push(cs->state,
-                                  &destination.constraintTypeNames,
-                                  &constraintTypeName);
-            }
-        }
-        ZrCore_Array_Push(cs->state, &memberInfo->genericParameters, &destination);
-    }
-
-    return ZR_TRUE;
-}
-
-static TZrBool import_copy_io_typed_export_generic_parameters(
-        SZrCompilerState *cs,
-        SZrTypeMemberInfo *memberInfo,
-        const SZrIoFunctionTypedExportSymbol *symbol) {
-    if (cs == ZR_NULL || cs->state == ZR_NULL || memberInfo == ZR_NULL || symbol == ZR_NULL) {
-        return ZR_FALSE;
-    }
-    if (symbol->genericParameterCount == 0U) {
-        return ZR_TRUE;
-    }
-    if (symbol->genericParameters == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    for (TZrSize index = 0U; index < symbol->genericParameterCount; index++) {
-        const SZrIoFunctionTypedGenericParameter *source = &symbol->genericParameters[index];
-        if (source->name == ZR_NULL ||
-            (source->constraintTypeCount > 0U && source->constraintTypeNames == ZR_NULL)) {
-            return ZR_FALSE;
-        }
-    }
-
-    ZrCore_Array_Init(cs->state,
-                      &memberInfo->genericParameters,
-                      sizeof(SZrTypeGenericParameterInfo),
-                      symbol->genericParameterCount);
-    for (TZrSize index = 0U; index < symbol->genericParameterCount; index++) {
-        const SZrIoFunctionTypedGenericParameter *source = &symbol->genericParameters[index];
         SZrTypeGenericParameterInfo destination;
 
         ZrCore_Memory_RawSet(&destination, 0, sizeof(destination));
@@ -874,44 +655,6 @@ static SZrString *typed_type_ref_to_type_name(SZrCompilerState *cs, const SZrFun
     return result;
 }
 
-static void io_typed_type_ref_to_inferred(SZrCompilerState *cs,
-                                          const SZrIoFunctionTypedTypeRef *typeRef,
-                                          SZrInferredType *result) {
-    SZrFunctionTypedTypeRef bridge;
-
-    if (result == ZR_NULL) {
-        return;
-    }
-
-    ZrCore_Memory_RawSet(&bridge, 0, sizeof(bridge));
-    if (typeRef != ZR_NULL) {
-        bridge.baseType = typeRef->baseType;
-        bridge.isNullable = typeRef->isNullable;
-        bridge.ownershipQualifier = typeRef->ownershipQualifier;
-        bridge.isArray = typeRef->isArray;
-        bridge.typeName = typeRef->typeName;
-        bridge.elementBaseType = typeRef->elementBaseType;
-        bridge.elementTypeName = typeRef->elementTypeName;
-    }
-    function_typed_type_ref_to_inferred(cs, &bridge, result);
-}
-
-static SZrString *io_typed_type_ref_to_type_name(SZrCompilerState *cs, const SZrIoFunctionTypedTypeRef *typeRef) {
-    SZrFunctionTypedTypeRef bridge;
-
-    ZrCore_Memory_RawSet(&bridge, 0, sizeof(bridge));
-    if (typeRef != ZR_NULL) {
-        bridge.baseType = typeRef->baseType;
-        bridge.isNullable = typeRef->isNullable;
-        bridge.ownershipQualifier = typeRef->ownershipQualifier;
-        bridge.isArray = typeRef->isArray;
-        bridge.typeName = typeRef->typeName;
-        bridge.elementBaseType = typeRef->elementBaseType;
-        bridge.elementTypeName = typeRef->elementTypeName;
-    }
-    return typed_type_ref_to_type_name(cs, &bridge);
-}
-
 static void import_add_field_member_with_metadata(SZrState *state,
                                                   SZrTypePrototypeInfo *info,
                                                   SZrString *memberName,
@@ -1010,25 +753,6 @@ static void import_runtime_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInf
     import_set_rest_parameter(memberInfo, &type);
 }
 
-static void import_io_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
-                                     const SZrIoFunction *function) {
-    SZrInferredType type;
-
-    if (function == ZR_NULL || function->hasVarArgs == 0u) {
-        return;
-    }
-    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
-    for (TZrSize index = 0u; index < function->typedLocalBindingsLength; index++) {
-        const SZrIoFunctionTypedLocalBinding *binding = &function->typedLocalBindings[index];
-
-        if (binding->stackSlot == function->parametersLength) {
-            io_typed_type_ref_to_inferred(cs, &binding->type, &type);
-            break;
-        }
-    }
-    import_set_rest_parameter(memberInfo, &type);
-}
-
 static void import_add_function_member_from_symbol(SZrCompilerState *cs,
                                                    SZrTypePrototypeInfo *modulePrototype,
                                                    const SZrFunctionTypedExportSymbol *symbol,
@@ -1095,78 +819,6 @@ static void import_add_function_member_from_symbol(SZrCompilerState *cs,
             moduleFunction, symbol->callableChildIndex);
     import_copy_runtime_parameter_metadata(cs, &memberInfo, metadataFunction);
     import_runtime_rest_parameter(cs, &memberInfo, metadataFunction);
-
-    import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
-
-    ZrCore_Array_Push(cs->state, &modulePrototype->members, &memberInfo);
-}
-
-static void import_add_function_member_from_io_symbol(SZrCompilerState *cs,
-                                                      SZrTypePrototypeInfo *modulePrototype,
-                                                      const SZrIoFunctionTypedExportSymbol *symbol,
-                                                      const SZrIoFunction *moduleFunction) {
-    SZrTypeMemberInfo memberInfo;
-    const SZrIoFunction *metadataFunction;
-
-    if (cs == ZR_NULL || modulePrototype == ZR_NULL || symbol == ZR_NULL || symbol->name == ZR_NULL) {
-        return;
-    }
-
-    ZrCore_Memory_RawSet(&memberInfo, 0, sizeof(memberInfo));
-    memberInfo.minArgumentCount = ZR_MEMBER_PARAMETER_COUNT_UNKNOWN;
-    ZrCore_Array_Construct(&memberInfo.parameterTypes);
-    ZrCore_Array_Construct(&memberInfo.parameterNames);
-    ZrCore_Array_Construct(&memberInfo.parameterHasDefaultValues);
-    ZrCore_Array_Construct(&memberInfo.parameterDefaultValues);
-    ZrCore_Array_Construct(&memberInfo.genericParameters);
-    ZrCore_Array_Construct(&memberInfo.parameterPassingModes);
-    ZrCore_Array_Construct(&memberInfo.decorators);
-    ZrCore_Value_ResetAsNull(&memberInfo.decoratorMetadataValue);
-    memberInfo.memberType = ZR_AST_CLASS_METHOD;
-    memberInfo.name = symbol->name;
-    memberInfo.accessModifier = ZR_ACCESS_PUBLIC;
-    memberInfo.isStatic = ZR_TRUE;
-    memberInfo.parameterCount = (TZrUInt32)symbol->parameterCount;
-    memberInfo.returnTypeName = io_typed_type_ref_to_type_name(cs, &symbol->valueType);
-    if (return_type_name_is_incomplete(symbol->valueType.baseType, symbol->valueType.isNullable, symbol->valueType.isArray)) {
-        io_typed_type_ref_to_inferred(cs, &symbol->valueType,
-                &memberInfo.structuredReturnType);
-        memberInfo.hasStructuredReturnType = ZR_TRUE;
-    }
-    memberInfo.ownerTypeName = modulePrototype->name;
-    memberInfo.baseDefinitionOwnerTypeName = modulePrototype->name;
-    memberInfo.baseDefinitionName = symbol->name;
-    memberInfo.moduleExportKind = (EZrModuleExportKind)symbol->exportKind;
-    memberInfo.moduleExportReadiness = (EZrModuleExportReadiness)symbol->readiness;
-    memberInfo.metadataToken = symbol->metadataToken;
-    memberInfo.signatureToken = symbol->signatureToken;
-    memberInfo.signatureBlobOffset = symbol->signatureBlobOffset;
-    memberInfo.signatureBlobLength = symbol->signatureBlobLength;
-    memberInfo.signatureHash = symbol->signatureHash;
-    memberInfo.declarationRange.start.line = (TZrInt32)symbol->lineInSourceStart;
-    memberInfo.declarationRange.start.column = (TZrInt32)symbol->columnInSourceStart;
-    memberInfo.declarationRange.end.line = (TZrInt32)symbol->lineInSourceEnd;
-    memberInfo.declarationRange.end.column = (TZrInt32)symbol->columnInSourceEnd;
-    memberInfo.hasDeclarationRange =
-            symbol->lineInSourceEnd > symbol->lineInSourceStart ||
-            (symbol->lineInSourceEnd == symbol->lineInSourceStart &&
-             symbol->columnInSourceEnd > symbol->columnInSourceStart);
-    if (symbol->parameterCount > 0 && symbol->parameterTypes != ZR_NULL) {
-        ZrCore_Array_Init(cs->state, &memberInfo.parameterTypes, sizeof(SZrInferredType), symbol->parameterCount);
-        for (TZrSize paramIndex = 0; paramIndex < symbol->parameterCount; paramIndex++) {
-            SZrInferredType paramType;
-
-            ZrParser_InferredType_Init(cs->state, &paramType, ZR_VALUE_TYPE_OBJECT);
-            io_typed_type_ref_to_inferred(cs, &symbol->parameterTypes[paramIndex], &paramType);
-            ZrCore_Array_Push(cs->state, &memberInfo.parameterTypes, &paramType);
-        }
-    }
-
-    import_copy_io_typed_export_generic_parameters(cs, &memberInfo, symbol);
-    metadataFunction = import_io_callable_metadata_by_child_index(
-            moduleFunction, symbol->callableChildIndex);
-    import_copy_io_parameter_metadata(cs, &memberInfo, metadataFunction);
-    import_io_rest_parameter(cs, &memberInfo, metadataFunction);
 
     import_call_binding_export(&memberInfo, moduleFunction->moduleSignatureHash);
 
@@ -2032,61 +1684,6 @@ static void register_import_type_prototype_stub(SZrCompilerState *cs,
                             ZR_MODULE_EXPORT_READY_DECLARATION);
 }
 
-static TZrBool register_binary_import_metadata(SZrCompilerState *cs,
-                                               SZrString *moduleName,
-                                               const SZrIoFunction *function) {
-    SZrTypePrototypeInfo modulePrototype;
-
-    if (cs == ZR_NULL || moduleName == ZR_NULL || function == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    import_type_prototype_init(cs->state, &modulePrototype, moduleName, ZR_OBJECT_PROTOTYPE_TYPE_MODULE);
-    modulePrototype.importModuleName = moduleName;
-    import_metadata_apply_default_builtin_root(cs->state, &modulePrototype, ZR_OBJECT_PROTOTYPE_TYPE_MODULE);
-    for (TZrSize index = 0; index < function->typedExportedSymbolsLength; index++) {
-        const SZrIoFunctionTypedExportSymbol *symbol = &function->typedExportedSymbols[index];
-
-        if (symbol->name == ZR_NULL) {
-            continue;
-        }
-
-        if (symbol->symbolKind == ZR_FUNCTION_TYPED_SYMBOL_FUNCTION) {
-            import_add_function_member_from_io_symbol(cs, &modulePrototype, symbol, function);
-        } else {
-            import_add_field_member_with_metadata(cs->state,
-                                                  &modulePrototype,
-                                                  symbol->name,
-                                                  io_typed_type_ref_to_type_name(cs, &symbol->valueType),
-                                                  ZR_TRUE,
-                                                  (EZrModuleExportKind)symbol->exportKind,
-                                                  (EZrModuleExportReadiness)symbol->readiness,
-                                                  symbol->metadataToken,
-                                                  symbol->signatureToken,
-                                                  symbol->signatureBlobOffset,
-                                                  symbol->signatureBlobLength,
-                                                  symbol->signatureHash);
-        }
-    }
-
-    if (function->classes != ZR_NULL) {
-        for (TZrSize index = 0; index < function->classesLength; index++) {
-            register_import_type_prototype_stub(cs, &modulePrototype, moduleName,
-                                                function->classes[index].name, ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
-        }
-    }
-    if (function->structs != ZR_NULL) {
-        for (TZrSize index = 0; index < function->structsLength; index++) {
-            register_import_type_prototype_stub(cs, &modulePrototype, moduleName,
-                                                function->structs[index].name, ZR_OBJECT_PROTOTYPE_TYPE_STRUCT);
-        }
-    }
-
-    register_imported_type_name(cs, moduleName);
-    ZrCore_Array_Push(cs->state, &cs->typePrototypes, &modulePrototype);
-    return ZR_TRUE;
-}
-
 static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
                                                 SZrString *moduleName,
                                                 const SZrParserModuleInitSummary *summary) {
@@ -2299,26 +1896,12 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
             source->modulesLength > 0 &&
             source->modules != ZR_NULL &&
             source->modules[0].entryFunction != ZR_NULL) {
-            const SZrIoFunction *entryFunction =
-                    source->modules[0].entryFunction;
-            result = register_binary_import_metadata(
-                    cs,
-                    moduleName,
-                    entryFunction);
-            if (result && entryFunction->prototypeData != ZR_NULL &&
-                entryFunction->prototypeDataLength > sizeof(TZrUInt32) &&
-                entryFunction->prototypesLength > 0U) {
-                SZrFunction *runtimeFunction =
-                        ZrCore_Io_LoadEntryFunctionToRuntime(
-                                cs->state,
-                                source);
-                if (runtimeFunction == ZR_NULL) {
-                    result = ZR_FALSE;
-                } else {
-                    result = register_runtime_prototypes(cs, runtimeFunction, moduleName, ZR_NULL);
-                    /* Registered prototype metadata can still reference an embedded method. */
-                    ZrCore_Function_ReleaseHostRoot(cs->state, runtimeFunction);
-                }
+            SZrFunction *runtimeFunction = ZrCore_Io_LoadEntryFunctionToRuntime(cs->state, source);
+
+            result = register_runtime_import_metadata(cs, moduleName, runtimeFunction);
+            if (runtimeFunction != ZR_NULL) {
+                /* Registered prototype metadata can still reference an embedded method. */
+                ZrCore_Function_ReleaseHostRoot(cs->state, runtimeFunction);
             }
             import_metadata_trace("ensure import compile info register binary result=%d", (int)result);
         }

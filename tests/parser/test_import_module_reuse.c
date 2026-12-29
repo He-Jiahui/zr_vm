@@ -14,11 +14,14 @@ typedef struct ModuleSource {
     char name[16];
     char text[SOURCE_CAPACITY];
     unsigned compiles;
+    TZrByte *binary; /* the module without its source */
+    TZrSize binaryLength;
 } ModuleSource;
 
 static SZrState *g_state;
 static ModuleSource g_modules[MODULE_CAPACITY];
 static size_t g_moduleCount;
+static TZrBool g_binaryModules;
 
 static ModuleSource *find_module(const char *name) {
     for (size_t i = 0; i < g_moduleCount; ++i) {
@@ -37,6 +40,13 @@ static void set_module(const char *name, const char *text) {
     }
     snprintf(module->name, sizeof(module->name), "%s", name);
     snprintf(module->text, sizeof(module->text), "%s", text);
+    if (g_binaryModules) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/import_module_reuse_%s.zro", ZR_VM_TESTS_BINARY_DIR, name);
+        module->binary = ZrTests_Fixture_BuildBinaryFile(g_state, text, path, ZR_FALSE, &module->binaryLength);
+        remove(path);
+        TEST_ASSERT_NOT_NULL_MESSAGE(module->binary, name);
+    }
 }
 
 static unsigned compiles_of(const char *name) {
@@ -57,9 +67,10 @@ static TZrBool load_source(SZrState *state, TZrNativeString path, TZrNativeStrin
     if (reader == NULL) {
         return ZR_FALSE;
     }
-    reader->bytes = (const TZrByte *)module->text;
-    reader->length = strlen(module->text);
+    reader->bytes = module->binary != NULL ? module->binary : (const TZrByte *)module->text;
+    reader->length = module->binary != NULL ? module->binaryLength : strlen(module->text);
     ZrCore_Io_Init(state, io, ZrTests_Fixture_ReaderRead, ZrTests_Fixture_ReaderClose, reader);
+    io->isBinary = (TZrBool)(module->binary != NULL);
     return ZR_TRUE;
 }
 
@@ -119,7 +130,13 @@ void setUp(void) {
     g_state->global->compileSource = compile_counted;
 }
 
-void tearDown(void) { ZrTests_Runtime_State_Destroy(g_state); }
+void tearDown(void) {
+    ZrTests_Runtime_State_Destroy(g_state);
+    for (size_t i = 0; i < g_moduleCount; ++i) {
+        free(g_modules[i].binary);
+    }
+    g_binaryModules = ZR_FALSE;
+}
 
 static void test_shared_import_compiles_once(void) {
     set_diamond();
@@ -468,6 +485,27 @@ static void test_name_can_be_imported_once(void) {
     TEST_ASSERT_NULL(compile_root("let { P } = import(\"lib\");\nlet { P } = import(\"lib\");\nreturn 1;\n"));
 }
 
+/* A module that is available only as .zro gives the importer the same types and signatures as its source. */
+#define BINARY_TEST(name)              \
+    static void name##_binary(void) {  \
+        g_binaryModules = ZR_TRUE;     \
+        name();                        \
+    }
+
+BINARY_TEST(test_destructured_types_in_signatures)
+BINARY_TEST(test_destructured_functions_keep_their_signature)
+BINARY_TEST(test_variadic_functions_of_a_module)
+BINARY_TEST(test_spread_arguments_of_members)
+BINARY_TEST(test_imported_functions_return_null_structs)
+BINARY_TEST(test_static_methods_of_destructured_structs)
+BINARY_TEST(test_classes_with_the_same_name)
+BINARY_TEST(test_generic_classes_and_structs_of_a_module)
+BINARY_TEST(test_constraints_of_generic_types_of_a_module)
+BINARY_TEST(test_generic_bases_of_a_module)
+BINARY_TEST(test_generic_unions_of_a_module)
+BINARY_TEST(test_renamed_generic_types)
+BINARY_TEST(test_generic_classes_with_the_same_name)
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_destructured_types_in_signatures);
@@ -488,6 +526,19 @@ int main(void) {
     RUN_TEST(test_renamed_generic_types);
     RUN_TEST(test_generic_classes_with_the_same_name);
     RUN_TEST(test_name_can_be_imported_once);
+    RUN_TEST(test_destructured_types_in_signatures_binary);
+    RUN_TEST(test_destructured_functions_keep_their_signature_binary);
+    RUN_TEST(test_variadic_functions_of_a_module_binary);
+    RUN_TEST(test_spread_arguments_of_members_binary);
+    RUN_TEST(test_imported_functions_return_null_structs_binary);
+    RUN_TEST(test_static_methods_of_destructured_structs_binary);
+    RUN_TEST(test_classes_with_the_same_name_binary);
+    RUN_TEST(test_generic_classes_and_structs_of_a_module_binary);
+    RUN_TEST(test_constraints_of_generic_types_of_a_module_binary);
+    RUN_TEST(test_generic_bases_of_a_module_binary);
+    RUN_TEST(test_generic_unions_of_a_module_binary);
+    RUN_TEST(test_renamed_generic_types_binary);
+    RUN_TEST(test_generic_classes_with_the_same_name_binary);
     RUN_TEST(test_shared_import_compiles_once);
     RUN_TEST(test_layers_compile_once_each);
     RUN_TEST(test_reused_modules_run);
