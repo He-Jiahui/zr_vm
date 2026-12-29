@@ -2226,9 +2226,7 @@ ZR_PARSER_API EZrGenericCallResolveStatus validate_generic_call_bindings_constra
 }
 
 
-static TZrBool infer_function_call_argument_types(SZrCompilerState *cs,
-                                                SZrAstNodeArray *args,
-                                                SZrArray *argTypes) {
+TZrBool infer_function_call_argument_types(SZrCompilerState *cs, SZrAstNodeArray *args, SZrArray *argTypes) {
     if (cs == ZR_NULL || argTypes == ZR_NULL) {
         return ZR_FALSE;
     }

@@ -368,6 +368,11 @@ TZrBool type_inference_array_literal_fits(SZrCompilerState *cs, const SZrInferre
                                           const SZrInferredType *targetType);
 TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType);
 void type_inference_array_literal_set_target(SZrAstNode *node, const SZrInferredType *targetType);
+TZrBool infer_function_call_argument_types(SZrCompilerState *cs, SZrAstNodeArray *args, SZrArray *argTypes);
+TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *constructor, const SZrFunctionCall *call,
+                                                   TZrSize argumentIndex);
+const SZrTypeMemberInfo *type_inference_best_constructor(SZrCompilerState *cs, SZrString *typeName,
+                                                         const SZrFunctionCall *call, TZrBool *outIsAmbiguous);
 TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo, TZrSize index, SZrString **outName);
 /* Copies the type of an argument that is still being matched to its parameter. */
 void type_inference_copy_argument_type(SZrState *state, SZrInferredType *dest, const SZrInferredType *src);
