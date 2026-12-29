@@ -12391,6 +12391,28 @@ TZrBool ZrLibrary_AotRuntime_PublishModuleExports(SZrState *state, ZrAotGenerate
 }
 
 /* 普通返回先关闭作用域和 upvalue，再从当前 callInfo 重新取得返回位置以容忍清理回调扩栈。 */
+/* Generated C asks for a struct at the address of its bytes. After those are written, the null in the call window has
+ * to go to the dense slot, where it means that the struct is in the storage. */
+static void aot_runtime_return_null_to_dense_slot(SZrState *state, SZrCallInfo *callInfo) {
+    const SZrFunction *caller = ZrCore_Closure_GetMetadataFunctionFromCallInfo(state, callInfo->previous);
+    TZrStackValuePointer callerBase = callInfo->previous->functionBase.valuePointer + 1;
+    TZrSize byteOffset;
+
+    if (caller == ZR_NULL || callInfo->returnDestination < callerBase + caller->stackSize) {
+        return;
+    }
+    byteOffset = (TZrSize)((const TZrByte *)callInfo->returnDestination - (const TZrByte *)callerBase);
+    for (TZrUInt32 index = 0u; index < caller->frameSlotLayoutLength; index++) {
+        const SZrFunctionFrameSlotLayout *layout = &caller->frameSlotLayouts[index];
+
+        if (layout->slotKind == (TZrUInt8)ZR_FUNCTION_FRAME_SLOT_KIND_INLINE_STRUCT &&
+            layout->byteOffset == byteOffset) {
+            callInfo->returnDestination = callerBase + layout->stackSlot;
+            return;
+        }
+    }
+}
+
 /* Copy a struct from this frame straight into the inline slot where the caller wants it. The call window then
  * holds null, which leaves that slot as it is. Returns false with nothing changed when the caller needs an
  * object. */
@@ -12412,6 +12434,7 @@ static TZrBool aot_runtime_try_return_struct_inline(SZrState *state,
                                                        state)) {
         return ZR_FALSE;
     }
+    aot_runtime_return_null_to_dense_slot(state, callInfo);
     result = ZrCore_Stack_GetValue(callInfo->functionBase.valuePointer);
     ZrCore_Value_PrepareDestinationForOverwriteNoProfile(state, result);
     ZrCore_Value_ResetAsNullNoProfile(result);

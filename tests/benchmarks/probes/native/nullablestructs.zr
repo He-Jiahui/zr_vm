@@ -1,0 +1,98 @@
+struct Point {
+    pub var a: int;
+    pub var b: int;
+    pub @constructor(a: int, b: int) { this.a = a; this.b = b; }
+    pub fn add(k: int): int { this.a = this.a + k; return this.a; }
+}
+
+union Item {
+    Number(n: int);
+    At(p: Point);
+    None;
+}
+
+class Holder {
+    pub var point: Point?;
+    pub var item: Item?;
+    pub @constructor() { this.point = null; this.item = null; }
+}
+
+struct Cell {
+    var held: Point?;
+    pub var uses: int;
+    pub property point: Point? { get { return this.held; } set { this.held = value; } }
+    pub @constructor(p: Point?) { this.held = p; this.uses = 0; }
+}
+
+fn make(i: int): Point? {
+    if (i % 3 == 0) { return null; }
+    var p = init Point(i % 17, i % 5);
+    return p;
+}
+
+fn choose(i: int): Item? {
+    var k = i % 4;
+    if (k == 0) { return null; }
+    if (k == 1) { return Item.Number(i % 23); }
+    if (k == 2) { return Item.At(init Point(i % 7, 3)); }
+    return Item.None;
+}
+
+fn value(p: Point?): int {
+    if (p == null) { return 7; }
+    p.a = p.a * 2;
+    return p.a + p.b;
+}
+
+fn itemValue(item: Item?): int {
+    if (item == null) { return 5; }
+    switch (item) {
+        (Item.Number(n)) { return n; }
+        (Item.At(p)) { return p.a * 10 + p.b; }
+        () { return 1; }
+    }
+    return -1;
+}
+
+fn turn(p: ref Point?, i: int): int {
+    if (p == null) { p = init Point(i % 13, 1); return 0; }
+    if (i % 5 == 0) { p = null; return 1; }
+    p.b = p.b + 1;
+    return p.add(i % 3);
+}
+
+fn run(rounds: int): int {
+    var checksum = 0;
+    var current: Point? = null;
+    var shared: Point? = null;
+    var next = fn(k: int): int {
+        if (shared == null) { shared = init Point(k, 0); return 3; }
+        if (k == 6) { shared = null; return 4; }
+        shared.b = shared.b + k;
+        return shared.a + shared.b;
+    };
+    var holder = new Holder();
+    var cell = init Cell(current);
+    for (var i = 0; i < rounds; i = i + 1) {
+        var before = current;
+        checksum = checksum * 3 + turn(ref current, i) + value(before);
+        var made = make(i);
+        holder.point = made;
+        checksum = checksum + value(made) * 2 + (holder.point == null ? 9 : 2);
+        if (holder.point != null) {
+            holder.point.add(4);
+            holder.point.b = 8;
+            checksum = checksum + value(holder.point) - made.a;
+        }
+        holder.item = choose(i);
+        checksum = checksum + itemValue(holder.item) + itemValue(i % 2 == 0 ? null : holder.item);
+        cell.point = made;
+        cell.uses = cell.uses + (cell.point == null ? 1 : 2);
+        cell.point = null;
+        checksum = checksum + cell.uses % 10 + (cell.point == null ? 6 : 0) + next(i % 11);
+        checksum = checksum % 10000019;
+    }
+    return checksum;
+}
+
+return run(4000);

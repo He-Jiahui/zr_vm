@@ -366,6 +366,13 @@ static void test_generated_struct_results(void) {
                  "return f() * 10 + log; ",
                  ZR_TRUE, 4512);
     check_source(n++,
+                 "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } } "
+                 "fn g(n: int): V { var v = init V(n, \"q\"); "
+                 "try { try { if (n % 2 == 0) { return v; } } finally { v.x = v.x + 50; } v.x = v.x * 2; return v; } finally { v.x = 1000; } } "
+                 "fn f(): int { var t = 0; var i = 0; while (i < 10) { var v = g(i); t = t + v.x + v.s.length; i = i + 1; } return t; } "
+                 "return f(); ",
+                 ZR_TRUE, 580);
+    check_source(n++,
                  "struct V { pub var x: int; pub var s: string; pub @constructor(x: int, s: string) { this.x = x; this.s = s; } pub fn me(): V { return this; } } "
                  "fn g(n: int): V { var d = 6 / (3 - n); return init V(n, \"e\"); } "
                  "fn f(): int { var v = init V(9, \"nine\"); try { v = g(1); v = g(3); } catch (e) { v.x = v.x + 100; } return v.x * 10 + v.s.length; } "

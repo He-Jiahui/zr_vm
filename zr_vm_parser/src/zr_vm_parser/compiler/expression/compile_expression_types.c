@@ -1569,6 +1569,20 @@ static TZrUInt32 primary_member_chain_direct_local_slot(SZrCompilerState *cs, SZ
             propertyNode->data.identifier.syntaxContext);
 }
 
+static TZrUInt32 nullable_struct_variable_slot(SZrCompilerState *cs, SZrAstNode *propertyNode) {
+    TZrUInt32 slot = primary_member_chain_direct_local_slot(cs, propertyNode);
+    SZrInferredType type;
+
+    if (slot != ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+        if (!ZrParser_ExpressionType_Infer(cs, propertyNode, &type) || !compiler_type_is_nullable_struct(cs, &type)) {
+            slot = ZR_PARSER_SLOT_NONE;
+        }
+        ZrParser_InferredType_Free(cs->state, &type);
+    }
+    return slot;
+}
+
 static TZrBool stage_pending_receiver_binding(SZrCompilerState *cs,
                                                TZrUInt32 receiverSourceSlot,
                                                TZrUInt32 receiverTargetSlot,
@@ -3093,7 +3107,8 @@ typedef struct SZrMemberChainStoreBack {
     TZrUInt32 childSlot;
     TZrUInt32 memberId;
     TZrUInt32 indexSlot; /* the index when the parent is an array or another collection */
-    TZrUInt32 referenceSlot; /* reference parameter that receives the parent afterwards */
+    TZrUInt32 referenceSlot; /* reference parameter or nullable variable that receives the parent afterwards */
+    TZrBool rootIsNullableVariable;
     SZrFileRange location;
 } SZrMemberChainStoreBack;
 
@@ -3317,6 +3332,20 @@ static void emit_store_back_index_access(SZrCompilerState *cs,
                                           (TZrUInt16)storeBack->indexSlot));
 }
 
+static TZrBool emit_store_back_root_access(SZrCompilerState *cs,
+                                           const SZrMemberChainStoreBack *root,
+                                           TZrBool loads) {
+    const TZrUInt32 from = loads ? root->referenceSlot : root->parentSlot;
+    const TZrUInt32 to = loads ? root->parentSlot : root->referenceSlot;
+
+    if (!root->rootIsNullableVariable) {
+        return loads ? compiler_property_reference_load(cs, from, to, root->location)
+                     : compiler_property_reference_store(cs, to, from, root->location);
+    }
+    emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)to, (TZrInt32)from));
+    return (TZrBool)!cs->hasError;
+}
+
 /* Stores the changed receiver into its field, and each enclosing struct into its own parent. The arguments and the
  * method can have changed other fields of the enclosing structs, so these are read again first. */
 static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
@@ -3324,8 +3353,7 @@ static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
                                              TZrUInt32 count,
                                              TZrUInt32 receiverSlot) {
     if (count != 0u && storeBacks[0].referenceSlot != ZR_PARSER_SLOT_NONE &&
-        !compiler_property_reference_load(
-                cs, storeBacks[0].referenceSlot, storeBacks[0].parentSlot, storeBacks[0].location)) {
+        !emit_store_back_root_access(cs, &storeBacks[0], ZR_TRUE)) {
         return ZR_FALSE;
     }
     for (TZrUInt32 index = 0u; index + 1u < count; index++) {
@@ -3356,8 +3384,7 @@ static TZrBool emit_member_chain_store_backs(SZrCompilerState *cs,
             return ZR_FALSE;
         }
         if (storeBack->referenceSlot != ZR_PARSER_SLOT_NONE &&
-            !compiler_property_reference_store(
-                    cs, storeBack->referenceSlot, storeBack->parentSlot, storeBack->location)) {
+            !emit_store_back_root_access(cs, storeBack, ZR_FALSE)) {
             return ZR_FALSE;
         }
     }
@@ -3797,6 +3824,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                     ? currentSlot : directLocalSlot;
                                 }
                             }
+                        } else if (i == memberStartIndex &&
+                                   struct_method_may_change_receiver(cs, rootTypeName, typeMember)) {
+                            /* The method changes a copy of the struct in a nullable variable. */
+                            pendingReceiverWritebackSlot = nullable_struct_variable_slot(cs, propertyNode);
                         }
                         pendingReceiverRequiresBinding = pendingReceiverSourceSlot != ZR_PARSER_SLOT_NONE;
                     } else {
@@ -4091,6 +4122,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                 const SZrTypeMemberInfo *fieldMethod = ZR_NULL;
                                 TZrUInt32 fieldParentSlot = currentSlot;
                                 TZrUInt32 fieldReferenceSlot = propertyReferenceSlot;
+                                TZrUInt32 nullableSlot = ZR_PARSER_SLOT_NONE;
                                 TZrUInt32 resultSlot = currentSlot;
 
                                 for (TZrSize lookahead = i + 1u;
@@ -4114,6 +4146,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                     ? primary_member_chain_direct_local_slot(cs, propertyNode)
                                                     : ZR_PARSER_SLOT_NONE;
 
+                                    if (i == memberStartIndex && currentSegmentGuarded) {
+                                        nullableSlot = nullable_struct_variable_slot(cs, propertyNode);
+                                    }
+
                                     fieldMethod = member_chain_struct_field_method(cs, fieldTypeName, members, i);
                                     if (rootLocalSlot != ZR_PARSER_SLOT_NONE) {
                                         if (compiler_stack_slot_is_reference_parameter(cs, rootLocalSlot)) {
@@ -4121,6 +4157,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                         } else {
                                             fieldParentSlot = rootLocalSlot;
                                         }
+                                    } else if (nullableSlot != ZR_PARSER_SLOT_NONE &&
+                                               member_chain_method_stores_receiver_back(fieldMethod)) {
+                                        fieldReferenceSlot = nullableSlot;
                                     }
                                 }
                                 preservesInlineFieldPlace =
@@ -4210,7 +4249,10 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                                                    &pendingReceiverSlot)) {
                                     goto cleanup;
                                 }
-                                if (!note_inline_struct_member_result_slot(cs,
+                                /* Null has no struct storage. A nullable field only needs it to store a change back. */
+                                if ((storesFieldBack || typeMember == ZR_NULL || typeMember->fieldType == ZR_NULL ||
+                                     !typeMember->fieldType->nullableAnnotation) &&
+                                    !note_inline_struct_member_result_slot(cs,
                                                                            resultSlot,
                                                                            fieldTypeName)) {
                                     goto cleanup;
@@ -4247,6 +4289,9 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     storeBack->memberId = memberId;
                                     storeBack->indexSlot = ZR_PARSER_SLOT_NONE;
                                     storeBack->referenceSlot = fieldReferenceSlot;
+                                    storeBack->rootIsNullableVariable =
+                                            (TZrBool)(nullableSlot != ZR_PARSER_SLOT_NONE &&
+                                                      !compiler_stack_slot_is_reference_parameter(cs, nullableSlot));
                                     storeBack->location = member->location;
                                     storeBackCount++;
                                 }
@@ -4440,6 +4485,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                         storeBack->memberId = ZR_PARSER_MEMBER_ID_NONE;
                                         storeBack->indexSlot = keySlot;
                                         storeBack->referenceSlot = ZR_PARSER_SLOT_NONE;
+                                        storeBack->rootIsNullableVariable = ZR_FALSE;
                                         storeBack->location = member->location;
                                     }
                                 } else if (i + 1u < members->count && !currentSegmentGuarded &&

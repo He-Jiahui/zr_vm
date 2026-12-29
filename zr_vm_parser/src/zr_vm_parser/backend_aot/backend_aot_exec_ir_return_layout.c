@@ -118,6 +118,10 @@ TZrBool backend_aot_exec_ir_project_direct_inline_return_layout(
         function->semIrInstructions == ZR_NULL) {
         return ZR_FALSE;
     }
+    if (outFunction->callableReturnTypeKnown == ZR_TRUE && outFunction->callableReturnType.isNullable) {
+        /* A struct returned as a nullable value becomes an object. */
+        return ZR_TRUE;
+    }
     projectionUnknown = (TZrBool)(
             outFunction->callableReturnTypeKnown != ZR_TRUE);
 

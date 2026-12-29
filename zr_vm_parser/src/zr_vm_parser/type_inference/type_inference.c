@@ -2570,7 +2570,9 @@ void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, co
         ZrParser_InferredType_Init(cs->state, &targetType, ZR_VALUE_TYPE_OBJECT);
         ZrParser_InferredType_Copy(cs->state, &targetType, &binding->type);
         type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
-        if (ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
+        /* The storage of a nullable struct differs from the storage of the struct, so the variable keeps its type. */
+        if (compiler_type_is_nullable_struct(cs, &targetType) ||
+            ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
             (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
             /* The variable holds the converted value. Null says nothing about the next value. */
             ZrParser_InferredType_Free(cs->state, &newType);

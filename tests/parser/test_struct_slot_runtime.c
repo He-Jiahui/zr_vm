@@ -1375,6 +1375,115 @@ static void test_unions_are_matched_through_references_and_closures(void) {
             0u));
 }
 
+#define NULLABLE_POINT \
+    "struct P { pub var a: int; pub var b: int; pub @constructor(a: int, b: int = 2) { this.a = a; this.b = b; } " \
+    "pub fn add(k: int): int { this.a = this.a + k; return this.a; } }\n"
+
+/* A nullable struct keeps null: as an argument, a variable, a field, a result, in a closure and through a
+ * reference. */
+static void test_nullable_structs_hold_null(void) {
+    TEST_ASSERT_EQUAL_INT64(53, run_int64(
+            NULLABLE_POINT
+            "fn f(u: P?): int { if (u == null) { return 5; } return u.a; }\n"
+            "return f(null) * 10 + f(init P(3));\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(22, run_int64(
+            NULLABLE_POINT
+            "fn f(k: int): P? { if (k == 0) { return null; } return init P(k); }\n"
+            "var s = 0; for (var i = 0; i < 4; i = i + 1) { var q = f(i % 2); if (q != null) { s = s + q.a; } else { s = s + 10; } } return s;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(82, run_int64(
+            NULLABLE_POINT
+            "struct Q { pub var p: P?; pub @constructor(p: P?) { this.p = p; } }\n"
+            "var z: P? = null; var s = init Q(z); if (s.p == null) { s.p = init P(8); }\n"
+            "var t = s; t.p.a = 2; return s.p.a * 10 + t.p.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(46, run_int64(
+            NULLABLE_POINT
+            "var u: P? = null; var f = fn(): int { if (u == null) { return 4; } return u.a; };\n"
+            "var a = f(); u = init P(6); return a * 10 + f();\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+            NULLABLE_POINT
+            "fn f(u: ref P?): void { u = null; }\n"
+            "var u: P? = init P(3); f(ref u); if (u == null) { return 1; } return 0;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(6, run_int64(
+            NULLABLE_POINT
+            "var u: P? = null; try { u.a = 4; } catch (e: Error) { return 6; } return 7;\n",
+            0u));
+}
+
+/* Two variables with the same nullable struct are changed independently. */
+static void test_nullable_structs_are_copied_values(void) {
+    TEST_ASSERT_EQUAL_INT64(35, run_int64(
+            NULLABLE_POINT
+            "var u: P? = init P(3); var v = u; v.a = 5; return u.a * 10 + v.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(58, run_int64(
+            NULLABLE_POINT
+            "var u: P? = init P(3); var t = u; u.add(1); u.add(1); t.add(5); return u.a * 10 + t.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(113, run_int64(
+            NULLABLE_POINT
+            "fn f(u: ref P?): void { if (u != null) { u.a = 9; u.add(2); } }\n"
+            "var v: P? = init P(3); var w = v; f(ref v); return v.a * 10 + w.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(73, run_int64(
+            NULLABLE_POINT
+            "class H { pub var p: P?; pub @constructor(p: P?) { this.p = p; } }\n"
+            "var h = new H(init P(3)); var q = h.p; h.p.add(4); return h.p.a * 10 + q.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(339, run_int64(
+            NULLABLE_POINT
+            "var p = init P(3); var u: P? = p; var v: P? = null; v = p; p.a = 9; return u.a * 100 + v.a * 10 + p.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(83, run_int64(
+            NULLABLE_POINT
+            "struct Q { pub var p: P?; pub @constructor(p: P?) { this.p = p; } }\n"
+            "var s: Q? = init Q(<P?> init P(3)); var t = s; s.p.add(5); return s.p.a * 10 + t.p.a;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(48, run_int64(
+            NULLABLE_POINT
+            "class D { pub var q: P?; pub property v: P? { get { return this.q; } set { this.q = value; } } pub @constructor() { this.q = null; } }\n"
+            "var d = new D(); if (d.v == null) { d.v = init P(4); } var x = d.v; d.v.a = 8; return x.a * 10 + d.v.a;\n",
+            0u));
+}
+
+/* A setter called in a loop gets null and not the struct of the round before. */
+static void test_null_reaches_a_setter_in_a_loop(void) {
+    TEST_ASSERT_EQUAL_INT64(1030, run_int64(
+            NULLABLE_POINT
+            "struct D { pub var q: P?; pub property v: P? { get { return this.q; } set { this.q = value; } } pub @constructor(q: P?) { this.q = q; } }\n"
+            "var d = init D(<P?> init P(4)); var s = 0;\n"
+            "for (var i = 0; i < 4; i = i + 1) { d.v = i % 2 == 0 ? <P?> init P(i) : null;\n"
+            "    if (d.v != null) { s = s * 10 + d.v.a + 1; } else { s = s * 10; } } return s;\n",
+            0u));
+}
+
+/* Unions can be null in the same places. */
+static void test_nullable_unions_hold_null(void) {
+    TEST_ASSERT_EQUAL_INT64(537, run_int64(
+            NULLABLE_POINT
+            "union U { A(n: int); B(p: P); C(xs: int[]); D; }\n"
+            "fn f(u: U?): int { if (u == null) { return 5; } switch (u) { (U.A(n)) { return n; } (U.B(p)) { return p.a; } () { return 1; } } return 0; }\n"
+            "return f(null) * 100 + f(U.A(3)) * 10 + f(U.B(init P(7)));\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(9, run_int64(
+            NULLABLE_POINT
+            "union U { A(n: int); B(p: P); C(xs: int[]); D; }\n"
+            "class H { pub var u: U?; pub @constructor(u: U?) { this.u = u; } }\n"
+            "var h = new H(null); if (h.u == null) { h.u = U.C([8, 9]); } var w = h.u;\n"
+            "if (w != null) { switch (w) { (U.C(xs)) { return xs[1]; } () { return 1; } } } return 0;\n",
+            0u));
+    TEST_ASSERT_EQUAL_INT64(34, run_int64(
+            NULLABLE_POINT
+            "union U { A(n: int); B(p: P); C(xs: int[]); D; }\n"
+            "var u: U? = U.A(3); var f = fn(): int { if (u == null) { return 4; } switch (u) { (U.A(n)) { return n; } () { return 1; } } return 0; };\n"
+            "var a = f(); u = null; return a * 10 + f();\n",
+            0u));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_arguments_keep_their_values);
@@ -1440,5 +1549,9 @@ int main(void) {
     RUN_TEST(test_struct_shared_with_a_closure_is_loaded_into_an_unused_slot);
     RUN_TEST(test_unions_store_objects_and_structs);
     RUN_TEST(test_unions_are_matched_through_references_and_closures);
+    RUN_TEST(test_nullable_structs_hold_null);
+    RUN_TEST(test_nullable_structs_are_copied_values);
+    RUN_TEST(test_null_reaches_a_setter_in_a_loop);
+    RUN_TEST(test_nullable_unions_hold_null);
     return UNITY_END();
 }

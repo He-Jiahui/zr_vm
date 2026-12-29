@@ -302,6 +302,12 @@ static TZrBool struct_field_type_is_qualified(const SZrTypeMemberInfo *field) {
                      field->fieldType->referenceAccess == ZR_REFERENCE_ACCESS_NONE);
 }
 
+/* A number or a struct has no value of its own that means null. */
+static TZrBool struct_field_type_is_nullable(const SZrTypeMemberInfo *field) {
+    return (TZrBool)(field->fieldType != ZR_NULL && field->fieldType->nullableAnnotation &&
+                     field->fieldType->referenceAccess == ZR_REFERENCE_ACCESS_NONE);
+}
+
 /* The struct that a field such as `p: Pair<int>` or `p: module.Point` keeps inline. */
 static const SZrTypePrototypeInfo *struct_field_inline_struct(SZrCompilerState *cs, const SZrTypeMemberInfo *field) {
     const SZrTypePrototypeInfo *prototype;
@@ -321,7 +327,8 @@ static const SZrTypePrototypeInfo *struct_field_inline_struct(SZrCompilerState *
 
 /* Gives a struct field that holds a reference a full value slot, and tells the runtime so.
  * The methods of a generic struct are compiled once for all its instances, so a field whose type depends on a type
- * parameter gets such a slot as well: it holds any type, and every instance then has the same layout. */
+ * parameter gets such a slot as well: it holds any type, and every instance then has the same layout. The same holds
+ * for a nullable field, which must be able to hold null. */
 void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTypeMemberInfo *field) {
     const SZrTypePrototypeInfo *instance;
 
@@ -331,7 +338,7 @@ void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTyp
         return;
     }
     if (!struct_field_type_mentions_parameter(cs->currentTypePrototypeInfo, field) &&
-        !struct_field_type_is_reference(cs, field)) {
+        !struct_field_type_is_reference(cs, field) && !struct_field_type_is_nullable(field)) {
         instance = struct_field_inline_struct(cs, field);
         if (instance != ZR_NULL) {
             field->fieldSize = instance->layoutByteSize;

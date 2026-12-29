@@ -1838,8 +1838,9 @@ static TZrBool compiler_find_inline_type_layout(SZrCompilerState *cs,
                                                 TZrUInt32 *outFieldCount) {
     SZrTypePrototypeInfo *currentPrototypeInfo;
 
-    /* The type name of an array of structs can match its element type. */
-    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL || typeRef->isArray ||
+    /* The type name of an array of structs can match its element type.
+     * A nullable struct is kept as an object, because its layout has no place for null. */
+    if (cs == ZR_NULL || typeRef == ZR_NULL || typeRef->typeName == ZR_NULL || typeRef->isArray || typeRef->isNullable ||
         typeRef->baseType == ZR_VALUE_TYPE_ARRAY) {
         return ZR_FALSE;
     }
@@ -1914,6 +1915,17 @@ TZrBool compiler_find_inline_type_layout_for_inferred(
     typed_type_ref_from_inferred(&typeRef, type);
     return compiler_find_inline_type_layout(
             cs, &typeRef, outLayoutId, outSize, outAlign, ZR_NULL);
+}
+
+TZrBool compiler_type_is_nullable_struct(SZrCompilerState *cs, const SZrInferredType *type) {
+    SZrFunctionTypedTypeRef typeRef;
+
+    if (type == ZR_NULL || !type->isNullable || type->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE) {
+        return ZR_FALSE;
+    }
+    typed_type_ref_from_inferred(&typeRef, type);
+    typeRef.isNullable = ZR_FALSE;
+    return compiler_find_inline_type_layout(cs, &typeRef, ZR_NULL, ZR_NULL, ZR_NULL, ZR_NULL);
 }
 
 TZrBool compiler_stack_slot_has_direct_inline_frame_storage(SZrCompilerState *cs, TZrUInt32 stackSlot) {
@@ -2067,6 +2079,21 @@ TZrBool compiler_stack_slot_keeps_struct_storage(SZrCompilerState *cs, TZrUInt32
         }
     }
     return ZR_FALSE;
+}
+
+/* The runtime takes null in a slot with struct storage for the struct in that storage. A struct therefore only reuses
+ * the next slot if that slot already has such storage. */
+void compiler_advance_stack_to_struct_slot(SZrCompilerState *cs) {
+    if (find_stack_slot_type_hint_for_slot(cs, (TZrUInt32)cs->stackSlotCount) == ZR_NULL) {
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
+}
+
+/* The other way round, for a call whose argument in this slot can be null. */
+void compiler_advance_stack_past_struct_slot(SZrCompilerState *cs, TZrUInt32 slot) {
+    if (find_stack_slot_type_hint_for_slot(cs, slot) != ZR_NULL) {
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
 }
 
 void compiler_forget_stack_slot_struct_type_hint(SZrCompilerState *cs, TZrUInt32 stackSlot) {

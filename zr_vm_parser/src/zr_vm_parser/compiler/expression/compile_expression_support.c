@@ -1934,7 +1934,7 @@ static TZrBool compile_expression_type_has_inline_union_layout(SZrCompilerState 
                                                                const SZrInferredType *type) {
     SZrTypePrototypeInfo *prototypeInfo;
 
-    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL) {
+    if (cs == ZR_NULL || type == ZR_NULL || type->typeName == ZR_NULL || type->isNullable) {
         return ZR_FALSE;
     }
 
@@ -2301,9 +2301,18 @@ static TZrBool emit_struct_accessor_call(SZrCompilerState *cs,
                                          TZrUInt32 *outReceiverSlot,
                                          SZrFileRange location) {
     const TZrBool hasAssignedValue = (TZrBool)(assignedValueSlot != ZR_PARSER_SLOT_NONE);
-    const TZrUInt32 callSlot = allocate_fresh_stack_slot_after(cs, receiverSlot);
-    const TZrUInt32 receiverArgumentSlot = allocate_stack_slot(cs);
-    const TZrUInt32 valueArgumentSlot = hasAssignedValue ? allocate_stack_slot(cs) : ZR_PARSER_SLOT_NONE;
+    TZrUInt32 callSlot;
+    TZrUInt32 receiverArgumentSlot;
+    TZrUInt32 valueArgumentSlot;
+
+    if (hasAssignedValue && !compiler_stack_slot_has_direct_inline_frame_storage(cs, assignedValueSlot)) {
+        const TZrUInt32 firstSlot = (TZrSize)receiverSlot < cs->stackSlotCount ? (TZrUInt32)cs->stackSlotCount
+                                                                              : receiverSlot + 1u;
+        compiler_advance_stack_past_struct_slot(cs, firstSlot + 2u);
+    }
+    callSlot = allocate_fresh_stack_slot_after(cs, receiverSlot);
+    receiverArgumentSlot = allocate_stack_slot(cs);
+    valueArgumentSlot = hasAssignedValue ? allocate_stack_slot(cs) : ZR_PARSER_SLOT_NONE;
 
     if (cs->hasError || !note_inline_struct_result_slot(cs, receiverArgumentSlot, structName)) {
         return ZR_FALSE;
@@ -2369,7 +2378,8 @@ TZrBool emit_property_getter_call(SZrCompilerState *cs,
 
         if (!emit_struct_accessor_call(cs, getterAccessor, receiverTypeName, receiverSlot, ZR_PARSER_SLOT_NONE, &callSlot,
                                        &receiverArgumentSlot, location) ||
-            !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName)) {
+            (!(propertyMember != ZR_NULL && propertyMember->structuredReturnType.isNullable) &&
+             !note_inline_struct_result_slot(cs, callSlot, getterAccessor->returnTypeName))) {
             return ZR_FALSE;
         }
         emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,

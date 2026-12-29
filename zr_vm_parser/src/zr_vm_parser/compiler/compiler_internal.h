@@ -1446,6 +1446,10 @@ TZrBool compiler_build_typed_closure_bindings(SZrCompilerState *cs,
                                               SZrFunctionTypedClosureBinding **outBindings,
                                               TZrUInt32 *outCount);
 TZrBool compiler_build_function_frame_layout_metadata(SZrCompilerState *cs, SZrFunction *function);
+void compiler_advance_stack_to_struct_slot(SZrCompilerState *cs);
+void compiler_advance_stack_past_struct_slot(SZrCompilerState *cs, TZrUInt32 slot);
+/* Whether the type is a struct or union that can also be null. Such a value is an object. */
+TZrBool compiler_type_is_nullable_struct(SZrCompilerState *cs, const SZrInferredType *type);
 TZrBool compiler_stack_slot_has_direct_inline_frame_storage(SZrCompilerState *cs, TZrUInt32 stackSlot);
 TZrBool compiler_register_stack_slot_type_hint(SZrCompilerState *cs,
                                                TZrUInt32 stackSlot,

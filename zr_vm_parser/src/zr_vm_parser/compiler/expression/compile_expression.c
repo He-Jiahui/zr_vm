@@ -576,9 +576,35 @@ static TZrBool is_const_variable(SZrCompilerState *cs, SZrString *name, SZrArray
     return ZR_FALSE;
 }
 
+/* Copies of a nullable struct can share one object. A change is made on a struct of its own, which is then stored in the
+ * place that held the old one. */
+static TZrBool assignment_root_is_nullable_struct(SZrCompilerState *cs, SZrAstNode *node) {
+    SZrInferredType type;
+    TZrBool result;
+
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    result = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &type) &&
+                       compiler_type_is_nullable_struct(cs, &type));
+    ZrParser_InferredType_Free(cs->state, &type);
+    return result;
+}
+
+static TZrUInt32 copy_present_struct(SZrCompilerState *cs, TZrUInt32 nullableSlot, SZrString *structName) {
+    TZrUInt32 structSlot;
+
+    emit_instruction(cs, create_instruction_0(ZR_INSTRUCTION_ENUM(REQUIRE_NON_NULL), (TZrUInt16)nullableSlot));
+    structSlot = allocate_fresh_stack_slot_after(cs, nullableSlot);
+    if (structSlot == ZR_PARSER_SLOT_NONE || !note_inline_struct_result_slot(cs, structSlot, structName)) {
+        return ZR_PARSER_SLOT_NONE;
+    }
+    emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)structSlot,
+                                              (TZrInt32)nullableSlot));
+    return structSlot;
+}
+
 static TZrUInt32 assignment_target_direct_local_slot(SZrCompilerState *cs, SZrAstNode *node) {
     if (cs == ZR_NULL || node == ZR_NULL || node->type != ZR_AST_IDENTIFIER_LITERAL ||
-        node->data.identifier.name == ZR_NULL) {
+        node->data.identifier.name == ZR_NULL || assignment_root_is_nullable_struct(cs, node)) {
         return ZR_PARSER_SLOT_NONE;
     }
 
@@ -620,6 +646,8 @@ typedef struct SZrAssignmentInlineStructParentWriteback {
     TZrUInt32 memberId;
     TZrUInt32 indexSlot;
     TZrBool propertyReference;
+    /* The parent slot is the variable itself. */
+    TZrBool isLocal;
     SZrFileRange location;
     /* Set if the child came from a property of the parent. */
     const SZrTypeMemberInfo *setter;
@@ -706,7 +734,10 @@ static TZrBool emit_assignment_inline_struct_writebacks(
             }
             continue;
         }
-        TZrBool stored = writeback->propertyReference
+        TZrBool stored = writeback->isLocal
+                                 ? compiler_semantic_ir_lower_store(
+                                           cs, writeback->parentSlot, writeback->childSlot, writeback->location)
+                         : writeback->propertyReference
                                  ? compiler_property_reference_store(
                                            cs,
                                            writeback->parentSlot,
@@ -875,8 +906,16 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     cs,
                     primary->property->data.identifier.name,
                     primary->property->data.identifier.syntaxContext);
+            const TZrBool isNullable = assignment_root_is_nullable_struct(cs, primary->property);
+
+            if (isNullable) {
+                currentSlot = copy_present_struct(cs, currentSlot, rootTypeName);
+                if (currentSlot == ZR_PARSER_SLOT_NONE) {
+                    return ZR_FALSE;
+                }
+            }
             if (referenceSlot != ZR_PARSER_SLOT_NONE &&
-                compiler_stack_slot_is_reference_parameter(cs, referenceSlot)) {
+                (isNullable || compiler_stack_slot_is_reference_parameter(cs, referenceSlot))) {
                 if (*outWritebackCount >= writebackCapacity) {
                     ZrParser_Compiler_Error(cs, "Too many inline struct parent writebacks", primary->property->location);
                     return ZR_FALSE;
@@ -888,7 +927,8 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                 writeback->childSlot = currentSlot;
                 writeback->memberId = ZR_PARSER_MEMBER_ID_NONE;
                 writeback->indexSlot = ZR_PARSER_SLOT_NONE;
-                writeback->propertyReference = ZR_TRUE;
+                writeback->propertyReference = compiler_stack_slot_is_reference_parameter(cs, referenceSlot);
+                writeback->isLocal = (TZrBool)!writeback->propertyReference;
                 writeback->location = primary->property->location;
             }
         }
@@ -1120,9 +1160,13 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     if (!emit_member_slot_get(cs, destinationSlot, parentSlot, memberId, memberNode->location)) {
                         return ZR_FALSE;
                     }
-                    if (!note_inline_struct_field_result_slot(cs,
-                                                              destinationSlot,
-                                                              fieldTypeName)) {
+                    if (fieldIsInlineStruct && typeMember != ZR_NULL && typeMember->fieldType != ZR_NULL &&
+                        typeMember->fieldType->nullableAnnotation) {
+                        destinationSlot = copy_present_struct(cs, destinationSlot, fieldTypeName);
+                        if (destinationSlot == ZR_PARSER_SLOT_NONE) {
+                            return ZR_FALSE;
+                        }
+                    } else if (!note_inline_struct_field_result_slot(cs, destinationSlot, fieldTypeName)) {
                         return ZR_FALSE;
                     }
                     if (fieldIsInlineStruct &&

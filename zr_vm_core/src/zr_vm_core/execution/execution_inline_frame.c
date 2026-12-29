@@ -2466,24 +2466,13 @@ static TZrBool execution_inline_frame_store_member_from_slot(
         TZrUInt32 receiverStackSlot,
         SZrString *memberName,
         TZrBool isInitialization) {
-    SZrTypeValue *denseSource;
-    SZrTypeValue *physicalSource;
-    const SZrTypeValue *effectiveSource;
-
     if (state == ZR_NULL || function == ZR_NULL || frameBase == ZR_NULL ||
         memberName == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    denseSource = &frameBase[sourceStackSlot].value;
-    physicalSource = execution_inline_frame_get_value_slot(
-            state, function, frameBase, sourceStackSlot);
-    if (physicalSource == ZR_NULL) {
-        return ZR_FALSE;
-    }
-    effectiveSource = !ZR_VALUE_IS_TYPE_NULL(denseSource->type)
-            ? denseSource
-            : physicalSource;
+    /* Generated code writes the dense slot only. The physical copy can still hold an earlier value of the slot, also
+     * when the slot is null now. */
     return execution_inline_frame_try_set_member_by_name_from_slot_core(
             state,
             function,
@@ -2491,7 +2480,7 @@ static TZrBool execution_inline_frame_store_member_from_slot(
             receiverStackSlot,
             memberName,
             sourceStackSlot,
-            effectiveSource,
+            &frameBase[sourceStackSlot].value,
             isInitialization);
 }
 
