@@ -303,6 +303,13 @@ typedef struct SZrSemanticPropertyContract {
     SZrFileRange selectionRange;
 } SZrSemanticPropertyContract;
 
+/** @brief Internal: finds the facts of an AST node without a scan. The fact arrays stay the only source of facts. */
+typedef struct SZrSemanticNodeIndex {
+    SZrArray slots; // hash slots by node
+    SZrArray next;  // TZrSize, for each fact the next fact of the same node
+    TZrSize nodeCount;
+} SZrSemanticNodeIndex;
+
 /**
  * @brief 承载一次语义分析快照的身份、canonical 图与查询事实。
  * @note state/AST/普通字符串及 source 由外部 owner 保持有效。context 拥有原生顶层缓冲及推断类型、重载成员、canonical 定义、引用映射和诊断等嵌套存储；原生所有权不登记 GC root。Reset 结束身份并清宿主配置和缓存。BUG: 可见候选的独立长 URI 克隆未 root。
@@ -355,6 +362,9 @@ typedef struct SZrSemanticContext {
     SZrArray expressionFacts;   // SZrSemanticExpressionFact
     SZrArray referenceFacts;    // SZrSemanticReferenceFact
     SZrArray numericFacts;      // SZrSemanticNumericFact
+    SZrSemanticNodeIndex expressionFactsByNode;
+    SZrSemanticNodeIndex referenceFactsByNode;
+    SZrSemanticNodeIndex numericFactsByNode;
     SZrArray reachabilityFacts; // SZrSemanticReachabilityFact
     SZrArray logicalFacts;      // SZrSemanticLogicalFact
     SZrArray ownershipFacts;    // SZrSemanticOwnershipFact
