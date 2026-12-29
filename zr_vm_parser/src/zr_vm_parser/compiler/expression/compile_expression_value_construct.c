@@ -1,6 +1,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 
 #include "semantic/bound_expression.h"
+#include "type_inference/type_inference_internal.h"
 
 static EZrCanonicalCallSiteMarker value_construct_call_site_marker(
         const SZrStructInitExpression *expression,
@@ -277,7 +278,13 @@ static TZrBool value_construct_emit_explicit_constructor(
             (constructor_parameter_is_reference(member, argument->parameterIndex)
                      ? !compile_constructor_argument_into_slot(
                                cs, member, argument->parameterIndex, argumentNode, sourceSlot)
-                     : compile_expression_into_slot(cs, argumentNode, sourceSlot) == ZR_PARSER_SLOT_NONE)) {
+                     : compile_value_of_type_into_slot(
+                               cs, argumentNode, sourceSlot,
+                               argument->parameterIndex < member->parameterTypes.length
+                                       ? (const SZrInferredType *)ZrCore_Array_Get(
+                                                 (SZrArray *)&member->parameterTypes, argument->parameterIndex)
+                                       : ZR_NULL,
+                               ZR_FALSE) == ZR_PARSER_SLOT_NONE)) {
             goto cleanup;
         }
         sourceArgumentSlots[index] = sourceSlot;
@@ -431,6 +438,134 @@ cleanup:
     return success;
 }
 
+/* The parameter that takes an argument, or null when the constructor cannot take it. */
+static const SZrInferredType *value_construct_parameter_type(const SZrTypeMemberInfo *member,
+                                                             const SZrBoundValueConstructArgumentInput *argument,
+                                                             TZrSize argumentIndex) {
+    TZrSize index = argumentIndex;
+
+    if (argument->name != ZR_NULL) {
+        SZrString *name = ZR_NULL;
+
+        for (index = 0u; index < member->parameterTypes.length; index++) {
+            if (member_resolution_name_at(member, index, &name) && ZrCore_String_Equal(name, argument->name)) {
+                break;
+            }
+        }
+    }
+    return index < member->parameterTypes.length
+                   ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&member->parameterTypes, index)
+                   : ZR_NULL;
+}
+
+/* How well the arguments fit the parameters, or -1. Lower is better; arguments of the exact type count nothing. */
+static TZrInt32 value_construct_score_constructor(SZrCompilerState *cs,
+                                                  const SZrTypeMemberInfo *member,
+                                                  const SZrBoundValueConstructArgumentInput *inputs,
+                                                  const SZrInferredType *argumentTypes,
+                                                  TZrSize argumentCount) {
+    TZrInt32 score = 0;
+
+    for (TZrSize index = 0u; index < argumentCount; index++) {
+        const SZrInferredType *expected = value_construct_parameter_type(member, &inputs[index], index);
+
+        if (expected == ZR_NULL) {
+            return -1;
+        }
+        if (ZrParser_InferredType_Equal(&argumentTypes[index], expected)) {
+            continue;
+        }
+        if (inputs[index].callSiteMarker != ZR_CANONICAL_CALL_SITE_NONE ||
+            (!ZrParser_InferredType_IsCompatible(&argumentTypes[index], expected) &&
+             !inferred_type_can_use_named_constraint_fallback(cs, &argumentTypes[index], expected))) {
+            return -1;
+        }
+        score += type_inference_argument_match_score(&argumentTypes[index], expected);
+    }
+    return score;
+}
+
+/* The arguments have to be converted when no constructor takes exactly their types. The best constructor is then
+ * bound with the types of its parameters. */
+static EZrValueConstructorResolution value_construct_bind_converted(SZrCompilerState *cs,
+                                                                    SZrString *typeName,
+                                                                    TZrTypeId typeId,
+                                                                    const SZrStructInitExpression *expression,
+                                                                    SZrBoundValueConstructArgumentInput *inputs,
+                                                                    TZrSize argumentCount,
+                                                                    SZrFileRange location,
+                                                                    SZrBoundValueConstruct *bound) {
+    EZrValueConstructorResolution resolution = ZR_VALUE_CONSTRUCTOR_NO_MATCH;
+    const TZrSize byteCount = sizeof(SZrInferredType) * argumentCount;
+    SZrTypePrototypeInfo *prototype;
+    const SZrTypeMemberInfo *best = ZR_NULL;
+    SZrArray members;
+    SZrInferredType *argumentTypes;
+    TZrInt32 bestScore = -1;
+    TZrBool isAmbiguous = ZR_FALSE;
+    TZrSize typeCount = 0u;
+
+    if (argumentCount == 0u) {
+        return resolution;
+    }
+    argumentTypes = (SZrInferredType *)ZrCore_Memory_RawMallocWithType(
+            cs->state->global, byteCount, ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    if (argumentTypes == ZR_NULL) {
+        return ZR_VALUE_CONSTRUCTOR_INVALID_ARGUMENTS;
+    }
+    while (typeCount < argumentCount) {
+        ZrParser_InferredType_Init(cs->state, &argumentTypes[typeCount], ZR_VALUE_TYPE_OBJECT);
+        if (!ZrParser_ExpressionType_Infer(cs, expression->args->nodes[typeCount], &argumentTypes[typeCount++])) {
+            goto cleanup;
+        }
+    }
+    /* Inferring the arguments can import modules, which can move the prototypes. */
+    prototype = find_compiler_type_prototype(cs, typeName);
+    if (prototype == ZR_NULL) {
+        goto cleanup;
+    }
+    /* Comparing types can create the prototypes of generic types, which moves the prototypes but not their members. */
+    members = prototype->members;
+    for (TZrSize index = 0u; index < members.length; index++) {
+        const SZrTypeMemberInfo *member = (const SZrTypeMemberInfo *)ZrCore_Array_Get(&members, index);
+        TZrInt32 score;
+
+        if (member == ZR_NULL || !member->isMetaMethod || member->metaType != ZR_META_CONSTRUCTOR) {
+            continue;
+        }
+        score = value_construct_score_constructor(cs, member, inputs, argumentTypes, argumentCount);
+        if (score < 0 || (best != ZR_NULL && score > bestScore)) {
+            continue;
+        }
+        isAmbiguous = (TZrBool)(best != ZR_NULL && score == bestScore);
+        best = member;
+        bestScore = score;
+    }
+    if (isAmbiguous) {
+        resolution = ZR_VALUE_CONSTRUCTOR_AMBIGUOUS;
+        goto cleanup;
+    }
+    if (best == ZR_NULL) {
+        goto cleanup;
+    }
+    for (TZrSize index = 0u; index < argumentCount; index++) {
+        const SZrInferredType *expected = value_construct_parameter_type(best, &inputs[index], index);
+
+        if (!ZrParser_InferredType_Equal(&argumentTypes[index], expected)) {
+            inputs[index].typeId = ZrParser_CanonicalType_FromInferred(cs->semanticContext, expected);
+        }
+    }
+    resolution = ZrParser_BoundValueConstruct_Bind(
+            cs->semanticContext, typeId, inputs, argumentCount, location, bound);
+
+cleanup:
+    while (typeCount > 0u) {
+        ZrParser_InferredType_Free(cs->state, &argumentTypes[--typeCount]);
+    }
+    ZrCore_Memory_RawFreeWithType(cs->state->global, argumentTypes, byteCount, ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    return resolution;
+}
+
 TZrUInt32 compile_struct_init_expression_into_slot_and_place(
         SZrCompilerState *cs,
         SZrAstNode *node,
@@ -518,6 +653,10 @@ TZrUInt32 compile_struct_init_expression_into_slot_and_place(
             argumentCount,
             node->location,
             &bound);
+    if (resolution == ZR_VALUE_CONSTRUCTOR_NO_MATCH) {
+        resolution = value_construct_bind_converted(
+                cs, typeName, typeId, expression, inputs, argumentCount, node->location, &bound);
+    }
     if (resolution != ZR_VALUE_CONSTRUCTOR_RESOLVED) {
         ZrParser_Compiler_Error(
                 cs, value_construct_resolution_message(resolution), node->location);
