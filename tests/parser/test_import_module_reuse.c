@@ -256,10 +256,10 @@ static void test_destructured_types_in_signatures(void) {
     set_library();
     TEST_ASSERT_EQUAL_INT64(68, run_root("let { P, Counter: C } = import(\"lib\");\n"
                                          "class K { pub var p: P; pub @constructor() { this.p = init P(3, \"abc\"); }\n"
-                                         "  pub fn get(): P { return this.p; } }\n"
+                                         "  pub fn part(): P { return this.p; } }\n"
                                          "fn f(p: P): int { return p.sum(); }\n"
                                          "fn g(c: Counter): int { return c.n; }\n"
-                                         "return f(new K().get()) * 10 + g(new Counter(8));\n"));
+                                         "return f(new K().part()) * 10 + g(new Counter(8));\n"));
 }
 
 static void test_destructured_functions_keep_their_signature(void) {
