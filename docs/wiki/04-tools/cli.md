@@ -7,18 +7,34 @@ related_code:
   - zr_vm_cli/src/zr_vm_cli/compiler/compiler.c
   - zr_vm_cli/src/zr_vm_cli/repl/repl.c
   - zr_vm_cli/src/zr_vm_cli/repl/repl_session.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_term.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_line.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_tui.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_vim.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_lsp.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_workspace.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_search.c
 implementation_files:
   - zr_vm_cli/src/zr_vm_cli/command/command.c
   - zr_vm_cli/src/zr_vm_cli/app/app.c
   - zr_vm_cli/src/zr_vm_cli/runtime/runtime.c
   - zr_vm_cli/src/zr_vm_cli/compiler/compiler.c
   - zr_vm_cli/src/zr_vm_cli/repl/repl.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_session.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_term.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_line.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_tui.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_vim.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_lsp.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_workspace.c
+  - zr_vm_cli/src/zr_vm_cli/repl/repl_search.c
 plan_sources:
   - user: 2026-09-09 在 docs/wiki 构建完整 ZrVm 说明书
   - docs/cli-and-tooling/zr-vm-cli-command-system.md
 tests:
   - tests/cli/test_cli_args.c
   - tests/cli/test_cli_repl_e2e.c
+  - tests/cli/test_cli_repl_frontend.py
   - tests/cli/test_cli_project_incremental.c
   - tests/cli/test_cli_zrm_fixture.c
   - tests/cmake/run_cli_suite.cmake
@@ -59,9 +75,16 @@ run path 时有效。解析错误在 dispatch 前返回，不会创建 VM state�
 
 ## REPL
 
-REPL 支持 `:help`、`:quit`、`:reset`、`:type <expression>` 和空行提交多行缓冲。每次提交
-使用 fresh global/state，但把已成功声明的源码前缀重新编译，因此绑定可跨提交观察；这不等于
-持久 runtime object。裸表达式包装成 `return <expr>;`，声明、控制流和显式 return 不包装。
+REPL 支持 `:help`、`:quit`、`:reset`、`:type <expression>`、`:bindings`、`:history`、
+`:load <file>`、`:clear`、`:tui`、`:workspace`、`:project`、`:files`、`:open`、`:symbols`
+和 `:search`。管道或重定向 stdin 仍用空行提交多行缓冲，以保持脚本和现有测试协议。
+交互终端启用行编辑、历史、Tab 补全。`--tui` 或 `:tui` 进入全屏界面：网格渲染、语法高亮、
+实时终端尺寸、工作区文件栏、LSP 补全/悬停/诊断，以及 Vim 编辑（Insert/Normal/Visual/Command）。
+Ctrl-S 或 Normal 下的 Enter 提交当前 cell；`Z` 回到行模式。`:open` 把文件读进编辑缓冲，
+`:load` 则直接编译运行。`:search` 通过 HTTPS 查询公开 Instant Answer 接口，并只抽出标题、摘要和链接。
+
+成功提交会发布 successor closure，绑定可跨 cell 观察；这不等于每次提交共享同一个
+runtime object。裸表达式包装成 `return <expr>;`，声明、控制流和显式 return 不包装。
 `:type` 只执行 parser/type inference，输出 Type、constant、numeric range、logical flow、
 ownership/reference 和 call facts，绝不执行目标表达式。
 
@@ -98,3 +121,4 @@ Install the CLI with CMake’s install step and put its `bin` directory on `PATH
 | `zr fmt file.zr` | Format a source file in place with the editor indentation rules. |
 | `zr test [project]` | Discover and run the project tests. |
 | `zr repl` | Start an interactive session. |
+| `zr repl --tui` | Start the REPL in the full-screen terminal UI. |

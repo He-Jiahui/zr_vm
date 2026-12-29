@@ -72,6 +72,7 @@ static void zr_cli_command_init(SZrCliCommand *command) {
     command->heapSummaryOutputPath = ZR_NULL;
     command->runAfterCompile = ZR_FALSE;
     command->interactiveAfterRun = ZR_FALSE;
+    command->preferTui = ZR_FALSE;
     command->emitIntermediate = ZR_FALSE;
     command->emitZrm = ZR_FALSE;
     command->emitAotC = ZR_FALSE;
@@ -188,6 +189,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
             "\n"
             "Modifiers:\n"
             "  -i, --interactive                Run the selected mode, then enter a fresh REPL.\n"
+            "  --tui                            Start the REPL in the full-screen terminal UI.\n"
             "  --jit off|quick|tiered           Request background native compilation (default off).\n"
             "  --jit-stats                      Report native execution counts on stderr.\n"
             "  --execution-mode <mode>          Select interp or binary for active run paths.\n"
@@ -288,6 +290,7 @@ static TZrChar *zr_cli_command_format_help_text(const TZrChar *programName) {
              "\n"
              "Modifiers:\n"
              "  -i, --interactive                Run the selected mode, then enter a fresh REPL.\n"
+             "  --tui                            Start the REPL in the full-screen terminal UI.\n"
              "  --jit off|quick|tiered           Request background native compilation (default off).\n"
              "  --jit-stats                      Report native execution counts on stderr.\n"
              "  --execution-mode <mode>          Select interp or binary for active run paths.\n"
@@ -379,6 +382,7 @@ TZrBool ZrCli_Command_Parse(int argc,
                             TZrSize errorBufferSize) {
     EZrCliPrimaryMode primaryMode = ZR_CLI_PRIMARY_MODE_NONE;
     TZrBool interactiveRequested = ZR_FALSE;
+    TZrBool tuiRequested = ZR_FALSE;
     TZrBool compileSeen = ZR_FALSE;
     TZrBool explicitProjectSeen = ZR_FALSE;
     TZrBool positionalSeen = ZR_FALSE;
@@ -431,7 +435,12 @@ TZrBool ZrCli_Command_Parse(int argc,
             outCommand->projectPath = argc == 3 ? argv[2] : "."; return ZR_TRUE;
         }
         if (!strcmp(verb, "repl")) {
-            if (argc != 2) { zr_cli_write_error(errorBuffer, errorBufferSize, "repl takes no arguments"); return ZR_FALSE; }
+            if (argc == 3 && !strcmp(argv[2], "--tui")) {
+                outCommand->mode = ZR_CLI_MODE_REPL;
+                outCommand->preferTui = ZR_TRUE;
+                return ZR_TRUE;
+            }
+            if (argc != 2) { zr_cli_write_error(errorBuffer, errorBufferSize, "repl takes no arguments except --tui"); return ZR_FALSE; }
             outCommand->mode = ZR_CLI_MODE_REPL; return ZR_TRUE;
         }
     }
@@ -816,6 +825,11 @@ TZrBool ZrCli_Command_Parse(int argc,
             continue;
         }
 
+        if (strcmp(argument, "--tui") == 0) {
+            tuiRequested = ZR_TRUE;
+            continue;
+        }
+
         if (strcmp(argument, "--intermediate") == 0) {
             outCommand->emitIntermediate = ZR_TRUE;
             continue;
@@ -1093,7 +1107,7 @@ TZrBool ZrCli_Command_Parse(int argc,
     }
 
     if (primaryMode == ZR_CLI_PRIMARY_MODE_HELP) {
-        if (interactiveRequested || outCommand->emitIntermediate || outCommand->emitZrm || outCommand->emitAotC ||
+        if (interactiveRequested || tuiRequested || outCommand->emitIntermediate || outCommand->emitZrm || outCommand->emitAotC ||
             outCommand->incremental || outCommand->runAfterCompile ||
             outCommand->emitExecutedVia ||
             outCommand->debugEnabled || outCommand->debugWait || outCommand->debugPrintEndpoint ||
@@ -1110,7 +1124,7 @@ TZrBool ZrCli_Command_Parse(int argc,
     }
 
     if (primaryMode == ZR_CLI_PRIMARY_MODE_VERSION) {
-        if (interactiveRequested || outCommand->emitIntermediate || outCommand->emitZrm || outCommand->emitAotC ||
+        if (interactiveRequested || tuiRequested || outCommand->emitIntermediate || outCommand->emitZrm || outCommand->emitAotC ||
             outCommand->incremental || outCommand->runAfterCompile ||
             outCommand->emitExecutedVia ||
             outCommand->debugEnabled || outCommand->debugWait || outCommand->debugPrintEndpoint ||
@@ -1260,6 +1274,14 @@ TZrBool ZrCli_Command_Parse(int argc,
         return ZR_FALSE;
     }
 
+    if (tuiRequested && primaryMode != ZR_CLI_PRIMARY_MODE_NONE && !interactiveRequested) {
+        zr_cli_write_error(errorBuffer, errorBufferSize, "--tui requires the REPL or --interactive");
+        return ZR_FALSE;
+    }
+    if (tuiRequested && interactiveRequested) {
+        outCommand->preferTui = ZR_TRUE;
+    }
+
     switch (primaryMode) {
         case ZR_CLI_PRIMARY_MODE_INLINE:
             if (interactiveRequested) {
@@ -1330,6 +1352,9 @@ TZrBool ZrCli_Command_Parse(int argc,
             return ZR_TRUE;
 
         case ZR_CLI_PRIMARY_MODE_NONE:
+            if (tuiRequested) {
+                outCommand->preferTui = ZR_TRUE;
+            }
             outCommand->mode = ZR_CLI_MODE_REPL;
             return ZR_TRUE;
 

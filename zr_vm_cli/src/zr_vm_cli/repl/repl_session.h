@@ -41,5 +41,16 @@ int ZrCli_ReplSession_Submit(ZrCliReplSession *session, const TZrChar *code);
 int ZrCli_ReplSession_TypeQuery(ZrCliReplSession *session, const TZrChar *expression);
 /** @brief 清除已提交 binding 和当前环境，使后续 cell 从新 generation 开始。 */
 int ZrCli_ReplSession_Reset(ZrCliReplSession *session);
+/** @brief 把当前代际的 binding 名称与类型写到结果日志；空会话输出 empty。 */
+int ZrCli_ReplSession_WriteBindings(ZrCliReplSession *session);
+/** @brief 返回当前 binding 数量；session 为空时返回 0。 */
+TZrSize ZrCli_ReplSession_BindingCount(const ZrCliReplSession *session);
+/** @brief 返回指定 binding 的原生名称；越界或缺失时返回 NULL。 */
+const TZrChar *ZrCli_ReplSession_BindingName(const ZrCliReplSession *session, TZrSize index);
+/** @brief 把指定 binding 的类型名写入调用方缓冲区；失败时写入 unknown。 */
+TZrBool ZrCli_ReplSession_BindingTypeName(ZrCliReplSession *session,
+                                          TZrSize index,
+                                          TZrChar *buffer,
+                                          TZrSize bufferSize);
 
 #endif
