@@ -1,5 +1,6 @@
 #include "compiler/compile_time/compile_time_call.h"
 
+#include "compiler/module_init_analysis.h"
 #include "compiler/tool/compile_tool_execution_scope.h"
 #include "compiler/compile_time/comptime_runtime_contract.h"
 #include "zr_vm_core/array.h"
@@ -161,6 +162,7 @@ static TZrBool ct_invoke_runtime_callable_with_values(SZrCompilerState *cs,
         state->stackTop.valuePointer = base + 2 + i;
     }
 
+    ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(state->global);
     base = ZrCore_Function_CallAndRestoreAnchor(state, &baseAnchor, 1);
     if (state->threadStatus != ZR_THREAD_STATUS_FINE) {
         ZrParser_CompileTime_Error(cs,

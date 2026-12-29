@@ -5,6 +5,7 @@
 #include "zr_vm_parser/compiler.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "compiler/compile_time/comptime_runtime_contract.h"
+#include "compiler/module_init_analysis.h"
 #include "zr_vm_parser/ast.h"
 #include "zr_vm_parser/type_inference.h"
 
@@ -187,6 +188,7 @@ TZrBool ct_eval_import_expression(SZrCompilerState *cs,
     }
 
     moduleName = modulePathNode->data.stringLiteral.value;
+    ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(cs->state->global);
     module = ZrCore_Module_ImportByPath(cs->state, moduleName);
     if (module == ZR_NULL) {
         ZrParser_CompileTime_Error(cs,

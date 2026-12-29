@@ -1,4 +1,5 @@
 #include "compiler/compile_time/compile_time_executor_internal.h"
+#include "compiler/module_init_analysis.h"
 
 #include "zr_vm_core/array.h"
 #include "zr_vm_core/module.h"
@@ -17,6 +18,7 @@ TZrBool ct_value_from_compile_time_function(SZrCompilerState *cs,
     if (func->isRuntimeProjection &&
         func->runtimeProjectionModuleName != ZR_NULL &&
         func->runtimeProjectionExportName != ZR_NULL) {
+        ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(cs->state->global);
         module = ZrCore_Module_ImportByPath(cs->state, func->runtimeProjectionModuleName);
         if (module == ZR_NULL) {
             return ZR_FALSE;

@@ -222,6 +222,22 @@ static void test_failed_import_is_retried(void) {
     release_root(compile_root("let b = import(\"broken\");\nreturn b.value();\n"));
 }
 
+/* A host may keep the VM for its next compile only while no program code ran in it. */
+static void test_plain_compile_runs_no_program_code(void) {
+    TEST_ASSERT_TRUE(ZrParser_HasRunCompileTimeCode(ZR_NULL));
+    set_diamond();
+    release_root(compile_root(kDiamondRoot));
+    TEST_ASSERT_FALSE(ZrParser_HasRunCompileTimeCode(g_state->global));
+}
+
+static void test_compile_time_code_is_noted(void) {
+    set_module("shared", "pub var count: int = 10;\n");
+    release_root(compile_root("let s = import(\"shared\");\nreturn 0;\n"));
+    TEST_ASSERT_FALSE(ZrParser_HasRunCompileTimeCode(g_state->global));
+    release_root(compile_root("comptime {\n    let s = import(\"shared\");\n}\nreturn 0;\n"));
+    TEST_ASSERT_TRUE(ZrParser_HasRunCompileTimeCode(g_state->global));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_shared_import_compiles_once);
@@ -233,5 +249,7 @@ int main(void) {
     RUN_TEST(test_cycle_members_are_not_reused);
     RUN_TEST(test_metadata_compiles_do_not_reuse);
     RUN_TEST(test_failed_import_is_retried);
+    RUN_TEST(test_plain_compile_runs_no_program_code);
+    RUN_TEST(test_compile_time_code_is_noted);
     return UNITY_END();
 }
