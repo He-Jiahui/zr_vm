@@ -8,7 +8,7 @@
 #include <string.h>
 
 #define MODULE_CAPACITY 16u
-#define SOURCE_CAPACITY 512u
+#define SOURCE_CAPACITY 1024u
 
 typedef struct ModuleSource {
     char name[16];
@@ -238,8 +238,78 @@ static void test_compile_time_code_is_noted(void) {
     TEST_ASSERT_TRUE(ZrParser_HasRunCompileTimeCode(g_state->global));
 }
 
+static void set_library(void) {
+    set_module("lib",
+               "pub struct P { pub var x: int; pub var s: string;\n"
+               "  pub @constructor(x: int, s: string) { this.x = x; this.s = s; }\n"
+               "  pub fn sum(): int { return this.x + this.s.length; } }\n"
+               "pub class C { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n"
+               "pub fn add(a: int, b: int = 5): int { return a + b; }\n"
+               "pub fn bump(n: ref int): void { n = n + 1; }\n"
+               "pub fn same<T>(x: T): T { return x; }\n"
+               "pub fn find(n: int): P? { if (n == 0) { return null; } return init P(n, \"\"); }\n"
+               "pub fn count(...c: int[]): int { return c.length; }\n");
+}
+
+/* The names of a destructured import are types like any other. */
+static void test_destructured_types_in_signatures(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(68, run_root("let { P, Counter: C } = import(\"lib\");\n"
+                                         "class K { pub var p: P; pub @constructor() { this.p = init P(3, \"abc\"); }\n"
+                                         "  pub fn get(): P { return this.p; } }\n"
+                                         "fn f(p: P): int { return p.sum(); }\n"
+                                         "fn g(c: Counter): int { return c.n; }\n"
+                                         "return f(new K().get()) * 10 + g(new Counter(8));\n"));
+}
+
+static void test_destructured_functions_keep_their_signature(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(6374, run_root("let { plus: add, bump, same } = import(\"lib\");\n"
+                                           "fn f(): int { var n = 1; bump(ref n); bump(ref n); return n; }\n"
+                                           "let g = fn(a: int): int => plus(a, 1);\n"
+                                           "return plus(1) * 1000 + f() * 100 + g(5) * 10 + same<string>(\"four\").length +\n"
+                                           "       same(10);\n"));
+    TEST_ASSERT_NULL(compile_root("let { add } = import(\"lib\");\nreturn add(\"a\", 1);\n"));
+    TEST_ASSERT_NULL(compile_root("let { bump } = import(\"lib\");\nvar n = 1;\nbump(n);\nreturn n;\n"));
+}
+
+/* A parameter with the same name is not the function, and the function is still a value. */
+static void test_destructured_function_names_can_be_hidden(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(863, run_root("let { add } = import(\"lib\");\n"
+                                          "fn f(add: int): int { return add * 2; }\n"
+                                          "fn g(add: fn(int, int) -> int): int { return add(3, 2); }\n"
+                                          "let h: fn(int, int) -> int = add;\n"
+                                          "return f(4) * 100 + g(fn(a: int, b: int): int => a * b) * 10 + h(1, 2);\n"));
+}
+
+static void test_destructured_variadic_function_can_be_called(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(3, run_root("let { count } = import(\"lib\");\nreturn count(4, 5, 6);\n"));
+}
+
+/* Null must reach the caller, and a parameter that the caller passes it to. */
+static void test_imported_functions_return_null_structs(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(511, run_root("let lib = import(\"lib\");\n"
+                                          "fn f(n: int): int { let p = lib.find(n); return p == null ? 1 : p.x; }\n"
+                                          "fn g(p: lib.P?): int { return p == null ? 1 : p.x; }\n"
+                                          "return f(5) * 100 + f(0) * 10 + g(lib.find(0));\n"));
+}
+
+static void test_name_can_be_imported_once(void) {
+    set_library();
+    TEST_ASSERT_NULL(compile_root("let { P } = import(\"lib\");\nlet { P } = import(\"lib\");\nreturn 1;\n"));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_destructured_types_in_signatures);
+    RUN_TEST(test_destructured_functions_keep_their_signature);
+    RUN_TEST(test_destructured_function_names_can_be_hidden);
+    RUN_TEST(test_destructured_variadic_function_can_be_called);
+    RUN_TEST(test_imported_functions_return_null_structs);
+    RUN_TEST(test_name_can_be_imported_once);
     RUN_TEST(test_shared_import_compiles_once);
     RUN_TEST(test_layers_compile_once_each);
     RUN_TEST(test_reused_modules_run);
