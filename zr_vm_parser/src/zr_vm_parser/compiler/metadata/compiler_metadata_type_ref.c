@@ -150,7 +150,8 @@ static TZrNativeString metadata_type_ref_find_top_level_last_dot(SZrString *type
     }
 
     text = ZrCore_String_GetNativeString(typeName);
-    if (text == ZR_NULL || text[0] == '\0') {
+    /* 函数类型里的点属于它的参数和返回值。 */
+    if (text == ZR_NULL || text[0] == '\0' || strncmp(text, "fn(", 3u) == 0) {
         return ZR_NULL;
     }
 

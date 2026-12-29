@@ -10,9 +10,16 @@ static TZrBool compile_identifier_note_result_slot_type(SZrCompilerState *cs,
                                                         SZrAstNode *node,
                                                         TZrUInt32 destinationSlot) {
     SZrInferredType inferredType;
+    SZrString *typeName = ZR_NULL;
+    TZrBool isTypeReference = ZR_FALSE;
     TZrBool success;
 
     if (cs == ZR_NULL || node == ZR_NULL || destinationSlot == ZR_PARSER_SLOT_NONE) {
+        return ZR_TRUE;
+    }
+    /* A variable that holds a type, as in `let { P } = import("lib")`, is not a value of that type. */
+    resolve_expression_root_type(cs, node, &typeName, &isTypeReference);
+    if (isTypeReference) {
         return ZR_TRUE;
     }
 

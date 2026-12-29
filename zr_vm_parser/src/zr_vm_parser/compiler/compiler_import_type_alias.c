@@ -182,8 +182,15 @@ TZrBool compiler_register_imported_destructured_type_aliases(
         }
         memberInfo = find_compiler_type_member(cs, moduleName, fieldName);
         exportedTypeName = memberInfo != ZR_NULL ? memberInfo->fieldTypeName : ZR_NULL;
-        if (exportedTypeName == ZR_NULL || !ZrCore_String_Equal(exportedTypeName, fieldName)) {
+        if (exportedTypeName == ZR_NULL) {
             continue;
+        }
+        if (!ZrCore_String_Equal(exportedTypeName, fieldName)) {
+            /* A class with the name of another module's class is registered as `module.Name`. */
+            qualifiedTypeName = build_qualified_type_name(cs, moduleName, fieldName);
+            if (qualifiedTypeName == ZR_NULL || !ZrCore_String_Equal(exportedTypeName, qualifiedTypeName)) {
+                continue;
+            }
         }
         typePrototype = find_compiler_type_prototype(cs, exportedTypeName);
         if (typePrototype == ZR_NULL) {
