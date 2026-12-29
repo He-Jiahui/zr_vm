@@ -28,9 +28,6 @@ typedef struct SZrReferenceFactIndex {
     TZrSize factCount;
 } SZrReferenceFactIndex;
 
-/** @brief True for the facts that Build puts in the index. */
-ZR_PARSER_API TZrBool ZrParser_ReferenceFactIndex_Accepts(const SZrSemanticReferenceFact *fact);
-
 /** @brief Builds the index; Free is required also after a failure. */
 ZR_PARSER_API TZrBool ZrParser_ReferenceFactIndex_Build(
         const SZrSemanticContext *context,

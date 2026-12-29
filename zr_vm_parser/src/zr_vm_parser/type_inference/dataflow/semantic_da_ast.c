@@ -893,19 +893,19 @@ EZrSemanticDaAstMatch ZrParser_SemanticDaAst_Match(
                    : ZR_SEMANTIC_DA_AST_EXCLUDED;
 }
 
-TZrBool ZrParser_SemanticDaAst_SubtreeMayContain(
+TZrBool ZrParser_SemanticDaAst_Interval(
         const SZrSemanticDaAstIndex *index,
-        const SZrAstNode *subtree,
-        const SZrAstNode *factNode) {
-    const SZrSemanticDaAstEntry *factEntry;
-    const SZrSemanticDaAstEntry *subtreeEntry;
+        const SZrAstNode *node,
+        TZrSize *outBegin,
+        TZrSize *outEnd) {
+    const SZrSemanticDaAstEntry *entry = semantic_da_ast_find(index, node);
 
-    factEntry = semantic_da_ast_find(index, factNode);
-    subtreeEntry = semantic_da_ast_find(index, subtree);
-    if (factEntry == ZR_NULL || subtreeEntry == ZR_NULL) {
-        return ZR_TRUE;
+    if (entry == ZR_NULL) {
+        return ZR_FALSE;
     }
-    return factEntry->begin >= subtreeEntry->begin && factEntry->begin < subtreeEntry->end;
+    *outBegin = entry->begin;
+    *outEnd = entry->end;
+    return ZR_TRUE;
 }
 
 TZrBool ZrParser_SemanticDaAst_VisitCfgRoots(
