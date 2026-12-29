@@ -1,7 +1,8 @@
 # The index must return every fact that a scan over all facts would accept.
 # The flow table gives each statement of a root its facts and symbol slots.
+# The node index finds the facts of an AST node and follows changes to the fact arrays.
 # The ownership map gives each symbol the qualifier of its reference, declaration or type.
-foreach(name IN ITEMS reference_fact_index flow_facts ownership_symbol_map)
+foreach(name IN ITEMS reference_fact_index flow_facts ownership_symbol_map semantic_node_index)
     zr_vm_add_unity_test_target(zr_vm_${name}_test
             ${CMAKE_SOURCE_DIR}/tests/parser/test_${name}.c)
     target_include_directories(zr_vm_${name}_test PRIVATE

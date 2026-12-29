@@ -2,8 +2,29 @@
  * @brief 保存与查询同一语义快照的事实投影，连接分析发布者与 compiler、LSP、debug/REPL 消费者。
  * @note 本层管理原生复制载荷；借用输入、内部 VM 文本的 GC 根及完整 OOM 保证分别受对应契约约束。
  */
+#include <stddef.h>
+
 #include "zr_vm_parser/semantic.h"
 #include "semantic/semantic_diagnostic_evidence.h"
+#include "semantic/semantic_node_index.h"
+
+static SZrSemanticNodeFacts semantic_facts_expressions(const SZrSemanticContext *context) {
+    SZrSemanticNodeFacts source = {&context->expressionFacts, &context->expressionFactsByNode,
+                                   offsetof(SZrSemanticExpressionFact, node)};
+    return source;
+}
+
+static SZrSemanticNodeFacts semantic_facts_references(const SZrSemanticContext *context) {
+    SZrSemanticNodeFacts source = {&context->referenceFacts, &context->referenceFactsByNode,
+                                   offsetof(SZrSemanticReferenceFact, node)};
+    return source;
+}
+
+static SZrSemanticNodeFacts semantic_facts_numerics(const SZrSemanticContext *context) {
+    SZrSemanticNodeFacts source = {&context->numericFacts, &context->numericFactsByNode,
+                                   offsetof(SZrSemanticNumericFact, node)};
+    return source;
+}
 
 static TZrBool semantic_facts_has_offset(const SZrFilePosition *position) {
     return position != ZR_NULL && position->offset > 0;
@@ -503,6 +524,9 @@ void ZrParser_SemanticFacts_Init(SZrSemanticContext *context) {
     semantic_facts_init_array(
             context, &context->receiverGuardFacts, sizeof(SZrReceiverGuardFact));
     semantic_facts_init_array(context, &context->diagnosticFacts, sizeof(SZrSemanticDiagnosticFact));
+    ZrParser_SemanticNodeIndex_Init(&context->expressionFactsByNode);
+    ZrParser_SemanticNodeIndex_Init(&context->referenceFactsByNode);
+    ZrParser_SemanticNodeIndex_Init(&context->numericFactsByNode);
     ZrParser_SemanticRelations_Init(context);
 }
 
@@ -513,6 +537,9 @@ void ZrParser_SemanticFacts_Reset(SZrSemanticContext *context) {
         return;
     }
 
+    ZrParser_SemanticNodeIndex_Reset(&context->expressionFactsByNode);
+    ZrParser_SemanticNodeIndex_Reset(&context->referenceFactsByNode);
+    ZrParser_SemanticNodeIndex_Reset(&context->numericFactsByNode);
     semantic_facts_free_expression_facts(context);
     if (context->expressionFacts.isValid) {
         context->expressionFacts.length = 0;
@@ -568,6 +595,9 @@ void ZrParser_SemanticFacts_Free(SZrSemanticContext *context) {
     }
 
     ZrParser_SemanticFacts_Reset(context);
+    ZrParser_SemanticNodeIndex_Free(context->state, &context->expressionFactsByNode);
+    ZrParser_SemanticNodeIndex_Free(context->state, &context->referenceFactsByNode);
+    ZrParser_SemanticNodeIndex_Free(context->state, &context->numericFactsByNode);
     ZrCore_Array_Free(context->state, &context->expressionFacts);
     ZrCore_Array_Free(context->state, &context->referenceFacts);
     ZrCore_Array_Free(context->state, &context->numericFacts);
@@ -629,7 +659,8 @@ TZrBool ZrParser_SemanticFacts_AppendDiagnostic(
 TZrBool ZrParser_SemanticFacts_AppendExpression(SZrSemanticContext *context,
                                                 const SZrSemanticExpressionFact *fact) {
     SZrSemanticExpressionFact copy;
-    TZrSize index;
+    SZrSemanticNodeFacts source;
+    TZrSize position;
 
     if (context == ZR_NULL || fact == ZR_NULL || !context->expressionFacts.isValid) {
         return ZR_FALSE;
@@ -645,20 +676,21 @@ TZrBool ZrParser_SemanticFacts_AppendExpression(SZrSemanticContext *context,
     copy.diagnosticMessage = semantic_facts_clone_string(context, fact->diagnosticMessage);
     copy.diagnosticCode = semantic_facts_clone_string(context, fact->diagnosticCode);
 
-    if (fact->node != ZR_NULL) {
-        for (index = 0; index < context->expressionFacts.length; index++) {
-            SZrSemanticExpressionFact *existing =
-                (SZrSemanticExpressionFact *)ZrCore_Array_Get(
-                    &context->expressionFacts, index);
-            if (existing != ZR_NULL && existing->node == fact->node) {
-                ZrParser_InferredType_Free(context->state, &existing->inferredType);
-                *existing = copy;
-                return ZR_TRUE;
-            }
-        }
+    source = semantic_facts_expressions(context);
+    position = ZrParser_SemanticNodeIndex_First(&source, fact->node);
+    if (position != ZR_SEMANTIC_NODE_INDEX_NONE) {
+        SZrSemanticExpressionFact *existing =
+                (SZrSemanticExpressionFact *)ZrCore_Array_Get(&context->expressionFacts, position);
+        ZrParser_InferredType_Free(context->state, &existing->inferredType);
+        *existing = copy;
+        return ZR_TRUE;
     }
 
     ZrCore_Array_Push(context->state, &context->expressionFacts, &copy);
+    ZrParser_SemanticNodeIndex_AddLast(context->state,
+                                       &context->expressionFactsByNode,
+                                       &context->expressionFacts,
+                                       offsetof(SZrSemanticExpressionFact, node));
     return ZR_TRUE;
 }
 
@@ -684,6 +716,10 @@ TZrBool ZrParser_SemanticFacts_AppendReference(SZrSemanticContext *context,
     }
     semantic_facts_reference_set_own_definition(&copy);
     ZrCore_Array_Push(context->state, &context->referenceFacts, &copy);
+    ZrParser_SemanticNodeIndex_AddLast(context->state,
+                                       &context->referenceFactsByNode,
+                                       &context->referenceFacts,
+                                       offsetof(SZrSemanticReferenceFact, node));
     return ZR_TRUE;
 }
 
@@ -781,6 +817,10 @@ TZrBool ZrParser_SemanticFacts_AppendNumeric(SZrSemanticContext *context,
         return ZR_FALSE;
     }
     ZrCore_Array_Push(context->state, &context->numericFacts, &copy);
+    ZrParser_SemanticNodeIndex_AddLast(context->state,
+                                       &context->numericFactsByNode,
+                                       &context->numericFacts,
+                                       offsetof(SZrSemanticNumericFact, node));
     return ZR_TRUE;
 }
 
@@ -891,20 +931,18 @@ TZrBool ZrParser_SemanticFacts_AppendReceiverGuard(
 const SZrSemanticExpressionFact *ZrParser_SemanticFacts_FindExpressionByNode(
         const SZrSemanticContext *context,
         const SZrAstNode *node) {
-    TZrSize i;
+    SZrSemanticNodeFacts source;
+    TZrSize position;
 
-    if (context == ZR_NULL || node == ZR_NULL || !context->expressionFacts.isValid) {
+    if (context == ZR_NULL) {
         return ZR_NULL;
     }
-
-    for (i = 0; i < context->expressionFacts.length; i++) {
-        const SZrSemanticExpressionFact *fact =
-            (const SZrSemanticExpressionFact *)ZrCore_Array_Get((SZrArray *)&context->expressionFacts, i);
-        if (fact != ZR_NULL && fact->node == node) {
-            return fact;
-        }
-    }
-    return ZR_NULL;
+    source = semantic_facts_expressions(context);
+    position = ZrParser_SemanticNodeIndex_First(&source, node);
+    return position != ZR_SEMANTIC_NODE_INDEX_NONE
+                   ? (const SZrSemanticExpressionFact *)ZrCore_Array_Get(
+                             (SZrArray *)&context->expressionFacts, position)
+                   : ZR_NULL;
 }
 
 const SZrSemanticExpressionFact *ZrParser_SemanticFacts_FindExpressionAtPosition(
@@ -1001,16 +1039,18 @@ const SZrSemanticReferenceFact *ZrParser_SemanticFacts_FindReferenceByNodeAndKin
         const SZrSemanticContext *context,
         const SZrAstNode *node,
         EZrSemanticReferenceKind kind) {
-    TZrSize i;
+    SZrSemanticNodeFacts source;
 
-    if (context == ZR_NULL || node == ZR_NULL || !context->referenceFacts.isValid) {
+    if (context == ZR_NULL) {
         return ZR_NULL;
     }
-
-    for (i = 0; i < context->referenceFacts.length; i++) {
-        const SZrSemanticReferenceFact *fact =
-            (const SZrSemanticReferenceFact *)ZrCore_Array_Get((SZrArray *)&context->referenceFacts, i);
-        if (fact != ZR_NULL && fact->node == node && fact->kind == kind) {
+    source = semantic_facts_references(context);
+    for (TZrSize position = ZrParser_SemanticNodeIndex_First(&source, node);
+         position != ZR_SEMANTIC_NODE_INDEX_NONE;
+         position = ZrParser_SemanticNodeIndex_Next(&source, node, position)) {
+        const SZrSemanticReferenceFact *fact = (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
+                (SZrArray *)&context->referenceFacts, position);
+        if (fact->kind == kind) {
             return fact;
         }
     }
@@ -1086,20 +1126,20 @@ static TZrBool semantic_facts_numeric_candidate_is_better(
 const SZrSemanticNumericFact *ZrParser_SemanticFacts_FindNumericByNode(
         const SZrSemanticContext *context,
         const SZrAstNode *node) {
-    TZrSize i;
     const SZrSemanticNumericFact *best = ZR_NULL;
+    SZrSemanticNodeFacts source;
 
-    if (context == ZR_NULL || node == ZR_NULL || !context->numericFacts.isValid) {
+    if (context == ZR_NULL) {
         return ZR_NULL;
     }
-
-    for (i = 0; i < context->numericFacts.length; i++) {
-        const SZrSemanticNumericFact *fact =
-            (const SZrSemanticNumericFact *)ZrCore_Array_Get((SZrArray *)&context->numericFacts, i);
-        if (fact != ZR_NULL && fact->node == node) {
-            if (semantic_facts_numeric_candidate_is_better(fact, best)) {
-                best = fact;
-            }
+    source = semantic_facts_numerics(context);
+    for (TZrSize position = ZrParser_SemanticNodeIndex_First(&source, node);
+         position != ZR_SEMANTIC_NODE_INDEX_NONE;
+         position = ZrParser_SemanticNodeIndex_Next(&source, node, position)) {
+        const SZrSemanticNumericFact *fact = (const SZrSemanticNumericFact *)ZrCore_Array_Get(
+                (SZrArray *)&context->numericFacts, position);
+        if (semantic_facts_numeric_candidate_is_better(fact, best)) {
+            best = fact;
         }
     }
     return best;
