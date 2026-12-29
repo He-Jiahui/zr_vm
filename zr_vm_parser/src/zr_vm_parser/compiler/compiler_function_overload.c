@@ -47,6 +47,13 @@ SZrString *compiler_function_variable_name(SZrState *state, const SZrFunctionDec
     return compiler_function_overload_name(state, declaration->name->name, declaration->overloadIndex);
 }
 
+SZrString *compiler_function_source_name(SZrState *state, SZrString *variableName) {
+    const TZrChar *text = ZrCore_String_GetNativeString(variableName);
+    const TZrChar *suffix = strchr(text, '#');
+
+    return suffix != ZR_NULL ? ZrCore_String_Create(state, text, (TZrSize)(suffix - text)) : variableName;
+}
+
 TZrBool compiler_load_called_overload(SZrCompilerState *cs, const SZrPrimaryExpression *call) {
     SZrResolvedCallSignature signature;
     SZrFunctionTypeInfo *function = ZR_NULL;

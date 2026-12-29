@@ -1,6 +1,7 @@
 #include "module_init_analysis.h"
 #include "compiler/metadata/compiler_script_entry_metadata.h"
 
+#include "compiler/compiler_function_overload.h"
 #include "type_inference_internal.h"
 #include "type_inference_import_reuse.h"
 #include "zr_vm_core/io.h"
@@ -1230,6 +1231,7 @@ static TZrBool module_init_prescan_source_summary(SZrState *state,
         return ZR_TRUE;
     }
 
+    compiler_number_function_overloads(ast->data.script.statements);
     for (index = 0; index < ast->data.script.statements->count; ++index) {
         SZrAstNode *statement = ast->data.script.statements->nodes[index];
         if (statement == ZR_NULL) {
@@ -1273,7 +1275,7 @@ static TZrBool module_init_prescan_source_summary(SZrState *state,
                      ZR_ACCESS_PROTECTED)) {
             SZrModuleInitExportInfo exportInfo;
             ZrCore_Memory_RawSet(&exportInfo, 0, sizeof(exportInfo));
-            exportInfo.name = statement->data.functionDeclaration.name->name;
+            exportInfo.name = compiler_function_variable_name(state, &statement->data.functionDeclaration);
             exportInfo.accessModifier =
                     statement->data.functionDeclaration.accessModifier;
             exportInfo.exportKind = ZR_MODULE_EXPORT_KIND_FUNCTION;
@@ -2841,7 +2843,8 @@ static TZrBool module_init_build_source_callable_catalog(SZrParserInitAnalysisCo
         }
 
         if (!module_init_find_export(summary,
-                                     statement->data.functionDeclaration.name->name,
+                                     compiler_function_variable_name(context->cs->state,
+                                                                     &statement->data.functionDeclaration),
                                      &exportInfo)) {
             continue;
         }
@@ -4420,6 +4423,7 @@ static TZrBool module_init_build_top_level_callable_bindings(SZrCompilerState *c
         SZrString *callableName;
         TZrUInt32 slotIndex = ZR_PARSER_SLOT_NONE;
         TZrUInt32 childIndex = ZR_FUNCTION_CALLABLE_CHILD_INDEX_NONE;
+        TZrUInt32 earlierOverloads;
         TZrUInt32 localIndex;
         TZrUInt32 exportedIndex;
 
@@ -4429,7 +4433,8 @@ static TZrBool module_init_build_top_level_callable_bindings(SZrCompilerState *c
             continue;
         }
 
-        callableName = statement->data.functionDeclaration.name->name;
+        callableName = compiler_function_variable_name(cs->state, &statement->data.functionDeclaration);
+        earlierOverloads = statement->data.functionDeclaration.overloadIndex;
         for (localIndex = 0; localIndex < function->localVariableLength; ++localIndex) {
             SZrFunctionLocalVariable *local = &function->localVariableList[localIndex];
             if (local->name != ZR_NULL && ZrCore_String_Equal(local->name, callableName)) {
@@ -4439,7 +4444,9 @@ static TZrBool module_init_build_top_level_callable_bindings(SZrCompilerState *c
         }
         for (childIndex = 0; childIndex < function->childFunctionLength; ++childIndex) {
             if (function->childFunctionList[childIndex].functionName != ZR_NULL &&
-                ZrCore_String_Equal(function->childFunctionList[childIndex].functionName, callableName)) {
+                ZrCore_String_Equal(function->childFunctionList[childIndex].functionName,
+                                    statement->data.functionDeclaration.name->name) &&
+                earlierOverloads-- == 0u) {
                 break;
             }
         }

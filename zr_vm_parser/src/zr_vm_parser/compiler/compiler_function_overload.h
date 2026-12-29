@@ -11,6 +11,9 @@ void compiler_number_function_overloads(SZrAstNodeArray *statements);
 SZrString *compiler_function_overload_name(SZrState *state, SZrString *name, TZrUInt32 index);
 SZrString *compiler_function_variable_name(SZrState *state, const SZrFunctionDeclaration *declaration);
 
+/* The name in the source text of an overload from another module. */
+SZrString *compiler_function_source_name(SZrState *state, SZrString *variableName);
+
 /* The function that a direct call selects. Returns false when the callee is not one of several functions. */
 TZrBool compiler_load_called_overload(SZrCompilerState *cs, const SZrPrimaryExpression *call);
 
