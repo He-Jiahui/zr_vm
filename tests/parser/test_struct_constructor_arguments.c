@@ -129,6 +129,78 @@ static void test_wrong_arguments(void) {
             "return t();\n"));
 }
 
+static void test_overloads_of_types_declared_later(void) {
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "fn t(): int { return init S(3).k * 10 + init S(4, 5).k; }\n"
+            "struct S { pub var k: int; pub @constructor(x: int) { this.k = 1; } pub @constructor(x: int, y: int) { this.k = 2; } }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "fn t(): int { var s = init S(1); return s.f(1) * 10 + s.f(\"a\"); }\n"
+            "struct S { pub var k: int; pub @constructor(x: int) { this.k = 1; } pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "fn t(): int { var s = new C(); return s.f(1) * 10 + s.f(\"a\"); }\n"
+            "class C { pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(1212, run_int64(
+            "struct B { pub var k: int; pub @constructor(x: int) { this.k = x; } pub fn m(): int { var a = init A(3); var c = init A(4, 5); return a.k * 1000 + c.k * 100 + a.f(1) * 10 + a.f(\"a\"); } }\n"
+            "struct A { pub var k: int; pub @constructor(x: int) { this.k = 1; } pub @constructor(x: int, y: int) { this.k = 2; } pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } pub fn g(): int { var b = init B(1); return b.k; } }\n"
+            "fn t(): int { var b = init B(1); return b.m(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(123, run_int64(
+            "class A { pub fn m(): int { var b = new B(); return b.f(1) * 100 + b.f(\"a\") * 10 + B.g(1); } }\n"
+            "class B { pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } pub static fn g(a: int): int { return 3; } pub static fn g(a: string): int { return 4; } pub fn h(): A { return new A(); } }\n"
+            "fn t(): int { return new A().m(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(123, run_int64(
+            "class C { pub fn g(): int { return this.f(1) * 100 + this.f(\"a\") * 10 + C.s(1); } pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } pub static fn s(a: int): int { return 3; } pub static fn s(a: string): int { return 4; } }\n"
+            "fn t(): int { return new C().g(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "class A { pub fn m(b: B): int { return b.f(1) * 10 + b.f(\"a\"); } }\n"
+            "class B { pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } pub fn h(): A { return new A(); } }\n"
+            "class D: B { pub fn f2(): int { return 5; } }\n"
+            "fn t(): int { return new A().m(new D()); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "class A<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn m(): int { return this.f(1) * 10 + this.f(\"a\"); } pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } }\n"
+            "fn t(): int { return new A<float>(1.5).m(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(1242, run_int64(
+            "struct S<T> { pub var v: T; pub var k: int; pub @constructor(v: T) { this.v = v; this.k = 1; } pub @constructor(v: T, w: int) { this.v = v; this.k = w; } pub fn m(): int { return this.f(1) * 10 + this.f(\"a\"); } pub fn f(a: int): int { return this.k; } pub fn f(a: string): int { return 2; } }\n"
+            "fn t(): int { var s = init S<float>(1); var q = init S<float>(1, 4); return s.m() * 100 + q.m(); }\n"
+            "return t();\n"));
+}
+
+static void test_overloads_of_complete_types(void) {
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "struct S { pub var k: int; pub @constructor(x: int) { this.k = 1; } pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } }\n"
+            "fn t(): int { var s = init S(1); return s.f(1) * 10 + s.f(\"a\"); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "class C { pub fn f(a: int): int { return 1; } pub fn f(a: string): int { return 2; } pub fn g(): int { return this.f(1) * 10 + this.f(\"a\"); } }\n"
+            "fn t(): int { return new C().g(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "class C { pub static fn f(a: int): int { return 1; } pub static fn f(a: string): int { return 2; } }\n"
+            "fn t(): int { return C.f(1) * 10 + C.f(\"a\"); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(32, run_int64(
+            "class C { pub virtual fn f(a: int): int { return 1; } pub virtual fn f(a: string): int { return 2; } }\n"
+            "class D: C { pub override fn f(a: int): int { return 3; } }\n"
+            "fn t(): int { var c: C = new D(); return c.f(1) * 10 + c.f(\"a\"); }\n"
+            "return t();\n"));
+}
+
+/* A derived class cannot replace the method under the name that the call uses. */
+static void test_overloaded_virtual_method_above_its_declaration(void) {
+    TEST_ASSERT_FALSE(compiles(
+            "class C { pub fn g(): int { return this.f(1) * 10 + this.f(\"a\"); } pub virtual fn f(a: int): int { return 1; } pub virtual fn f(a: string): int { return 2; } }\n"
+            "class D: C { pub override fn f(a: int): int { return 3; } }\n"
+            "fn t(): int { var c: C = new D(); return c.g(); }\n"
+            "return t();\n"));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_numbers_and_arrays_are_converted);
@@ -136,5 +208,8 @@ int main(void) {
     RUN_TEST(test_derived_classes_and_interfaces);
     RUN_TEST(test_constructors_are_selected_by_their_arguments);
     RUN_TEST(test_wrong_arguments);
+    RUN_TEST(test_overloads_of_types_declared_later);
+    RUN_TEST(test_overloads_of_complete_types);
+    RUN_TEST(test_overloaded_virtual_method_above_its_declaration);
     return UNITY_END();
 }

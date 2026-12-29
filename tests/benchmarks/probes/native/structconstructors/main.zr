@@ -1,0 +1,59 @@
+let lib = import("lib");
+
+fn area(h: lib.Holder): int {
+    var shape = h.shape;
+    if (shape != null) {
+        return shape.area();
+    }
+    return 7;
+}
+
+fn run(): int {
+    var total = 0;
+    var i = 0;
+    while (i < 2000) {
+        var n = i % 9;
+        var a = init lib.Point(n);
+        var b = init lib.Point(n, 3);
+        var c = init lib.Point("c");
+        var h = init lib.Holder(new lib.Square(n), [n, 2]);
+        var e = init lib.Holder(null, [1]);
+        total = total + <int>((a.x + a.y) * 2.0) + <int>((b.x + b.y) * 2.5) + <int>(c.x + c.y);
+        total = total + a.add(n) + b.add("s") * 2 + c.add(1) + later(n);
+        total = total + area(h) + area(e) + <int>((h.weights[0] + h.weights[1] + e.weights[0]) * 0.5);
+        total = total % 1000003;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn later(n: int): int {
+    var p = init Pair(n);
+    var q = init Pair(n, 2);
+    return p.sum(1) + q.sum("q");
+}
+
+struct Pair {
+    pub var a: float;
+    pub var b: int;
+
+    pub @constructor(a: float) {
+        this.a = a;
+        this.b = 1;
+    }
+
+    pub @constructor(a: float, b: int) {
+        this.a = a;
+        this.b = b;
+    }
+
+    pub fn sum(n: int): int {
+        return <int>(this.a * 2.0) + this.b + n;
+    }
+
+    pub fn sum(s: string): int {
+        return <int>(this.a * 1.5) + this.b * 10;
+    }
+}
+
+return run();

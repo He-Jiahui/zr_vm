@@ -1,0 +1,62 @@
+pub struct Point {
+    pub var x: float;
+    pub var y: float;
+    pub var kind: int;
+
+    pub @constructor(x: float) {
+        this.x = x;
+        this.y = 0.5;
+        this.kind = 1;
+    }
+
+    pub @constructor(x: float, y: float) {
+        this.x = x;
+        this.y = y;
+        this.kind = 2;
+    }
+
+    pub @constructor(name: string) {
+        this.x = 1.5;
+        this.y = 2.5;
+        this.kind = 3;
+    }
+
+    pub fn add(n: int): int {
+        return n + this.kind;
+    }
+
+    pub fn add(s: string): int {
+        return 100 + this.kind;
+    }
+}
+
+pub class Shape {
+    pub var n: int;
+
+    pub @constructor(n: int) {
+        this.n = n;
+    }
+
+    pub virtual fn area(): int {
+        return this.n;
+    }
+}
+
+pub class Square: Shape {
+    pub @constructor(n: int) super(n) {
+    }
+
+    pub override fn area(): int {
+        return this.n * this.n;
+    }
+}
+
+pub struct Holder {
+    pub var shape: Shape?;
+    pub var weights: float[];
+
+    pub @constructor(shape: Shape?, weights: float[]) {
+        this.shape = shape;
+        this.weights = weights;
+    }
+}

@@ -667,9 +667,9 @@ TZrUInt32 compiler_get_or_add_member_entry_for_type_member(SZrCompilerState *cs,
         const TZrUInt32 virtualFlags = ZR_DECLARATION_MODIFIER_VIRTUAL | ZR_DECLARATION_MODIFIER_OVERRIDE |
                                        ZR_DECLARATION_MODIFIER_ABSTRACT;
 
-        /* The overload of a derived class has another name, so it would not be found. */
+        /* The method of a derived class has another name, so it would not be found. */
         if (!ZrCore_String_Equal(runtimeName, memberName) && (memberInfo->modifierFlags & virtualFlags) != 0u) {
-            ZrParser_Compiler_Error(cs, "An overloaded virtual method cannot be called above its class",
+            ZrParser_Compiler_Error(cs, "An overloaded virtual method can only be called below its declaration",
                                     memberInfo->declarationNode != ZR_NULL ? memberInfo->declarationNode->location
                                                                            : (SZrFileRange){0});
             return ZR_PARSER_MEMBER_ID_NONE;

@@ -159,6 +159,10 @@ parser 在 `init` 后要求一个 `TypeRef`，并且必须看到 `(`。它会在
 实际 constructor 是否存在、是否接受 named arguments、返回的是 inline value 还是需要
 boxing，取决于 type layout 与 constructor contract。
 
+struct 可以有多个 `@constructor`。编译器选择需要转换最少的一个；两个同样合适时报告
+`Struct init constructor is ambiguous`。实参按形参类型转换：`init S(3)` 可用于 `float` 形参，
+可空形参接受 `null`，数组 literal 逐个元素转换。class 目前只能有一个 `@constructor`。
+
 ### 4.2 `new TypeRef(...)`
 
 ```zr
