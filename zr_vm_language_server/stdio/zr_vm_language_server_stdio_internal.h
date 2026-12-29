@@ -21,6 +21,7 @@
 #include "interface/lsp_workspace_edit_snapshot.h"
 #include "zr_vm_core/callback.h"
 #include "zr_vm_core/global.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/hash_set.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_core/value.h"
@@ -30,12 +31,11 @@
 #include "stdio_request_registry.h"
 #include "stdio_server.h"
 
-/* URI 缓存将入站 C 文本映射到 VM 字符串；键独立分配，值由 VM GC 管理。
- * BUG: 长 URI 值仅保存在原生 items 裸指针中，GC 根扫描未覆盖该表；
- * 长 URI 无其他 VM/LSP 根时，后续 GC 可回收该值，缓存命中后返回悬空指针。 */
+/* URI 键独立分配。缓存可能比所有借用该 URI 的文档都长寿，须独立持有 VM 字符串。 */
 typedef struct SZrCachedUri {
     char *text;
     SZrString *value;
+    SZrGcNativeCallPin pin;
 } SZrCachedUri;
 
 /* 会话级 URI 复用表；items 的有效范围为 [0, count)，扩容只移动原生表项。 */
@@ -175,7 +175,7 @@ int starts_with_case_insensitive(const char *text, const char *prefix);
 const char *skip_spaces(const char *text);
 char *zr_string_to_c_string(SZrString *value);
 SZrString *server_get_cached_uri(SZrStdioServer *server, const char *uriText);
-void free_uri_cache(SZrUriCache *cache);
+void free_uri_cache(SZrGlobalState *global, SZrUriCache *cache);
 void free_desynchronized_document_set(SZrDesynchronizedDocumentSet *set);
 
 /* 发送状态区分构造失败与可能已写出部分帧的 I/O 失败；失败不可盲目重试。 */

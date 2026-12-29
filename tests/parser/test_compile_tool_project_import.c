@@ -2,6 +2,7 @@
 
 #include "harness/path_support.h"
 #include "harness/runtime_support.h"
+#include "zr_vm_core/gc.h"
 #include "zr_vm_core/global.h"
 #include "zr_vm_core/string.h"
 #include "zr_vm_library/project.h"
@@ -111,6 +112,23 @@ static const TZrChar *first_import_specifier(SZrAstNode *ast) {
     }
     return ZrCore_String_GetNativeString(
             modulePath->data.stringLiteral.value);
+}
+
+static void test_canonical_import_path_survives_collection(void) {
+    SZrAstNode *ast = parse_import_source(".retained_helper");
+    SZrFileRange errorLocation = {0};
+    TZrChar error[256] = {0};
+
+    TEST_ASSERT_NOT_NULL(ast);
+    TEST_ASSERT_TRUE_MESSAGE(
+            ZrParser_ProjectImports_CanonicalizeAst(
+                    g_state, ast, ast->location.source, ZR_NULL,
+                    error, sizeof(error), &errorLocation),
+            error);
+    ZrCore_GarbageCollector_GcFull(g_state, ZR_TRUE);
+    TEST_ASSERT_EQUAL_STRING("retained_helper", first_import_specifier(ast));
+
+    ZrParser_Ast_Free(g_state, ast);
 }
 
 /* 锁解析前的编译工具别名必须留给 build-facts 阶段，不能变成运行时模块键。 */
@@ -869,6 +887,7 @@ static void test_locked_build_dependency_import_executes_owned_compile_tool_tran
 /* TODO: 当前 CMake 未把此目标注册为 CTest 用例；核对是否预期只手工执行。 */
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_canonical_import_path_survives_collection);
     RUN_TEST(test_build_dependency_import_preserves_compile_tool_specifier);
     RUN_TEST(test_unknown_package_import_is_not_treated_as_compile_tool);
     RUN_TEST(test_build_dependency_submodule_preserves_compile_tool_specifier);

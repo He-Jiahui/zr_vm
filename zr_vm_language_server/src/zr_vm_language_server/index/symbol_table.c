@@ -553,6 +553,7 @@ SZrSymbolTable *ZrLanguageServer_SymbolTable_New(SZrState *state) {
     table->state = state;
     table->globalScope = ZR_NULL;
     table->nameToSymbolsMap = ZR_NULL;
+    table->nameToSymbolsMapPin = (SZrGcNativeCallPin){0};
     ZrCore_Array_Construct(&table->scopeStack);
     ZrCore_Array_Construct(&table->allScopes);
     ZrCore_HashSet_Construct(&table->nameToSymbolsHashSet);
@@ -562,12 +563,11 @@ SZrSymbolTable *ZrLanguageServer_SymbolTable_New(SZrState *state) {
         return ZR_NULL;
     }
     
-    // 创建映射对象（使用 SZrObject 的 nodeMap 存储）
-    table->nameToSymbolsMap = ZrCore_Object_New(state, ZR_NULL);
-    if (table->nameToSymbolsMap != ZR_NULL) {
-        // 初始化 Object 的 nodeMap（ZrCore_Object_New 只调用了 ZrCore_HashSet_Construct，需要调用 ZrCore_HashSet_Init）
-        // 直接调用 ZrCore_HashSet_Init 而不是 ZrCore_Object_Init，避免调用构造函数查找
-        ZrCore_HashSet_Init(state, &table->nameToSymbolsMap->nodeMap, ZR_OBJECT_TABLE_INITIAL_SIZE_LOG2);
+    /* 符号表位于原生内存，GC 无法追踪其中的名称索引指针。 */
+    SZrObject *nameMap = ZrCore_Object_New(state, ZR_NULL);
+    if (nameMap != ZR_NULL && ZrCore_Gc_NativeCallPinObject(state, &nameMap->super, &table->nameToSymbolsMapPin)) {
+        table->nameToSymbolsMap = nameMap;
+        ZrCore_HashSet_Init(state, &nameMap->nodeMap, ZR_OBJECT_TABLE_INITIAL_SIZE_LOG2);
     }
     table->useHashTable = ZR_FALSE; // 使用 Object 映射
     
@@ -661,9 +661,8 @@ void ZrLanguageServer_SymbolTable_Free(SZrState *state, SZrSymbolTable *table) {
             // 释放 buckets 数组
             ZrCore_HashSet_Deconstruct(state, nodeMap);
         }
-        // Object 会被 GC 管理，这里不需要手动释放
-        // 但需要清理引用
         table->nameToSymbolsMap = ZR_NULL;
+        ZrCore_Gc_NativeCallUnpin(state->global, &table->nameToSymbolsMapPin);
     }
     
     // 释放哈希表中的数组和节点

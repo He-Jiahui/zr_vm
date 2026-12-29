@@ -315,6 +315,8 @@ TZrBool ZrLanguageServer_Lsp_ProjectRefreshForUpdatedDocument(SZrState *state,
                                                               const TZrChar *content,
                                                               TZrSize contentLength,
                                                               TZrBool rescanAllLoadedSources);
+/** 从检查回调身份的同一模块安装编辑器专用的导入编译器。 */
+void ZrLanguageServer_Lsp_UseImportMetadataCompiler(SZrGlobalState *global);
 /** 将当前文档 AST 纳入项目语义图，供跨文件导航和引用查询。 */
 TZrBool ZrLanguageServer_Lsp_ProjectAnalyzeDocument(SZrState *state,
                                                     SZrLspContext *context,

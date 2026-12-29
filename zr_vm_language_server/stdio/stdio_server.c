@@ -1,5 +1,5 @@
 #include "zr_vm_language_server_stdio_internal.h"
-#include "zr_vm_parser/compiler.h"
+#include "interface/lsp_interface_internal.h"
 
 /* 把 VM 的分配回调接到宿主堆；全局状态销毁时仍须使用同一回调。 */
 static TZrPtr stdio_server_allocator(TZrPtr userData,
@@ -21,14 +21,15 @@ static TZrPtr stdio_server_allocator(TZrPtr userData,
     return realloc(pointer, newSize);
 }
 
-/* 缓存中的 URI 文本归会话所有；VM 字符串由 GC 管理，此处不直接释放。 */
-void free_uri_cache(SZrUriCache *cache) {
+/* 在全部文档释放后、VM 关闭前，撤销缓存持有的 URI 引用。 */
+void free_uri_cache(SZrGlobalState *global, SZrUriCache *cache) {
     size_t index;
 
     if (cache == ZR_NULL) {
         return;
     }
     for (index = 0; index < cache->count; index++) {
+        ZrCore_Gc_NativeCallUnpin(global, &cache->items[index].pin);
         free(cache->items[index].text);
         cache->items[index].text = ZR_NULL;
         cache->items[index].value = ZR_NULL;
@@ -110,7 +111,7 @@ SZrStdioServer *ZrLanguageServer_StdioServer_New(const SZrStdioServerOptions *op
         return ZR_NULL;
     }
     ZrCore_GlobalState_InitRegistry(server->state, server->global);
-    ZrCore_GlobalState_SetCompileSource(server->global, ZrParser_Source_CompileImportMetadata);
+    ZrLanguageServer_Lsp_UseImportMetadataCompiler(server->global);
     server->context = ZrLanguageServer_LspContext_New(server->state);
     if (server->context == ZR_NULL || faultPoint == ZR_STDIO_SERVER_FAULT_AFTER_CONTEXT) {
         ZrLanguageServer_StdioServer_Free(server);
@@ -158,13 +159,13 @@ void ZrLanguageServer_StdioServer_Free(SZrStdioServer *server) {
     ZrLanguageServer_StdioRequestRegistry_Free(server->requestRegistry);
     server->requestRegistry = ZR_NULL;
     free_desynchronized_document_set(&server->desynchronizedDocuments);
-    free_uri_cache(&server->uriCache);
     stdio_server_free_semantic_token_cache(&server->semanticTokenCache);
     stdio_server_free_diagnostic_push_cache(&server->diagnosticPushCache);
     if (server->context != ZR_NULL && server->state != ZR_NULL) {
         ZrLanguageServer_LspContext_Free(server->state, server->context);
     }
     server->context = ZR_NULL;
+    free_uri_cache(server->global, &server->uriCache);
     server->state = ZR_NULL;
     if (server->global != ZR_NULL) {
         ZrCore_GlobalState_Free(server->global);

@@ -517,6 +517,13 @@ static TZrBool project_source_loader(SZrState *state,
     return project_source_loader_invoke_fallback(state, context, sourcePath, md5, io);
 }
 
+/* Windows EXEs and DLLs may reference the same parser function through
+ * different import thunks. Register it here so project_analysis_call can
+ * recognize it without replacing a custom host compiler. */
+void ZrLanguageServer_Lsp_UseImportMetadataCompiler(SZrGlobalState *global) {
+    ZrCore_GlobalState_SetCompileSource(global, ZrParser_Source_CompileImportMetadata);
+}
+
 /* Only the outer import has a stable parent here. Nested imports may depend on
  * the current cycle stack. Never reuse a failure across Analyze invocations. */
 static SZrFunction *project_compile_import(SZrState *state, const TZrChar *source,
