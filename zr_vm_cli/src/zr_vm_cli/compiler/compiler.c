@@ -1138,17 +1138,70 @@ static TZrBool zr_cli_remove_native_outputs(const SZrCliProjectContext *project,
                            ZrCli_Project_RemoveFileIfExists(path));
 }
 
-/* 每个脏模块使用独立项目全局态编译，避免模块间的编译期状态相互污染；
- * .zro、可选 .zri/AOT C 和 cache 快照必须作为同一模块结果核对。 */
-static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZrCliProjectContext *project,
+/* The VM state that compiles the modules of a project. Modules share it, so that each import is compiled once. */
+typedef struct SZrCliCompileHost {
+    const SZrCliCommand *command;
+    const SZrCliProjectContext *project;
+    FZrCliProjectGlobalBootstrap bootstrap;
+    TZrPtr bootstrapUserData;
+    SZrGlobalState *global;
+    TZrSize loadedModuleCount;
+} SZrCliCompileHost;
+
+static TZrSize zr_cli_loaded_module_count(const SZrGlobalState *global) {
+    const SZrTypeValue *registry = &global->loadedModulesRegistry;
+
+    if (registry->type != ZR_VALUE_TYPE_OBJECT || registry->value.object == ZR_NULL) {
+        return 0;
+    }
+    return ZR_CAST_OBJECT(global->mainThreadState, registry->value.object)->nodeMap.elementCount;
+}
+
+static void zr_cli_compile_host_close(SZrCliCompileHost *host) {
+    if (host->global != ZR_NULL) {
+        ZrLibrary_CommonState_CommonGlobalState_Free(host->global);
+        host->global = ZR_NULL;
+    }
+}
+
+static TZrBool zr_cli_compile_host_open(SZrCliCompileHost *host) {
+    if (host->global != ZR_NULL) {
+        return ZR_TRUE;
+    }
+    host->global = ZrCli_Project_CreateProjectGlobalWithAllocator(
+            host->project->projectPath, host->command->allocator, host->command->allocatorContext);
+    if (host->global == ZR_NULL) {
+        ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", host->project->projectPath);
+        return ZR_FALSE;
+    }
+    if (!ZrCli_Project_RegisterStandardModulesWithBootstrap(host->global, host->bootstrap, host->bootstrapUserData)) {
+        ZrCore_Log_Error(host->global->mainThreadState, "failed to register standard modules\n");
+        zr_cli_compile_host_close(host);
+        return ZR_FALSE;
+    }
+    host->loadedModuleCount = zr_cli_loaded_module_count(host->global);
+    return ZR_TRUE;
+}
+
+/* The next module must not see what this one left in the VM. Compile-time code can change variables, and calls in a
+ * module that is already loaded compile to other instructions. Imports alone load nothing. */
+static void zr_cli_compile_host_finish_module(SZrCliCompileHost *host, TZrBool success) {
+    if (!success || ZrParser_HasRunCompileTimeCode(host->global) ||
+        zr_cli_loaded_module_count(host->global) != host->loadedModuleCount) {
+        zr_cli_compile_host_close(host);
+    }
+}
+
+/* .zro、可选 .zri/AOT C 和 cache 快照必须作为同一模块结果核对。 */
+static TZrBool zr_cli_compile_one_module(SZrCliCompileHost *host,
                                          SZrCliModuleRecord *record,
                                          TZrBool emitIntermediate,
                                          TZrBool emitAotC,
-                                         FZrCliProjectGlobalBootstrap bootstrap,
-                                         TZrPtr bootstrapUserData,
                                          TZrByte **comptimeCacheBytes,
                                          TZrSize *comptimeCacheSize,
                                          SZrCliCompileSummary *summary) {
+    const SZrCliCommand *command = host->command;
+    const SZrCliProjectContext *project = host->project;
     SZrGlobalState *global;
     SZrState *state;
     TZrChar *source = ZR_NULL;
@@ -1162,22 +1215,10 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
     TZrBool hadComptimeCacheInput = ZR_FALSE;
     TZrByte *nextComptimeCacheBytes = ZR_NULL;
 
-    if (project == ZR_NULL || record == ZR_NULL) {
+    if (!zr_cli_compile_host_open(host)) {
         return ZR_FALSE;
     }
-
-    global = ZrCli_Project_CreateProjectGlobalWithAllocator(project->projectPath, command->allocator, command->allocatorContext);
-    if (global == ZR_NULL) {
-        ZrCore_Log_Error(ZR_NULL, "failed to load project: %s\n", project->projectPath);
-        return ZR_FALSE;
-    }
-
-    if (!ZrCli_Project_RegisterStandardModulesWithBootstrap(global, bootstrap, bootstrapUserData)) {
-        ZrCore_Log_Error(global->mainThreadState, "failed to register standard modules\n");
-        ZrLibrary_CommonState_CommonGlobalState_Free(global);
-        return ZR_FALSE;
-    }
-
+    global = host->global;
     state = global->mainThreadState;
     memset(&binaryOptions, 0, sizeof(binaryOptions));
     memset(&comptimeCache, 0, sizeof(comptimeCache));
@@ -1190,7 +1231,7 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
 
         if (!ZrCli_Project_ReadTextFile(record->sourcePath, &source, &sourceLength)) {
             ZrCore_Log_Error(state, "failed to read source: %s\n", record->sourcePath);
-            ZrLibrary_CommonState_CommonGlobalState_Free(global);
+            zr_cli_compile_host_close(host);
             return ZR_FALSE;
         }
 
@@ -1213,7 +1254,7 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
 
         if (function == ZR_NULL) {
             ZrCore_Log_Error(state, "failed to compile module: %s\n", record->moduleName);
-            ZrLibrary_CommonState_CommonGlobalState_Free(global);
+            zr_cli_compile_host_close(host);
             return ZR_FALSE;
         }
 
@@ -1262,7 +1303,7 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
     } else {
         if (!zr_cli_load_binary_function(state, record->zroPath, &function)) {
             ZrCore_Log_Error(state, "failed to load binary module: %s\n", record->zroPath);
-            ZrLibrary_CommonState_CommonGlobalState_Free(global);
+            zr_cli_compile_host_close(host);
             return ZR_FALSE;
         }
         success = zr_cli_hash_file(record->zroPath, (TZrChar *)record->zroHash, sizeof(record->zroHash));
@@ -1304,7 +1345,7 @@ static TZrBool zr_cli_compile_one_module(const SZrCliCommand *command, const SZr
     if (!success) {
         ZrCore_Log_Error(state, "failed to write outputs for module: %s\n", record->moduleName);
     }
-    ZrLibrary_CommonState_CommonGlobalState_Free(global);
+    zr_cli_compile_host_finish_module(host, success);
     return success;
 }
 
@@ -1520,6 +1561,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
     SZrCliIncrementalManifest previousManifest;
     SZrCliIncrementalManifest nextManifest;
     SZrCliCompileSummary localSummary = {0};
+    SZrCliCompileHost compileHost = {command, &project, bootstrap, userData, ZR_NULL, 0};
     TZrChar error[ZR_CLI_ERROR_BUFFER_LENGTH];
     TZrBool success = ZR_TRUE;
     TZrByte *comptimeCacheBytes = ZR_NULL;
@@ -1659,12 +1701,10 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
             continue;
         }
 
-        if (!zr_cli_compile_one_module(command, &project,
+        if (!zr_cli_compile_one_module(&compileHost,
                                        record,
                                        command->emitIntermediate,
                                        command->emitAotC,
-                                       bootstrap,
-                                       userData,
                                        command->incremental ? &comptimeCacheBytes : ZR_NULL,
                                        command->incremental ? &comptimeCacheSize : ZR_NULL,
                                        command->incremental ? &localSummary : ZR_NULL)) {
@@ -1735,6 +1775,7 @@ TZrBool ZrCli_Compiler_CompileProjectWithSummaryAndBootstrap(const SZrCliCommand
 
 
 cleanup:
+    zr_cli_compile_host_close(&compileHost);
     if (success) {
         ZrCore_Log_Metaf(scanGlobal != ZR_NULL ? scanGlobal->mainThreadState : ZR_NULL,
                          "compile summary: compiled=%llu skipped=%llu removed=%llu comptime-cache-hits=%llu comptime-cache-misses=%llu comptime-cache-rejected=%llu\n",

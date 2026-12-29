@@ -85,10 +85,14 @@ typedef struct SZrParserModuleInitCache {
     SZrArray summaries;
     SZrObject *gcOwner;
     struct SZrImportReuseCache *importReuse;
+    TZrBool ranCompileTimeCode;
 } SZrParserModuleInitCache;
 
 /** @brief Returns the global's cache, creating it when missing. */
 SZrParserModuleInitCache *ZrParser_ModuleInitAnalysis_GetCache(SZrGlobalState *global);
+
+/** @brief Call before the compiler runs program code in the VM: a call, or the import of a module. */
+void ZrParser_ModuleInitAnalysis_NoteCompileTimeCode(SZrGlobalState *global);
 
 ZR_PARSER_API const SZrParserModuleInitSummary *ZrParser_ModuleInitAnalysis_FindSummary(SZrGlobalState *global,
                                                                                         SZrString *moduleName);

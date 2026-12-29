@@ -891,6 +891,9 @@ ZR_PARSER_API TZrBool ZrParser_CompilerState_SeedSubmissionContext(
  * need not have the same address in the executable and parser DLL. */
 ZR_PARSER_API TZrBool ZrParser_IsDefaultSourceCompiler(const struct SZrGlobalState *global);
 ZR_PARSER_API void ZrParser_ToGlobalState_Register(struct SZrState *state);
+/** @brief Tells whether a compile may have run program code in this VM, which can leave changed variables behind.
+ *  @return True also when nothing was compiled yet. A host that keeps the VM for more compiles asks after each one. */
+ZR_PARSER_API TZrBool ZrParser_HasRunCompileTimeCode(const struct SZrGlobalState *global);
 
 // 内部辅助函数（在 compiler.c 中实现）
 // 这些函数用于指令生成、常量管理、变量管理等
