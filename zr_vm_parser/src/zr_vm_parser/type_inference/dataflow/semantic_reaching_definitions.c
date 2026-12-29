@@ -1,4 +1,5 @@
 #include "type_inference/dataflow/dataflow.h"
+#include "type_inference/dataflow/reference_fact_index.h"
 
 #include "zr_vm_core/array.h"
 #include "zr_vm_core/memory.h"
@@ -7,8 +8,13 @@
 #include "zr_vm_parser/semantic.h"
 #include "zr_vm_parser/semantic_facts.h"
 
+#include <stdlib.h>
+
 /* 每个符号槽最多保留八个不同到达范围；超限时置槽内 rangeOverflow，表示候选集合可能不完整。 */
 #define ZR_SEMANTIC_RD_MAX_DEFINITION_RANGES 8U
+/* A statement owns at most this many separate expressions. */
+#define ZR_SEMANTIC_RD_MAX_STATEMENT_NODES 2U
+#define ZR_SEMANTIC_RD_NO_INDEX ZR_MAX_SIZE
 
 /* UNKNOWN 表示没有可知到达范围；SINGLE 仅表示可证明的唯一范围；合流无法证明唯一时为 AMBIGUOUS。 */
 typedef enum EZrSemanticRdSlotState {
@@ -32,13 +38,45 @@ typedef struct SZrSemanticRdSymbolMap {
     SZrArray declarationRanges;
 } SZrSemanticRdSymbolMap;
 
-/* 一次同步求解的回调数据；context/symbols 借用，两个 read snapshot 缓冲只在求解期间拥有。 */
+/* A fact that a statement applies, with its symbol slot and read snapshot in the current root. */
+typedef struct SZrSemanticRdOwnedFact {
+    TZrSize factIndex;
+    TZrSize symbolIndex;
+    TZrSize readIndex;
+} SZrSemanticRdOwnedFact;
+
+/* The facts of one statement are facts[firstFact .. firstFact + factCount) of its root, in fact order. */
+typedef struct SZrSemanticRdStatement {
+    const SZrAstNode *statement;
+    TZrSize firstFact;
+    TZrSize factCount;
+} SZrSemanticRdStatement;
+
+/* Shared by all roots of one file. rootSymbolByFileSymbol and readByFact hold NO_INDEX between two roots. */
+typedef struct SZrSemanticRdFile {
+    SZrSemanticContext *context;
+    SZrSemanticRdSymbolMap symbols;
+    SZrReferenceFactIndex factIndex;
+    TZrSize *fileSymbolByFact;
+    TZrSize *rootSymbolByFileSymbol;
+    TZrSize *readByFact;
+    TZrSize factCount;
+} SZrSemanticRdFile;
+
+/* The symbols, statements and reads of one CFG root. */
+typedef struct SZrSemanticRdRoot {
+    SZrSemanticRdSymbolMap symbols;
+    SZrArray statements; /* SZrSemanticRdStatement, sorted by statement address */
+    SZrArray facts;      /* SZrSemanticRdOwnedFact */
+    SZrArray reads;      /* fact index of each read snapshot */
+} SZrSemanticRdRoot;
+
+/* 一次同步求解的回调数据；context/root 借用，两个 read snapshot 缓冲只在求解期间拥有。 */
 typedef struct SZrSemanticRdAnalysis {
     SZrSemanticContext *context;
-    const SZrSemanticRdSymbolMap *symbols;
+    const SZrSemanticRdRoot *root;
     SZrSemanticRdSlot *readSlots;
     TZrBool *readSlotSeen;
-    TZrSize readSlotCount;
 } SZrSemanticRdAnalysis;
 
 /* source 一致先按指针 identity（含双 NULL）；仅双方非空时比较字符串内容。 */
@@ -441,17 +479,8 @@ static TZrBool semantic_rd_merge_slot(SZrSemanticRdSlot *dst,
 
 /* 声明/写入是覆盖型 transfer：当前 symbol 槽改为事实自身的定义位置。 */
 static void semantic_rd_apply_definition_fact(void *state,
-                                              const SZrSemanticRdAnalysis *analysis,
+                                              TZrSize symbolIndex,
                                               SZrSemanticReferenceFact *fact) {
-    TZrSize symbolIndex;
-
-    if (state == ZR_NULL ||
-        analysis == ZR_NULL ||
-        fact == ZR_NULL ||
-        !semantic_rd_symbol_map_find(analysis->symbols, fact->symbolId, &symbolIndex)) {
-        return;
-    }
-
     semantic_rd_reference_set_own_definition(fact);
     if (fact->hasDefinitionRange) {
         semantic_rd_set_slot(state,
@@ -525,91 +554,50 @@ static void semantic_rd_apply_read_slot_to_fact(SZrSemanticContext *context,
     fact->hasDefinitionRange = ZR_FALSE;
 }
 
-static void semantic_rd_join_read_slot(SZrSemanticRdSlot *dst,
-                                       const SZrSemanticRdSlot *src) {
-    (void)semantic_rd_merge_slot(dst, src);
-}
-
 /* 同一 READ 可被 worklist 多次访问；快照必须按路径合并，不能采用最后一次覆盖。 */
 static void semantic_rd_record_read_slot(SZrSemanticRdAnalysis *analysis,
-                                         TZrSize factIndex,
+                                         TZrSize readIndex,
                                          const SZrSemanticRdSlot *value) {
-    if (analysis == ZR_NULL ||
-        analysis->readSlots == ZR_NULL ||
-        analysis->readSlotSeen == ZR_NULL ||
-        value == ZR_NULL ||
-        factIndex >= analysis->readSlotCount) {
+    if (analysis->readSlotSeen[readIndex]) {
+        (void)semantic_rd_merge_slot(&analysis->readSlots[readIndex], value);
         return;
     }
 
-    if (analysis->readSlotSeen[factIndex]) {
-        semantic_rd_join_read_slot(&analysis->readSlots[factIndex], value);
-        return;
-    }
-
-    analysis->readSlots[factIndex] = *value;
-    analysis->readSlotSeen[factIndex] = ZR_TRUE;
+    analysis->readSlots[readIndex] = *value;
+    analysis->readSlotSeen[readIndex] = ZR_TRUE;
 }
 
 /* 读取当前输入槽形成一次路径快照；跨访问的聚合由 readSlots 单独负责。 */
 static void semantic_rd_apply_read_fact(void *state,
                                         SZrSemanticRdAnalysis *analysis,
-                                        SZrSemanticReferenceFact *fact,
-                                        TZrSize factIndex) {
-    TZrSize symbolIndex;
-    SZrSemanticRdSlot *slot;
+                                        const SZrSemanticRdOwnedFact *owned) {
+    const SZrSemanticRdSlot *slot = semantic_rd_slot(state, owned->symbolIndex);
     SZrSemanticRdSlot value;
 
-    if (state == ZR_NULL ||
-        analysis == ZR_NULL ||
-        fact == ZR_NULL ||
-        !semantic_rd_symbol_map_find(analysis->symbols, fact->symbolId, &symbolIndex)) {
-        return;
-    }
-
     semantic_rd_set_slot(&value, 0, ZR_SEMANTIC_RD_SLOT_UNKNOWN, ZR_NULL);
-    slot = semantic_rd_slot(state, symbolIndex);
-    if (slot != ZR_NULL &&
-        slot->state == ZR_SEMANTIC_RD_SLOT_SINGLE &&
+    if (slot->state == ZR_SEMANTIC_RD_SLOT_SINGLE &&
         semantic_rd_range_is_known(&slot->range)) {
         semantic_rd_set_slot(&value, 0, ZR_SEMANTIC_RD_SLOT_SINGLE, &slot->range);
-    } else if (slot != ZR_NULL && slot->state == ZR_SEMANTIC_RD_SLOT_AMBIGUOUS) {
+    } else if (slot->state == ZR_SEMANTIC_RD_SLOT_AMBIGUOUS) {
         value = *slot;
     }
 
-    semantic_rd_record_read_slot(analysis, factIndex, &value);
-    semantic_rd_apply_read_slot_to_fact(analysis->context, fact, &value);
+    semantic_rd_record_read_slot(analysis, owned->readIndex, &value);
 }
 
 /* solver 成功后再提交每个已见 READ 的聚合快照；未见事实保留先前线性结果。 */
 static void semantic_rd_apply_read_slots(SZrSemanticRdAnalysis *analysis) {
-    TZrSize index;
+    const SZrArray *reads = &analysis->root->reads;
 
-    if (analysis == ZR_NULL ||
-        analysis->context == ZR_NULL ||
-        !analysis->context->referenceFacts.isValid ||
-        analysis->readSlots == ZR_NULL ||
-        analysis->readSlotSeen == ZR_NULL) {
-        return;
-    }
+    for (TZrSize readIndex = 0; readIndex < reads->length; readIndex++) {
+        TZrSize factIndex = *(TZrSize *)ZrCore_Array_Get((SZrArray *)reads, readIndex);
 
-    for (index = 0;
-         index < analysis->readSlotCount && index < analysis->context->referenceFacts.length;
-         index++) {
-        SZrSemanticReferenceFact *fact;
-
-        if (!analysis->readSlotSeen[index]) {
-            continue;
+        if (analysis->readSlotSeen[readIndex]) {
+            semantic_rd_apply_read_slot_to_fact(
+                    analysis->context,
+                    (SZrSemanticReferenceFact *)ZrCore_Array_Get(&analysis->context->referenceFacts, factIndex),
+                    &analysis->readSlots[readIndex]);
         }
-
-        fact = (SZrSemanticReferenceFact *)ZrCore_Array_Get(
-                &analysis->context->referenceFacts,
-                index);
-        if (fact == ZR_NULL || fact->kind != ZR_SEMANTIC_REFERENCE_READ) {
-            continue;
-        }
-
-        semantic_rd_apply_read_slot_to_fact(analysis->context, fact, &analysis->readSlots[index]);
     }
 }
 
@@ -655,89 +643,135 @@ static TZrBool semantic_rd_fact_in_member_method(SZrAstNode *typeNode,
     return ZR_FALSE;
 }
 
-/* 各语句只认自己负责的直接表达式；块和控制流容器不抢走子体 facts。
- * class/struct 声明排除方法体。未特判的 AST 才用整节点范围归属。 */
-static TZrBool semantic_rd_fact_in_statement(SZrAstNode *statement,
-                                             const SZrSemanticReferenceFact *fact) {
-    if (statement == ZR_NULL || fact == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
+/* 各语句只认自己负责的直接表达式；块和控制流容器不抢走子体 facts。未特判的 AST 才用整节点。
+ * A function declaration owns only its name, which has no node; see semantic_rd_fact_in_statement. */
+static TZrSize semantic_rd_statement_nodes(SZrAstNode *statement,
+                                           SZrAstNode *nodes[ZR_SEMANTIC_RD_MAX_STATEMENT_NODES]) {
+    nodes[0] = ZR_NULL;
+    nodes[1] = ZR_NULL;
     switch (statement->type) {
         case ZR_AST_VARIABLE_DECLARATION:
-            return semantic_rd_node_contains_fact(statement->data.variableDeclaration.pattern, fact) ||
-                   semantic_rd_node_contains_fact(statement->data.variableDeclaration.value, fact);
-        case ZR_AST_EXPRESSION_STATEMENT:
-            return semantic_rd_node_contains_fact(statement->data.expressionStatement.expr, fact);
-        case ZR_AST_RETURN_STATEMENT:
-            return semantic_rd_node_contains_fact(statement->data.returnStatement.expr, fact);
-        case ZR_AST_THROW_STATEMENT:
-            return semantic_rd_node_contains_fact(statement->data.throwStatement.expr, fact);
-        case ZR_AST_BREAK_CONTINUE_STATEMENT:
-            return semantic_rd_node_contains_fact(statement->data.breakContinueStatement.expr, fact);
-        case ZR_AST_IF_EXPRESSION:
-            return semantic_rd_node_contains_fact(statement->data.ifExpression.condition, fact);
-        case ZR_AST_WHILE_LOOP:
-            return semantic_rd_node_contains_fact(statement->data.whileLoop.cond, fact);
-        case ZR_AST_FOR_LOOP:
-            return semantic_rd_node_contains_fact(statement->data.forLoop.cond, fact);
+            nodes[0] = statement->data.variableDeclaration.pattern;
+            nodes[1] = statement->data.variableDeclaration.value;
+            return 2U;
         case ZR_AST_FOREACH_LOOP:
-            return semantic_rd_node_contains_fact(statement->data.foreachLoop.expr, fact) ||
-                   semantic_rd_node_contains_fact(statement->data.foreachLoop.pattern, fact);
+            nodes[0] = statement->data.foreachLoop.expr;
+            nodes[1] = statement->data.foreachLoop.pattern;
+            return 2U;
+        case ZR_AST_EXPRESSION_STATEMENT:
+            nodes[0] = statement->data.expressionStatement.expr;
+            return 1U;
+        case ZR_AST_RETURN_STATEMENT:
+            nodes[0] = statement->data.returnStatement.expr;
+            return 1U;
+        case ZR_AST_THROW_STATEMENT:
+            nodes[0] = statement->data.throwStatement.expr;
+            return 1U;
+        case ZR_AST_BREAK_CONTINUE_STATEMENT:
+            nodes[0] = statement->data.breakContinueStatement.expr;
+            return 1U;
+        case ZR_AST_IF_EXPRESSION:
+            nodes[0] = statement->data.ifExpression.condition;
+            return 1U;
+        case ZR_AST_WHILE_LOOP:
+            nodes[0] = statement->data.whileLoop.cond;
+            return 1U;
+        case ZR_AST_FOR_LOOP:
+            nodes[0] = statement->data.forLoop.cond;
+            return 1U;
         case ZR_AST_SWITCH_EXPRESSION:
-            return semantic_rd_node_contains_fact(statement->data.switchExpression.expr, fact);
+            nodes[0] = statement->data.switchExpression.expr;
+            return 1U;
         case ZR_AST_SWITCH_CASE:
-            return semantic_rd_node_contains_fact(statement->data.switchCase.value, fact);
+            nodes[0] = statement->data.switchCase.value;
+            return 1U;
         case ZR_AST_BLOCK:
         case ZR_AST_CATCH_CLAUSE:
         case ZR_AST_SWITCH_DEFAULT:
         case ZR_AST_TRY_CATCH_FINALLY_STATEMENT:
-            return ZR_FALSE;
-        case ZR_AST_CLASS_DECLARATION:
-        case ZR_AST_STRUCT_DECLARATION:
-            return semantic_rd_node_contains_fact(statement, fact) &&
-                   !semantic_rd_fact_in_member_method(statement, fact);
         case ZR_AST_FUNCTION_DECLARATION:
-            return semantic_rd_range_contains_range(&statement->data.functionDeclaration.nameLocation,
-                                                    &fact->range);
+            return 0U;
         default:
-            return semantic_rd_node_contains_fact(statement, fact);
+            nodes[0] = statement;
+            return 1U;
     }
+}
+
+/* class/struct 声明排除方法体。 */
+static TZrBool semantic_rd_fact_in_statement(SZrAstNode *statement,
+                                             const SZrSemanticReferenceFact *fact) {
+    SZrAstNode *nodes[ZR_SEMANTIC_RD_MAX_STATEMENT_NODES];
+    TZrSize nodeCount;
+
+    if (statement->type == ZR_AST_FUNCTION_DECLARATION) {
+        return semantic_rd_range_contains_range(&statement->data.functionDeclaration.nameLocation,
+                                                &fact->range);
+    }
+    nodeCount = semantic_rd_statement_nodes(statement, nodes);
+    for (TZrSize index = 0; index < nodeCount; index++) {
+        if (semantic_rd_node_contains_fact(nodes[index], fact)) {
+            return !semantic_rd_fact_in_member_method(statement, fact);
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* Leaves every fact that semantic_rd_fact_in_statement accepts in index->found, and possibly others. */
+static void semantic_rd_find_statement_facts(SZrReferenceFactIndex *index, SZrAstNode *statement) {
+    SZrAstNode *nodes[ZR_SEMANTIC_RD_MAX_STATEMENT_NODES];
+    TZrSize nodeCount;
+
+    ZrParser_ReferenceFactIndex_Begin(index);
+    if (statement->type == ZR_AST_FUNCTION_DECLARATION) {
+        ZrParser_ReferenceFactIndex_AddRange(index, &statement->data.functionDeclaration.nameLocation);
+    }
+    nodeCount = semantic_rd_statement_nodes(statement, nodes);
+    for (TZrSize nodeIndex = 0; nodeIndex < nodeCount; nodeIndex++) {
+        ZrParser_ReferenceFactIndex_AddNode(index, nodes[nodeIndex]);
+    }
+    ZrParser_ReferenceFactIndex_End(index);
+}
+
+static int semantic_rd_statement_compare(const void *left, const void *right) {
+    const SZrAstNode *a = ((const SZrSemanticRdStatement *)left)->statement;
+    const SZrAstNode *b = ((const SZrSemanticRdStatement *)right)->statement;
+
+    if (a == b) {
+        return 0;
+    }
+    return a < b ? -1 : 1;
 }
 
 /* Dataflow 会重访语句；每次都从当前 out-state 顺序应用该语句拥有的 resolved facts。 */
 static void semantic_rd_transfer_statement(SZrAstNode *statement, void *state, void *userData) {
     SZrSemanticRdAnalysis *analysis = (SZrSemanticRdAnalysis *)userData;
-    TZrSize index;
+    const SZrSemanticRdRoot *root = analysis->root;
+    const SZrSemanticRdStatement *owner;
+    SZrSemanticRdStatement key;
 
-    if (statement == ZR_NULL ||
-        state == ZR_NULL ||
-        analysis == ZR_NULL ||
-        analysis->context == ZR_NULL ||
-        !analysis->context->referenceFacts.isValid) {
+    if (statement == ZR_NULL || state == ZR_NULL || root->statements.length == 0) {
+        return;
+    }
+    key.statement = statement;
+    owner = (const SZrSemanticRdStatement *)bsearch(&key,
+                                                    root->statements.head,
+                                                    root->statements.length,
+                                                    sizeof(key),
+                                                    semantic_rd_statement_compare);
+    if (owner == ZR_NULL) {
         return;
     }
 
-    for (index = 0; index < analysis->context->referenceFacts.length; index++) {
-        SZrSemanticReferenceFact *fact =
-                (SZrSemanticReferenceFact *)ZrCore_Array_Get(&analysis->context->referenceFacts, index);
-        if (fact == ZR_NULL ||
-            !fact->isResolved ||
-            fact->symbolId == ZR_SEMANTIC_ID_INVALID ||
-            !semantic_rd_fact_in_statement(statement, fact)) {
-            continue;
-        }
+    for (TZrSize index = 0; index < owner->factCount; index++) {
+        const SZrSemanticRdOwnedFact *owned = (const SZrSemanticRdOwnedFact *)ZrCore_Array_Get(
+                (SZrArray *)&root->facts, owner->firstFact + index);
+        SZrSemanticReferenceFact *fact = (SZrSemanticReferenceFact *)ZrCore_Array_Get(
+                &analysis->context->referenceFacts, owned->factIndex);
 
-        switch (fact->kind) {
-            case ZR_SEMANTIC_REFERENCE_READ:
-                semantic_rd_apply_read_fact(state, analysis, fact, index);
-                break;
-            case ZR_SEMANTIC_REFERENCE_DECLARATION:
-            case ZR_SEMANTIC_REFERENCE_WRITE:
-                semantic_rd_apply_definition_fact(state, analysis, fact);
-                break;
-            default:
-                break;
+        if (fact->kind == ZR_SEMANTIC_REFERENCE_READ) {
+            semantic_rd_apply_read_fact(state, analysis, owned);
+        } else {
+            semantic_rd_apply_definition_fact(state, owned->symbolIndex, fact);
         }
     }
 }
@@ -747,16 +781,16 @@ static void semantic_rd_init_entry(void *state, void *userData) {
     SZrSemanticRdAnalysis *analysis = (SZrSemanticRdAnalysis *)userData;
     TZrSize index;
 
-    if (state == ZR_NULL || analysis == ZR_NULL || analysis->symbols == ZR_NULL) {
+    if (state == ZR_NULL || analysis == ZR_NULL) {
         return;
     }
 
     ZrCore_Memory_RawSet(state,
                          0,
-                         semantic_rd_state_size(analysis->symbols->symbolIds.length));
-    for (index = 0; index < analysis->symbols->symbolIds.length; index++) {
+                         semantic_rd_state_size(analysis->root->symbols.symbolIds.length));
+    for (index = 0; index < analysis->root->symbols.symbolIds.length; index++) {
         const SZrFileRange *declarationRange =
-                semantic_rd_symbol_map_range_at(analysis->symbols, index);
+                semantic_rd_symbol_map_range_at(&analysis->root->symbols, index);
         if (semantic_rd_range_is_known(declarationRange)) {
             semantic_rd_set_slot(state,
                                  index,
@@ -774,12 +808,11 @@ static TZrBool semantic_rd_join(void *dst, const void *src, void *userData) {
 
     if (dst == ZR_NULL ||
         src == ZR_NULL ||
-        analysis == ZR_NULL ||
-        analysis->symbols == ZR_NULL) {
+        analysis == ZR_NULL) {
         return ZR_FALSE;
     }
 
-    for (index = 0; index < analysis->symbols->symbolIds.length; index++) {
+    for (index = 0; index < analysis->root->symbols.symbolIds.length; index++) {
         SZrSemanticRdSlot *dstSlot = &((SZrSemanticRdSlot *)dst)[index];
         const SZrSemanticRdSlot *srcSlot = &((const SZrSemanticRdSlot *)src)[index];
 
@@ -791,169 +824,200 @@ static TZrBool semantic_rd_join(void *dst, const void *src, void *userData) {
     return changed;
 }
 
-/* Per-root symbol subset: only symbols of facts that some statement of this CFG can apply.
- * Uses the same semantic_rd_fact_in_statement predicate as the transfer, on every block statement
- * (a superset of the transferred ones). Slots evolve independently per symbol (init, join and
- * transfer never mix symbols), so solving with the subset gives every included symbol exactly the
- * same fixpoint, and excluded symbols are never read by this root. The dataflow state, copied per
- * block per iteration, then scales with the root instead of the whole file. */
-static TZrBool semantic_rd_build_root_symbol_map(SZrSemanticContext *context,
-                                                 const SZrSemanticRdSymbolMap *fileSymbols,
-                                                 const SZrParserCfg *cfg,
-                                                 SZrSemanticRdSymbolMap *rootSymbols) {
-    ZrCore_Array_Construct(&rootSymbols->symbolIds);
-    ZrCore_Array_Construct(&rootSymbols->declarationRanges);
-    ZrCore_Array_Init(context->state, &rootSymbols->symbolIds, sizeof(TZrSymbolId), ZR_PARSER_INITIAL_CAPACITY_TINY);
-    ZrCore_Array_Init(context->state, &rootSymbols->declarationRanges, sizeof(SZrFileRange),
-                      ZR_PARSER_INITIAL_CAPACITY_TINY);
-    if (!rootSymbols->symbolIds.isValid || !rootSymbols->declarationRanges.isValid ||
-        rootSymbols->symbolIds.head == ZR_NULL || rootSymbols->declarationRanges.head == ZR_NULL) {
+static TZrPtr semantic_rd_alloc(SZrSemanticContext *context, TZrSize size) {
+    return ZrCore_Memory_RawMallocWithType(context->state->global, size, ZR_MEMORY_NATIVE_TYPE_ARRAY);
+}
+
+static void semantic_rd_release(SZrSemanticContext *context, TZrPtr buffer, TZrSize size) {
+    if (buffer != ZR_NULL) {
+        ZrCore_Memory_RawFreeWithType(context->state->global, buffer, size, ZR_MEMORY_NATIVE_TYPE_ARRAY);
+    }
+}
+
+static TZrBool semantic_rd_root_init(SZrSemanticContext *context, SZrSemanticRdRoot *root) {
+    SZrState *state = context->state;
+
+    return ZrCore_Array_TryInit(state, &root->symbols.symbolIds, sizeof(TZrSymbolId),
+                                ZR_PARSER_INITIAL_CAPACITY_TINY) &&
+           ZrCore_Array_TryInit(state, &root->symbols.declarationRanges, sizeof(SZrFileRange),
+                                ZR_PARSER_INITIAL_CAPACITY_TINY) &&
+           ZrCore_Array_TryInit(state, &root->statements, sizeof(SZrSemanticRdStatement),
+                                ZR_PARSER_INITIAL_CAPACITY_TINY) &&
+           ZrCore_Array_TryInit(state, &root->facts, sizeof(SZrSemanticRdOwnedFact),
+                                ZR_PARSER_INITIAL_CAPACITY_TINY) &&
+           ZrCore_Array_TryInit(state, &root->reads, sizeof(TZrSize), ZR_PARSER_INITIAL_CAPACITY_TINY);
+}
+
+/* Also clears what this root left in the tables of the file. */
+static void semantic_rd_root_free(SZrSemanticRdFile *file, SZrSemanticRdRoot *root) {
+    SZrState *state = file->context->state;
+
+    for (TZrSize index = 0; index < root->facts.length; index++) {
+        const SZrSemanticRdOwnedFact *owned =
+                (const SZrSemanticRdOwnedFact *)ZrCore_Array_Get(&root->facts, index);
+        file->readByFact[owned->factIndex] = ZR_SEMANTIC_RD_NO_INDEX;
+        file->rootSymbolByFileSymbol[file->fileSymbolByFact[owned->factIndex]] = ZR_SEMANTIC_RD_NO_INDEX;
+    }
+    semantic_rd_free_symbol_map(file->context, &root->symbols);
+    ZrCore_Array_Free(state, &root->statements);
+    ZrCore_Array_Free(state, &root->facts);
+    ZrCore_Array_Free(state, &root->reads);
+}
+
+/* Records the fact first, so that semantic_rd_root_free finds its table entries after a failure. */
+static TZrBool semantic_rd_root_add_fact(SZrSemanticRdFile *file,
+                                         SZrSemanticRdRoot *root,
+                                         TZrSize factIndex) {
+    SZrState *state = file->context->state;
+    const SZrSemanticReferenceFact *fact = (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
+            &file->context->referenceFacts, factIndex);
+    TZrSize fileSymbol = file->fileSymbolByFact[factIndex];
+    TZrSize *rootSymbol = &file->rootSymbolByFileSymbol[fileSymbol];
+    SZrSemanticRdOwnedFact owned;
+    TZrSymbolId symbolId = fact->symbolId;
+
+    owned.factIndex = factIndex;
+    owned.symbolIndex = *rootSymbol != ZR_SEMANTIC_RD_NO_INDEX ? *rootSymbol : root->symbols.symbolIds.length;
+    owned.readIndex = file->readByFact[factIndex];
+    if (fact->kind == ZR_SEMANTIC_REFERENCE_READ && owned.readIndex == ZR_SEMANTIC_RD_NO_INDEX) {
+        owned.readIndex = root->reads.length;
+    }
+    if (!ZrCore_Array_TryPush(state, &root->facts, &owned)) {
         return ZR_FALSE;
     }
+    if (owned.readIndex != file->readByFact[factIndex]) {
+        file->readByFact[factIndex] = owned.readIndex;
+        if (!ZrCore_Array_TryPush(state, &root->reads, &factIndex)) {
+            return ZR_FALSE;
+        }
+    }
+    if (*rootSymbol != ZR_SEMANTIC_RD_NO_INDEX) {
+        return ZR_TRUE;
+    }
+    *rootSymbol = owned.symbolIndex;
+    return ZrCore_Array_TryPush(state, &root->symbols.symbolIds, &symbolId) &&
+           ZrCore_Array_TryPush(state,
+                                &root->symbols.declarationRanges,
+                                semantic_rd_symbol_map_range_at(&file->symbols, fileSymbol));
+}
+
+/* Finds the facts of every block statement once, before the solver starts to revisit blocks.
+ * Only symbols of these facts get a slot. Slots evolve independently per symbol (init, join and
+ * transfer never mix symbols), so every included symbol reaches the same fixpoint as with all symbols
+ * of the file, and the state copied per block scales with the root. */
+static TZrBool semantic_rd_root_build(SZrSemanticRdFile *file,
+                                      const SZrParserCfg *cfg,
+                                      SZrSemanticRdRoot *root) {
+    SZrSemanticContext *context = file->context;
+
     for (TZrSize blockIndex = 0; blockIndex < cfg->blocks.length; blockIndex++) {
         const SZrParserCfgBlock *block =
                 (const SZrParserCfgBlock *)ZrCore_Array_Get((SZrArray *)&cfg->blocks, blockIndex);
-        if (block == ZR_NULL || block->statement == ZR_NULL) {
+        SZrSemanticRdStatement owner;
+
+        if (block->statement == ZR_NULL) {
             continue;
         }
-        for (TZrSize factIndex = 0; factIndex < context->referenceFacts.length; factIndex++) {
-            const SZrSemanticReferenceFact *fact =
-                    (const SZrSemanticReferenceFact *)ZrCore_Array_Get(&context->referenceFacts, factIndex);
-            TZrSize fileIndex;
-            /* Cheap per-fact rejects and the statement predicate first; the linear map lookups only
-             * run for facts this root actually owns. */
-            if (fact == ZR_NULL || !fact->isResolved || fact->symbolId == ZR_SEMANTIC_ID_INVALID ||
-                (fact->kind != ZR_SEMANTIC_REFERENCE_DECLARATION && fact->kind != ZR_SEMANTIC_REFERENCE_READ &&
-                 fact->kind != ZR_SEMANTIC_REFERENCE_WRITE) ||
-                !semantic_rd_fact_in_statement(block->statement, fact) ||
-                semantic_rd_symbol_map_find(rootSymbols, fact->symbolId, ZR_NULL) ||
-                !semantic_rd_symbol_map_find(fileSymbols, fact->symbolId, &fileIndex)) {
-                continue;
-            }
-            if (!semantic_rd_symbol_map_add_or_update(context->state, rootSymbols, fact->symbolId,
-                                                      semantic_rd_symbol_map_range_at(fileSymbols, fileIndex))) {
+        owner.statement = block->statement;
+        owner.firstFact = root->facts.length;
+        semantic_rd_find_statement_facts(&file->factIndex, block->statement);
+        for (TZrSize index = 0; index < file->factIndex.foundCount; index++) {
+            TZrSize factIndex = file->factIndex.found[index];
+            const SZrSemanticReferenceFact *fact = (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
+                    &context->referenceFacts, factIndex);
+
+            if (semantic_rd_fact_in_statement(block->statement, fact) &&
+                !semantic_rd_root_add_fact(file, root, factIndex)) {
                 return ZR_FALSE;
             }
         }
+        owner.factCount = root->facts.length - owner.firstFact;
+        if (owner.factCount > 0 && !ZrCore_Array_TryPush(context->state, &root->statements, &owner)) {
+            return ZR_FALSE;
+        }
+    }
+    /* A statement can have several blocks; their fact lists are equal, so any of them may be found. */
+    if (root->statements.length > 1) {
+        qsort(root->statements.head,
+              root->statements.length,
+              sizeof(SZrSemanticRdStatement),
+              semantic_rd_statement_compare);
     }
     return ZR_TRUE;
 }
 
-/* read snapshots 与栈上 callback userData 都属于本次同步调用，并在所有 CFG/Result 清理后失效。
- * TODO: callback 会立即改写 READ fact；若 Dataflow_Run 在已执行 transfer 后失败，本函数没有回滚。 */
-static TZrBool semantic_rd_run_cfg_for_root(SZrSemanticContext *context,
-                                            const SZrSemanticRdSymbolMap *symbols,
-                                            SZrAstNode *root) {
-    SZrParserCfg cfg;
+/* The reads of this root are written to their facts only after the solver has succeeded. */
+static TZrBool semantic_rd_solve_root(SZrSemanticContext *context,
+                                      const SZrParserCfg *cfg,
+                                      const SZrSemanticRdRoot *root) {
     SZrParserDataflowResult result;
     SZrParserDataflowAnalysis analysis;
     SZrSemanticRdAnalysis semanticAnalysis;
-    SZrSemanticRdSymbolMap rootSymbols;
-    TZrBool hasRootSymbols = ZR_FALSE;
-    TZrBool ok;
+    TZrSize readCount = root->reads.length;
+    TZrBool ok = ZR_TRUE;
 
-    if (context == ZR_NULL ||
-        context->state == ZR_NULL ||
-        symbols == ZR_NULL ||
-        root == ZR_NULL ||
-        symbols->symbolIds.length == 0) {
+    if (root->symbols.symbolIds.length == 0) {
         return ZR_TRUE;
     }
-    ZrCore_Array_Construct(&rootSymbols.symbolIds);
-    ZrCore_Array_Construct(&rootSymbols.declarationRanges);
 
     semanticAnalysis.context = context;
-    semanticAnalysis.symbols = symbols;
-    semanticAnalysis.readSlotCount = context->referenceFacts.length;
+    semanticAnalysis.root = root;
     semanticAnalysis.readSlots = ZR_NULL;
     semanticAnalysis.readSlotSeen = ZR_NULL;
-
-    if (semanticAnalysis.readSlotCount > 0) {
+    if (readCount > 0) {
         semanticAnalysis.readSlots =
-                (SZrSemanticRdSlot *)ZrCore_Memory_RawMallocWithType(
-                        context->state->global,
-                        semanticAnalysis.readSlotCount * sizeof(SZrSemanticRdSlot),
-                        ZR_MEMORY_NATIVE_TYPE_ARRAY);
-        semanticAnalysis.readSlotSeen =
-                (TZrBool *)ZrCore_Memory_RawMallocWithType(
-                        context->state->global,
-                        semanticAnalysis.readSlotCount * sizeof(TZrBool),
-                        ZR_MEMORY_NATIVE_TYPE_ARRAY);
-        if (semanticAnalysis.readSlots == ZR_NULL ||
-            semanticAnalysis.readSlotSeen == ZR_NULL) {
-            if (semanticAnalysis.readSlots != ZR_NULL) {
-                ZrCore_Memory_RawFreeWithType(
-                        context->state->global,
-                        semanticAnalysis.readSlots,
-                        semanticAnalysis.readSlotCount * sizeof(SZrSemanticRdSlot),
-                        ZR_MEMORY_NATIVE_TYPE_ARRAY);
-            }
-            if (semanticAnalysis.readSlotSeen != ZR_NULL) {
-                ZrCore_Memory_RawFreeWithType(
-                        context->state->global,
-                        semanticAnalysis.readSlotSeen,
-                        semanticAnalysis.readSlotCount * sizeof(TZrBool),
-                        ZR_MEMORY_NATIVE_TYPE_ARRAY);
-            }
-            return ZR_FALSE;
-        }
-        ZrCore_Memory_RawSet(semanticAnalysis.readSlots,
-                             0,
-                             semanticAnalysis.readSlotCount * sizeof(SZrSemanticRdSlot));
-        ZrCore_Memory_RawSet(semanticAnalysis.readSlotSeen,
-                             0,
-                             semanticAnalysis.readSlotCount * sizeof(TZrBool));
+                (SZrSemanticRdSlot *)semantic_rd_alloc(context, readCount * sizeof(SZrSemanticRdSlot));
+        semanticAnalysis.readSlotSeen = (TZrBool *)semantic_rd_alloc(context, readCount * sizeof(TZrBool));
+        ok = semanticAnalysis.readSlots != ZR_NULL && semanticAnalysis.readSlotSeen != ZR_NULL;
     }
 
-    analysis.direction = ZR_PARSER_DATAFLOW_FORWARD;
-    analysis.initEntry = semantic_rd_init_entry;
-    analysis.join = semantic_rd_join;
-    analysis.transferStatement = semantic_rd_transfer_statement;
-    analysis.userData = &semanticAnalysis;
-
-    ZrParser_Cfg_Init(context->state, &cfg);
     ZrParser_DataflowResult_Init(&result);
-    ok = ZrParser_Cfg_BuildWithSemanticContext(context->state, &cfg, root, context);
     if (ok) {
-        hasRootSymbols = semantic_rd_build_root_symbol_map(context, symbols, &cfg, &rootSymbols);
-        /* On failure keep the whole-file map: slower, same result. */
-        semanticAnalysis.symbols = hasRootSymbols ? &rootSymbols : symbols;
-        if (semanticAnalysis.symbols->symbolIds.length > 0) {
-            analysis.stateSize = semantic_rd_state_size(semanticAnalysis.symbols->symbolIds.length);
-            ok = ZrParser_Dataflow_Run(context->state, &cfg, &analysis, &result);
-            if (ok) {
-                semantic_rd_apply_read_slots(&semanticAnalysis);
-            }
+        if (readCount > 0) {
+            ZrCore_Memory_RawSet(semanticAnalysis.readSlotSeen, 0, readCount * sizeof(TZrBool));
         }
+        analysis.direction = ZR_PARSER_DATAFLOW_FORWARD;
+        analysis.stateSize = semantic_rd_state_size(root->symbols.symbolIds.length);
+        analysis.initEntry = semantic_rd_init_entry;
+        analysis.join = semantic_rd_join;
+        analysis.transferStatement = semantic_rd_transfer_statement;
+        analysis.userData = &semanticAnalysis;
+        ok = ZrParser_Dataflow_Run(context->state, cfg, &analysis, &result);
     }
-    semantic_rd_free_symbol_map(context, &rootSymbols);
+    if (ok) {
+        semantic_rd_apply_read_slots(&semanticAnalysis);
+    }
     ZrParser_DataflowResult_Free(context->state, &result);
-    ZrParser_Cfg_Free(context->state, &cfg);
-    if (semanticAnalysis.readSlots != ZR_NULL) {
-        ZrCore_Memory_RawFreeWithType(
-                context->state->global,
-                semanticAnalysis.readSlots,
-                semanticAnalysis.readSlotCount * sizeof(SZrSemanticRdSlot),
-                ZR_MEMORY_NATIVE_TYPE_ARRAY);
-    }
-    if (semanticAnalysis.readSlotSeen != ZR_NULL) {
-        ZrCore_Memory_RawFreeWithType(
-                context->state->global,
-                semanticAnalysis.readSlotSeen,
-                semanticAnalysis.readSlotCount * sizeof(TZrBool),
-                ZR_MEMORY_NATIVE_TYPE_ARRAY);
-    }
+    semantic_rd_release(context, semanticAnalysis.readSlots, readCount * sizeof(SZrSemanticRdSlot));
+    semantic_rd_release(context, semanticAnalysis.readSlotSeen, readCount * sizeof(TZrBool));
     return ok;
 }
 
-static TZrBool semantic_rd_resolve_node(SZrSemanticContext *context,
-                                        const SZrSemanticRdSymbolMap *symbols,
-                                        SZrAstNode *node);
+static TZrBool semantic_rd_run_cfg_for_root(SZrSemanticRdFile *file, SZrAstNode *rootNode) {
+    SZrSemanticContext *context = file->context;
+    SZrSemanticRdRoot root;
+    SZrParserCfg cfg;
+    TZrBool ok;
+
+    if (rootNode == ZR_NULL || file->symbols.symbolIds.length == 0) {
+        return ZR_TRUE;
+    }
+
+    ZrCore_Memory_RawSet(&root, 0, sizeof(root));
+    ZrParser_Cfg_Init(context->state, &cfg);
+    ok = ZrParser_Cfg_BuildWithSemanticContext(context->state, &cfg, rootNode, context) &&
+         semantic_rd_root_init(context, &root) &&
+         semantic_rd_root_build(file, &cfg, &root) &&
+         semantic_rd_solve_root(context, &cfg, &root);
+    semantic_rd_root_free(file, &root);
+    ZrParser_Cfg_Free(context->state, &cfg);
+    return ok;
+}
+
+static TZrBool semantic_rd_resolve_node(SZrSemanticRdFile *file, SZrAstNode *node);
 
 /* 函数 root 求解后只递归 block 的直接子项，避免把当前函数 body 当普通语句再次扫描。 */
-static TZrBool semantic_rd_resolve_function_like_body(SZrSemanticContext *context,
-                                                      const SZrSemanticRdSymbolMap *symbols,
-                                                      SZrAstNode *body) {
+static TZrBool semantic_rd_resolve_function_like_body(SZrSemanticRdFile *file, SZrAstNode *body) {
     TZrSize index;
 
     if (body == ZR_NULL || body->type != ZR_AST_BLOCK || body->data.block.body == ZR_NULL) {
@@ -961,7 +1025,7 @@ static TZrBool semantic_rd_resolve_function_like_body(SZrSemanticContext *contex
     }
 
     for (index = 0; index < body->data.block.body->count; index++) {
-        if (!semantic_rd_resolve_node(context, symbols, body->data.block.body->nodes[index])) {
+        if (!semantic_rd_resolve_node(file, body->data.block.body->nodes[index])) {
             return ZR_FALSE;
         }
     }
@@ -969,24 +1033,20 @@ static TZrBool semantic_rd_resolve_function_like_body(SZrSemanticContext *contex
 }
 
 /* 方法体用 body block 做 CFG 根：Cfg 只从 script、block 和 function declaration 抽取语句列表。 */
-static TZrBool semantic_rd_resolve_method(SZrSemanticContext *context,
-                                          const SZrSemanticRdSymbolMap *symbols,
-                                          SZrAstNode *method) {
+static TZrBool semantic_rd_resolve_method(SZrSemanticRdFile *file, SZrAstNode *method) {
     SZrAstNode *body = semantic_rd_method_body(method);
 
     if (body == ZR_NULL) {
         return ZR_TRUE;
     }
-    if (!semantic_rd_run_cfg_for_root(context, symbols, body)) {
+    if (!semantic_rd_run_cfg_for_root(file, body)) {
         return ZR_FALSE;
     }
-    return semantic_rd_resolve_function_like_body(context, symbols, body);
+    return semantic_rd_resolve_function_like_body(file, body);
 }
 
 /* script、function 与 class/struct 方法体各自建 CFG。类型声明只负责进入成员，不把方法体并进一条直线。 */
-static TZrBool semantic_rd_resolve_node(SZrSemanticContext *context,
-                                        const SZrSemanticRdSymbolMap *symbols,
-                                        SZrAstNode *node) {
+static TZrBool semantic_rd_resolve_node(SZrSemanticRdFile *file, SZrAstNode *node) {
     TZrSize index;
 
     if (node == ZR_NULL) {
@@ -995,35 +1055,29 @@ static TZrBool semantic_rd_resolve_node(SZrSemanticContext *context,
 
     switch (node->type) {
         case ZR_AST_SCRIPT:
-            if (!semantic_rd_run_cfg_for_root(context, symbols, node)) {
+            if (!semantic_rd_run_cfg_for_root(file, node)) {
                 return ZR_FALSE;
             }
             if (node->data.script.statements == ZR_NULL) {
                 return ZR_TRUE;
             }
             for (index = 0; index < node->data.script.statements->count; index++) {
-                if (!semantic_rd_resolve_node(context,
-                                              symbols,
-                                              node->data.script.statements->nodes[index])) {
+                if (!semantic_rd_resolve_node(file, node->data.script.statements->nodes[index])) {
                     return ZR_FALSE;
                 }
             }
             return ZR_TRUE;
         case ZR_AST_FUNCTION_DECLARATION:
-            if (!semantic_rd_run_cfg_for_root(context, symbols, node)) {
+            if (!semantic_rd_run_cfg_for_root(file, node)) {
                 return ZR_FALSE;
             }
-            return semantic_rd_resolve_function_like_body(context,
-                                                         symbols,
-                                                         node->data.functionDeclaration.body);
+            return semantic_rd_resolve_function_like_body(file, node->data.functionDeclaration.body);
         case ZR_AST_CLASS_DECLARATION:
             if (node->data.classDeclaration.members == ZR_NULL) {
                 return ZR_TRUE;
             }
             for (index = 0; index < node->data.classDeclaration.members->count; index++) {
-                if (!semantic_rd_resolve_node(context,
-                                              symbols,
-                                              node->data.classDeclaration.members->nodes[index])) {
+                if (!semantic_rd_resolve_node(file, node->data.classDeclaration.members->nodes[index])) {
                     return ZR_FALSE;
                 }
             }
@@ -1033,27 +1087,70 @@ static TZrBool semantic_rd_resolve_node(SZrSemanticContext *context,
                 return ZR_TRUE;
             }
             for (index = 0; index < node->data.structDeclaration.members->count; index++) {
-                if (!semantic_rd_resolve_node(context,
-                                              symbols,
-                                              node->data.structDeclaration.members->nodes[index])) {
+                if (!semantic_rd_resolve_node(file, node->data.structDeclaration.members->nodes[index])) {
                     return ZR_FALSE;
                 }
             }
             return ZR_TRUE;
         case ZR_AST_CLASS_METHOD:
         case ZR_AST_STRUCT_METHOD:
-            return semantic_rd_resolve_method(context, symbols, node);
+            return semantic_rd_resolve_method(file, node);
         case ZR_AST_BLOCK:
-            return semantic_rd_resolve_function_like_body(context, symbols, node);
+            return semantic_rd_resolve_function_like_body(file, node);
         default:
             return ZR_TRUE;
     }
 }
 
+static void semantic_rd_file_free(SZrSemanticRdFile *file) {
+    TZrSize tableSize = file->factCount * sizeof(TZrSize);
+
+    semantic_rd_release(file->context, file->fileSymbolByFact, tableSize);
+    semantic_rd_release(file->context, file->rootSymbolByFileSymbol, tableSize);
+    semantic_rd_release(file->context, file->readByFact, tableSize);
+    ZrParser_ReferenceFactIndex_Free(file->context, &file->factIndex);
+    semantic_rd_free_symbol_map(file->context, &file->symbols);
+}
+
+/* No file has more symbols than facts, so the fact count bounds all three tables. */
+static TZrBool semantic_rd_file_build(SZrSemanticRdFile *file) {
+    SZrSemanticContext *context = file->context;
+    TZrSize factCount = context->referenceFacts.length;
+    TZrSize tableSize = factCount * sizeof(TZrSize);
+
+    if (!semantic_rd_build_symbol_map(context, &file->symbols)) {
+        return ZR_FALSE;
+    }
+    if (factCount == 0) {
+        return ZR_TRUE;
+    }
+    file->factCount = factCount;
+    file->fileSymbolByFact = (TZrSize *)semantic_rd_alloc(context, tableSize);
+    file->rootSymbolByFileSymbol = (TZrSize *)semantic_rd_alloc(context, tableSize);
+    file->readByFact = (TZrSize *)semantic_rd_alloc(context, tableSize);
+    if (file->fileSymbolByFact == ZR_NULL || file->rootSymbolByFileSymbol == ZR_NULL ||
+        file->readByFact == ZR_NULL || !ZrParser_ReferenceFactIndex_Build(context, &file->factIndex)) {
+        return ZR_FALSE;
+    }
+    for (TZrSize factIndex = 0; factIndex < factCount; factIndex++) {
+        const SZrSemanticReferenceFact *fact = (const SZrSemanticReferenceFact *)ZrCore_Array_Get(
+                &context->referenceFacts, factIndex);
+
+        file->fileSymbolByFact[factIndex] = ZR_SEMANTIC_RD_NO_INDEX;
+        file->rootSymbolByFileSymbol[factIndex] = ZR_SEMANTIC_RD_NO_INDEX;
+        file->readByFact[factIndex] = ZR_SEMANTIC_RD_NO_INDEX;
+        if (ZrParser_ReferenceFactIndex_Accepts(fact) &&
+            !semantic_rd_symbol_map_find(&file->symbols, fact->symbolId, &file->fileSymbolByFact[factIndex])) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 TZrBool ZrParser_SemanticFacts_ResolveControlFlowReachingDefinitions(
         SZrSemanticContext *context,
         SZrAstNode *root) {
-    SZrSemanticRdSymbolMap symbols;
+    SZrSemanticRdFile file;
     TZrBool ok;
 
     if (context == ZR_NULL ||
@@ -1063,14 +1160,9 @@ TZrBool ZrParser_SemanticFacts_ResolveControlFlowReachingDefinitions(
         return ZR_FALSE;
     }
 
-    ZrCore_Array_Construct(&symbols.symbolIds);
-    ZrCore_Array_Construct(&symbols.declarationRanges);
-    if (!semantic_rd_build_symbol_map(context, &symbols)) {
-        semantic_rd_free_symbol_map(context, &symbols);
-        return ZR_FALSE;
-    }
-
-    ok = semantic_rd_resolve_node(context, &symbols, root);
-    semantic_rd_free_symbol_map(context, &symbols);
+    ZrCore_Memory_RawSet(&file, 0, sizeof(file));
+    file.context = context;
+    ok = semantic_rd_file_build(&file) && semantic_rd_resolve_node(&file, root);
+    semantic_rd_file_free(&file);
     return ok;
 }
