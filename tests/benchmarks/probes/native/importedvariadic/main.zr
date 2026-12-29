@@ -1,5 +1,5 @@
 let lib = import("lib");
-let { sum: add, count, area, Point } = import("lib");
+let { add: sum, count, area, Point } = import("lib");
 
 struct Offset {
     pub var by: int;
