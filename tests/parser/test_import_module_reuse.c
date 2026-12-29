@@ -297,6 +297,37 @@ static void test_imported_functions_return_null_structs(void) {
                                           "return f(5) * 100 + f(0) * 10 + g(lib.find(0));\n"));
 }
 
+/* The variable S holds the type, and the method returns a struct of that type. */
+static void test_static_methods_of_destructured_structs(void) {
+    set_module("lib", "pub struct S { pub var a: int; pub @constructor(a: int) { this.a = a; }\n"
+                      "  pub static fn of(a: int): S { return init S(a); } }\n");
+    TEST_ASSERT_EQUAL_INT64(64, run_root("let { T: S } = import(\"lib\");\n"
+                                         "fn f(): T { return T.of(6); }\n"
+                                         "return f().a * 10 + T.of(T.of(4).a).a;\n"));
+}
+
+/* The receiver k is copied to a slot above every other slot of the function. */
+static void test_receiver_of_an_argument_call_has_a_slot(void) {
+    set_library();
+    TEST_ASSERT_EQUAL_INT64(6, run_root("let { P } = import(\"lib\");\n"
+                                        "class K { pub var p: P; pub @constructor() { this.p = init P(3, \"abc\"); }\n"
+                                        "  pub fn part(): P { return this.p; } }\n"
+                                        "fn f(p: P): int { return p.sum(); }\n"
+                                        "let k = new K();\n"
+                                        "return f(k.part());\n"));
+}
+
+static void test_classes_with_the_same_name(void) {
+    set_module("lib", "pub class Base { pub var n: int; pub @constructor(n: int) { this.n = n; } }\n");
+    set_module("dep", "pub class Base { pub var k: int; pub @constructor() { this.k = 9; } }\n");
+    TEST_ASSERT_EQUAL_INT64(49, run_root("let { A: Base } = import(\"lib\");\nlet { B: Base } = import(\"dep\");\n"
+                                         "fn f(a: A, b: B): int { return a.n * 10 + b.k; }\n"
+                                         "return f(new A(4), new B());\n"));
+    TEST_ASSERT_EQUAL_INT64(49, run_root("let lib = import(\"lib\");\nlet dep = import(\"dep\");\n"
+                                         "fn f(a: lib.Base, b: dep.Base): int { return a.n * 10 + b.k; }\n"
+                                         "return f(new lib.Base(4), new dep.Base());\n"));
+}
+
 static void test_name_can_be_imported_once(void) {
     set_library();
     TEST_ASSERT_NULL(compile_root("let { P } = import(\"lib\");\nlet { P } = import(\"lib\");\nreturn 1;\n"));
@@ -309,6 +340,9 @@ int main(void) {
     RUN_TEST(test_destructured_function_names_can_be_hidden);
     RUN_TEST(test_destructured_variadic_function_can_be_called);
     RUN_TEST(test_imported_functions_return_null_structs);
+    RUN_TEST(test_static_methods_of_destructured_structs);
+    RUN_TEST(test_receiver_of_an_argument_call_has_a_slot);
+    RUN_TEST(test_classes_with_the_same_name);
     RUN_TEST(test_name_can_be_imported_once);
     RUN_TEST(test_shared_import_compiles_once);
     RUN_TEST(test_layers_compile_once_each);
