@@ -448,6 +448,13 @@ typedef struct SZrTypeGenericParameterInfo {
     SZrArray constraintTypeNames;       // 约束类型名称数组（SZrString*）
 } SZrTypeGenericParameterInfo;
 
+/* How far a class or struct in typePrototypes is compiled. */
+typedef enum EZrTypeBuildState {
+    ZR_TYPE_BUILD_COMPLETE = 0,
+    ZR_TYPE_BUILD_DECLARED, /* has its fields and the signatures of its other members, but no bodies */
+    ZR_TYPE_BUILD_OPEN      /* only keeps the place of currentTypePrototypeInfo, whose bodies are compiled now */
+} EZrTypeBuildState;
+
 typedef struct SZrTypePrototypeInfo {
     SZrString *name;                    // 类型名称
     SZrAstNode *declarationNode;         // source declaration identity; NULL for metadata-only types
@@ -477,6 +484,7 @@ typedef struct SZrTypePrototypeInfo {
     TZrUInt32 layoutByteSize;           // inline 布局总大小（字节）
     TZrUInt32 layoutByteAlign;          // inline 布局最大对齐（字节）
     TZrUInt32 intrinsicCapabilityId;    // registered intrinsic behavior; zero for ordinary types
+    EZrTypeBuildState buildState;
 } SZrTypePrototypeInfo;
 
 #ifndef ZR_MEMBER_PARAMETER_COUNT_UNKNOWN

@@ -865,16 +865,118 @@ static void emit_class_method_closure(SZrCompilerState *cs, SZrString *className
             (TZrUInt16)prototype, (TZrUInt16)key));
 }
 
-void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
-    if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
-        return;
+/* Fills in everything but the members. */
+static TZrBool class_describe(SZrCompilerState *cs, SZrAstNode *node, SZrTypePrototypeInfo *info) {
+    SZrClassDeclaration *classDecl = &node->data.classDeclaration;
+    SZrString *typeName = classDecl->name->name;
+    SZrString *primarySuperTypeName = ZR_NULL;
+
+    // 创建 prototype 信息结构
+    memset(info, 0, sizeof(*info));
+    info->name = typeName;
+    info->declarationNode = node;
+    info->type = ZR_OBJECT_PROTOTYPE_TYPE_CLASS;
+    info->accessModifier = classDecl->accessModifier;
+    info->modifierFlags = classDecl->modifierFlags;
+    info->isImportedNative = ZR_FALSE;
+    info->allowValueConstruction = ZR_TRUE;
+    info->allowBoxedConstruction = ZR_TRUE;
+    info->hasDecoratorMetadata = ZR_FALSE;
+    info->nextVirtualSlotIndex = 0;
+    info->nextPropertyIdentity = 0;
+    info->layoutByteSize = 0;
+    info->layoutByteAlign = 0;
+    ZrCore_Value_ResetAsNull(&info->decoratorMetadataValue);
+
+    if (cs->typeEnv != ZR_NULL &&
+        !ZrParser_TypeEnvironment_RegisterTypeDeclaration(
+                cs->state, cs->typeEnv, typeName, node)) {
+        ZrParser_Compiler_Error(cs, "Failed to register class symbol before expansion", node->location);
+        return ZR_FALSE;
+    }
+
+    // 初始化继承数组
+    ZrCore_Array_Init(cs->state, &info->inherits, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(cs->state, &info->implements, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
+    ZrCore_Array_Init(cs->state,
+                      &info->genericParameters,
+                      sizeof(SZrTypeGenericParameterInfo),
+                      classDecl->generic != ZR_NULL && classDecl->generic->params != ZR_NULL
+                              ? classDecl->generic->params->count
+                              : 1);
+    ZrCore_Array_Init(cs->state, &info->decorators, sizeof(SZrTypeDecoratorInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    compiler_collect_generic_parameter_info(cs, &info->genericParameters, classDecl->generic);
+    if (info->genericParameters.length > 0u) {
+        info->modifierFlags |= ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC;
+    }
+    // 处理继承关系
+    if (classDecl->inherits != ZR_NULL && classDecl->inherits->count > 0) {
+        for (TZrSize i = 0; i < classDecl->inherits->count; i++) {
+            SZrAstNode *inheritType = classDecl->inherits->nodes[i];
+            SZrString *inheritTypeName =
+                    inheritType != ZR_NULL && inheritType->type == ZR_AST_TYPE
+                            ? extract_type_name_string(cs, &inheritType->data.type)
+                            : ZR_NULL;
+            if (inheritTypeName != ZR_NULL) {
+                SZrTypePrototypeInfo *inheritPrototype = ZR_NULL;
+                SZrTypePrototypeInfo inheritSnapshot;
+
+                if (!compiler_resolve_type_annotation_prototype(cs,
+                            &inheritType->data.type, inheritTypeName, &inheritPrototype)) {
+                    if (!cs->hasError) {
+                        ZrParser_Compiler_Error(cs, "Failed to resolve class base type", inheritType->location);
+                    }
+                    return ZR_FALSE;
+                }
+                if (inheritPrototype != ZR_NULL) {
+                    inheritSnapshot = *inheritPrototype;
+                    inheritPrototype = &inheritSnapshot;
+                }
+                if (inheritPrototype != ZR_NULL && inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
+                    ZrCore_Array_Push(cs->state, &info->implements, &inheritTypeName);
+                }
+                if (!compiler_publish_type_hierarchy_relation(
+                            cs, node, inheritPrototype, ZR_FALSE) ||
+                    (inheritPrototype != ZR_NULL &&
+                     inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE &&
+                     !compiler_publish_type_hierarchy_relation(
+                             cs, node, inheritPrototype, ZR_TRUE))) {
+                    ZrParser_Compiler_Error(
+                            cs, "Failed to publish resolved class type relation", node->location);
+                    return ZR_FALSE;
+                }
+                if (primarySuperTypeName == ZR_NULL &&
+                    (inheritPrototype == ZR_NULL || inheritPrototype->type != ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE)) {
+                    primarySuperTypeName = inheritTypeName;
+                }
+                ZrCore_Array_Push(cs->state, &info->inherits, &inheritTypeName);
+            }
+        }
+    }
+    if (primarySuperTypeName == ZR_NULL) {
+        primarySuperTypeName = ZrCore_String_Create(cs->state,
+                                                    "zr.builtin.Object",
+                                                    strlen("zr.builtin.Object"));
+        if (primarySuperTypeName != ZR_NULL) {
+            ZrCore_Array_Push(cs->state, &info->inherits, &primarySuperTypeName);
+        }
+    }
+    info->extendsTypeName = primarySuperTypeName;
+    if (info->extendsTypeName != ZR_NULL) {
+        SZrTypePrototypeInfo *superPrototype = find_compiler_type_prototype(cs, info->extendsTypeName);
+        if (superPrototype != ZR_NULL) {
+            info->nextVirtualSlotIndex = superPrototype->nextVirtualSlotIndex;
+            info->nextPropertyIdentity = superPrototype->nextPropertyIdentity;
+        }
     }
     
-    if (node->type != ZR_AST_CLASS_DECLARATION) {
-        ZrParser_Statement_Compile(cs, node);
-        return;
-    }
-    
+    // 初始化成员数组
+    ZrCore_Array_Init(cs->state, &info->members, sizeof(SZrTypeMemberInfo), ZR_PARSER_INITIAL_CAPACITY_MEDIUM);
+    return ZR_TRUE;
+}
+
+/* First the fields and the signatures of the other members, then their bodies. */
+static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool compilesBodies) {
     SZrClassDeclaration *classDecl = &node->data.classDeclaration;
     
     // 获取类型名称
@@ -896,133 +998,32 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     cs->currentTypeName = typeName;
     cs->currentTypeNode = node;
     
-    // 创建 prototype 信息结构
     SZrTypePrototypeInfo info;
-    memset(&info, 0, sizeof(info));
-    info.name = typeName;
-    info.declarationNode = node;
-    info.type = ZR_OBJECT_PROTOTYPE_TYPE_CLASS;
-    info.accessModifier = classDecl->accessModifier;
-    info.modifierFlags = classDecl->modifierFlags;
-    info.isImportedNative = ZR_FALSE;
-    info.allowValueConstruction = ZR_TRUE;
-    info.allowBoxedConstruction = ZR_TRUE;
-    info.hasDecoratorMetadata = ZR_FALSE;
-    info.nextVirtualSlotIndex = 0;
-    info.nextPropertyIdentity = 0;
-    info.layoutByteSize = 0;
-    info.layoutByteAlign = 0;
-    ZrCore_Value_ResetAsNull(&info.decoratorMetadataValue);
+    SZrString *primarySuperTypeName;
 
-    if (cs->typeEnv != ZR_NULL &&
-        !ZrParser_TypeEnvironment_RegisterTypeDeclaration(
-                cs->state, cs->typeEnv, typeName, node)) {
-        ZrParser_Compiler_Error(cs, "Failed to register class symbol before expansion", node->location);
+    memset(&info, 0, sizeof(info));
+    if (compilesBodies ? !compiler_type_open(cs, node, &info) : !class_describe(cs, node, &info)) {
+        compiler_type_prototype_free_owned_metadata(cs->state, &info);
         cs->currentTypeName = oldTypeName;
         cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
         cs->currentTypeNode = oldTypeNode;
         return;
     }
-
-    // 初始化继承数组
-    ZrCore_Array_Init(cs->state, &info.inherits, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_TINY);
-    ZrCore_Array_Init(cs->state, &info.implements, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
-    ZrCore_Array_Init(cs->state,
-                      &info.genericParameters,
-                      sizeof(SZrTypeGenericParameterInfo),
-                      classDecl->generic != ZR_NULL && classDecl->generic->params != ZR_NULL
-                              ? classDecl->generic->params->count
-                              : 1);
-    ZrCore_Array_Init(cs->state, &info.decorators, sizeof(SZrTypeDecoratorInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
-    compiler_collect_generic_parameter_info(cs, &info.genericParameters, classDecl->generic);
-    if (info.genericParameters.length > 0u) {
-        info.modifierFlags |= ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC;
-    }
-    SZrString *primarySuperTypeName = ZR_NULL;
-    // 处理继承关系
-    if (classDecl->inherits != ZR_NULL && classDecl->inherits->count > 0) {
-        for (TZrSize i = 0; i < classDecl->inherits->count; i++) {
-            SZrAstNode *inheritType = classDecl->inherits->nodes[i];
-            SZrString *inheritTypeName =
-                    inheritType != ZR_NULL && inheritType->type == ZR_AST_TYPE
-                            ? extract_type_name_string(cs, &inheritType->data.type)
-                            : ZR_NULL;
-            if (inheritTypeName != ZR_NULL) {
-                SZrTypePrototypeInfo *inheritPrototype = ZR_NULL;
-                SZrTypePrototypeInfo inheritSnapshot;
-
-                if (!compiler_resolve_type_annotation_prototype(cs,
-                            &inheritType->data.type, inheritTypeName, &inheritPrototype)) {
-                    if (!cs->hasError) {
-                        ZrParser_Compiler_Error(cs, "Failed to resolve class base type", inheritType->location);
-                    }
-                    compiler_type_prototype_free_owned_metadata(cs->state, &info);
-                    cs->currentTypeName = oldTypeName;
-                    cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-                    cs->currentTypeNode = oldTypeNode;
-                    return;
-                }
-                if (inheritPrototype != ZR_NULL) {
-                    inheritSnapshot = *inheritPrototype;
-                    inheritPrototype = &inheritSnapshot;
-                }
-                if (inheritPrototype != ZR_NULL && inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
-                    ZrCore_Array_Push(cs->state, &info.implements, &inheritTypeName);
-                }
-                if (!compiler_publish_type_hierarchy_relation(
-                            cs, node, inheritPrototype, ZR_FALSE) ||
-                    (inheritPrototype != ZR_NULL &&
-                     inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE &&
-                     !compiler_publish_type_hierarchy_relation(
-                             cs, node, inheritPrototype, ZR_TRUE))) {
-                    ZrParser_Compiler_Error(
-                            cs, "Failed to publish resolved class type relation", node->location);
-                    compiler_type_prototype_free_owned_metadata(cs->state, &info);
-                    cs->currentTypeName = oldTypeName;
-                    cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-                    cs->currentTypeNode = oldTypeNode;
-                    return;
-                }
-                if (primarySuperTypeName == ZR_NULL &&
-                    (inheritPrototype == ZR_NULL || inheritPrototype->type != ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE)) {
-                    primarySuperTypeName = inheritTypeName;
-                }
-                ZrCore_Array_Push(cs->state, &info.inherits, &inheritTypeName);
-            }
-        }
-    }
-    if (primarySuperTypeName == ZR_NULL) {
-        primarySuperTypeName = ZrCore_String_Create(cs->state,
-                                                    "zr.builtin.Object",
-                                                    strlen("zr.builtin.Object"));
-        if (primarySuperTypeName != ZR_NULL) {
-            ZrCore_Array_Push(cs->state, &info.inherits, &primarySuperTypeName);
-        }
-    }
-    info.extendsTypeName = primarySuperTypeName;
-    if (info.extendsTypeName != ZR_NULL) {
-        SZrTypePrototypeInfo *superPrototype = find_compiler_type_prototype(cs, info.extendsTypeName);
+    primarySuperTypeName = info.extendsTypeName;
+    if (compilesBodies && primarySuperTypeName != ZR_NULL) {
+        /* The members of the base class have their slots now. */
+        const SZrTypePrototypeInfo *superPrototype = find_compiler_type_prototype(cs, primarySuperTypeName);
         if (superPrototype != ZR_NULL) {
             info.nextVirtualSlotIndex = superPrototype->nextVirtualSlotIndex;
             info.nextPropertyIdentity = superPrototype->nextPropertyIdentity;
         }
     }
-    
-    // 初始化成员数组
-    ZrCore_Array_Init(cs->state, &info.members, sizeof(SZrTypeMemberInfo), ZR_PARSER_INITIAL_CAPACITY_MEDIUM);
     cs->currentTypePrototypeInfo = &info;
     
     // 处理成员信息
     if (classDecl->members != ZR_NULL && classDecl->members->count > 0) {
-        for (TZrUInt32 memberPhase = 0U; memberPhase < 3U; memberPhase++) {
-            /* The fields are known now, and no body has been compiled yet. */
-            if (memberPhase == 1U && !compiler_type_announce_members(cs, &info, classDecl->members)) {
-                compiler_type_prototype_free_owned_metadata(cs->state, &info);
-                cs->currentTypeName = oldTypeName;
-                cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-                cs->currentTypeNode = oldTypeNode;
-                return;
-            }
+        const TZrUInt32 endPhase = compilesBodies ? 3U : 1U;
+        for (TZrUInt32 memberPhase = compilesBodies ? 1U : 0U; memberPhase < endPhase; memberPhase++) {
             for (TZrSize i = 0; i < classDecl->members->count; i++) {
                 SZrAstNode *member = classDecl->members->nodes[i];
                 TZrUInt32 actualPhase;
@@ -1418,6 +1419,19 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         }
         }
     }
+    if (!compilesBodies) {
+        /* The fields are known now, and no body has been compiled yet. */
+        if (classDecl->members != ZR_NULL && classDecl->members->count > 0 &&
+            !compiler_type_announce_members(cs, &info, classDecl->members)) {
+            compiler_type_prototype_free_owned_metadata(cs->state, &info);
+        } else {
+            compiler_type_declare(cs, &info);
+        }
+        cs->currentTypeName = oldTypeName;
+        cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
+        cs->currentTypeNode = oldTypeNode;
+        return;
+    }
     /* Classes without an explicit constructor also need an executable path for
      * their own and their base class's instance initializers. Compile it in the
      * class declaration scope. */
@@ -1575,6 +1589,27 @@ void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     cs->currentTypeName = oldTypeName;
     cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
     cs->currentTypeNode = oldTypeNode;
+}
+
+void compile_class_signature(SZrCompilerState *cs, SZrAstNode *node) {
+    compile_class_stage(cs, node, ZR_FALSE);
+}
+
+void compile_class_bodies(SZrCompilerState *cs, SZrAstNode *node) {
+    compile_class_stage(cs, node, ZR_TRUE);
+    compiler_type_close(cs);
+}
+
+void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) {
+    if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
+        return;
+    }
+    if (node->type != ZR_AST_CLASS_DECLARATION) {
+        ZrParser_Statement_Compile(cs, node);
+        return;
+    }
+    compile_class_signature(cs, node);
+    compile_class_bodies(cs, node);
 }
 
 // 序列化的prototype信息结构（紧凑二进制格式）

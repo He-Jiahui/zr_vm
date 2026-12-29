@@ -572,7 +572,8 @@ static TZrBool compiler_resolve_type_member_runtime_descriptor_binding(SZrCompil
     }
 
     prototypeInfo = find_compiler_type_prototype(cs, ownerTypeName);
-    if (prototypeInfo == ZR_NULL) {
+    /* The members of an unfinished type do not have their final places. */
+    if (prototypeInfo == ZR_NULL || prototypeInfo->buildState != ZR_TYPE_BUILD_COMPLETE) {
         return ZR_FALSE;
     }
 
