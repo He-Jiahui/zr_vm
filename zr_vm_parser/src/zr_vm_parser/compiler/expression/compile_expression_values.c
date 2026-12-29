@@ -453,8 +453,11 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
         ZrParser_Compiler_Error(cs, "Expected identifier", node->location);
         return;
     }
-    
-    SZrString *name = node->data.identifier.name;
+    compile_identifier_variable(cs, node, node->data.identifier.name);
+}
+
+/* An overloaded function has a variable with another name than the identifier. */
+void compile_identifier_variable(SZrCompilerState *cs, SZrAstNode *node, SZrString *name) {
     if (name == ZR_NULL) {
         ZrParser_Compiler_Error(cs, "Identifier name is null", node->location);
         return;
@@ -485,7 +488,7 @@ void compile_identifier(SZrCompilerState *cs, SZrAstNode *node) {
                     cs, "Failed to lower load through pre-execution Semantic IR", node->location);
             return;
         }
-        if (!compile_identifier_note_result_slot_type(cs, node, destSlot)) {
+        if (name == node->data.identifier.name && !compile_identifier_note_result_slot_type(cs, node, destSlot)) {
             ZrParser_Compiler_Error(cs, "Failed to record identifier result slot type", node->location);
         }
         cs->lastExpressionSlot = destSlot;

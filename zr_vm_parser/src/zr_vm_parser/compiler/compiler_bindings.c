@@ -3,6 +3,7 @@
 //
 
 #include "compiler_internal.h"
+#include "compiler/compiler_function_overload.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "type_inference_internal.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
@@ -944,9 +945,11 @@ void ZrParser_Compiler_PredeclareFunctionBindings(SZrCompilerState *cs, SZrAstNo
         return;
     }
 
+    compiler_number_function_overloads(statements);
     for (TZrSize i = 0; i < statements->count; i++) {
         SZrAstNode *stmt = statements->nodes[i];
         SZrFunctionDeclaration *funcDecl;
+        SZrString *variableName;
         TZrUInt32 slot;
         SZrTypeValue nullValue;
 
@@ -1004,15 +1007,16 @@ void ZrParser_Compiler_PredeclareFunctionBindings(SZrCompilerState *cs, SZrAstNo
             return;
         }
 
+        variableName = compiler_function_variable_name(cs->state, funcDecl);
         if (find_local_var_in_current_scope_with_context(
                     cs,
-                    funcDecl->name->name,
+                    variableName,
                     funcDecl->name->syntaxContext) != ZR_PARSER_SLOT_NONE) {
             continue;
         }
 
         slot = allocate_local_var_with_context(
-                cs, funcDecl->name->name, funcDecl->name->syntaxContext);
+                cs, variableName, funcDecl->name->syntaxContext);
         ZrCore_Value_ResetAsNull(&nullValue);
         emit_constant_to_slot(cs, slot, &nullValue);
         if (cs->hasError) {

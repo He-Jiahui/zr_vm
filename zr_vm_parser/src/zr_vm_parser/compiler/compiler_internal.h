@@ -1019,6 +1019,7 @@ TZrBool compiler_is_compile_tool_import_declaration(const SZrState *state,
                                                      const SZrAstNode *node) ;
 
 TZrUInt32 emit_load_global_identifier(SZrCompilerState *cs, SZrString *name) ;
+void compile_identifier_variable(SZrCompilerState *cs, SZrAstNode *node, SZrString *name);
 SZrString *compiler_runtime_method_name(SZrCompilerState *cs, const SZrTypeMemberInfo *member);
 TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberInfo *member);
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,

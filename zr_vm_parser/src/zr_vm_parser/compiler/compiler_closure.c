@@ -4,6 +4,7 @@
 
 #include "compiler/compiler_destructured_import.h"
 #include "compiler_internal.h"
+#include "compiler/compiler_function_overload.h"
 
 /* Borrow/Loan 是不能跨闭包边界逃逸的所有权类别；其余限定符不会在这里被拦截。 */
 static TZrBool compiler_ownership_qualifier_is_borrow_escape(EZrOwnershipQualifier qualifier) {
@@ -592,6 +593,20 @@ void ZrParser_ExternalVariables_Analyze(SZrCompilerState *cs, SZrAstNode *node, 
                 moduleKey.syntaxContext = ZrParser_SyntaxContext_Root();
                 if (moduleKey.name != ZR_NULL) {
                     ZrCore_Array_Push(cs->state, &identifierNames, &moduleKey);
+                }
+                /* A call can select any of the overloads. */
+                for (TZrUInt32 overload = 1u; strchr(ZrCore_String_GetNativeString(name), '#') == ZR_NULL; overload++) {
+                    SZrSemanticBindingKey overloadKey;
+
+                    overloadKey.name = compiler_function_overload_name(cs->state, name, overload);
+                    overloadKey.syntaxContext = syntaxContext;
+                    if (find_local_var_with_context(parentCompiler, overloadKey.name, syntaxContext) ==
+                                ZR_PARSER_SLOT_NONE &&
+                        find_closure_var_with_context(parentCompiler, overloadKey.name, syntaxContext) ==
+                                ZR_PARSER_INDEX_NONE) {
+                        break;
+                    }
+                    ZrCore_Array_Push(cs->state, &identifierNames, &overloadKey);
                 }
                 /* 捕获只追加一次；index 必须保持父级真实槽位或上值索引，不能使用当前 closureVars 长度。 */
                 if (find_closure_var_with_context(cs, name, syntaxContext) == ZR_PARSER_INDEX_NONE) {

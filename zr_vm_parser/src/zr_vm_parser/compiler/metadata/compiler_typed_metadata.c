@@ -3,6 +3,7 @@
 //
 
 #include "compiler/compiler_internal.h"
+#include "compiler/compiler_function_overload.h"
 #include "compiler/compiler_typed_export_generics.h"
 #include "type_inference/type_inference_internal.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
@@ -667,6 +668,9 @@ static SZrAstNode *find_script_function_declaration_for_export(SZrCompilerState 
                     declaration->name->name == ZR_NULL ||
                     !ZrCore_String_Equal(declaration->name->name, (*childFunctionPtr)->functionName)) {
                     continue;
+                }
+                if (ZrCore_String_Equal(compiler_function_variable_name(cs->state, declaration), exportedVar->name)) {
+                    return statement;
                 }
 
                 if ((childLineStart == 0 ||

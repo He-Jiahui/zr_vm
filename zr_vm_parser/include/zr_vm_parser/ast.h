@@ -671,6 +671,7 @@ typedef struct SZrFunctionDeclaration {
     SZrFileRange returnDelimiterLocation;
     EZrAccessModifier accessModifier;
     TZrBool isAsync;
+    TZrUInt32 overloadIndex; // number of earlier functions with this name in the same scope
 } SZrFunctionDeclaration;
 
 // 编译期声明类型
