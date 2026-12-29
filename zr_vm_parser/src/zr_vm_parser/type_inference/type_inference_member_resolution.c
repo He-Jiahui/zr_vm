@@ -180,15 +180,17 @@ static TZrBool member_resolution_build_argument_slots(SZrCompilerState *cs,
     minArgumentCount = member_resolution_min_argument_count(memberInfo);
 
     ZrCore_Array_Construct(orderedArgTypes);
-    if (memberInfo->hasRestParameter && call != ZR_NULL && !call->hasNamedArgs) {
-        if (!type_inference_member_rest_arguments_match(cs, call, memberInfo)) {
+    if (call != ZR_NULL && !call->hasNamedArgs &&
+        memberInfo->parameterCount != ZR_MEMBER_PARAMETER_COUNT_UNKNOWN) {
+        hasTrailingSpread = compiler_call_has_spread_argument(call);
+        if (memberInfo->hasRestParameter ? !type_inference_member_rest_arguments_match(cs, call, memberInfo)
+                                         : hasTrailingSpread && argCount > slotCount + 1u) {
             if (outMismatch != ZR_NULL) {
                 *outMismatch = ZR_TRUE;
             }
             return ZR_TRUE;
         }
-        hasTrailingSpread = compiler_call_has_spread_argument(call);
-        if (hasTrailingSpread || argCount > slotCount) {
+        if (hasTrailingSpread || (memberInfo->hasRestParameter && argCount > slotCount)) {
             argCount = slotCount;
         }
     }

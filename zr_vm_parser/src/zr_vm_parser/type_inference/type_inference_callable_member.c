@@ -18,6 +18,8 @@ TZrBool inferred_type_from_static_callable_member(SZrCompilerState *cs,
         memberInfo->parameterCount == ZR_MEMBER_PARAMETER_COUNT_UNKNOWN ||
         (memberInfo->parameterCount > 0U && !memberInfo->parameterTypes.isValid) ||
         memberInfo->parameterTypes.length != memberInfo->parameterCount ||
+        /* A function type cannot say that the function takes more arguments. */
+        memberInfo->hasRestParameter ||
         memberInfo->genericParameters.length != 0U) {
         return ZR_FALSE;
     }

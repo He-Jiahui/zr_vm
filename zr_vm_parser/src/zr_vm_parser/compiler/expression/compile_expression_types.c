@@ -3948,6 +3948,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     compiler_contiguous_view_member_is_structural(typeMember);
 
                             if (nextIsFunctionCall && isStaticMember && typeMember != ZR_NULL &&
+                                /* A call with a spread argument takes the callable from its slot. */
+                                !compiler_call_has_spread_argument(&members->nodes[i + 1]->data.functionCall) &&
                                 (typeMember->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE ||
                                  compiler_native_call_binding_is_provider_contract(&typeMember->callBindingFact))) {
                                 /* The callsite supplies the relocated callable. The module
