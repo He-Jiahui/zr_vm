@@ -1951,7 +1951,10 @@ static TZrBool execution_inline_frame_copy_stack_slot_from(SZrState *state,
             return ZR_TRUE;
         }
 
-        if (execution_inline_frame_copy_inline_to_inline(state, function, frameBase, destinationLayout, sourceLayout)) {
+        /* Generated code can leave a returned struct as an object in its own slot, with nothing in the storage yet. */
+        if (!(sourceIsDense && destinationSlot == sourceSlot &&
+              execution_inline_frame_value_is_object_struct(sourcePhysicalValue, &sourceObject)) &&
+            execution_inline_frame_copy_inline_to_inline(state, function, frameBase, destinationLayout, sourceLayout)) {
             ZrCore_Value_ResetAsNull(destinationValue);
             return ZR_TRUE;
         }
