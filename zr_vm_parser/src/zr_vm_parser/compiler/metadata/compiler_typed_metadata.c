@@ -1653,7 +1653,7 @@ static TZrBool typed_local_binding_slot_is_parameter(const SZrFunction *function
     return ZR_FALSE;
 }
 
-static void compiler_finalize_current_struct_inline_layout(SZrCompilerState *cs, SZrTypePrototypeInfo *prototypeInfo) {
+void compiler_finalize_current_struct_inline_layout(SZrCompilerState *cs, SZrTypePrototypeInfo *prototypeInfo) {
     TZrUInt32 currentOffset = 0;
     TZrUInt32 maxAlign = 0;
 
@@ -1699,6 +1699,7 @@ static TZrBool compiler_prototype_has_inline_frame_layout(const SZrTypePrototype
 }
 
 
+/* The number of types that the runtime gets before the current type. */
 static TZrUInt32 compiler_serialized_type_prototype_count(SZrCompilerState *cs) {
     TZrUInt32 serializedCount = 0u;
 
@@ -1710,6 +1711,9 @@ static TZrUInt32 compiler_serialized_type_prototype_count(SZrCompilerState *cs) 
         SZrTypePrototypeInfo *prototypeInfo =
                 (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
 
+        if (prototypeInfo->buildState == ZR_TYPE_BUILD_OPEN) {
+            break; /* the place of the current type */
+        }
         if (compiler_type_prototype_serializes_to_runtime(cs, prototypeInfo)) {
             serializedCount++;
         }
@@ -2529,7 +2533,8 @@ static TZrBool compiler_find_struct_field_frame_layout(SZrCompilerState *cs,
                 (const SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
 
         if (compiler_type_prototype_serializes_to_runtime(cs, info) && serializedIndex++ == structLayoutId) {
-            structInfo = info;
+            structInfo = info->buildState == ZR_TYPE_BUILD_OPEN ? cs->currentTypePrototypeInfo : info;
+            break;
         }
     }
     if (structInfo == ZR_NULL && serializedIndex == structLayoutId) {

@@ -1,0 +1,75 @@
+// Types whose method bodies use each other: a base class and its derived classes, two structs, and a generic pair.
+abstract class Node {
+    pub abstract fn eval(x: int): int;
+    pub virtual fn neg(): Node { return new Neg(this); }
+    pub fn plus(other: Node): Node { return new Add(this, other); }
+}
+class Leaf : Node {
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k; }
+    pub override fn eval(x: int): int { return this.k + x; }
+}
+class Add : Node {
+    pub var left: Node;
+    pub var right: Node;
+    pub @constructor(left: Node, right: Node) { this.left = left; this.right = right; }
+    pub override fn eval(x: int): int { return this.left.eval(x) + this.right.eval(x + 1); }
+}
+class Neg : Node {
+    pub var node: Node;
+    pub @constructor(node: Node) { this.node = node; }
+    pub override fn eval(x: int): int { return 0 - this.node.eval(x); }
+    pub override fn neg(): Node { return this.node; }
+}
+
+struct Point {
+    pub var x: int;
+    pub var name: string;
+    pub @constructor(x: int, name: string) { this.x = x; this.name = name; }
+    pub fn box(k: int): Box { return init Box(this, k); }
+    pub fn pair(): int { var p = init Pair<int>(this.x, 2); return p.first * p.second; }
+    pub fn moved(by: Point): Point { var r = by; r.x = r.x + this.x; return r; }
+}
+struct Box {
+    pub var at: Point;
+    pub var k: int;
+    pub @constructor(at: Point, k: int) { this.at = at; this.k = k; }
+    pub fn grown(): Point { var p = this.at; p.x = p.x + this.k; return p; }
+}
+struct Pair<T> { pub var first: T; pub var second: T; pub @constructor(first: T, second: T) { this.first = first; this.second = second; } }
+
+class Chain<T> {
+    pub var head: Link<T>?;
+    pub var count: int;
+    pub @constructor() { this.head = null; this.count = 0; }
+    pub fn add(value: T): int { var link = new Link<T>(value, this); link.next = this.head; this.head = link; this.count = this.count + 1; return this.count; }
+}
+class Link<T> {
+    pub var value: T;
+    pub var next: Link<T>?;
+    pub var owner: Chain<T>;
+    pub @constructor(value: T, owner: Chain<T>) { this.value = value; this.owner = owner; this.next = null; }
+    pub fn length(): int { return this.owner.count; }
+}
+
+fn run(rounds: int): int {
+    var total = 0;
+    var chain = new Chain<int>();
+    for (var i = 0; i < rounds; i = i + 1) {
+        var node = new Leaf(i % 5).plus(new Leaf(3).neg());
+        total = total + node.eval(i % 7) + node.neg().neg().eval(1) + node.neg().eval(2);
+        var point = init Point(i % 10, "ab");
+        var box = point.box(i % 4);
+        var grown = box.grown();
+        box.at.x = 100;
+        var moved = point.moved(grown);
+        total = total + point.x + grown.x * 2 + box.at.x + moved.x + point.pair() + moved.name.length;
+        chain.add(i % 3);
+        var head = chain.head;
+        if (head != null) { total = total + head.value + head.length() % 5; }
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run(2000);

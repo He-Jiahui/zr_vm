@@ -178,9 +178,66 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
     return ZR_TRUE;
 }
 
-void compiler_type_complete(SZrCompilerState *cs, const SZrTypePrototypeInfo *info) {
-    ZrCore_Array_Push(cs->state, &cs->typePrototypes, (TZrPtr)info);
+static SZrTypePrototypeInfo *find_declared_type(SZrCompilerState *cs, const SZrAstNode *declaration) {
+    for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
+        SZrTypePrototypeInfo *info = ZrCore_Array_Get(&cs->typePrototypes, index);
+        if (info->buildState == ZR_TYPE_BUILD_DECLARED && info->declarationNode == declaration &&
+            info->genericInstanceTypeId == ZR_SEMANTIC_ID_INVALID) {
+            return info;
+        }
+    }
+    return ZR_NULL;
+}
+
+void compiler_type_declare(SZrCompilerState *cs, SZrTypePrototypeInfo *info) {
+    if (info->type == ZR_OBJECT_PROTOTYPE_TYPE_STRUCT) {
+        compiler_finalize_current_struct_inline_layout(cs, info);
+    }
+    info->buildState = ZR_TYPE_BUILD_DECLARED;
+    ZrCore_Array_Push(cs->state, &cs->typePrototypes, info);
     type_inference_refresh_generic_instances(cs, info->declarationNode);
+}
+
+TZrBool compiler_type_open(SZrCompilerState *cs, const SZrAstNode *declaration, SZrTypePrototypeInfo *outInfo) {
+    SZrTypePrototypeInfo *declared = find_declared_type(cs, declaration);
+
+    if (declared == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    *outInfo = *declared;
+    outInfo->buildState = ZR_TYPE_BUILD_OPEN;
+    memset(declared, 0, sizeof(*declared));
+    ZrCore_Value_ResetAsNull(&declared->decoratorMetadataValue);
+    declared->buildState = ZR_TYPE_BUILD_OPEN;
+    return ZR_TRUE;
+}
+
+static SZrTypePrototypeInfo *find_open_type(SZrCompilerState *cs) {
+    for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
+        SZrTypePrototypeInfo *entry = ZrCore_Array_Get(&cs->typePrototypes, index);
+        if (entry->buildState == ZR_TYPE_BUILD_OPEN) {
+            return entry;
+        }
+    }
+    return ZR_NULL;
+}
+
+void compiler_type_complete(SZrCompilerState *cs, SZrTypePrototypeInfo *info) {
+    SZrTypePrototypeInfo *entry = find_open_type(cs);
+
+    info->buildState = ZR_TYPE_BUILD_COMPLETE;
+    if (entry != ZR_NULL) {
+        *entry = *info;
+        type_inference_refresh_generic_instances(cs, info->declarationNode);
+    }
+}
+
+void compiler_type_close(SZrCompilerState *cs) {
+    SZrTypePrototypeInfo *entry = find_open_type(cs);
+
+    if (entry != ZR_NULL) {
+        entry->buildState = ZR_TYPE_BUILD_COMPLETE;
+    }
 }
 
 static SZrTypeMemberInfo *find_announced_member(const SZrTypePrototypeInfo *info, const SZrAstNode *declaration) {

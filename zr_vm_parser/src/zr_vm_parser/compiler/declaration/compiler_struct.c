@@ -1127,16 +1127,104 @@ static TZrUInt32 compiler_inferred_type_field_size(EZrValueType baseType) {
 }
 
 // 编译 struct 声明
-void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
-    if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
-        return;
+/* Fills in everything but the members. */
+static TZrBool struct_describe(SZrCompilerState *cs, SZrAstNode *node, SZrTypePrototypeInfo *info) {
+    SZrStructDeclaration *structDecl = &node->data.structDeclaration;
+    SZrString *typeName = structDecl->name->name;
+
+    // 创建 prototype 信息结构
+    memset(info, 0, sizeof(*info));
+    info->name = typeName;
+    info->declarationNode = node;
+    info->type = ZR_OBJECT_PROTOTYPE_TYPE_STRUCT;
+    info->accessModifier = structDecl->accessModifier;
+    info->modifierFlags = ZR_DECLARATION_MODIFIER_NONE;
+    if (structDecl->isReadonly) {
+        info->modifierFlags |= ZR_DECLARATION_MODIFIER_READONLY;
+    }
+    if (structDecl->isRefLike) {
+        info->modifierFlags |= ZR_DECLARATION_MODIFIER_REF_LIKE;
+    }
+    info->isImportedNative = ZR_FALSE;
+    info->allowValueConstruction = ZR_TRUE;
+    info->allowBoxedConstruction = (TZrBool)!structDecl->isRefLike;
+    info->hasDecoratorMetadata = ZR_FALSE;
+    info->layoutByteSize = 0;
+    info->layoutByteAlign = 0;
+    ZrCore_Value_ResetAsNull(&info->decoratorMetadataValue);
+
+    if (cs->typeEnv != ZR_NULL &&
+        !ZrParser_TypeEnvironment_RegisterTypeDeclaration(
+                cs->state, cs->typeEnv, typeName, node)) {
+        ZrParser_Compiler_Error(cs, "Failed to register struct symbol before expansion", node->location);
+        return ZR_FALSE;
+    }
+
+    if (cs->typeEnv != ZR_NULL) {
+        const SZrNamedTypeBinding *binding =
+                ZrParser_TypeEnvironment_FindTypeBindingWithContext(
+                        cs->typeEnv, typeName, structDecl->name->syntaxContext);
+
+        if (binding == ZR_NULL || binding->declarationNode != node) {
+            ZrParser_Compiler_Error(
+                    cs, "Failed to pre-register canonical struct definition", node->location);
+            return ZR_FALSE;
+        }
+    }
+
+    if (!ZrParser_Metadata_RegisterAttributeSchema(cs, node)) {
+        return ZR_FALSE;
+    }
+    // 初始化继承数组
+    ZrCore_Array_Init(cs->state, &info->inherits, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(cs->state, &info->implements, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
+    ZrCore_Array_Init(cs->state,
+                      &info->genericParameters,
+                      sizeof(SZrTypeGenericParameterInfo),
+                      structDecl->generic != ZR_NULL && structDecl->generic->params != ZR_NULL
+                              ? structDecl->generic->params->count
+                              : 1);
+    ZrCore_Array_Init(cs->state, &info->decorators, sizeof(SZrTypeDecoratorInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    compiler_collect_generic_parameter_info(cs, &info->genericParameters, structDecl->generic);
+    if (info->genericParameters.length > 0u) {
+        info->modifierFlags |= ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC;
     }
     
-    if (node->type != ZR_AST_STRUCT_DECLARATION) {
-        ZrParser_Statement_Compile(cs, node);
-        return;
+    // 处理继承关系
+    if (structDecl->inherits != ZR_NULL && structDecl->inherits->count > 0) {
+        for (TZrSize i = 0; i < structDecl->inherits->count; i++) {
+            SZrAstNode *inheritType = structDecl->inherits->nodes[i];
+            if (inheritType != ZR_NULL && inheritType->type == ZR_AST_TYPE) {
+                SZrString *inheritTypeName = extract_type_name_string(cs, &inheritType->data.type);
+                if (inheritTypeName != ZR_NULL) {
+                    SZrTypePrototypeInfo *inheritPrototype =
+                            find_compiler_type_prototype(cs, inheritTypeName);
+                    ZrCore_Array_Push(cs->state, &info->inherits, &inheritTypeName);
+                    if (!compiler_publish_type_hierarchy_relation(
+                                cs, node, inheritPrototype, ZR_FALSE) ||
+                        (inheritPrototype != ZR_NULL &&
+                         inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE &&
+                         !compiler_publish_type_hierarchy_relation(
+                                 cs, node, inheritPrototype, ZR_TRUE))) {
+                        ZrParser_Compiler_Error(
+                                cs, "Failed to publish resolved struct type relation", node->location);
+                        return ZR_FALSE;
+                    }
+                    if (info->extendsTypeName == ZR_NULL) {
+                        info->extendsTypeName = inheritTypeName;
+                    }
+                }
+            }
+        }
     }
-    
+
+    // 初始化成员数组
+    ZrCore_Array_Init(cs->state, &info->members, sizeof(SZrTypeMemberInfo), ZR_PARSER_INITIAL_CAPACITY_MEDIUM);
+    return ZR_TRUE;
+}
+
+/* First the fields and the signatures of the other members, then their bodies. */
+static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool compilesBodies) {
     SZrStructDeclaration *structDecl = &node->data.structDeclaration;
     
     // 获取类型名称
@@ -1158,111 +1246,19 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     cs->currentTypeName = typeName;
     cs->currentTypeNode = node;
     
-    // 创建 prototype 信息结构
     SZrTypePrototypeInfo info;
+
     memset(&info, 0, sizeof(info));
-    info.name = typeName;
-    info.declarationNode = node;
-    info.type = ZR_OBJECT_PROTOTYPE_TYPE_STRUCT;
-    info.accessModifier = structDecl->accessModifier;
-    info.modifierFlags = ZR_DECLARATION_MODIFIER_NONE;
-    if (structDecl->isReadonly) {
-        info.modifierFlags |= ZR_DECLARATION_MODIFIER_READONLY;
-    }
-    if (structDecl->isRefLike) {
-        info.modifierFlags |= ZR_DECLARATION_MODIFIER_REF_LIKE;
-    }
-    info.isImportedNative = ZR_FALSE;
-    info.allowValueConstruction = ZR_TRUE;
-    info.allowBoxedConstruction = (TZrBool)!structDecl->isRefLike;
-    info.hasDecoratorMetadata = ZR_FALSE;
-    info.layoutByteSize = 0;
-    info.layoutByteAlign = 0;
-    ZrCore_Value_ResetAsNull(&info.decoratorMetadataValue);
-
-    if (cs->typeEnv != ZR_NULL &&
-        !ZrParser_TypeEnvironment_RegisterTypeDeclaration(
-                cs->state, cs->typeEnv, typeName, node)) {
-        ZrParser_Compiler_Error(cs, "Failed to register struct symbol before expansion", node->location);
+    if (compilesBodies ? !compiler_type_open(cs, node, &info) : !struct_describe(cs, node, &info)) {
+        compiler_type_prototype_free_owned_metadata(cs->state, &info);
         cs->currentTypeName = oldTypeName;
         cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
         cs->currentTypeNode = oldTypeNode;
         return;
     }
-
-    if (cs->typeEnv != ZR_NULL) {
-        const SZrNamedTypeBinding *binding =
-                ZrParser_TypeEnvironment_FindTypeBindingWithContext(
-                        cs->typeEnv, typeName, structDecl->name->syntaxContext);
-
-        if (binding == ZR_NULL || binding->declarationNode != node) {
-            ZrParser_Compiler_Error(
-                    cs, "Failed to pre-register canonical struct definition", node->location);
-            cs->currentTypeName = oldTypeName;
-            cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-            cs->currentTypeNode = oldTypeNode;
-            return;
-        }
-    }
-
-    if (!ZrParser_Metadata_RegisterAttributeSchema(cs, node)) {
-        cs->currentTypeName = oldTypeName;
-        cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-        cs->currentTypeNode = oldTypeNode;
-        return;
-    }
-    // 初始化继承数组
-    ZrCore_Array_Init(cs->state, &info.inherits, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_TINY);
-    ZrCore_Array_Init(cs->state, &info.implements, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
-    ZrCore_Array_Init(cs->state,
-                      &info.genericParameters,
-                      sizeof(SZrTypeGenericParameterInfo),
-                      structDecl->generic != ZR_NULL && structDecl->generic->params != ZR_NULL
-                              ? structDecl->generic->params->count
-                              : 1);
-    ZrCore_Array_Init(cs->state, &info.decorators, sizeof(SZrTypeDecoratorInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
-    compiler_collect_generic_parameter_info(cs, &info.genericParameters, structDecl->generic);
-    if (info.genericParameters.length > 0u) {
-        info.modifierFlags |= ZR_TYPE_MODIFIER_FLAG_OPEN_GENERIC;
-    }
-    
-    // 处理继承关系
-    if (structDecl->inherits != ZR_NULL && structDecl->inherits->count > 0) {
-        for (TZrSize i = 0; i < structDecl->inherits->count; i++) {
-            SZrAstNode *inheritType = structDecl->inherits->nodes[i];
-            if (inheritType != ZR_NULL && inheritType->type == ZR_AST_TYPE) {
-                SZrString *inheritTypeName = extract_type_name_string(cs, &inheritType->data.type);
-                if (inheritTypeName != ZR_NULL) {
-                    SZrTypePrototypeInfo *inheritPrototype =
-                            find_compiler_type_prototype(cs, inheritTypeName);
-                    ZrCore_Array_Push(cs->state, &info.inherits, &inheritTypeName);
-                    if (!compiler_publish_type_hierarchy_relation(
-                                cs, node, inheritPrototype, ZR_FALSE) ||
-                        (inheritPrototype != ZR_NULL &&
-                         inheritPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE &&
-                         !compiler_publish_type_hierarchy_relation(
-                                 cs, node, inheritPrototype, ZR_TRUE))) {
-                        ZrParser_Compiler_Error(
-                                cs, "Failed to publish resolved struct type relation", node->location);
-                        compiler_type_prototype_free_owned_metadata(cs->state, &info);
-                        cs->currentTypeName = oldTypeName;
-                        cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-                        cs->currentTypeNode = oldTypeNode;
-                        return;
-                    }
-                    if (info.extendsTypeName == ZR_NULL) {
-                        info.extendsTypeName = inheritTypeName;
-                    }
-                }
-            }
-        }
-    }
-    
-    // 初始化成员数组
-    ZrCore_Array_Init(cs->state, &info.members, sizeof(SZrTypeMemberInfo), ZR_PARSER_INITIAL_CAPACITY_MEDIUM);
     cs->currentTypePrototypeInfo = &info;
 
-    if (!compiler_struct_register_canonical_definition(cs, typeName, &info)) {
+    if (!compilesBodies && !compiler_struct_register_canonical_definition(cs, typeName, &info)) {
         ZrParser_Compiler_Error(
                 cs, "Failed to pre-register canonical struct definition", node->location);
         compiler_type_prototype_free_owned_metadata(cs->state, &info);
@@ -1274,19 +1270,8 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     
     // 处理成员信息
     if (structDecl->members != ZR_NULL && structDecl->members->count > 0) {
-        for (TZrUInt32 memberPhase = 0U; memberPhase < 3U; memberPhase++) {
-            /* The fields are known now, and no body has been compiled yet. */
-            if (memberPhase == 1U && (!compiler_type_announce_members(cs, &info, structDecl->members) ||
-                                      !compiler_struct_register_canonical_definition(cs, typeName, &info))) {
-                if (!cs->hasError) {
-                    ZrParser_Compiler_Error(cs, "Failed to register canonical struct members", node->location);
-                }
-                compiler_type_prototype_free_owned_metadata(cs->state, &info);
-                cs->currentTypeName = oldTypeName;
-                cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
-                cs->currentTypeNode = oldTypeNode;
-                return;
-            }
+        const TZrUInt32 endPhase = compilesBodies ? 3U : 1U;
+        for (TZrUInt32 memberPhase = compilesBodies ? 1U : 0U; memberPhase < endPhase; memberPhase++) {
             for (TZrSize i = 0; i < structDecl->members->count; i++) {
                 SZrAstNode *member = structDecl->members->nodes[i];
                 TZrUInt32 actualPhase;
@@ -1690,6 +1675,23 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
         }
         }
     }
+    if (!compilesBodies) {
+        /* The fields are known now, and no body has been compiled yet. */
+        if (structDecl->members != ZR_NULL && structDecl->members->count > 0 &&
+            (!compiler_type_announce_members(cs, &info, structDecl->members) ||
+             !compiler_struct_register_canonical_definition(cs, typeName, &info))) {
+            if (!cs->hasError) {
+                ZrParser_Compiler_Error(cs, "Failed to register canonical struct members", node->location);
+            }
+            compiler_type_prototype_free_owned_metadata(cs->state, &info);
+        } else {
+            compiler_type_declare(cs, &info);
+        }
+        cs->currentTypeName = oldTypeName;
+        cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
+        cs->currentTypeNode = oldTypeNode;
+        return;
+    }
     compiler_type_members_restore_declaration_order(&info.members);
 
     if (!ZrParser_Compiler_ApplyCompileTimeTypeDecorators(cs, node, structDecl->decorators, &info)) {
@@ -1763,4 +1765,25 @@ void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
     cs->currentTypeName = oldTypeName;
     cs->currentTypePrototypeInfo = oldTypePrototypeInfo;
     cs->currentTypeNode = oldTypeNode;
+}
+
+void compile_struct_signature(SZrCompilerState *cs, SZrAstNode *node) {
+    compile_struct_stage(cs, node, ZR_FALSE);
+}
+
+void compile_struct_bodies(SZrCompilerState *cs, SZrAstNode *node) {
+    compile_struct_stage(cs, node, ZR_TRUE);
+    compiler_type_close(cs);
+}
+
+void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) {
+    if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
+        return;
+    }
+    if (node->type != ZR_AST_STRUCT_DECLARATION) {
+        ZrParser_Statement_Compile(cs, node);
+        return;
+    }
+    compile_struct_signature(cs, node);
+    compile_struct_bodies(cs, node);
 }

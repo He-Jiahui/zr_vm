@@ -23,6 +23,7 @@ typedef struct SZrTypeOrderType {
     TZrSize groupNumber;
     TZrBool inOpenGroup;
     TZrBool isFixed; /* must stay in its place */
+    TZrBool isPlaced; /* has its place in the group */
 } SZrTypeOrderType;
 
 typedef struct SZrTypeOrderValue {
@@ -44,8 +45,9 @@ typedef struct SZrTypeOrderWalk {
     SZrCompilerState *cs;
     SZrTypeOrder *order;
     TZrSize statementIndex;
-    SZrArray open; /* indices of the types whose group is not known yet */
-    SZrArray *outNodes;
+    SZrArray open;  /* indices of the types whose group is not known yet */
+    SZrArray group; /* indices of the types in the group that is being closed, in the order of their signatures */
+    SZrArray *outSteps;
 } SZrTypeOrderWalk;
 
 static SZrTypeOrderType *type_order_type_at(SZrTypeOrder *order, TZrSize index) {
@@ -212,44 +214,154 @@ static TZrBool type_order_visit_uses(SZrTypeOrderWalk *walk, SZrAstNode *node, S
     return success;
 }
 
-static TZrBool type_order_comes_before(const SZrTypeOrderType *left, const SZrTypeOrderType *right) {
-    const TZrBool leftIsUnion = (TZrBool)(left->node->type == ZR_AST_UNION_DECLARATION);
-    const TZrBool rightIsUnion = (TZrBool)(right->node->type == ZR_AST_UNION_DECLARATION);
+/* Whether a field of this type holds the value itself. A nullable struct is stored as an object. */
+static TZrBool type_order_is_stored_value(const SZrType *type) {
+    return (TZrBool)(type->name != ZR_NULL && type->subType == ZR_NULL && type->dimensions == 0 &&
+                     !type->nullableAnnotation && type->referenceAccess == ZR_REFERENCE_ACCESS_NONE &&
+                     type->ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE);
+}
 
-    return leftIsUnion != rightIsUnion ? leftIsUnion : (TZrBool)(left->index < right->index);
+static TZrBool type_order_add_step(SZrCompilerState *cs, SZrArray *steps, SZrAstNode *node, EZrTypeOrderStage stage) {
+    SZrTypeOrderStep step = {node, stage};
+    return ZrCore_Array_TryPush(cs->state, steps, &step);
+}
+
+static TZrBool type_order_place(SZrTypeOrderWalk *walk, TZrSize typeIndex);
+
+/* Places the types of the group that the node names. */
+static TZrBool type_order_place_uses(SZrTypeOrderWalk *walk, SZrAstNode *node) {
+    SZrTypeOrderNames names = {.cs = walk->cs, .order = walk->order, .statementIndex = walk->statementIndex};
+    SZrArray uses;
+    TZrBool success;
+
+    if (node == ZR_NULL) {
+        return ZR_TRUE;
+    }
+    if (!ZrCore_Array_TryInit(walk->cs->state, &uses, sizeof(TZrSize), ZR_PARSER_INITIAL_CAPACITY_TINY)) {
+        return ZR_FALSE;
+    }
+    names.uses = &uses;
+    (void)ZrParser_Ast_Visit(node, type_order_find_use, &names);
+    success = (TZrBool)!names.failed;
+    for (TZrSize position = 0u; success && position < uses.length; position++) {
+        success = type_order_place(walk, *(const TZrSize *)ZrCore_Array_Get(&uses, position));
+    }
+    ZrCore_Array_Free(walk->cs->state, &uses);
+    return success;
+}
+
+/* Adds the type to the group order, after the types that its own signature needs: its base types, the structs that it
+ * stores, and the types of the values that give its fields their types. */
+static TZrBool type_order_place(SZrTypeOrderWalk *walk, TZrSize typeIndex) {
+    SZrTypeOrderType *type = type_order_type_at(walk->order, typeIndex);
+    const TZrBool isClass = (TZrBool)(type->node->type == ZR_AST_CLASS_DECLARATION);
+    const SZrAstNodeArray *inherits = ZR_NULL;
+    const SZrAstNodeArray *members = ZR_NULL;
+
+    if (!type->inOpenGroup || type->isPlaced) {
+        return ZR_TRUE;
+    }
+    type->isPlaced = ZR_TRUE;
+    if (isClass) {
+        inherits = type->node->data.classDeclaration.inherits;
+        members = type->node->data.classDeclaration.members;
+    } else if (type->node->type == ZR_AST_STRUCT_DECLARATION) {
+        inherits = type->node->data.structDeclaration.inherits;
+        members = type->node->data.structDeclaration.members;
+    }
+    for (TZrSize index = 0u; inherits != ZR_NULL && index < inherits->count; index++) {
+        if (!type_order_place_uses(walk, inherits->nodes[index])) {
+            return ZR_FALSE;
+        }
+    }
+    for (TZrSize index = 0u; members != ZR_NULL && index < members->count; index++) {
+        const SZrAstNode *member = members->nodes[index];
+        const SZrType *fieldType;
+        SZrAstNode *init;
+
+        if (member == ZR_NULL || (member->type != ZR_AST_CLASS_FIELD && member->type != ZR_AST_STRUCT_FIELD)) {
+            continue;
+        }
+        fieldType = isClass ? member->data.classField.typeInfo : member->data.structField.typeInfo;
+        init = isClass ? member->data.classField.init : member->data.structField.init;
+        if (!type_order_place_uses(walk, fieldType == ZR_NULL                    ? init
+                                         : type_order_is_stored_value(fieldType) ? fieldType->name
+                                                                                 : ZR_NULL)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZrCore_Array_TryPush(walk->cs->state, &walk->group, &typeIndex);
+}
+
+/* A union does not need the types of its payloads, so the unions of a group come first. */
+static TZrBool type_order_place_group(SZrTypeOrderWalk *walk, const TZrSize *members, TZrSize count) {
+    walk->group.length = 0u;
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        /* The members in source order. */
+        for (TZrSize position = 0u; position < count; position++) {
+            TZrSize next = ZR_MAX_SIZE;
+            for (TZrSize candidate = 0u; candidate < count; candidate++) {
+                const SZrTypeOrderType *type = type_order_type_at(walk->order, members[candidate]);
+                if (!type->isPlaced && members[candidate] < next &&
+                    (round == 1u || type->node->type == ZR_AST_UNION_DECLARATION)) {
+                    next = members[candidate];
+                }
+            }
+            if (next == ZR_MAX_SIZE) {
+                break;
+            }
+            if (!type_order_place(walk, next)) {
+                return ZR_FALSE;
+            }
+        }
+    }
+    return ZR_TRUE;
+}
+
+static TZrBool type_order_has_signature(const SZrAstNode *node) {
+    return (TZrBool)(node->type == ZR_AST_CLASS_DECLARATION || node->type == ZR_AST_STRUCT_DECLARATION);
 }
 
 /* The types from groupStart on use each other. */
 static TZrBool type_order_close_group(SZrTypeOrderWalk *walk, TZrSize groupStart) {
-    TZrSize *group = (TZrSize *)walk->open.head + groupStart;
+    const TZrSize *members = (const TZrSize *)walk->open.head + groupStart;
     const TZrSize count = walk->open.length - groupStart;
     TZrBool isFixed = ZR_FALSE;
-    TZrBool success = ZR_TRUE;
+    TZrBool success = type_order_place_group(walk, members, count);
+    TZrBool isAlone;
 
     for (TZrSize position = 0u; position < count; position++) {
-        SZrTypeOrderType *type = type_order_type_at(walk->order, group[position]);
-        TZrSize target = position;
-        const TZrSize moved = group[position];
+        SZrTypeOrderType *type = type_order_type_at(walk->order, members[position]);
 
         type->inOpenGroup = ZR_FALSE;
+        type->isPlaced = ZR_FALSE;
         isFixed = (TZrBool)(isFixed || type->isFixed);
-        for (; target > 0u && type_order_comes_before(type, type_order_type_at(walk->order, group[target - 1u]));
-             target--) {
-            group[target] = group[target - 1u];
-        }
-        group[target] = moved;
     }
-    for (TZrSize position = 0u; success && position < count; position++) {
-        SZrTypeOrderType *type = type_order_type_at(walk->order, group[position]);
-
-        type->isFixed = isFixed;
-        if (!isFixed || type->index == walk->statementIndex) {
-            type->isCompiled = ZR_TRUE;
-            walk->order->waitingCount--;
-            success = ZrCore_Array_TryPush(walk->cs->state, walk->outNodes, &type->node);
-        }
+    for (TZrSize position = 0u; position < count; position++) {
+        type_order_type_at(walk->order, members[position])->isFixed = isFixed;
     }
     walk->open.length = groupStart;
+    /* In a group that has to stay in its place, only the type of this statement is compiled now. */
+    isAlone = (TZrBool)(isFixed || count == 1u);
+    for (TZrUInt32 round = 0u; round < 2u; round++) {
+        for (TZrSize position = 0u; success && position < walk->group.length; position++) {
+            SZrTypeOrderType *type =
+                    type_order_type_at(walk->order, *(const TZrSize *)ZrCore_Array_Get(&walk->group, position));
+            const TZrBool isSplit = (TZrBool)(!isAlone && type_order_has_signature(type->node));
+
+            if ((isFixed && type->index != walk->statementIndex) || (round == 1u && !isSplit)) {
+                continue;
+            }
+            if (round == 0u) {
+                type->isCompiled = ZR_TRUE;
+                walk->order->waitingCount--;
+            }
+            success = type_order_add_step(walk->cs, walk->outSteps, type->node,
+                                          !isSplit      ? ZR_TYPE_ORDER_STAGE_ALL
+                                          : round == 0u ? ZR_TYPE_ORDER_STAGE_SIGNATURE
+                                                        : ZR_TYPE_ORDER_STAGE_BODIES);
+        }
+    }
     return success;
 }
 
@@ -272,28 +384,36 @@ static TZrBool type_order_visit(SZrTypeOrderWalk *walk, TZrSize typeIndex) {
 }
 
 TZrBool compiler_type_order_collect(SZrCompilerState *cs, SZrTypeOrder *order, TZrSize statementIndex,
-                                    SZrArray *outNodes) {
+                                    SZrArray *outSteps) {
     SZrAstNode *statement = order->statements->nodes[statementIndex];
     const TZrSize typeIndex = order->firstLaterType;
-    SZrTypeOrderWalk walk = {.cs = cs, .order = order, .statementIndex = statementIndex, .outNodes = outNodes};
-    TZrBool isType = (TZrBool)(typeIndex < order->types.length &&
-                               type_order_type_at(order, typeIndex)->index == statementIndex);
+    SZrTypeOrderWalk walk = {.cs = cs, .order = order, .statementIndex = statementIndex, .outSteps = outSteps};
+    const TZrBool isType = (TZrBool)(typeIndex < order->types.length &&
+                                     type_order_type_at(order, typeIndex)->index == statementIndex);
     TZrBool success;
 
-    outNodes->length = 0u;
+    outSteps->length = 0u;
     if (isType && type_order_type_at(order, typeIndex)->isCompiled) {
         order->firstLaterType++;
         return ZR_TRUE;
     }
     if (order->waitingCount == 0u) {
-        return ZrCore_Array_TryPush(cs->state, outNodes, &statement);
+        return type_order_add_step(cs, outSteps, statement, ZR_TYPE_ORDER_STAGE_ALL);
     }
+    ZrCore_Array_Construct(&walk.group);
     if (!ZrCore_Array_TryInit(cs->state, &walk.open, sizeof(TZrSize), ZR_PARSER_INITIAL_CAPACITY_TINY)) {
         return ZR_FALSE;
     }
-    success = isType ? type_order_visit(&walk, typeIndex)
-                     : (TZrBool)(type_order_visit_uses(&walk, statement, ZR_NULL) &&
-                                 ZrCore_Array_TryPush(cs->state, outNodes, &statement));
+    success = ZrCore_Array_TryInit(cs->state, &walk.group, sizeof(TZrSize), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    if (success && isType) {
+        success = type_order_visit(&walk, typeIndex);
+    } else if (success) {
+        success = (TZrBool)(type_order_visit_uses(&walk, statement, ZR_NULL) &&
+                            type_order_add_step(cs, outSteps, statement, ZR_TYPE_ORDER_STAGE_ALL));
+    }
+    if (walk.group.isValid) {
+        ZrCore_Array_Free(cs->state, &walk.group);
+    }
     ZrCore_Array_Free(cs->state, &walk.open);
     for (TZrSize index = typeIndex; index < order->types.length; index++) {
         type_order_type_at(order, index)->visitNumber = 0u;
@@ -309,10 +429,7 @@ static SZrTypeOrderType *type_order_stored_struct(SZrTypeOrder *order, const SZr
                                   ? field->data.structField.typeInfo
                                   : ZR_NULL;
 
-    /* A nullable struct is stored as an object. */
-    if (type == ZR_NULL || type->name == ZR_NULL || type->name->type != ZR_AST_IDENTIFIER_LITERAL ||
-        type->subType != ZR_NULL || type->dimensions != 0 || type->nullableAnnotation ||
-        type->referenceAccess != ZR_REFERENCE_ACCESS_NONE || type->ownershipQualifier != ZR_OWNERSHIP_QUALIFIER_NONE) {
+    if (type == ZR_NULL || !type_order_is_stored_value(type) || type->name->type != ZR_AST_IDENTIFIER_LITERAL) {
         return ZR_NULL;
     }
     for (TZrSize index = 0u; index < order->types.length; index++) {

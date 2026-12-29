@@ -1379,6 +1379,11 @@ void compiler_struct_field_select_reference_storage(SZrCompilerState *cs, SZrTyp
 TZrUInt32 compiler_struct_field_alignment(SZrCompilerState *cs, const SZrTypeMemberInfo *field);
 
 void compile_struct_declaration(SZrCompilerState *cs, SZrAstNode *node) ;
+/* The two halves of compile_struct_declaration. Types that use each other all get their signatures first. */
+void compile_struct_signature(SZrCompilerState *cs, SZrAstNode *node);
+void compile_struct_bodies(SZrCompilerState *cs, SZrAstNode *node);
+/* Places the fields of a struct whose layout is not known yet. */
+void compiler_finalize_current_struct_inline_layout(SZrCompilerState *cs, SZrTypePrototypeInfo *prototypeInfo);
 
 
 void extern_compiler_register_struct_prototype(SZrCompilerState *cs, SZrAstNode *declarationNode) ;
@@ -1413,6 +1418,8 @@ SZrFunction *compile_property_accessor_function(
         TZrUInt32 *outParameterCount);
 
 void compile_class_declaration(SZrCompilerState *cs, SZrAstNode *node) ;
+void compile_class_signature(SZrCompilerState *cs, SZrAstNode *node);
+void compile_class_bodies(SZrCompilerState *cs, SZrAstNode *node);
 void compiler_class_lint_process_local_shared_cycles(SZrCompilerState *cs,
                                                      SZrTypePrototypeInfo *info);
 

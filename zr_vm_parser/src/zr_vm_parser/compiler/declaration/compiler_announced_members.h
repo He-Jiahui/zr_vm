@@ -12,8 +12,18 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
 /* The symbol of the announced member, so that its declaration is registered only once. */
 TZrSymbolId compiler_type_announced_symbol(const SZrTypePrototypeInfo *info, const SZrAstNode *declaration);
 
-/* Adds the type to the known types when all its members are complete. */
-void compiler_type_complete(SZrCompilerState *cs, const SZrTypePrototypeInfo *info);
+/* Adds a type that has its fields and announced members to the known types. Its place in the list never changes: the
+ * layout id of a struct is the number of types before it that the runtime gets. */
+void compiler_type_declare(SZrCompilerState *cs, SZrTypePrototypeInfo *info);
+
+/* Takes the declared type out of the list to compile its bodies. An entry without a name keeps its place. */
+TZrBool compiler_type_open(SZrCompilerState *cs, const SZrAstNode *declaration, SZrTypePrototypeInfo *outInfo);
+
+/* Puts the open type back when all its members are complete. */
+void compiler_type_complete(SZrCompilerState *cs, SZrTypePrototypeInfo *info);
+
+/* Call after the bodies of a type. If the type has errors, its place is still open and does not count any more. */
+void compiler_type_close(SZrCompilerState *cs);
 
 /* Adds a complete member. It takes the place of its announcement. */
 void compiler_type_publish_member(SZrCompilerState *cs, SZrTypePrototypeInfo *info, const SZrTypeMemberInfo *member);
