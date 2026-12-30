@@ -1,0 +1,109 @@
+#include "type_inference/type_inference_internal.h"
+
+#include "compiler/compiler_internal.h"
+
+/* The type constraints of a parameter, such as Animal and I in "where T: Animal, I". */
+static TZrBool type_parameter_constraint_names(SZrCompilerState *cs, SZrAstNode *parameterNode, SZrArray *outNames) {
+    SZrAstNodeArray parameters;
+    SZrGenericDeclaration declaration;
+    SZrArray infos;
+    SZrTypeGenericParameterInfo *info;
+
+    memset(&parameters, 0, sizeof(parameters));
+    parameters.nodes = &parameterNode;
+    parameters.count = 1u;
+    parameters.capacity = 1u;
+    declaration.params = &parameters;
+    ZrCore_Array_Construct(&infos);
+    compiler_collect_generic_parameter_info(cs, &infos, &declaration);
+    if (infos.length == 0u) {
+        return ZR_FALSE;
+    }
+    info = (SZrTypeGenericParameterInfo *)ZrCore_Array_Get(&infos, 0u);
+    *outNames = info->constraintTypeNames;
+    ZrCore_Array_Free(cs->state, &infos);
+    return ZR_TRUE;
+}
+
+/* "T: Animal, I". The colon keeps it apart from the names of declared types. */
+static SZrString *type_parameter_prototype_name(SZrCompilerState *cs, SZrString *parameterName,
+                                                const SZrArray *constraintNames) {
+    TZrChar buffer[ZR_PARSER_TEXT_BUFFER_LENGTH];
+    TZrSize length = 0u;
+
+    for (TZrSize index = 0u; index <= constraintNames->length; index++) {
+        SZrString *part = index == 0u ? parameterName
+                                      : *(SZrString **)ZrCore_Array_Get((SZrArray *)constraintNames, index - 1u);
+        const TZrInt32 written = snprintf(buffer + length, sizeof(buffer) - length, "%s%s",
+                                          index == 0u ? "" : (index == 1u ? ": " : ", "),
+                                          ZrCore_String_GetNativeString(part));
+
+        if (written < 0 || (TZrSize)written >= sizeof(buffer) - length) {
+            return ZR_NULL;
+        }
+        length += (TZrSize)written;
+    }
+    return ZrCore_String_Create(cs->state, buffer, length);
+}
+
+static TZrBool type_parameter_register_prototype(SZrCompilerState *cs, SZrString *name,
+                                                 const SZrArray *constraintNames) {
+    SZrTypePrototypeInfo info;
+
+    memset(&info, 0, sizeof(info));
+    info.name = name;
+    info.type = ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE;
+    info.accessModifier = ZR_ACCESS_PRIVATE;
+    info.isTypeParameter = ZR_TRUE;
+    ZrCore_Value_ResetAsNull(&info.decoratorMetadataValue);
+    ZrCore_Array_Init(cs->state, &info.inherits, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
+    ZrCore_Array_Init(cs->state, &info.implements, sizeof(SZrString *), ZR_PARSER_INITIAL_CAPACITY_PAIR);
+    ZrCore_Array_Init(cs->state, &info.genericParameters, sizeof(SZrTypeGenericParameterInfo),
+                      ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(cs->state, &info.decorators, sizeof(SZrTypeDecoratorInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    ZrCore_Array_Init(cs->state, &info.members, sizeof(SZrTypeMemberInfo), ZR_PARSER_INITIAL_CAPACITY_TINY);
+    for (TZrSize index = 0u; index < constraintNames->length; index++) {
+        SZrString *constraintName = *(SZrString **)ZrCore_Array_Get((SZrArray *)constraintNames, index);
+        const SZrTypePrototypeInfo *constraint = find_compiler_type_prototype_inference(cs, constraintName);
+
+        if (constraint != ZR_NULL && constraint->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS) {
+            info.type = ZR_OBJECT_PROTOTYPE_TYPE_CLASS;
+            info.extendsTypeName = constraintName;
+            ZrCore_Array_Push(cs->state, &info.inherits, &constraintName);
+        } else if (constraint != ZR_NULL && constraint->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) {
+            ZrCore_Array_Push(cs->state, &info.implements, &constraintName);
+        }
+    }
+    if (info.inherits.length + info.implements.length == 0u) {
+        ZrCore_Array_Free(cs->state, &info.inherits);
+        ZrCore_Array_Free(cs->state, &info.implements);
+        ZrCore_Array_Free(cs->state, &info.genericParameters);
+        ZrCore_Array_Free(cs->state, &info.decorators);
+        ZrCore_Array_Free(cs->state, &info.members);
+        return ZR_FALSE;
+    }
+    ZrCore_Array_Push(cs->state, &cs->typePrototypes, &info);
+    return ZR_TRUE;
+}
+
+SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *cs, SZrString *typeName) {
+    SZrAstNode *parameterNode = type_inference_generic_parameter_node(cs, typeName);
+    SZrTypePrototypeInfo *info = ZR_NULL;
+    SZrArray constraintNames;
+    SZrString *name;
+
+    if (parameterNode == ZR_NULL || parameterNode->data.parameter.genericTypeConstraints == ZR_NULL ||
+        parameterNode->data.parameter.genericTypeConstraints->count == 0u ||
+        !type_parameter_constraint_names(cs, parameterNode, &constraintNames)) {
+        return ZR_NULL;
+    }
+    name = constraintNames.length > 0u ? type_parameter_prototype_name(cs, typeName, &constraintNames) : ZR_NULL;
+    if (name != ZR_NULL) {
+        info = find_registered_type_prototype_exact_only(cs, name);
+        if (info == ZR_NULL && type_parameter_register_prototype(cs, name, &constraintNames)) {
+            info = find_registered_type_prototype_exact_only(cs, name);
+        }
+    }
+    ZrCore_Array_Free(cs->state, &constraintNames);
+    return info;
+}

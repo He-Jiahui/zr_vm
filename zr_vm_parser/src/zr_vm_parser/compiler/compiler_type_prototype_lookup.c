@@ -595,5 +595,7 @@ static SZrTypePrototypeInfo *find_compiler_type_prototype_with_initial_alias_pol
 }
 
 SZrTypePrototypeInfo *find_compiler_type_prototype(SZrCompilerState *cs, SZrString *typeName) {
-    return find_compiler_type_prototype_with_initial_alias_policy(cs, typeName, ZR_TRUE);
+    SZrTypePrototypeInfo *info = find_compiler_type_prototype_with_initial_alias_policy(cs, typeName, ZR_TRUE);
+
+    return info != ZR_NULL ? info : type_inference_type_parameter_prototype(cs, typeName);
 }

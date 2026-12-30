@@ -470,6 +470,7 @@ typedef struct SZrTypePrototypeInfo {
     TZrBool isImportedNative;           // 是否为仅用于编译期解析的导入类型 stub（native/source/binary）
     SZrString *importModuleName;         // imported stub 的 canonical module provenance
     TZrBool isNativeRuntime;            // 是否来自 native registry，需要保留 native 构造器返回值
+    TZrBool isTypeParameter;            // stands for a constrained type parameter; the module does not contain it
     TZrUInt64 protocolMask;             // 稳定 protocol bit mask
     SZrArray inherits;                  // 继承的类型引用（SZrString* 数组，存储类型名称字符串）
     SZrString *extendsTypeName;         // 单继承目标（如有）
