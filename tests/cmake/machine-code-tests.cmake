@@ -107,7 +107,7 @@ if (NOT TARGET zr_vm_machine_code_test)
                 --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_native_probes
                 --repeat 1 --smoke)
         # The interpreter runs of a Debug build take most of the time.
-        set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 1500 LABELS "aot;benchmark")
+        set_tests_properties(aot_native_probes PROPERTIES TIMEOUT 3000 LABELS "aot;benchmark")
         # The same programs through the LLVM text, where clang can build it.
         find_program(ZR_VM_LLVM_TEXT_CLANG NAMES clang)
         if (UNIX AND ZR_VM_LLVM_TEXT_CLANG AND NOT CMAKE_CROSSCOMPILING)
@@ -120,7 +120,7 @@ if (NOT TARGET zr_vm_machine_code_test)
                     --llvm-compiler "${ZR_VM_LLVM_TEXT_CLANG}"
                     --work-dir ${CMAKE_BINARY_DIR}/tests_generated/aot_llvm_probes
                     --repeat 1 --smoke)
-            set_tests_properties(aot_llvm_probes PROPERTIES TIMEOUT 1500 LABELS "aot;benchmark")
+            set_tests_properties(aot_llvm_probes PROPERTIES TIMEOUT 3000 LABELS "aot;benchmark")
         endif ()
     endif ()
 

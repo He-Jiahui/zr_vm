@@ -1,0 +1,27 @@
+let { Picker, Chooser, Tag } = import("lib");
+
+class Second: Chooser {
+    pub fn last<T>(a: T, b: T): T {
+        return this.pick(a, b, 0);
+    }
+}
+
+fn run(): int {
+    var result = 0;
+    let chooser = new Second();
+    let picker: Picker = chooser;
+    for (var i = 0; i < 2000; i = i + 1) {
+        let n = i % 11;
+        result = result + picker.pick(n, 100) + picker.pick(first: 2, b: n * 3, a: 7);
+        result = result + chooser.pick("ab", "abcd", first: n).length;
+        result = result + <int>(chooser.last(1.5, 2.5) * 2.0);
+        result = result + Chooser.count([n, 2, 3]) + Chooser.count(step: n, items: ["x", "y"]);
+        result = result + chooser.apply(n, fn(k: int): int => k * k);
+        let tag = init Tag(n);
+        result = result + tag.mark(tag).id + tag.mark(times: 1, value: n);
+        result = result % 1000003;
+    }
+    return result * 10 + chooser.calls % 10;
+}
+
+return run();

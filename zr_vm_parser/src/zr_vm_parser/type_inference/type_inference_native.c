@@ -2347,22 +2347,7 @@ static TZrBool inferred_type_from_member_call(SZrCompilerState *cs,
 }
 
 static SZrAstNodeArray *member_info_parameter_list(const SZrTypeMemberInfo *memberInfo) {
-    if (memberInfo == ZR_NULL || memberInfo->declarationNode == ZR_NULL) {
-        return ZR_NULL;
-    }
-
-    switch (memberInfo->declarationNode->type) {
-        case ZR_AST_STRUCT_METHOD:
-            return memberInfo->declarationNode->data.structMethod.params;
-        case ZR_AST_STRUCT_META_FUNCTION:
-            return memberInfo->declarationNode->data.structMetaFunction.params;
-        case ZR_AST_CLASS_METHOD:
-            return memberInfo->declarationNode->data.classMethod.params;
-        case ZR_AST_CLASS_META_FUNCTION:
-            return memberInfo->declarationNode->data.classMetaFunction.params;
-        default:
-            return ZR_NULL;
-    }
+    return memberInfo != ZR_NULL ? type_inference_member_parameter_list(memberInfo->declarationNode) : ZR_NULL;
 }
 
 static SZrString *member_info_parameter_name_at(const SZrTypeMemberInfo *memberInfo, TZrSize index) {
