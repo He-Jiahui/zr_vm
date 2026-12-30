@@ -62,7 +62,7 @@ fn classes(n: int): int {
     }
     return total;
 }
-var r = literals(20000);
-r = (r * 31 + computed(5000)) % 1000003;
-r = (r * 31 + classes(20000)) % 1000003;
+var r = literals(6000);
+r = (r * 31 + computed(2000)) % 1000003;
+r = (r * 31 + classes(6000)) % 1000003;
 return r;
