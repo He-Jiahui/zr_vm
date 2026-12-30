@@ -1,0 +1,71 @@
+let { Shape, Body, Crate, heavier } = import("lib");
+
+class Square: Body, Shape {
+    pub var side: int = 0;
+    pri var count: int = 4;
+
+    pub override fn weight(g: int): int {
+        return this.mass * g + 1;
+    }
+
+    pub fn area(k: int): int {
+        return this.side * this.side * k;
+    }
+
+    pub property edges: int { get { return this.count; } set { this.count = value; } }
+}
+
+interface Ranked<K> {
+    fn rank(o: K): int;
+}
+
+class Card: Ranked<Card> {
+    pub var k: int;
+
+    pub @constructor(k: int) {
+        this.k = k;
+    }
+
+    pub fn rank(o: Card): int {
+        return this.k - o.k;
+    }
+}
+
+fn score<T>(x: T, g: int): int where T: Body, Shape {
+    x.mass = x.mass + 1;
+    x.edges = x.edges + g;
+    return x.area(2) + x.weight(g) + x.mass * x.edges;
+}
+
+fn best<T>(xs: T[]): T where T: Ranked<T> {
+    var top = xs[0];
+    for (var i = 1; i < xs.length; i = i + 1) {
+        if (xs[i].rank(top) > 0) {
+            top = xs[i];
+        }
+    }
+    return top;
+}
+
+fn square(side: int): Square {
+    let result = new Square();
+    result.side = side;
+    result.mass = side + 1;
+    return result;
+}
+
+fn run(): int {
+    var total = 0;
+    for (var i = 0; i < 2000; i = i + 1) {
+        let n = i % 7;
+        let a = square(n);
+        let b = square(6 - n);
+        total = total + score(a, i % 5) + heavier(a, b, 3).side * 10;
+        total = total + new Crate<Square>(b).load(2);
+        total = total + best([new Card(n), new Card(5), new Card(n * 2)]).k;
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run();
