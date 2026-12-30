@@ -1,0 +1,56 @@
+// Union values written without type arguments: "Opt.Some(1)" where an Opt<int> or an Opt<float> is expected.
+let { Opt, Res, find, value } = import("lib");
+
+class Slot {
+    pub var held: Opt<int> = Opt.None;
+
+    pub fn put(n: int): int {
+        this.held = n % 4 == 0 ? Opt.None : Opt.Some(n);
+        return n;
+    }
+}
+
+fn scaled(o: Opt<float>): int {
+    switch (o) {
+        (Opt.Some(v)) { return <int>(v / 2 * 10.0); }
+        () { return 3; }
+    }
+    return -1;
+}
+
+fn check(n: int): Res<int, string> {
+    if (n % 5 == 0) {
+        return Res.Err("fifth");
+    }
+    return Res.Ok(n + 1);
+}
+
+fn first<T>(xs: T[]): Opt<T> {
+    if (xs.length == 0) {
+        return Opt.None;
+    }
+    return Opt.Some(xs[0]);
+}
+
+fn run(): int {
+    var total = 0;
+    let slot = new Slot();
+    for (var i = 0; i < 3000; i = i + 1) {
+        let n = i % 23;
+        slot.put(n);
+        total = total + value(slot.held) + value(find(n)) + value(Opt.Some(n));
+        total = total + scaled(Opt.Some(n)) + scaled(n > 11 ? Opt.Some(2.5) : Opt.None);
+        switch (check(n)) {
+            (Res.Ok(v)) { total = total + v; }
+            (Res.Err(e)) { total = total + e.length * 100; }
+        }
+        let xs: int[] = n % 2 == 0 ? [n, 1] : [];
+        total = total + value(first(xs));
+        let many: Opt<int>[] = [Opt.Some(n), Opt.None];
+        total = total + value(many[0]) * 2 + value(many[1]);
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run();
