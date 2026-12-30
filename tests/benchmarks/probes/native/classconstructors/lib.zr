@@ -1,0 +1,34 @@
+pub class Account {
+    pub var total: int = 0;
+    pub var kind: int = 0;
+
+    pub @constructor(total: int) {
+        this.total = total;
+        this.kind = 1;
+    }
+
+    pub @constructor(name: string) {
+        this.total = name.length;
+        this.kind = 2;
+    }
+
+    pub @constructor(total: int, rate: float) {
+        this.total = <int>(total * rate);
+        this.kind = 3;
+    }
+}
+
+pub class Pair<T> {
+    pub var first: T;
+    pub var second: T;
+
+    pub @constructor(both: T) {
+        this.first = both;
+        this.second = both;
+    }
+
+    pub @constructor(first: T, second: T) {
+        this.first = first;
+        this.second = second;
+    }
+}

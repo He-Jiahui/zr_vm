@@ -161,7 +161,7 @@ boxing，取决于 type layout 与 constructor contract。
 
 struct 可以有多个 `@constructor`。编译器选择需要转换最少的一个；两个同样合适时报告
 `Struct init constructor is ambiguous`。实参按形参类型转换：`init S(3)` 可用于 `float` 形参，
-可空形参接受 `null`，数组 literal 逐个元素转换。class 目前只能有一个 `@constructor`。
+可空形参接受 `null`，数组 literal 逐个元素转换。
 
 ### 4.2 `new TypeRef(...)`
 
@@ -177,6 +177,12 @@ var boss = new BossHero(30);
 和 builtin kind。它适用于当前 object/class construction surface；不能把 `new` 当作 C++ 的
 任意 placement-new，也不能据此绕过 ZR 的 allocator、GC 或 resource ownership。class
 constructor 的 meta role、基类 `super(...)` 与调用顺序由 compiler 和 object runtime 决定。
+
+class 同样可以有多个 `@constructor`，`new` 和 `super(...)` 按 struct 的规则选择其中一个；转换次数
+相同时，不需要默认值也没有可变参数的 constructor 优先。没有合适的 constructor 时报告
+`No constructor takes these arguments`，仍有多个同样合适时报告
+`Several constructors take these arguments equally well`。没有 `@constructor` 的派生类调用基类中
+不需要实参的那一个。
 
 ### 4.3 ownership construction
 

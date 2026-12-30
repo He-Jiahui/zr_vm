@@ -1,0 +1,63 @@
+// Classes with several constructors, in this module and in another one.
+let { Account, Pair } = import("lib");
+
+class Savings: Account {
+    pub var bonus: int = 5;
+
+    pub @constructor(total: int, bonus: int) super(total) {
+        this.bonus = bonus;
+    }
+
+    pub @constructor(name: string) super(name) { }
+
+    pub @constructor() super(8, 1.5) { }
+}
+
+class Range {
+    pub var from: int = 0;
+    pub var to: int = 0;
+
+    pub @constructor(to: int) {
+        this.to = to;
+    }
+
+    pub @constructor(from: int, to: int) {
+        this.from = from;
+        this.to = to;
+    }
+
+    pub @constructor(points: int[]) {
+        this.from = points[0];
+        this.to = points[points.length - 1];
+    }
+
+    pub fn shifted(by: int): Range {
+        return new Range(this.from + by, this.to + by);
+    }
+
+    pub fn length(): int {
+        return this.to - this.from;
+    }
+}
+
+fn run(): int {
+    var total = 0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        let n = i % 11;
+        let a = new Account(n);
+        let b = new Account("abc");
+        let c = new Account(n, 2.5);
+        total = total + a.total * a.kind + b.total * b.kind + c.total * c.kind;
+        let s = new Savings(n, 3);
+        let t = new Savings("saved");
+        let u = new Savings();
+        total = total + (s.total + t.total + u.total) * 2 + s.bonus + t.bonus + u.kind;
+        let r = new Range(n).shifted(4);
+        total = total + r.from * r.length() + new Range(n, 20).length() + new Range([n, 7, 30]).length();
+        total = total + new Pair<int>(n).second + new Pair<int>(n, 9).second;
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run();
