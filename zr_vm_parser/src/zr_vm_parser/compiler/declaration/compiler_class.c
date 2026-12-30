@@ -119,7 +119,13 @@ static TZrBool compiler_parameter_types_match(SZrCompilerState *cs, const SZrArr
             return ZR_FALSE;
         }
 
-        if (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL) {
+        if (leftType->baseType == ZR_VALUE_TYPE_ARRAY &&
+            (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL)) {
+            /* The array type of an imported parameter has no name. */
+            if (!compiler_parameter_types_match(cs, &leftType->elementTypes, &rightType->elementTypes)) {
+                return ZR_FALSE;
+            }
+        } else if (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL) {
             /* The type argument of A<int> keeps its name, a plain "x: int" has none. */
             if (leftType->typeName != rightType->typeName && !ZR_VALUE_IS_TYPE_NUMBER(leftType->baseType) &&
                 !ZR_VALUE_IS_TYPE_BOOL(leftType->baseType) && !ZR_VALUE_IS_TYPE_STRING(leftType->baseType)) {

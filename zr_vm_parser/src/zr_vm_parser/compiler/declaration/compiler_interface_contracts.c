@@ -53,6 +53,15 @@ static TZrBool interface_contract_parameter_types_match(
              ZR_VALUE_IS_TYPE_STRING(requiredType->baseType))) {
             continue;
         }
+        if (requiredType->baseType == ZR_VALUE_TYPE_ARRAY &&
+            (requiredType->typeName == ZR_NULL || implementationType->typeName == ZR_NULL)) {
+            /* The array type of an imported parameter has no name. */
+            if (!interface_contract_parameter_types_match(
+                        &requiredType->elementTypes, &implementationType->elementTypes)) {
+                return ZR_FALSE;
+            }
+            continue;
+        }
         if (!interface_contract_strings_equal(requiredType->typeName, implementationType->typeName)) {
             return ZR_FALSE;
         }
