@@ -138,7 +138,7 @@ static void test_conditional_and_array(void) {
 
 static void test_struct_payload_and_generic_class(void) {
     TEST_ASSERT_EQUAL_INT64(9, run_int64(
-            "union Shape<T> { Box { w: T, h: T }; Empty; }\n"
+            "union Shape<T> { Box { w: T; h: T; } Empty; }\n"
             "fn t(): int { let s: Shape<float> = Shape.Box { w: 3, h: 2.5 }; switch (s) { (Shape.Box { w, h }) { return <int>(w / 2 * h * 2.5); } () { return 0; } } return -1; }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(15, run_int64(
