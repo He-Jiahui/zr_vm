@@ -99,9 +99,9 @@ SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *
     }
     name = constraintNames.length > 0u ? type_parameter_prototype_name(cs, typeName, &constraintNames) : ZR_NULL;
     if (name != ZR_NULL) {
-        info = find_registered_type_prototype_exact_only(cs, name);
+        info = find_registered_type_prototype_inference_exact_only(cs, name);
         if (info == ZR_NULL && type_parameter_register_prototype(cs, name, &constraintNames)) {
-            info = find_registered_type_prototype_exact_only(cs, name);
+            info = find_registered_type_prototype_inference_exact_only(cs, name);
         }
     }
     ZrCore_Array_Free(cs->state, &constraintNames);
