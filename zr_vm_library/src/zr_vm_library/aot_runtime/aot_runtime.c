@@ -202,6 +202,7 @@ void aot_runtime_fail(SZrState *state, SZrLibraryAotRuntimeState *runtimeState, 
 static TZrBool aot_runtime_raise(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *format, ...);
 static void aot_runtime_finish_staged_call(SZrState *state, ZrAotGeneratedFrame *frame, SZrCallInfo *callInfo,
                                            TZrMemoryOffset frameTop, TZrBool succeeded);
+static TZrBool aot_runtime_raise_unsupported_operator(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *op);
 static TZrBool aot_runtime_raise_missing_member(SZrState *state, ZrAotGeneratedFrame *frame,
                                                 const SZrTypeValue *receiver, SZrString *memberName);
 static TZrBool aot_runtime_normalize_module_name(const TZrChar *moduleName, TZrChar *buffer, TZrSize bufferSize);
@@ -6372,6 +6373,15 @@ TZrBool ZrLibrary_AotRuntime_Add(SZrState *state,
                                                   meta->function);
         }
     }
+    if (state != ZR_NULL && leftPointer != ZR_NULL && rightPointer != ZR_NULL &&
+        !ZR_VALUE_IS_TYPE_STRING(ZrCore_Stack_GetValue(leftPointer)->type) &&
+        !ZR_VALUE_IS_TYPE_STRING(ZrCore_Stack_GetValue(rightPointer)->type)) {
+        const SZrMeta *meta = ZrCore_Value_GetMeta(state, ZrCore_Stack_GetValue(leftPointer), ZR_META_ADD);
+
+        if (meta == ZR_NULL || meta->function == ZR_NULL) {
+            return aot_runtime_raise_unsupported_operator(state, frame, "+");
+        }
+    }
     if (state == ZR_NULL || frame == ZR_NULL || destinationPointer == ZR_NULL || leftPointer == ZR_NULL ||
         rightPointer == ZR_NULL || callInfo == ZR_NULL ||
         !ZrCore_Execution_Add(state,
@@ -6467,8 +6477,7 @@ TZrBool ZrLibrary_AotRuntime_Sub(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_SUB);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "-");
     }
 
     return aot_runtime_invoke_binary_meta(state, frame, destinationSlot, leftValue, rightValue, metaValue->function);
@@ -6552,8 +6561,7 @@ TZrBool ZrLibrary_AotRuntime_Mul(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_MUL);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "*");
     }
 
     return aot_runtime_invoke_binary_meta(state, frame, destinationSlot, leftValue, rightValue, metaValue->function);
@@ -6644,8 +6652,7 @@ TZrBool ZrLibrary_AotRuntime_Div(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_DIV);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "/");
     }
 
     return aot_runtime_invoke_binary_meta(state, frame, destinationSlot, leftValue, rightValue, metaValue->function);
@@ -8171,8 +8178,7 @@ TZrBool ZrLibrary_AotRuntime_Neg(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, sourceValue, ZR_META_NEG);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "-");
     }
 
     return aot_runtime_invoke_unary_meta(state, frame, destinationSlot, sourceValue, metaValue->function);
@@ -8259,8 +8265,7 @@ TZrBool ZrLibrary_AotRuntime_Mod(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_MOD);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "%");
     }
 
     return aot_runtime_invoke_binary_meta(state, frame, destinationSlot, leftValue, rightValue, metaValue->function);
@@ -10581,6 +10586,21 @@ static TZrBool aot_runtime_continue_at_handler(SZrState *state, ZrAotGeneratedFr
     return ZR_FALSE;
 }
 
+/* The same error as in the interpreter: neither the language nor the type of the operand has the operator. */
+static TZrBool aot_runtime_raise_unsupported_operator(SZrState *state, ZrAotGeneratedFrame *frame, const TZrChar *op) {
+    TZrChar message[ZR_RUNTIME_ERROR_BUFFER_LENGTH];
+
+    snprintf(message, sizeof(message), "unsupported operator %s", op);
+    execution_clear_pending_control(state);
+    if (!ZrCore_Exception_RaiseNamedRuntimeError(state, "TypeError", message,
+                                                 frame != ZR_NULL && frame->callInfo != ZR_NULL ? frame->callInfo
+                                                                                                 : state->callInfoList)) {
+        aot_runtime_fail(state, aot_runtime_get_state_from_global(state->global), "%s", message);
+        return ZR_FALSE;
+    }
+    return aot_runtime_continue_at_handler(state, frame);
+}
+
 static TZrBool aot_runtime_raise_missing_member(SZrState *state,
                                                 ZrAotGeneratedFrame *frame,
                                                 const SZrTypeValue *receiver,
@@ -11534,8 +11554,7 @@ TZrBool ZrLibrary_AotRuntime_Pow(SZrState *state,
 
     metaValue = ZrCore_Value_GetMeta(state, leftValue, ZR_META_POW);
     if (metaValue == ZR_NULL || metaValue->function == ZR_NULL) {
-        ZrCore_Value_ResetAsNull(destinationValue);
-        return ZR_TRUE;
+        return aot_runtime_raise_unsupported_operator(state, frame, "**");
     }
 
     return aot_runtime_invoke_binary_meta(state, frame, destinationSlot, leftValue, rightValue, metaValue->function);

@@ -1,21 +1,28 @@
 #include "type_inference/type_inference_internal.h"
 
-static EZrMetaType binary_operator_meta_type(const TZrChar *op) {
-    static const struct {
-        const TZrChar *op;
-        EZrMetaType metaType;
-    } operators[] = {
-            {"+", ZR_META_ADD},         {"-", ZR_META_SUB},         {"*", ZR_META_MUL},     {"/", ZR_META_DIV},
-            {"%", ZR_META_MOD},         {"**", ZR_META_POW},        {"<<", ZR_META_SHIFT_LEFT},
-            {">>", ZR_META_SHIFT_RIGHT}, {"&", ZR_META_BIT_AND},    {"|", ZR_META_BIT_OR},  {"^", ZR_META_BIT_XOR},
-    };
+static const struct {
+    const TZrChar *op;
+    EZrMetaType metaType;
+} binary_operators[] = {
+        {"+", ZR_META_ADD}, {"-", ZR_META_SUB}, {"*", ZR_META_MUL}, {"/", ZR_META_DIV}, {"%", ZR_META_MOD},
+};
 
-    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(operators); index++) {
-        if (strcmp(op, operators[index].op) == 0) {
-            return operators[index].metaType;
+static EZrMetaType binary_operator_meta_type(const TZrChar *op) {
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(binary_operators); index++) {
+        if (strcmp(op, binary_operators[index].op) == 0) {
+            return binary_operators[index].metaType;
         }
     }
     return ZR_META_ENUM_MAX;
+}
+
+TZrBool type_inference_is_operator(EZrMetaType metaType) {
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(binary_operators); index++) {
+        if (metaType == binary_operators[index].metaType) {
+            return ZR_TRUE;
+        }
+    }
+    return (TZrBool)(metaType == ZR_META_NEG);
 }
 
 static const SZrTypeMemberInfo *operator_member(SZrCompilerState *cs, const SZrInferredType *operand,
@@ -40,9 +47,7 @@ const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, co
 const SZrTypeMemberInfo *type_inference_unary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                        const SZrInferredType *operandType) {
     return operator_member(cs, operandType,
-                           strcmp(op, "-") == 0   ? ZR_META_NEG
-                           : strcmp(op, "~") == 0 ? ZR_META_BIT_NOT
-                                                  : ZR_META_ENUM_MAX);
+                           strcmp(op, "-") == 0 ? ZR_META_NEG : ZR_META_ENUM_MAX);
 }
 
 /* The type of the right operand that an operator takes, or null when it is not known. */

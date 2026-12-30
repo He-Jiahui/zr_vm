@@ -373,6 +373,7 @@ TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *cons
                                                    TZrSize argumentIndex);
 const SZrTypeMemberInfo *type_inference_best_constructor(SZrCompilerState *cs, SZrString *typeName,
                                                          const SZrFunctionCall *call, TZrBool *outIsAmbiguous);
+TZrBool type_inference_is_operator(EZrMetaType metaType);
 const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                         const SZrInferredType *leftType,
                                                         const SZrInferredType *rightType);

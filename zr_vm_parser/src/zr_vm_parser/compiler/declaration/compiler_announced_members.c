@@ -149,6 +149,27 @@ static TZrBool announce_property(SZrCompilerState *cs, SZrTypePrototypeInfo *inf
     return ZR_TRUE;
 }
 
+/* A type has one method for an operator, so another one could not be called. "+" with a string always joins strings. */
+static const TZrChar *announced_operator_error(const SZrTypePrototypeInfo *info, const SZrTypeMemberInfo *member) {
+    const SZrInferredType *parameterType;
+
+    if (!member->isMetaMethod || !type_inference_is_operator(member->metaType)) {
+        return ZR_NULL;
+    }
+    for (TZrSize index = 0u; index < info->members.length; index++) {
+        const SZrTypeMemberInfo *other = ZrCore_Array_Get((SZrArray *)&info->members, index);
+
+        if (other->isMetaMethod && other->metaType == member->metaType && other->ownerTypeName == member->ownerTypeName) {
+            return "An operator can be declared only once in a type";
+        }
+    }
+    parameterType = type_inference_operator_parameter(member);
+    return member->metaType == ZR_META_ADD && parameterType != ZR_NULL &&
+                           parameterType->baseType == ZR_VALUE_TYPE_STRING
+                   ? "'@add' cannot take a string because '+' with a string joins strings"
+                   : ZR_NULL;
+}
+
 TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members) {
     const TZrBool isClass = (TZrBool)(info->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
     SZrTypeMemberInfo member;
@@ -180,6 +201,13 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
             }
         }
         cs->currentFunctionNode = previousFunctionNode;
+        if (described && !cs->hasError) {
+            const TZrChar *message = announced_operator_error(info, &member);
+
+            if (message != ZR_NULL) {
+                ZrParser_Compiler_Error(cs, message, declaration->location);
+            }
+        }
         if (cs->hasError || (described && !compiler_type_member_register_function_symbol(cs, &member))) {
             if (!cs->hasError) {
                 ZrParser_Compiler_Error(cs, "Failed to register canonical type member symbol", declaration->location);
