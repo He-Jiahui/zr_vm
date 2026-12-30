@@ -373,6 +373,14 @@ TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *cons
                                                    TZrSize argumentIndex);
 const SZrTypeMemberInfo *type_inference_best_constructor(SZrCompilerState *cs, SZrString *typeName,
                                                          const SZrFunctionCall *call, TZrBool *outIsAmbiguous);
+const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, const TZrChar *op,
+                                                        const SZrInferredType *leftType,
+                                                        const SZrInferredType *rightType);
+const SZrTypeMemberInfo *type_inference_unary_operator(SZrCompilerState *cs, const TZrChar *op,
+                                                       const SZrInferredType *operandType);
+const SZrInferredType *type_inference_operator_parameter(const SZrTypeMemberInfo *operatorMember);
+TZrBool type_inference_operator_result(SZrCompilerState *cs, const SZrTypeMemberInfo *operatorMember,
+                                       SZrInferredType *result);
 TZrBool member_resolution_name_at(const SZrTypeMemberInfo *memberInfo, TZrSize index, SZrString **outName);
 /* Copies the type of an argument that is still being matched to its parameter. */
 void type_inference_copy_argument_type(SZrState *state, SZrInferredType *dest, const SZrInferredType *src);

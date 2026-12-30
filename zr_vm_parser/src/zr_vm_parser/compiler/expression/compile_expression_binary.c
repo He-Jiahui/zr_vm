@@ -31,8 +31,26 @@ static void compile_binary_expression_emit(
                             strcmp(op, "<=") == 0 || strcmp(op, ">=") == 0 ||
                             strcmp(op, "==") == 0 || strcmp(op, "!=") == 0);
     TZrBool isShiftOp = (strcmp(op, "<<") == 0 || strcmp(op, ">>") == 0);
+    const SZrTypeMemberInfo *operatorMember =
+            hasTypeInfo ? type_inference_binary_operator(cs, op, leftType, rightType) : ZR_NULL;
     
-    if (hasTypeInfo) {
+    if (operatorMember != ZR_NULL) {
+        /* The method takes the operands. Only the right one is converted, to the type of the parameter. */
+        const SZrInferredType *parameterType = type_inference_operator_parameter(operatorMember);
+
+        if (parameterType != ZR_NULL && ZR_VALUE_IS_TYPE_NUMBER(rightType->baseType) &&
+            ZR_VALUE_IS_TYPE_NUMBER(parameterType->baseType) && !rightType->isNullable) {
+            EZrInstructionCode conversion = ZrParser_InferredType_GetConversionOpcode(rightType, parameterType);
+
+            if (conversion != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+                TZrUInt32 convertedSlot = allocate_stack_slot(cs);
+
+                emit_type_conversion(cs, convertedSlot, rightSlot, conversion);
+                rightSlot = convertedSlot;
+                effectiveRightType = binary_expression_effective_type_after_conversion(rightType->baseType, conversion);
+            }
+        }
+    } else if (hasTypeInfo) {
         if (isComparisonOp) {
             // 对于比较操作，不应该根据 resultType（布尔类型）来转换操作数
             // 比较操作的结果才是布尔类型，但操作数应该保持其原始数值类型
@@ -108,9 +126,6 @@ static void compile_binary_expression_emit(
                 effectiveRightType = binary_expression_effective_type_after_conversion(rightType->baseType, rightConvOp);
             }
             
-            // 对于非比较操作，可以立即清理类型信息
-            ZrParser_InferredType_Free(cs->state, leftType);
-            ZrParser_InferredType_Free(cs->state, rightType);
         }
         // resultType 在比较操作中需要使用，所以稍后清理
     }
@@ -202,11 +217,8 @@ static void compile_binary_expression_emit(
     
     // 清理类型信息
     if (hasTypeInfo) {
-        if (isComparisonOp || isShiftOp) {
-            // 比较/位移操作保留操作数原始类型到指令选择阶段后再清理
-            ZrParser_InferredType_Free(cs->state, leftType);
-            ZrParser_InferredType_Free(cs->state, rightType);
-        }
+        ZrParser_InferredType_Free(cs->state, leftType);
+        ZrParser_InferredType_Free(cs->state, rightType);
         ZrParser_InferredType_Free(cs->state, resultType);
     }
 }
