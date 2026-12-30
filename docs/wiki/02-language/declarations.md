@@ -135,7 +135,8 @@ fn make<T>(value: T): T where T: new(), owner { return value; }
 ```
 
 泛型方法和泛型函数一样，可以使用默认参数和命名参数，例如 `chooser.pick(b: 2, a: 1)`；导入的类、结构体和接口的
-泛型方法也可以直接调用。省略的参数不参与类型实参的推断。
+泛型方法也可以直接调用。类型实参只能从传入的参数推断；类型为 `T` 的参数
+省略时会报告编译错误。
 
 泛型参数写在名称后 `<...>`，至少一个参数；可选 `where` 子句可以要求 `class`、`struct`、`new()`、`owner`、`unique`/`shared`/`weak` 或另一个 TypeRef 约束。parser 将这些约束附加到 generic parameter；实例化、可构造性和所有权一致性在 semantic/canonicalization 阶段验证。
 
