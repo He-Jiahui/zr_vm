@@ -140,8 +140,29 @@ static void test_wrong_arguments_and_declarations(void) {
             "return t();\n"));
 }
 
+static void test_defaults_super_and_call_operator(void) {
+    TEST_ASSERT_EQUAL_INT64(120340561, run_int64(
+            "class C { pub fn n(a: int, b: int = 2, ...xs: int[]): int { return a * 100 + b * 10 + xs.length; } }\n"
+            "fn t(): int { let c = new C(); return c.n(1) * 1000000 + c.n(b: 4, a: 3) * 1000 + c.n(5, 6, 7); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(3, run_int64(
+            "class C { pub @call(...xs: int[]): int { return xs.length; } }\n"
+            "fn t(): int { let c = new C(); return c(1, 2, 3); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(31, run_int64(
+            "class B { pub virtual fn n(...xs: int[]): int { return xs.length; } }\n"
+            "class D: B { pub override fn n(...xs: int[]): int { return super.n(...xs) * 10 + super.n(1); } }\n"
+            "fn t(): int { let b: B = new D(); return b.n(1, 2, 3); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(130242, run_int64(
+            "class C { pub var f: int; pub @constructor(a: int, b: int = 3, ...xs: int[]) { this.f = a * 100 + b * 10 + xs.length; } }\n"
+            "fn t(): int { return new C(1).f * 1000 + new C(2, 4, 5, 6).f; }\n"
+            "return t();\n"));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_defaults_super_and_call_operator);
     RUN_TEST(test_methods);
     RUN_TEST(test_overrides_and_interfaces);
     RUN_TEST(test_class_constructors);
