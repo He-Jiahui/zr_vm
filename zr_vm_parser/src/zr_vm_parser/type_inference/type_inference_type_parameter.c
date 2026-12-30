@@ -86,6 +86,17 @@ static TZrBool type_parameter_register_prototype(SZrCompilerState *cs, SZrString
     return ZR_TRUE;
 }
 
+static SZrTypePrototypeInfo *type_parameter_find_prototype(SZrCompilerState *cs, SZrString *name) {
+    for (TZrSize index = 0u; index < cs->typePrototypes.length; index++) {
+        SZrTypePrototypeInfo *info = (SZrTypePrototypeInfo *)ZrCore_Array_Get(&cs->typePrototypes, index);
+
+        if (info->isTypeParameter && ZrCore_String_Equal(info->name, name)) {
+            return info;
+        }
+    }
+    return ZR_NULL;
+}
+
 SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *cs, SZrString *typeName) {
     SZrAstNode *parameterNode = type_inference_generic_parameter_node(cs, typeName);
     SZrTypePrototypeInfo *info = ZR_NULL;
@@ -99,9 +110,9 @@ SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *
     }
     name = constraintNames.length > 0u ? type_parameter_prototype_name(cs, typeName, &constraintNames) : ZR_NULL;
     if (name != ZR_NULL) {
-        info = find_registered_type_prototype_inference_exact_only(cs, name);
+        info = type_parameter_find_prototype(cs, name);
         if (info == ZR_NULL && type_parameter_register_prototype(cs, name, &constraintNames)) {
-            info = find_registered_type_prototype_inference_exact_only(cs, name);
+            info = type_parameter_find_prototype(cs, name);
         }
     }
     ZrCore_Array_Free(cs->state, &constraintNames);
