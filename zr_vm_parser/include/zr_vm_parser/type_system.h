@@ -91,8 +91,9 @@ typedef struct SZrInferredType {
     TZrBool hasPackedStructElements;
     /* How the parameter that has this type is declared. It does not take part in comparing types. */
     EZrParameterSourcePassingForm parameterForm;
-    /* The array literal that is the value. Nothing else refers to a new array, so each element is checked against the
-     * element type of the target. Copies of the type do not keep it. */
+    /* The array literal that is the value, or a conditional expression with an array literal in a branch. Nothing else
+     * refers to a new array, so each element is checked against the element type of the target. Copies of the type do
+     * not keep it. */
     const SZrAstNode *arrayLiteral;
 } SZrInferredType;
 

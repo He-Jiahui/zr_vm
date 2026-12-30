@@ -3456,9 +3456,9 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
     ZrParser_InferredType_Init(cs->state, &actualType, ZR_VALUE_TYPE_OBJECT);
     if (ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType) &&
         ((ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable) ||
-         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || expression->type == ZR_AST_ARRAY_LITERAL) &&
+         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || type_inference_is_array_literal(expression)) &&
         ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
-        if (expression->type == ZR_AST_ARRAY_LITERAL) {
+        if (type_inference_is_array_literal(expression)) {
             if (declaredType.baseType == ZR_VALUE_TYPE_ARRAY && declaredType.elementTypes.length == 1u &&
                 ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location)) {
                 type_inference_array_literal_set_target(expression, &declaredType);

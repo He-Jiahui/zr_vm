@@ -2746,6 +2746,8 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     SZrAstNode *test = node->data.conditionalExpression.test;
     SZrAstNode *consequent = node->data.conditionalExpression.consequent;
     SZrAstNode *alternate = node->data.conditionalExpression.alternate;
+
+    type_inference_conditional_array_set_default_target(cs, node);
     
     // 编译条件
     compile_expression_non_tail(cs, test);

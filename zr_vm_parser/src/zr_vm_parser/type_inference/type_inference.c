@@ -2147,10 +2147,10 @@ static TZrBool infer_type_literal_expression_type(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
-static SZrString *build_array_type_name_string(SZrState *state,
-                                               const SZrInferredType *elementType,
-                                               TZrBool hasFixedSize,
-                                               TZrSize fixedSize) {
+SZrString *type_inference_array_type_name(SZrState *state,
+                                         const SZrInferredType *elementType,
+                                         TZrBool hasFixedSize,
+                                         TZrSize fixedSize) {
     TZrChar elementBuffer[ZR_PARSER_TYPE_NAME_BUFFER_LENGTH];
     TZrChar nameBuffer[ZR_PARSER_DETAIL_BUFFER_LENGTH];
     const TZrChar *elementName;
@@ -2203,7 +2203,7 @@ static TZrBool init_wrapped_array_inferred_type(SZrCompilerState *cs,
     result->arrayFixedSize = arrayFixedSize;
     result->arrayMinSize = arrayMinSize;
     result->arrayMaxSize = arrayMaxSize;
-    result->typeName = build_array_type_name_string(cs->state,
+    result->typeName = type_inference_array_type_name(cs->state,
                                                     elementType,
                                                     hasArraySizeConstraint && arrayFixedSize > 0,
                                                     arrayFixedSize);
@@ -2282,7 +2282,7 @@ TZrBool ZrParser_ArrayLiteralType_Infer(SZrCompilerState *cs, SZrAstNode *node, 
     result->arrayFixedSize = arrayLiteral->elements->count;
     result->arrayMinSize = arrayLiteral->elements->count;
     result->arrayMaxSize = arrayLiteral->elements->count;
-    result->typeName = build_array_type_name_string(cs->state,
+    result->typeName = type_inference_array_type_name(cs->state,
                                                     &commonElementType,
                                                     ZR_TRUE,
                                                     arrayLiteral->elements->count);
@@ -2429,7 +2429,8 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
         return ZR_FALSE;
     }
     // 获取公共类型
-    if (!ZrParser_InferredType_GetCommonType(cs->state, result, &thenType, &elseType)) {
+    if (!type_inference_conditional_array_type(cs, node, &thenType, &elseType, result) &&
+        !ZrParser_InferredType_GetCommonType(cs->state, result, &thenType, &elseType)) {
         // 类型不兼容，报告错误
         ZrParser_TypeError_Report(cs, "Incompatible types in conditional expression branches", &thenType, &elseType, node->location);
         ZrParser_InferredType_Free(cs->state, &thenType);
