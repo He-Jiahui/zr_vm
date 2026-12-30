@@ -3966,14 +3966,13 @@ TZrBool infer_construct_expression_type(SZrCompilerState *cs,
         EZrGenericCallResolveStatus genericStatus;
 
         if (constructorMember != ZR_NULL) {
-            genericStatus = resolve_generic_constructed_type_name(cs,
-                                                                  typeName,
-                                                                  &prototype->genericParameters,
-                                                                  &constructorMember->parameterTypes,
-                                                                  construct->args,
-                                                                  &materializedTypeName,
-                                                                  diagnosticBuffer,
-                                                                  sizeof(diagnosticBuffer));
+            genericStatus = type_inference_constructed_generic_type(cs,
+                                                                    typeName,
+                                                                    prototype,
+                                                                    construct->args,
+                                                                    &materializedTypeName,
+                                                                    diagnosticBuffer,
+                                                                    sizeof(diagnosticBuffer));
             if (genericStatus != ZR_GENERIC_CALL_RESOLVE_OK) {
                 ZrParser_Compiler_Error(cs,
                                         diagnosticBuffer[0] != '\0'

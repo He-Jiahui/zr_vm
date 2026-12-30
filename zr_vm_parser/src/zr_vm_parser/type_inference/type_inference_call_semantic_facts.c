@@ -896,10 +896,9 @@ static SZrTypeMemberInfo *type_inference_construct_call_member(
         SZrCompilerState *cs,
         SZrAstNode *target,
         SZrString *typeName,
-        const SZrFunctionCall *valueConstruct,
+        const SZrFunctionCall *call,
         SZrTypeMemberInfo *temporaryMember) {
     SZrTypePrototypeInfo *prototype;
-    SZrTypeMemberInfo *first = ZR_NULL;
 
     if (cs == ZR_NULL || typeName == ZR_NULL) {
         return ZR_NULL;
@@ -910,26 +909,10 @@ static SZrTypeMemberInfo *type_inference_construct_call_member(
         prototype = find_compiler_type_prototype_inference(cs, typeName);
     }
     if (prototype != ZR_NULL) {
-        for (TZrSize index = 0u; index < prototype->members.length; index++) {
-            SZrTypeMemberInfo *member = (SZrTypeMemberInfo *)ZrCore_Array_Get(
-                    &prototype->members, index);
-            if (member != ZR_NULL && member->isMetaMethod &&
-                member->metaType == ZR_META_CONSTRUCTOR) {
-                if (first != ZR_NULL) {
-                    TZrBool isAmbiguous;
-                    const SZrTypeMemberInfo *best =
-                            type_inference_best_constructor(cs, typeName, valueConstruct, &isAmbiguous);
+        SZrTypeMemberInfo *constructor = type_inference_likely_constructor(cs, typeName, call);
 
-                    return best != ZR_NULL ? (SZrTypeMemberInfo *)best : first;
-                }
-                first = member;
-                if (valueConstruct == ZR_NULL) {
-                    break;
-                }
-            }
-        }
-        if (first != ZR_NULL) {
-            return first;
+        if (constructor != ZR_NULL) {
+            return constructor;
         }
     }
     return type_inference_source_constructor_member_build(
@@ -991,7 +974,7 @@ void type_inference_record_construct_call_facts(
     target = type_inference_construct_call_target(node);
     constructor = type_inference_construct_call_member(
             cs, target, constructedType->typeName,
-            node->type == ZR_AST_STRUCT_INIT_EXPRESSION ? &call : ZR_NULL, &temporaryConstructor);
+            &call, &temporaryConstructor);
     if (node->type == ZR_AST_STRUCT_INIT_EXPRESSION) {
         (void)ZrParser_SemanticTypeUse_Publish(
                 cs->semanticContext, node->data.structInitExpression.typeInfo,

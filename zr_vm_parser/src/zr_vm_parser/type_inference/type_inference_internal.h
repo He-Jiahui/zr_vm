@@ -398,6 +398,16 @@ TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *cons
                                                    TZrSize argumentIndex);
 const SZrTypeMemberInfo *type_inference_best_constructor(SZrCompilerState *cs, SZrString *typeName,
                                                          const SZrFunctionCall *call, TZrBool *outIsAmbiguous);
+const SZrTypeMemberInfo *type_inference_call_constructor(SZrCompilerState *cs, SZrString *typeName,
+                                                         const SZrFunctionCall *call, TZrSize *outCount,
+                                                         TZrBool *outIsAmbiguous);
+SZrTypeMemberInfo *type_inference_likely_constructor(SZrCompilerState *cs, SZrString *typeName,
+                                                     const SZrFunctionCall *call);
+EZrGenericCallResolveStatus type_inference_constructed_generic_type(SZrCompilerState *cs, SZrString *typeName,
+                                                                    const SZrTypePrototypeInfo *prototype,
+                                                                    SZrAstNodeArray *arguments,
+                                                                    SZrString **outTypeName, TZrChar *diagnostic,
+                                                                    TZrSize diagnosticSize);
 TZrBool type_inference_is_operator(EZrMetaType metaType);
 const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                         const SZrInferredType *leftType,

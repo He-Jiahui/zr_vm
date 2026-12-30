@@ -973,6 +973,7 @@ TZrUInt32 emit_load_imported_struct_method(SZrCompilerState *cs,
 /* Add the default values an imported constructor has for the arguments after argCount, which includes the receiver. */
 TZrBool emit_missing_constructor_defaults(SZrCompilerState *cs,
                                           SZrString *typeName,
+                                          TZrUInt32 constructorOrder,
                                           TZrUInt32 receiverSlot,
                                           TZrUInt32 *argCount);
 
@@ -1021,6 +1022,8 @@ TZrBool compiler_is_compile_tool_import_declaration(const SZrState *state,
 TZrUInt32 emit_load_global_identifier(SZrCompilerState *cs, SZrString *name) ;
 void compile_identifier_variable(SZrCompilerState *cs, SZrAstNode *node, SZrString *name);
 SZrString *compiler_runtime_method_name(SZrCompilerState *cs, const SZrTypeMemberInfo *member);
+/* The name under which the loaded type has the constructor with this declaration order. */
+SZrString *compiler_constructor_runtime_name(SZrCompilerState *cs, SZrString *typeName, TZrUInt32 constructorOrder);
 TZrUInt32 emit_load_announced_member(SZrCompilerState *cs, const SZrTypeMemberInfo *member);
 void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
                                                          TZrUInt32 objectSlot,

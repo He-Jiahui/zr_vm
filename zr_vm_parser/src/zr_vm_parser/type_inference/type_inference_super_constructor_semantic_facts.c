@@ -9,29 +9,6 @@
 
 #include "type_inference_internal.h"
 
-static SZrTypeMemberInfo *type_inference_super_constructor_member(
-        SZrCompilerState *cs,
-        SZrString *superTypeName) {
-    SZrTypePrototypeInfo *prototype;
-
-    if (cs == ZR_NULL || superTypeName == ZR_NULL) {
-        return ZR_NULL;
-    }
-    prototype = find_compiler_type_prototype_inference(cs, superTypeName);
-    if (prototype == ZR_NULL || !prototype->members.isValid) {
-        return ZR_NULL;
-    }
-    for (TZrSize index = 0u; index < prototype->members.length; index++) {
-        SZrTypeMemberInfo *member = (SZrTypeMemberInfo *)ZrCore_Array_Get(
-                &prototype->members, index);
-        if (member != ZR_NULL && member->isMetaMethod &&
-            member->metaType == ZR_META_CONSTRUCTOR) {
-            return member;
-        }
-    }
-    return ZR_NULL;
-}
-
 static TZrTypeId type_inference_super_constructor_call_type_id(
         SZrCompilerState *cs,
         SZrTypeMemberInfo *constructor,
@@ -109,13 +86,13 @@ void type_inference_record_super_constructor_call_facts(
          callRange.end.column <= callRange.start.column)) {
         return;
     }
-    constructor = type_inference_super_constructor_member(cs, superTypeName);
-    if (constructor == ZR_NULL || constructor->name == ZR_NULL) {
-        return;
-    }
     memset(&call, 0, sizeof(call));
     call.args = superArgs;
     call.argumentMarkers = metaFunction->superArgumentMarkers;
+    constructor = type_inference_likely_constructor(cs, superTypeName, &call);
+    if (constructor == ZR_NULL || constructor->name == ZR_NULL) {
+        return;
+    }
     memset(&resolvedSignature, 0, sizeof(resolvedSignature));
     if (resolve_generic_member_call_signature_detailed(
                 cs,
