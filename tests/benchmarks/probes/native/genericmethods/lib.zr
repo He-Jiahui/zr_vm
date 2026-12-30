@@ -1,0 +1,29 @@
+pub interface Picker {
+    fn pick<T>(a: T, b: T, first: int = 1): T;
+}
+
+pub class Chooser: Picker {
+    pub var calls: int = 0;
+    pub fn pick<T>(a: T, b: T, first: int = 1): T {
+        this.calls = this.calls + 1;
+        if (first == 1) {
+            return a;
+        }
+        return b;
+    }
+    pub static fn count<T>(items: T[], step: int = 1): int {
+        return items.length * step;
+    }
+    pub fn apply<A, B>(value: A, f: fn(A) -> B): B {
+        this.calls = this.calls + 1;
+        return f(value);
+    }
+}
+
+pub struct Tag {
+    pub var id: int;
+    pub @constructor(id: int) { this.id = id; }
+    pub fn mark<T>(value: T, times: int = 2): T {
+        return value;
+    }
+}
