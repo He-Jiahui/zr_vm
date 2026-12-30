@@ -522,6 +522,16 @@ static void import_copy_runtime_parameter_metadata(SZrCompilerState *cs,
     import_copy_runtime_parameter_passing(cs, memberInfo, function);
 }
 
+/* The row of a member has only the name of its result type. The method itself also knows a "?". */
+static void import_copy_runtime_nullable_result(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
+                                                const SZrFunction *function) {
+    if (function->hasCallableReturnType && function->callableReturnType.isNullable &&
+        !memberInfo->hasStructuredReturnType) {
+        function_typed_type_ref_to_inferred(cs, &function->callableReturnType, &memberInfo->structuredReturnType);
+        memberInfo->hasStructuredReturnType = ZR_TRUE;
+    }
+}
+
 static TZrBool import_copy_runtime_typed_export_generic_parameters(
         SZrCompilerState *cs,
         SZrTypeMemberInfo *memberInfo,
@@ -1555,6 +1565,7 @@ static TZrBool register_runtime_prototypes(
                                                                          &memberInfo);
                         if (metadataFunction != ZR_NULL) {
                             import_copy_runtime_parameter_metadata(cs, &memberInfo, metadataFunction);
+                            import_copy_runtime_nullable_result(cs, &memberInfo, metadataFunction);
                         }
                     }
                     import_call_binding_method(&memberInfo, function);

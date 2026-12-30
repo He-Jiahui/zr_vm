@@ -1,0 +1,47 @@
+let lib = import("lib");
+
+class Node {
+    pub var n: int;
+    pub @constructor(n: int) { this.n = n; }
+    pub @sub(o: Node?): Node? {
+        if (o == null) {
+            return this;
+        }
+        if (o.n == this.n) {
+            return null;
+        }
+        return new Node(this.n - o.n);
+    }
+}
+
+fn cents(m: lib.Money?): int {
+    return m == null ? 1000 : <int>m.cents;
+}
+
+fn run(): int {
+    var sum = 0;
+    for (var i = 0; i < 2000; i = i + 1) {
+        var m = init lib.Money(<float>(i % 50) * 12.0);
+        m *= 3;
+        m += init lib.Money(6.0);
+        sum = sum + cents(m / (i % 4)) + cents(m.half(i)) + cents(-m * 2);
+        let node = new Node(i % 5);
+        let left = node - new Node(2);
+        sum = sum + (left == null ? 50 : left.n);
+        let same = node - null;
+        sum = sum + (same == null ? 7 : same.n);
+        var caught = 0;
+        let none = m / 0;
+        if (i % 100 == 0) {
+            try {
+                let wrong = none + m;
+            } catch (e) {
+                caught = 9;
+            }
+        }
+        sum = (sum + caught) % 1000003;
+    }
+    return sum;
+}
+
+return run();

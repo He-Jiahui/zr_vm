@@ -1582,6 +1582,13 @@ TZrBool ZrParser_UnaryExpressionType_Infer(SZrCompilerState *cs, SZrAstNode *nod
         ZrParser_InferredType_Free(cs->state, &argType);
         return ZR_FALSE;
     }
+    const SZrTypeMemberInfo *operatorMember = type_inference_unary_operator(cs, op, &argType);
+    if (operatorMember != ZR_NULL) {
+        TZrBool inferred = type_inference_operator_result(cs, operatorMember, result);
+
+        ZrParser_InferredType_Free(cs->state, &argType);
+        return inferred;
+    }
     if (strcmp(op, "!") == 0) {
         // 逻辑非：结果类型是bool
         ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_BOOL);
@@ -1629,6 +1636,20 @@ TZrBool ZrParser_BinaryExpressionType_Infer(SZrCompilerState *cs, SZrAstNode *no
         }
         return ZR_FALSE;
     }
+    /* A user operator's declaration controls the operand and the result, also in chained expressions and with
+     * mixed struct and number operands. A common numeric type cannot describe that. */
+    const SZrTypeMemberInfo *operatorMember = type_inference_binary_operator(cs, op, &leftType, &rightType);
+    if (operatorMember != ZR_NULL) {
+        const SZrInferredType *parameterType = type_inference_operator_parameter(operatorMember);
+        TZrBool inferred = (TZrBool)(
+                (parameterType == ZR_NULL ||
+                 ZrParser_TypeCompatibility_Check(cs, &rightType, parameterType, right->location)) &&
+                type_inference_operator_result(cs, operatorMember, result));
+
+        ZrParser_InferredType_Free(cs->state, &leftType);
+        ZrParser_InferredType_Free(cs->state, &rightType);
+        return inferred;
+    }
     // 根据操作符确定结果类型
     if (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 ||        strcmp(op, "<") == 0 || strcmp(op, ">") == 0 ||        strcmp(op, "<=") == 0 || strcmp(op, ">=") == 0) {
         // 比较运算符：结果类型是bool
@@ -1650,24 +1671,6 @@ TZrBool ZrParser_BinaryExpressionType_Infer(SZrCompilerState *cs, SZrAstNode *no
             ZrParser_InferredType_Free(cs->state, &leftType);
             ZrParser_InferredType_Free(cs->state, &rightType);
             return ZR_TRUE;
-        }
-
-        /* A user operator's declared return type controls chained expressions,
-         * including mixed struct/scalar operands. Numeric common-type promotion
-         * cannot describe that contract. */
-        EZrMetaType metaType = strcmp(op, "+") == 0 ? ZR_META_ADD :
-                strcmp(op, "-") == 0 ? ZR_META_SUB :
-                strcmp(op, "*") == 0 ? ZR_META_MUL :
-                strcmp(op, "/") == 0 ? ZR_META_DIV :
-                strcmp(op, "%") == 0 ? ZR_META_MOD : ZR_META_POW;
-        SZrTypeMemberInfo *operatorMember = find_compiler_type_meta_member_inference(
-                cs, leftType.typeName, metaType);
-        if (operatorMember != ZR_NULL && operatorMember->returnTypeName != ZR_NULL) {
-            TZrBool inferred = inferred_type_from_type_name(
-                    cs, operatorMember->returnTypeName, result);
-            ZrParser_InferredType_Free(cs->state, &leftType);
-            ZrParser_InferredType_Free(cs->state, &rightType);
-            return inferred;
         }
 
         // 算术运算符：获取公共类型（类型提升）
@@ -2650,6 +2653,21 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
         }
         if (leftBinding != ZR_NULL) {
             type_inference_select_assignment_target_type(cs, leftBinding, result, &leftType);
+        }
+        const SZrTypeMemberInfo *operatorMember =
+                type_inference_compound_operator(cs, assignExpr->op.op, &leftType, result);
+        if (operatorMember != ZR_NULL) {
+            /* The result of the operator is assigned, not its operand. */
+            const SZrInferredType *parameterType = type_inference_operator_parameter(operatorMember);
+            TZrBool isCompatible = (TZrBool)(
+                    parameterType == ZR_NULL ||
+                    ZrParser_TypeCompatibility_Check(cs, result, parameterType, assignExpr->right->location));
+
+            ZrParser_InferredType_Free(cs->state, result);
+            if (!type_inference_operator_result(cs, operatorMember, result) || !isCompatible) {
+                ZrParser_InferredType_Free(cs->state, &leftType);
+                return ZR_FALSE;
+            }
         }
         if (!ZrParser_AssignmentCompatibility_CheckDetailed(
                     cs,

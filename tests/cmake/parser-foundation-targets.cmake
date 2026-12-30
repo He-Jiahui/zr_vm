@@ -17,6 +17,7 @@
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_array_literal_types_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_struct_constructor_arguments_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_function_overloads_tests.cmake)
+    include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_operator_types_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_reference_fact_index_tests.cmake)
 
     zr_vm_add_unity_test_target(
