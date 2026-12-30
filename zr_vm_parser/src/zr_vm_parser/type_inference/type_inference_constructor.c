@@ -21,14 +21,26 @@ TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *cons
     return index < constructor->parameterTypes.length ? index : constructor->parameterTypes.length;
 }
 
+static TZrBool constructor_parameter_has_default(const SZrTypeMemberInfo *constructor, TZrSize index) {
+    const SZrAstNodeArray *parameters = type_inference_member_parameter_list(constructor->declarationNode);
+    const TZrBool *hasDefault;
+
+    if (parameters != ZR_NULL && index < parameters->count) {
+        const SZrAstNode *parameter = parameters->nodes[index];
+
+        return (TZrBool)(parameter != ZR_NULL && parameter->type == ZR_AST_PARAMETER &&
+                         parameter->data.parameter.defaultValue != ZR_NULL);
+    }
+    hasDefault = index < constructor->parameterHasDefaultValues.length
+                         ? (const TZrBool *)ZrCore_Array_Get((SZrArray *)&constructor->parameterHasDefaultValues, index)
+                         : ZR_NULL;
+    return (TZrBool)(hasDefault != ZR_NULL && *hasDefault);
+}
+
 static TZrBool constructor_has_all_arguments(const SZrTypeMemberInfo *constructor, const SZrFunctionCall *call,
                                              TZrSize argumentCount, TZrBool *outUsesDefault) {
     *outUsesDefault = ZR_FALSE;
     for (TZrSize index = 0u; index < constructor->parameterTypes.length; index++) {
-        const TZrBool *hasDefault =
-                index < constructor->parameterHasDefaultValues.length
-                        ? (const TZrBool *)ZrCore_Array_Get((SZrArray *)&constructor->parameterHasDefaultValues, index)
-                        : ZR_NULL;
         TZrSize argument = 0u;
 
         while (argument < argumentCount &&
@@ -36,7 +48,7 @@ static TZrBool constructor_has_all_arguments(const SZrTypeMemberInfo *constructo
             argument++;
         }
         if (argument == argumentCount) {
-            if (hasDefault == ZR_NULL || !*hasDefault) {
+            if (!constructor_parameter_has_default(constructor, index)) {
                 return ZR_FALSE;
             }
             *outUsesDefault = ZR_TRUE;
@@ -134,6 +146,7 @@ const SZrTypeMemberInfo *type_inference_call_constructor(SZrCompilerState *cs, S
                                                          const SZrFunctionCall *call, TZrSize *outCount,
                                                          TZrBool *outIsAmbiguous) {
     const SZrTypePrototypeInfo *prototype = find_compiler_type_prototype_inference(cs, typeName);
+    SZrString *instanceName = ZR_NULL;
     const SZrTypeMemberInfo *first = ZR_NULL;
 
     *outCount = 0u;
@@ -147,29 +160,21 @@ const SZrTypeMemberInfo *type_inference_call_constructor(SZrCompilerState *cs, S
             (*outCount)++;
         }
     }
-    return *outCount > 1u && !prototype->isNativeRuntime
-                   ? type_inference_best_constructor(cs, typeName, call, outIsAmbiguous)
-                   : first;
-}
+    if (*outCount <= 1u || prototype->isNativeRuntime) {
+        return first;
+    }
+    /* "new Box(1)" names the generic type, whose parameters fit no argument. */
+    if (prototype->genericParameters.length > 0u && call->args != ZR_NULL && call->args->count > 0u) {
+        TZrChar diagnostic[ZR_PARSER_ERROR_BUFFER_LENGTH];
 
-/* For information about a call that can contain errors: the constructor of the call, or else the first one. */
-SZrTypeMemberInfo *type_inference_likely_constructor(SZrCompilerState *cs, SZrString *typeName,
-                                                     const SZrFunctionCall *call) {
-    TZrSize count;
-    TZrBool isAmbiguous;
-    const SZrTypeMemberInfo *constructor = type_inference_call_constructor(cs, typeName, call, &count, &isAmbiguous);
-    const SZrTypePrototypeInfo *prototype;
-
-    if (constructor == ZR_NULL && count > 0u &&
-        (prototype = find_compiler_type_prototype_inference(cs, typeName)) != ZR_NULL) {
-        for (TZrSize index = 0u; constructor == ZR_NULL && index < prototype->members.length; index++) {
-            const SZrTypeMemberInfo *member =
-                    (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&prototype->members, index);
-
-            constructor = is_constructor(member) ? member : ZR_NULL;
+        if (type_inference_constructed_generic_type(cs, typeName, prototype, call->args, &instanceName, diagnostic,
+                                                    sizeof(diagnostic)) == ZR_GENERIC_CALL_RESOLVE_OK &&
+            instanceName != ZR_NULL) {
+            ensure_generic_instance_type_prototype(cs, instanceName);
+            typeName = instanceName;
         }
     }
-    return (SZrTypeMemberInfo *)constructor;
+    return type_inference_best_constructor(cs, typeName, call, outIsAmbiguous);
 }
 
 /* The instance that "new Box(1)" creates of a generic type: the first constructor decides that takes the arguments. */

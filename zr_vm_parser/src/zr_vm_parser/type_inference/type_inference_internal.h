@@ -401,8 +401,6 @@ const SZrTypeMemberInfo *type_inference_best_constructor(SZrCompilerState *cs, S
 const SZrTypeMemberInfo *type_inference_call_constructor(SZrCompilerState *cs, SZrString *typeName,
                                                          const SZrFunctionCall *call, TZrSize *outCount,
                                                          TZrBool *outIsAmbiguous);
-SZrTypeMemberInfo *type_inference_likely_constructor(SZrCompilerState *cs, SZrString *typeName,
-                                                     const SZrFunctionCall *call);
 EZrGenericCallResolveStatus type_inference_constructed_generic_type(SZrCompilerState *cs, SZrString *typeName,
                                                                     const SZrTypePrototypeInfo *prototype,
                                                                     SZrAstNodeArray *arguments,

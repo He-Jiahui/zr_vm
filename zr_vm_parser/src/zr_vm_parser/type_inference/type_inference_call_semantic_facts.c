@@ -909,10 +909,13 @@ static SZrTypeMemberInfo *type_inference_construct_call_member(
         prototype = find_compiler_type_prototype_inference(cs, typeName);
     }
     if (prototype != ZR_NULL) {
-        SZrTypeMemberInfo *constructor = type_inference_likely_constructor(cs, typeName, call);
+        TZrSize count;
+        TZrBool isAmbiguous;
+        const SZrTypeMemberInfo *constructor =
+                type_inference_call_constructor(cs, typeName, call, &count, &isAmbiguous);
 
-        if (constructor != ZR_NULL) {
-            return constructor;
+        if (constructor != ZR_NULL || count > 0u) {
+            return (SZrTypeMemberInfo *)constructor;
         }
     }
     return type_inference_source_constructor_member_build(

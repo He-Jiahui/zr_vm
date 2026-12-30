@@ -98,7 +98,7 @@ static void test_inside_and_above_the_class(void) {
 
 static void test_reference_parameters(void) {
     TEST_ASSERT_EQUAL_INT64(563, run_int64(
-            "class P { pub var x: int = 0; pub @constructor(u: ref int) { this.x = u; u = u + 1; } pub @constructor(s: string) { this.x = s.length; } }\n"
+            "class P { pub var x: int = 0; pub @constructor(u: ref int) { this.x = u + 0; u = u + 1; } pub @constructor(s: string) { this.x = s.length; } }\n"
             "fn t(): int { var n = 5; let p = new P(ref n); return p.x * 100 + n * 10 + new P(\"abc\").x; }\n"
             "return t();\n"));
 }

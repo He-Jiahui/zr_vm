@@ -69,6 +69,8 @@ void type_inference_record_super_constructor_call_facts(
     SZrFileRange targetRange;
     TZrTypeId callTypeId;
     TZrSymbolId symbolId;
+    TZrSize constructorCount;
+    TZrBool isAmbiguous;
 
     if (cs == ZR_NULL || cs->semanticContext == ZR_NULL ||
         metaFunctionNode == ZR_NULL ||
@@ -89,7 +91,8 @@ void type_inference_record_super_constructor_call_facts(
     memset(&call, 0, sizeof(call));
     call.args = superArgs;
     call.argumentMarkers = metaFunction->superArgumentMarkers;
-    constructor = type_inference_likely_constructor(cs, superTypeName, &call);
+    constructor = (SZrTypeMemberInfo *)type_inference_call_constructor(cs, superTypeName, &call, &constructorCount,
+                                                                       &isAmbiguous);
     if (constructor == ZR_NULL || constructor->name == ZR_NULL) {
         return;
     }
