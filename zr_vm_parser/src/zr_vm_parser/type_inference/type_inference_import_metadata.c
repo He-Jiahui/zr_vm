@@ -1823,6 +1823,9 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
         import_metadata_trace("ensure import compile info hit registered prototype");
         return ZR_TRUE;
     }
+    if (type_inference_generic_parameter_node(cs, moduleName) != ZR_NULL) {
+        return ZR_FALSE;
+    }
 
     if (ensure_native_module_compile_info(cs, moduleName)) {
         const SZrParserModuleInitSummary *summary =

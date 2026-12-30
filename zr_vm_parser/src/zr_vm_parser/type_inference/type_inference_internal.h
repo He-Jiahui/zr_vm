@@ -88,6 +88,8 @@ SZrAstNode *type_inference_generic_parameter_node(SZrCompilerState *cs, SZrStrin
 /* A value of type T can be used like a value of the types in "where T: Animal, I". Gives a type that only the compiler
  * knows, which extends Animal and implements I; ZR_NULL when T has no such constraint. */
 SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *cs, SZrString *typeName);
+/* typeName is a type parameter, and this file declares every type that its values are known to have. */
+TZrBool type_inference_type_parameter_members_are_known(SZrCompilerState *cs, SZrString *typeName);
 TZrBool type_inference_current_generic_context_contains_type_name(
         SZrCompilerState *cs, SZrString *typeName);
 /** Tells whether a type uses a type parameter of the code that is compiled, for example "T[]" or "fn(T) -> int". */

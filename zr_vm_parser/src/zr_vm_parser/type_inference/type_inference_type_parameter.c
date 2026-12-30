@@ -1,6 +1,7 @@
 #include "type_inference/type_inference_internal.h"
 
 #include "compiler/compiler_internal.h"
+#include "compiler/compiler_type_declaration.h"
 
 /* The type constraints of a parameter, such as Animal and I in "where T: Animal, I". */
 static TZrBool type_parameter_constraint_names(SZrCompilerState *cs, SZrAstNode *parameterNode, SZrArray *outNames) {
@@ -95,6 +96,22 @@ static SZrTypePrototypeInfo *type_parameter_find_prototype(SZrCompilerState *cs,
         }
     }
     return ZR_NULL;
+}
+
+TZrBool type_inference_type_parameter_members_are_known(SZrCompilerState *cs, SZrString *typeName) {
+    SZrAstNode *parameterNode = type_inference_generic_parameter_node(cs, typeName);
+    TZrBool known = (TZrBool)(parameterNode != ZR_NULL);
+    SZrArray constraintNames;
+
+    if (!known || !type_parameter_constraint_names(cs, parameterNode, &constraintNames)) {
+        return known;
+    }
+    for (TZrSize index = 0u; known && index < constraintNames.length; index++) {
+        known = (TZrBool)(find_type_declaration(
+                                  cs, *(SZrString **)ZrCore_Array_Get(&constraintNames, index)) != ZR_NULL);
+    }
+    ZrCore_Array_Free(cs->state, &constraintNames);
+    return known;
 }
 
 SZrTypePrototypeInfo *type_inference_type_parameter_prototype(SZrCompilerState *cs, SZrString *typeName) {

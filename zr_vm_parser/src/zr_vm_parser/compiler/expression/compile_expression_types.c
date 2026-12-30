@@ -3622,11 +3622,15 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                     isStaticMember = ZR_TRUE;
                 }
                 if (typeMember == ZR_NULL && !declaredFieldMatch &&
-                    find_type_declaration(cs, rootTypeName) != ZR_NULL &&
+                    (find_type_declaration(cs, rootTypeName) != ZR_NULL ||
+                     type_inference_type_parameter_members_are_known(cs, rootTypeName)) &&
                     !compiler_receiver_guard_allows_runtime_missing_member(
                             cs, &receiverGuards, member, i,
                             currentSegmentGuarded)) {
-                    report_unknown_static_member(cs, "static", rootTypeName, memberName, member->location);
+                    report_unknown_static_member(
+                            cs,
+                            type_inference_generic_parameter_node(cs, rootTypeName) != ZR_NULL ? "instance" : "static",
+                            rootTypeName, memberName, member->location);
                     goto cleanup;
                 }
                 if (typeMember == ZR_NULL && !declaredFieldMatch &&
