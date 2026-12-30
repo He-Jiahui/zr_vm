@@ -173,7 +173,8 @@ TZrBool compiler_member_export_metadata(SZrCompilerState *cs, const SZrTypeProto
                                         const SZrTypeMemberInfo *member, TZrBool *hasMetadata,
                                         TZrUInt32 *constantIndex) {
     const TZrBool isExported = (TZrBool)(!info->isImportedNative && info->accessModifier == ZR_ACCESS_PUBLIC &&
-                                         member->accessModifier != ZR_ACCESS_PRIVATE &&
+                                         (member->accessModifier != ZR_ACCESS_PRIVATE ||
+                                          info->type == ZR_OBJECT_PROTOTYPE_TYPE_INTERFACE) &&
                                          member->genericParameters.length != 0u);
 
     *hasMetadata = member->hasDecoratorMetadata;
