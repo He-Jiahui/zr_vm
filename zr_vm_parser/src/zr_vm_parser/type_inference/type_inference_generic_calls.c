@@ -733,11 +733,26 @@ static TZrBool unify_generic_binding(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
+/* A closed generic type that is known only by its name gets its type arguments. */
+static void normalize_argument_type_for_generic(SZrCompilerState *cs, SZrInferredType *argType) {
+    SZrInferredType normalizedType;
+
+    ZrParser_InferredType_Init(cs->state, &normalizedType, ZR_VALUE_TYPE_OBJECT);
+    if (argType->typeName != ZR_NULL && argType->elementTypes.length == 0 &&
+        inferred_type_from_type_name(cs, argType->typeName, &normalizedType) &&
+        normalizedType.elementTypes.length > 0) {
+        normalizedType.isNullable = argType->isNullable;
+        normalizedType.ownershipQualifier = argType->ownershipQualifier;
+        ZrParser_InferredType_Free(cs->state, argType);
+        ZrParser_InferredType_Copy(cs->state, argType, &normalizedType);
+    }
+    ZrParser_InferredType_Free(cs->state, &normalizedType);
+}
+
 static TZrBool infer_call_argument_type_node_for_generic(SZrCompilerState *cs,
                                                          SZrAstNode *argNode,
                                                          SZrArray *argTypes) {
     SZrInferredType argType;
-    SZrInferredType normalizedType;
 
     if (cs == ZR_NULL || argNode == ZR_NULL || argTypes == ZR_NULL) {
         return ZR_FALSE;
@@ -749,18 +764,7 @@ static TZrBool infer_call_argument_type_node_for_generic(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    ZrParser_InferredType_Init(cs->state, &normalizedType, ZR_VALUE_TYPE_OBJECT);
-    if (argType.typeName != ZR_NULL &&
-        argType.elementTypes.length == 0 &&
-        inferred_type_from_type_name(cs, argType.typeName, &normalizedType) &&
-        normalizedType.elementTypes.length > 0) {
-        normalizedType.isNullable = argType.isNullable;
-        normalizedType.ownershipQualifier = argType.ownershipQualifier;
-        ZrParser_InferredType_Free(cs->state, &argType);
-        ZrParser_InferredType_Copy(cs->state, &argType, &normalizedType);
-    }
-    ZrParser_InferredType_Free(cs->state, &normalizedType);
-
+    normalize_argument_type_for_generic(cs, &argType);
     ZrCore_Array_Push(cs->state, argTypes, &argType);
     return ZR_TRUE;
 }
@@ -915,52 +919,6 @@ static EZrGenericCallResolveStatus build_substituted_member_signature_from_decla
 
     ZrParser_InferredType_Init(cs->state, &signature->returnType, ZR_VALUE_TYPE_NULL);
     return ZR_GENERIC_CALL_RESOLVE_OK;
-}
-
-static TZrBool infer_call_argument_types_against_param_list(SZrCompilerState *cs,
-                                                            SZrAstNodeArray *params,
-                                                            SZrFunctionCall *call,
-                                                            SZrArray *argTypes,
-                                                            TZrBool *mismatch) {
-    TZrSize paramCount;
-    TZrSize argCount;
-
-    if (mismatch != ZR_NULL) {
-        *mismatch = ZR_FALSE;
-    }
-
-    if (cs == ZR_NULL || argTypes == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    ZrCore_Array_Construct(argTypes);
-    paramCount = params != ZR_NULL ? params->count : 0;
-    argCount = call != ZR_NULL && call->args != ZR_NULL ? call->args->count : 0;
-
-    if (paramCount == 0) {
-        if (argCount > 0 && mismatch != ZR_NULL) {
-            *mismatch = ZR_TRUE;
-        }
-        return ZR_TRUE;
-    }
-
-    if (argCount != paramCount) {
-        if (mismatch != ZR_NULL) {
-            *mismatch = ZR_TRUE;
-        }
-        return ZR_TRUE;
-    }
-
-    ZrCore_Array_Init(cs->state, argTypes, sizeof(SZrInferredType), argCount);
-    for (TZrSize index = 0; index < argCount; index++) {
-        if (!infer_call_argument_type_node_for_generic(cs, call->args->nodes[index], argTypes)) {
-            free_inferred_type_array(cs->state, argTypes);
-            ZrCore_Array_Construct(argTypes);
-            return ZR_FALSE;
-        }
-    }
-
-    return ZR_TRUE;
 }
 
 static EZrGenericCallResolveStatus resolve_explicit_generic_argument_bindings(
@@ -1298,46 +1256,6 @@ cleanup:
     return status;
 }
 
-/* The types of the arguments of the first parameters when a spread argument ends the call. */
-static TZrBool infer_spread_argument_types(SZrCompilerState *cs,
-                                           SZrFunctionCall *call,
-                                           TZrSize parameterCount,
-                                           TZrBool hasRestParameter,
-                                           SZrArray *argumentTypes,
-                                           TZrBool *outMismatch) {
-    const TZrSize prefixCount = call->args->count - 1u;
-    const SZrAstNode *spread = call->args->nodes[prefixCount];
-    const SZrInferredType *elementType;
-    SZrInferredType spreadType;
-    TZrBool inferred;
-
-    if (spread == ZR_NULL || spread->type != ZR_AST_SPREAD_ARGUMENT) {
-        return ZR_FALSE;
-    }
-    if (parameterCount == 0u || (prefixCount > parameterCount && !hasRestParameter)) {
-        *outMismatch = (TZrBool)!hasRestParameter;
-        return ZR_TRUE;
-    }
-    ZrCore_Array_Init(cs->state, argumentTypes, sizeof(SZrInferredType), parameterCount);
-    for (TZrSize index = 0u; index < prefixCount && index < parameterCount; index++) {
-        if (!infer_call_argument_type_node_for_generic(cs, call->args->nodes[index], argumentTypes)) {
-            return ZR_FALSE;
-        }
-    }
-    ZrParser_InferredType_Init(cs->state, &spreadType, ZR_VALUE_TYPE_OBJECT);
-    inferred = ZrParser_ExpressionType_Infer(cs, spread->data.spreadArgument.expression, &spreadType);
-    elementType = inferred ? type_inference_rest_element_type(&spreadType) : ZR_NULL;
-    for (TZrSize index = prefixCount; elementType != ZR_NULL && index < parameterCount; index++) {
-        SZrInferredType type;
-
-        ZrParser_InferredType_Copy(cs->state, &type, elementType);
-        ZrCore_Array_Push(cs->state, argumentTypes, &type);
-    }
-    *outMismatch = (TZrBool)(elementType == ZR_NULL && prefixCount < parameterCount);
-    ZrParser_InferredType_Free(cs->state, &spreadType);
-    return inferred;
-}
-
 static EZrGenericCallResolveStatus match_generic_rest_arguments(SZrCompilerState *cs,
                                                                 const SZrArray *bindings,
                                                                 const SZrArray *argumentTypes,
@@ -1667,7 +1585,6 @@ EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
     SZrArray restArgumentTypes;
     SZrInferredType restElementType;
     TZrBool mismatch = ZR_FALSE;
-    SZrAstNodeArray *params;
     EZrGenericCallResolveStatus status;
 
     if (diagnosticBuffer != ZR_NULL && diagnosticBufferSize > 0) {
@@ -1705,41 +1622,12 @@ EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
         return status;
     }
 
-    params = type_inference_member_parameter_list(memberInfo->declarationNode);
-    ZrCore_Array_Construct(&argumentTypes);
-    if (params != ZR_NULL && !memberInfo->hasRestParameter && !compiler_call_has_spread_argument(call)) {
-        if (!infer_call_argument_types_against_param_list(cs, params, call, &argumentTypes, &mismatch)) {
-            free_generic_call_bindings(cs->state, &bindings);
-            return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
-        }
-    } else {
-        TZrSize expectedCount = memberInfo->parameterTypes.length;
-        TZrSize argCount = call != ZR_NULL && call->args != ZR_NULL ? call->args->count : 0;
-
-        if (compiler_call_has_spread_argument(call)) {
-            if (!infer_spread_argument_types(cs, call, expectedCount, memberInfo->hasRestParameter, &argumentTypes,
-                                             &mismatch)) {
-                free_inferred_type_array(cs->state, &argumentTypes);
-                free_generic_call_bindings(cs->state, &bindings);
-                return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
-            }
-            argCount = 0;
-            expectedCount = 0;
-        } else if (memberInfo->hasRestParameter && argCount > expectedCount) {
-            argCount = expectedCount;
-        }
-        if (expectedCount != argCount) {
-            mismatch = ZR_TRUE;
-        } else if (argCount > 0) {
-            ZrCore_Array_Init(cs->state, &argumentTypes, sizeof(SZrInferredType), argCount);
-            for (TZrSize index = 0; index < argCount; index++) {
-                if (!infer_call_argument_type_node_for_generic(cs, call->args->nodes[index], &argumentTypes)) {
-                    free_inferred_type_array(cs->state, &argumentTypes);
-                    free_generic_call_bindings(cs->state, &bindings);
-                    return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
-                }
-            }
-        }
+    if (!type_inference_member_argument_types(cs, memberInfo, call, &argumentTypes, &mismatch)) {
+        free_generic_call_bindings(cs->state, &bindings);
+        return ZR_GENERIC_CALL_RESOLVE_CONFLICT;
+    }
+    for (TZrSize index = 0u; index < argumentTypes.length; index++) {
+        normalize_argument_type_for_generic(cs, (SZrInferredType *)ZrCore_Array_Get(&argumentTypes, index));
     }
 
     if (!mismatch) {

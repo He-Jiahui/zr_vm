@@ -355,6 +355,22 @@ error:
     return ZR_FALSE;
 }
 
+TZrBool type_inference_member_argument_types(SZrCompilerState *cs,
+                                             const SZrTypeMemberInfo *memberInfo,
+                                             SZrFunctionCall *call,
+                                             SZrArray *outTypes,
+                                             TZrBool *outMismatch) {
+    SZrArray callArgTypes;
+    TZrBool success;
+
+    if (!member_resolution_infer_call_arguments(cs, call, &callArgTypes)) {
+        return ZR_FALSE;
+    }
+    success = member_resolution_build_argument_slots(cs, memberInfo, call, &callArgTypes, outTypes, outMismatch);
+    free_inferred_type_array(cs->state, &callArgTypes);
+    return success;
+}
+
 static TZrInt32 member_resolution_score_candidate(SZrCompilerState *cs,
                                                   const SZrTypeMemberInfo *memberInfo,
                                                   const SZrResolvedCallSignature *resolvedSignature,
