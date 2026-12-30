@@ -1799,7 +1799,7 @@ static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
     return ZR_TRUE;
 }
 
-TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *moduleName) {
+static TZrBool import_module_compile_info(SZrCompilerState *cs, SZrString *moduleName) {
     SZrGlobalState *global;
     TZrNativeString moduleNameText;
     TZrSize moduleNameLength;
@@ -1812,20 +1812,6 @@ TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *modul
     SZrFunction *finishedFunction = ZR_NULL;
     TZrUInt64 sourceHash = 0u;
     TZrSize sourceLength = 0u;
-
-    if (cs == ZR_NULL || cs->state == ZR_NULL || cs->state->global == ZR_NULL || moduleName == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    import_metadata_trace("ensure import compile info enter module=%p", (void *)moduleName);
-
-    if (find_registered_type_prototype_inference_exact_only(cs, moduleName) != ZR_NULL) {
-        import_metadata_trace("ensure import compile info hit registered prototype");
-        return ZR_TRUE;
-    }
-    if (type_inference_generic_parameter_node(cs, moduleName) != ZR_NULL) {
-        return ZR_FALSE;
-    }
 
     if (ensure_native_module_compile_info(cs, moduleName)) {
         const SZrParserModuleInitSummary *summary =
@@ -2001,6 +1987,36 @@ cleanup:
         report_import_compile_info_failure(cs, moduleName);
     }
     import_metadata_trace("ensure import compile info exit result=%d", (int)result);
+    return result;
+}
+
+TZrBool ensure_import_module_compile_info(SZrCompilerState *cs, SZrString *moduleName) {
+    SZrAstNode *functionNode;
+    SZrAstNode *typeNode;
+    TZrBool result;
+
+    if (cs == ZR_NULL || cs->state == ZR_NULL || cs->state->global == ZR_NULL || moduleName == ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    import_metadata_trace("ensure import compile info enter module=%p", (void *)moduleName);
+
+    if (find_registered_type_prototype_inference_exact_only(cs, moduleName) != ZR_NULL) {
+        import_metadata_trace("ensure import compile info hit registered prototype");
+        return ZR_TRUE;
+    }
+    if (type_inference_generic_parameter_node(cs, moduleName) != ZR_NULL) {
+        return ZR_FALSE;
+    }
+
+    /* A type parameter T of the imported module is not the T of the function that is being compiled here. */
+    functionNode = cs->currentFunctionNode;
+    typeNode = cs->currentTypeNode;
+    cs->currentFunctionNode = ZR_NULL;
+    cs->currentTypeNode = ZR_NULL;
+    result = import_module_compile_info(cs, moduleName);
+    cs->currentFunctionNode = functionNode;
+    cs->currentTypeNode = typeNode;
     return result;
 }
 

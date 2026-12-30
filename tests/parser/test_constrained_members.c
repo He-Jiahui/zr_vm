@@ -105,6 +105,18 @@ static void test_members_of_interfaces(void) {
             "return f([5, 6, 7]);\n"));
 }
 
+static void test_constraints_of_a_native_module(void) {
+    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+            "let builtin = import(\"zr.builtin\");\n"
+            "fn f<T>(a: T): int where T: builtin.IArrayLike<int> { return 1; }\n"
+            "return f([5, 6, 7]);\n"));
+    TEST_ASSERT_EQUAL_INT64(7, run_int64(
+            "let builtin = import(\"zr.builtin\");\n"
+            "class K: builtin.IHashable { pub fn hashCode(): int { return 7; } }\n"
+            "fn f<T>(a: T): int where T: builtin.IHashable { return a.hashCode(); }\n"
+            "return f(new K());\n"));
+}
+
 static void test_constraints_with_type_arguments(void) {
     TEST_ASSERT_EQUAL_INT64(7, run_int64(
             "interface I<K> { fn val(): K; }\n"
@@ -248,6 +260,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_members_of_a_base_class);
     RUN_TEST(test_members_of_interfaces);
+    RUN_TEST(test_constraints_of_a_native_module);
     RUN_TEST(test_constraints_with_type_arguments);
     RUN_TEST(test_generic_types_and_methods);
     RUN_TEST(test_parameters_constrained_by_other_parameters);
