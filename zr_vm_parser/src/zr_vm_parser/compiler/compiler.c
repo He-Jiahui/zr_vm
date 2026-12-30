@@ -316,7 +316,7 @@ TZrBool compiler_type_prototype_serializes_to_runtime(SZrCompilerState *cs, cons
     if (info != ZR_NULL && info->buildState == ZR_TYPE_BUILD_OPEN) {
         return ZR_TRUE;
     }
-    if (info == ZR_NULL || info->name == ZR_NULL) {
+    if (info == ZR_NULL || info->name == ZR_NULL || info->typeParameterNode != ZR_NULL) {
         return ZR_FALSE;
     }
     if (!info->isImportedNative) {

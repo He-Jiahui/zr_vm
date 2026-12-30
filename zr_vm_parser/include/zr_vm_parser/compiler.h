@@ -462,6 +462,7 @@ typedef enum EZrTypeBuildState {
 typedef struct SZrTypePrototypeInfo {
     SZrString *name;                    // 类型名称
     SZrAstNode *declarationNode;         // source declaration identity; NULL for metadata-only types
+    SZrAstNode *typeParameterNode;       // set when this stands for a constrained type parameter; not in the module
     TZrBool isDeclarationShell;         // incomplete preview; normal producers leave false
     TZrTypeId genericInstanceTypeId;    // canonical instance key; zero for open and nongeneric types
     EZrObjectPrototypeType type;        // STRUCT 或 CLASS

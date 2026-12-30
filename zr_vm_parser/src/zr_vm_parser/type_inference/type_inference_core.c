@@ -730,34 +730,35 @@ static SZrTypePrototypeInfo *lookup_exact_active(SZrCompilerState *cs, SZrString
     return ZR_NULL;
 }
 
-static TZrBool generic_declaration_find_parameter_kind_inference(
-        SZrGenericDeclaration *generic,
-        SZrString *typeName,
-        EZrGenericParameterKind *outKind) {
+static SZrAstNode *generic_declaration_find_parameter_inference(const SZrGenericDeclaration *generic,
+                                                                SZrString *typeName) {
     if (generic == ZR_NULL || generic->params == ZR_NULL || typeName == ZR_NULL) {
-        return ZR_FALSE;
+        return ZR_NULL;
     }
 
     for (TZrSize index = 0; index < generic->params->count; index++) {
         SZrAstNode *parameterNode = generic->params->nodes[index];
-        SZrParameter *parameter;
 
-        if (parameterNode == ZR_NULL || parameterNode->type != ZR_AST_PARAMETER) {
-            continue;
-        }
-
-        parameter = &parameterNode->data.parameter;
-        if (parameter->name != ZR_NULL &&
-            parameter->name->name != ZR_NULL &&
-            ZrCore_String_Equal(parameter->name->name, typeName)) {
-            if (outKind != ZR_NULL) {
-                *outKind = parameter->genericKind;
-            }
-            return ZR_TRUE;
+        if (parameterNode != ZR_NULL && parameterNode->type == ZR_AST_PARAMETER &&
+            parameterNode->data.parameter.name != ZR_NULL && parameterNode->data.parameter.name->name != ZR_NULL &&
+            ZrCore_String_Equal(parameterNode->data.parameter.name->name, typeName)) {
+            return parameterNode;
         }
     }
 
-    return ZR_FALSE;
+    return ZR_NULL;
+}
+
+static TZrBool generic_declaration_find_parameter_kind_inference(
+        SZrGenericDeclaration *generic,
+        SZrString *typeName,
+        EZrGenericParameterKind *outKind) {
+    const SZrAstNode *parameterNode = generic_declaration_find_parameter_inference(generic, typeName);
+
+    if (parameterNode != ZR_NULL && outKind != ZR_NULL) {
+        *outKind = parameterNode->data.parameter.genericKind;
+    }
+    return (TZrBool)(parameterNode != ZR_NULL);
 }
 
 static SZrGenericDeclaration *generic_declaration_from_function_node_inference(
@@ -802,6 +803,20 @@ SZrAstNode *compiler_generic_function_node(const SZrCompilerState *cs) {
     return cs->currentFunctionNode != ZR_NULL && cs->currentFunctionNode->type == ZR_AST_LAMBDA_EXPRESSION
                    ? cs->lambdaOwnerNode
                    : cs->currentFunctionNode;
+}
+
+SZrAstNode *type_inference_generic_parameter_node(SZrCompilerState *cs, SZrString *typeName) {
+    SZrAstNode *parameterNode;
+
+    if (cs == ZR_NULL || typeName == ZR_NULL) {
+        return ZR_NULL;
+    }
+    parameterNode = generic_declaration_find_parameter_inference(
+            generic_declaration_from_function_node_inference(compiler_generic_function_node(cs)), typeName);
+    return parameterNode != ZR_NULL
+                   ? parameterNode
+                   : generic_declaration_find_parameter_inference(
+                             generic_declaration_from_type_node_inference(cs->currentTypeNode), typeName);
 }
 
 TZrBool type_inference_is_const_generic_parameter_reference(
@@ -3442,7 +3457,7 @@ SZrTypePrototypeInfo *find_compiler_type_prototype_inference(SZrCompilerState *c
     if (ensure_generic_instance_type_prototype(cs, typeName)) {
         return find_compiler_type_prototype_inference_exact(cs, typeName);
     }
-    return ZR_NULL;
+    return type_inference_type_parameter_prototype(cs, typeName);
 }
 
 SZrTypePrototypeInfo *type_inference_find_member_relation_prototype_root(

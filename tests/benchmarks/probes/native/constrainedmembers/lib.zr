@@ -1,0 +1,29 @@
+// Members of values whose type is a type parameter with constraints, also in types of another module.
+pub interface Shape {
+    fn area(k: int): int;
+    pub property edges: int { get; set; }
+}
+
+pub class Body {
+    pub var mass: int = 3;
+
+    pub virtual fn weight(g: int): int {
+        return this.mass * g;
+    }
+}
+
+pub fn heavier<T>(a: T, b: T, g: int): T where T: Body {
+    return a.weight(g) >= b.weight(g) ? a : b;
+}
+
+pub class Crate<T> where T: Body {
+    pub var item: T;
+
+    pub @constructor(item: T) {
+        this.item = item;
+    }
+
+    pub fn load(g: int): int {
+        return this.item.weight(g) + this.item.mass;
+    }
+}

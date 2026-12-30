@@ -59,6 +59,31 @@ fn same<T>(left: in T, right: in T): bool where T: builtin.IEquatable<T> {
 实参匹配会在 binding 阶段拒绝，而不是生成一个“宽松 any”实例。精确 grammar、AST、canonical
 identity 和 C 实例表见[泛型参数、约束与实例化参考](generic-parameter-instantiation-reference.md)。
 
+### 使用约束类型的成员
+
+值的类型为 `T` 时，可以使用 `where` 子句中 class 和 interface 的成员（字段、属性、方法、
+operator），也可以把它传给需要这些类型的地方：
+
+```zr
+interface Shape { fn area(): int; }
+class Body { pub var mass: int = 3; }
+
+fn density<T>(x: T): int where T: Body, Shape {
+    return x.area() * 10 + x.mass;
+}
+
+interface Ranked<K> { fn rank(other: K): int; }
+fn larger<T>(a: T, b: T): T where T: Ranked<T> {
+    return a.rank(b) > 0 ? a : b;
+}
+```
+
+- 调用按值的实际类型选择 `override`；generic class 的成员类型为 `T` 时规则相同。
+- 约束可以引用自己的参数（`T: Ranked<T>`）、其他类型参数（`T: U`）、后面才声明的类型
+  和其他 module 的类型。
+- 没有约束，或者本文件声明的约束类型都没有该成员时，编译报告
+  `Unknown instance member 'T.name'`。
+
 ## interface 与 implements
 
 ```zr
