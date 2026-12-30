@@ -53,6 +53,15 @@ static TZrBool interface_contract_parameter_types_match(
              ZR_VALUE_IS_TYPE_STRING(requiredType->baseType))) {
             continue;
         }
+        if (requiredType->baseType == ZR_VALUE_TYPE_ARRAY &&
+            (requiredType->typeName == ZR_NULL || implementationType->typeName == ZR_NULL)) {
+            /* The array type of an imported parameter has no name. */
+            if (!interface_contract_parameter_types_match(
+                        &requiredType->elementTypes, &implementationType->elementTypes)) {
+                return ZR_FALSE;
+            }
+            continue;
+        }
         if (!interface_contract_strings_equal(requiredType->typeName, implementationType->typeName)) {
             return ZR_FALSE;
         }
@@ -63,6 +72,9 @@ static TZrBool interface_contract_parameter_types_match(
 TZrBool compiler_interface_contracts_member_signatures_match(
         const SZrTypeMemberInfo *requiredMember,
         const SZrTypeMemberInfo *implementation) {
+    SZrArray requiredRest;
+    SZrArray implementationRest;
+
     if (requiredMember == ZR_NULL || implementation == ZR_NULL ||
         requiredMember->name == ZR_NULL || implementation->name == ZR_NULL) {
         return ZR_FALSE;
@@ -99,7 +111,10 @@ TZrBool compiler_interface_contracts_member_signatures_match(
         }
     }
 
-    return interface_contract_strings_equal(
+    requiredRest = compiler_member_rest_parameter_types(requiredMember);
+    implementationRest = compiler_member_rest_parameter_types(implementation);
+    return interface_contract_parameter_types_match(&requiredRest, &implementationRest) &&
+           interface_contract_strings_equal(
                    requiredMember->fieldTypeName,
                    implementation->fieldTypeName) &&
            interface_contract_strings_equal(

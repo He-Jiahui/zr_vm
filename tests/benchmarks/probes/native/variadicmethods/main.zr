@@ -1,0 +1,58 @@
+let { Sink, Total, Bag } = import("lib");
+
+class Twice: Total {
+    pub @constructor(a: int, ...more: int[]) super(a, a) {
+        this.put(...more);
+    }
+    pub override fn put(...values: int[]): int {
+        for (var i = 0; i < values.length; i = i + 1) {
+            this.sum = this.sum + values[i] * 2;
+        }
+        return values.length + 100;
+    }
+    pub override fn weigh(weights: float[]): float {
+        return weights[1];
+    }
+}
+
+struct Base {
+    pub var k: int;
+    pub @constructor(k: int) { this.k = k; }
+    pub fn far(scale: int, ...others: Base[]): int {
+        var most = 0;
+        for (var i = 0; i < others.length; i = i + 1) {
+            var d = (others[i].k - this.k) * scale;
+            if (d > most) {
+                most = d;
+            }
+        }
+        return most;
+    }
+    pub fn pick<T>(...items: T[]): T {
+        return items[this.k % items.length];
+    }
+}
+
+fn run(): int {
+    var result = 0;
+    let bag = new Bag<string>();
+    for (var i = 0; i < 1500; i = i + 1) {
+        let n = i % 9;
+        let plain = new Total(n, 1, 2);
+        let twice = new Twice(n, 5, n);
+        let sink: Sink = twice;
+        let tail = [n, n + 1];
+        result = result + sink.put(3, ...tail) + plain.put() + plain.put(4);
+        result = result + plain.sum + twice.sum;
+        let base: Total = twice;
+        result = result + <int>(base.weigh([1.0, 2.5]) * 2.0);
+        result = result + Total.count("ab") + Total.count("c", "d", "e");
+        let from = init Base(n);
+        result = result + from.far(3) + from.far(2, init Base(4), init Base(7), from);
+        result = result + from.pick(10, 20, 30) + bag.last("a", "bcd").length;
+        result = result % 1000003;
+    }
+    return result;
+}
+
+return run();

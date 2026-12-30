@@ -67,6 +67,7 @@ static TZrUInt64 signature_hash_with_receiver(
         const SZrResolvedCallSignature *signature,
         const SZrAstNodeArray *declaredParameters,
         TZrBool hasReceiver,
+        TZrBool hasRestParameter,
         TZrBool describesParameters) {
     const TZrSize receiverCount = hasReceiver ? 1u : 0u;
     SZrFunction temporary;
@@ -97,6 +98,7 @@ static TZrUInt64 signature_hash_with_receiver(
     temporary.parameterCount = (TZrUInt16)(count + receiverCount);
     temporary.parameterMetadataCount = describesParameters ? (TZrUInt32)count : 0u;
     temporary.parameterMetadata = parameters;
+    temporary.hasVariableArguments = hasRestParameter;
     temporary.hasCallableReturnType = ZR_TRUE;
     compiler_typed_type_ref_from_inferred(&temporary.callableReturnType, &signature->returnType);
     typed_call_normalize_signature_type_ref(&temporary.callableReturnType);
@@ -136,7 +138,7 @@ cleanup:
 TZrUInt64 compiler_typed_call_signature_hash(
         SZrCompilerState *compiler,
         const SZrResolvedCallSignature *signature) {
-    return signature_hash_with_receiver(compiler, signature, ZR_NULL, ZR_FALSE, ZR_TRUE);
+    return signature_hash_with_receiver(compiler, signature, ZR_NULL, ZR_FALSE, ZR_FALSE, ZR_TRUE);
 }
 
 TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, const SZrTypeMemberInfo *member) {
@@ -156,11 +158,13 @@ TZrUInt64 compiler_declared_method_signature_hash(SZrCompilerState *compiler, co
     signature.parameterPassingModes = member->parameterPassingModes;
     if (member->hasStructuredReturnType) {
         signature.returnType = member->structuredReturnType;
-        return signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, describesParameters);
+        return signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, member->hasRestParameter,
+                                            describesParameters);
     }
     /* A function without a declared or returned type returns null. */
     ZrParser_InferredType_Init(compiler->state, &signature.returnType, ZR_VALUE_TYPE_NULL);
-    hash = signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, describesParameters);
+    hash = signature_hash_with_receiver(compiler, &signature, declaredParameters, ZR_TRUE, member->hasRestParameter,
+                                        describesParameters);
     ZrParser_InferredType_Free(compiler->state, &signature.returnType);
     return hash;
 }

@@ -1707,7 +1707,7 @@ EZrGenericCallResolveStatus resolve_generic_member_call_signature_detailed(
 
     params = type_inference_member_parameter_list(memberInfo->declarationNode);
     ZrCore_Array_Construct(&argumentTypes);
-    if (params != ZR_NULL) {
+    if (params != ZR_NULL && !memberInfo->hasRestParameter && !compiler_call_has_spread_argument(call)) {
         if (!infer_call_argument_types_against_param_list(cs, params, call, &argumentTypes, &mismatch)) {
             free_generic_call_bindings(cs->state, &bindings);
             return ZR_GENERIC_CALL_RESOLVE_CONFLICT;

@@ -773,6 +773,11 @@ static SZrFunction *compile_type_member_function(
         }
     }
 
+    if (!compiler_register_rest_parameter(cs, compiler_member_rest_parameter(node))) {
+        ZrParser_Compiler_Error(cs, "Cannot bind the variadic array parameter", node->location);
+        goto class_member_type_scope_cleanup;
+    }
+
     if (manualParamName != ZR_NULL) {
         TZrUInt32 manualParamSlot = allocate_local_var(cs, manualParamName);
         parameterCount++;
@@ -1084,7 +1089,7 @@ class_member_type_scope_cleanup:
 
     newFunc->stackSize = (TZrUInt32)cs->maxStackSlotCount;
     newFunc->parameterCount = (TZrUInt16)parameterCount;
-    newFunc->hasVariableArguments = ZR_FALSE;
+    newFunc->hasVariableArguments = (TZrBool)(compiler_member_rest_parameter(node) != ZR_NULL);
     newFunc->lineInSourceStart = (node->location.start.line > 0) ? (TZrUInt32)node->location.start.line : 0;
     newFunc->lineInSourceEnd = (node->location.end.line > 0) ? (TZrUInt32)node->location.end.line : 0;
     if (!compiler_build_function_parameter_metadata(

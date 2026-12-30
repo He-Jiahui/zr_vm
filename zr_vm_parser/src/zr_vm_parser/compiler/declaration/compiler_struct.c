@@ -74,6 +74,59 @@ void compiler_collect_member_parameter_types(SZrCompilerState *cs,
     cs->currentFunctionNode = previousFunctionNode;
 }
 
+/* The parameter that takes the remaining arguments, or null. */
+SZrParameter *compiler_member_rest_parameter(const SZrAstNode *declaration) {
+    switch (declaration->type) {
+        case ZR_AST_CLASS_METHOD:
+            return declaration->data.classMethod.args;
+        case ZR_AST_STRUCT_METHOD:
+            return declaration->data.structMethod.args;
+        case ZR_AST_CLASS_META_FUNCTION:
+            return declaration->data.classMetaFunction.args;
+        case ZR_AST_STRUCT_META_FUNCTION:
+            return declaration->data.structMetaFunction.args;
+        case ZR_AST_INTERFACE_METHOD_SIGNATURE:
+            return declaration->data.interfaceMethodSignature.args;
+        case ZR_AST_INTERFACE_META_SIGNATURE:
+            return declaration->data.interfaceMetaSignature.args;
+        default:
+            return ZR_NULL;
+    }
+}
+
+/* The type of the remaining arguments as a list of no or one type, to compare it like the types of the parameters. */
+SZrArray compiler_member_rest_parameter_types(const SZrTypeMemberInfo *memberInfo) {
+    SZrArray types;
+
+    ZrCore_Array_Construct(&types);
+    if (memberInfo->hasRestParameter) {
+        types.head = (TZrBytePtr)&memberInfo->restParameterType;
+        types.elementSize = sizeof(SZrInferredType);
+        types.length = 1u;
+        types.capacity = 1u;
+        types.isValid = ZR_TRUE;
+    }
+    return types;
+}
+
+void compiler_collect_member_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
+                                            SZrAstNode *declaration) {
+    const SZrParameter *parameter = compiler_member_rest_parameter(declaration);
+    SZrAstNode *previousFunctionNode = cs->currentFunctionNode;
+
+    if (parameter == ZR_NULL) {
+        return;
+    }
+    cs->currentFunctionNode = declaration;
+    memberInfo->hasRestParameter = (TZrBool)(
+            parameter->typeInfo != ZR_NULL &&
+            ZrParser_AstTypeToInferredType_Convert(cs, parameter->typeInfo, &memberInfo->restParameterType));
+    cs->currentFunctionNode = previousFunctionNode;
+    if (!memberInfo->hasRestParameter && !cs->hasError) {
+        ZrParser_Compiler_Error(cs, "Cannot bind the variadic array parameter", declaration->location);
+    }
+}
+
 void compiler_struct_collect_parameter_metadata(
         SZrCompilerState *cs,
         SZrTypeMemberInfo *memberInfo,
@@ -1462,6 +1515,7 @@ static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool
                     // 需要将方法编译为函数并存储函数引用索引
                     // 注意：方法编译应该在prototype创建时进行，这里只记录方法信息
                     // 实际的函数编译和引用索引设置需要在方法编译完成后进行
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     if (method->params != ZR_NULL) {
                         memberInfo.parameterCount = (TZrUInt32)method->params->count;
                         compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
@@ -1522,6 +1576,7 @@ static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool
                             metaFunc->returnType);
                     // 元方法的函数引用索引将在编译后设置
                     // TODO: 需要将元方法编译为函数并存储函数引用索引
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     if (metaFunc->params != ZR_NULL) {
                         memberInfo.parameterCount = (TZrUInt32)metaFunc->params->count;
                         compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);

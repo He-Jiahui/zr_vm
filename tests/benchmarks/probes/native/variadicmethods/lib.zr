@@ -1,0 +1,29 @@
+pub interface Sink {
+    fn put(...values: int[]): int;
+}
+
+pub class Total: Sink {
+    pub var sum: int;
+    pub @constructor(...first: int[]) {
+        this.sum = 0;
+        this.put(...first);
+    }
+    pub virtual fn put(...values: int[]): int {
+        for (var i = 0; i < values.length; i = i + 1) {
+            this.sum = this.sum + values[i];
+        }
+        return values.length;
+    }
+    pub virtual fn weigh(weights: float[]): float {
+        return weights[0];
+    }
+    pub static fn count(label: string, ...rest: string[]): int {
+        return label.length * 10 + rest.length;
+    }
+}
+
+pub class Bag<T> {
+    pub fn last(...items: T[]): T {
+        return items[items.length - 1];
+    }
+}

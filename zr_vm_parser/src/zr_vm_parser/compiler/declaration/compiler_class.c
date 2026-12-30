@@ -119,7 +119,13 @@ static TZrBool compiler_parameter_types_match(SZrCompilerState *cs, const SZrArr
             return ZR_FALSE;
         }
 
-        if (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL) {
+        if (leftType->baseType == ZR_VALUE_TYPE_ARRAY &&
+            (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL)) {
+            /* The array type of an imported parameter has no name. */
+            if (!compiler_parameter_types_match(cs, &leftType->elementTypes, &rightType->elementTypes)) {
+                return ZR_FALSE;
+            }
+        } else if (leftType->typeName == ZR_NULL || rightType->typeName == ZR_NULL) {
             /* The type argument of A<int> keeps its name, a plain "x: int" has none. */
             if (leftType->typeName != rightType->typeName && !ZR_VALUE_IS_TYPE_NUMBER(leftType->baseType) &&
                 !ZR_VALUE_IS_TYPE_BOOL(leftType->baseType) && !ZR_VALUE_IS_TYPE_STRING(leftType->baseType)) {
@@ -146,6 +152,9 @@ static EZrReferenceAccess compiler_property_reference_access(const SZrTypeMember
 
 static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrTypeMemberInfo *baseMember,
                                                 const SZrTypeMemberInfo *currentMember) {
+    SZrArray baseRest;
+    SZrArray currentRest;
+
     if (baseMember == ZR_NULL || currentMember == ZR_NULL ||
         baseMember->name == ZR_NULL || currentMember->name == ZR_NULL) {
         return ZR_FALSE;
@@ -204,7 +213,10 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
         return baseMember->propertyValueTypeId == currentMember->propertyValueTypeId;
     }
 
-    return compiler_parameter_types_match(cs, &baseMember->parameterTypes, &currentMember->parameterTypes);
+    baseRest = compiler_member_rest_parameter_types(baseMember);
+    currentRest = compiler_member_rest_parameter_types(currentMember);
+    return (TZrBool)(compiler_parameter_types_match(cs, &baseRest, &currentRest) &&
+                     compiler_parameter_types_match(cs, &baseMember->parameterTypes, &currentMember->parameterTypes));
 }
 
 static const SZrTypeMemberInfo *compiler_class_find_matching_member_in_class_chain_recursive(
@@ -1237,6 +1249,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
                                               : 1);
                     compiler_collect_generic_parameter_info(cs, &memberInfo.genericParameters, method->generic);
                     compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state, &memberInfo.parameterPassingModes, method->params);
                     memberInfo.parameterCount = (TZrUInt32)memberInfo.parameterTypes.length;
                     cs->currentFunctionNode = previousFunctionNode;
@@ -1306,6 +1319,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
                             &memberInfo,
                             metaFunc->returnType);
                     compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state,
                                                              &memberInfo.parameterPassingModes,
                                                              metaFunc->params);

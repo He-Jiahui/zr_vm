@@ -119,6 +119,8 @@ fn count(prefix: string, ...values: string[]): int { return values.length; }
 
 省略普通参数会使用 `=` 后的默认值，例如 `withDefault()` 返回 `7`。
 可变参数必须按值传递，类型必须是未指定长度的数组，而且只能出现在最后。
+类和结构体的方法、静态方法、接口方法以及类的构造函数也可以有可变参数；`override` 和接口实现的可变参数
+必须有相同的元素类型。结构体的构造函数不能有可变参数。
 `count("items", "a", "b")` 的 `values` 包含两个元素；`count("items")` 的 `values` 是空数组。
 
 函数声明中的返回类型分隔符是 `:`。`->` 只属于 function type；`=>` 只属于匿名 expression body。旧的 `func name(...) -> T {}`、无 `fn` 的 keywordless declaration 和箭头返回声明会得到 `legacy_syntax_removed`，不会回退成普通表达式。

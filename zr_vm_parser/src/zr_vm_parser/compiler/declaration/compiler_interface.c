@@ -280,6 +280,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                                               : 1);
                     compiler_collect_generic_parameter_info(cs, &memberInfo.genericParameters, method->generic);
                     compiler_interface_collect_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state,
                                                              &memberInfo.parameterPassingModes,
                                                              method->params);
@@ -331,6 +332,7 @@ void compile_interface_declaration(SZrCompilerState *cs, SZrAstNode *node) {
                             &memberInfo,
                             metaSignature->returnType);
                     compiler_interface_collect_parameter_types(cs, &memberInfo.parameterTypes, metaSignature->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state,
                                                              &memberInfo.parameterPassingModes,
                                                              metaSignature->params);

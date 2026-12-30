@@ -828,6 +828,12 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
                     }
                 }
             }
+            memset(&copiedMember.restParameterType, 0, sizeof(copiedMember.restParameterType));
+            copiedMember.hasRestParameter = (TZrBool)(
+                    sourceMember->hasRestParameter &&
+                    substitute_parameter_type(cs, &sourceMember->restParameterType,
+                                              &openPrototypeSnapshot.genericParameters, &argumentTypeNames,
+                                              &argumentTypes, &copiedMember.restParameterType));
             ZrCore_Array_Construct(&copiedMember.parameterTypes);
             ZrCore_Array_Construct(&copiedMember.parameterNames);
             ZrCore_Array_Construct(&copiedMember.parameterHasDefaultValues);
