@@ -377,6 +377,9 @@ TZrBool type_inference_is_operator(EZrMetaType metaType);
 const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                         const SZrInferredType *leftType,
                                                         const SZrInferredType *rightType);
+const SZrTypeMemberInfo *type_inference_compound_operator(SZrCompilerState *cs, const TZrChar *op,
+                                                          const SZrInferredType *leftType,
+                                                          const SZrInferredType *rightType);
 const SZrTypeMemberInfo *type_inference_unary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                        const SZrInferredType *operandType);
 const SZrInferredType *type_inference_operator_parameter(const SZrTypeMemberInfo *operatorMember);

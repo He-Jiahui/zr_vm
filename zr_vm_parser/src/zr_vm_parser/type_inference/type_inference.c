@@ -2654,6 +2654,21 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
         if (leftBinding != ZR_NULL) {
             type_inference_select_assignment_target_type(cs, leftBinding, result, &leftType);
         }
+        const SZrTypeMemberInfo *operatorMember =
+                type_inference_compound_operator(cs, assignExpr->op.op, &leftType, result);
+        if (operatorMember != ZR_NULL) {
+            /* The result of the operator is assigned, not its operand. */
+            const SZrInferredType *parameterType = type_inference_operator_parameter(operatorMember);
+            TZrBool isCompatible = (TZrBool)(
+                    parameterType == ZR_NULL ||
+                    ZrParser_TypeCompatibility_Check(cs, result, parameterType, assignExpr->right->location));
+
+            ZrParser_InferredType_Free(cs->state, result);
+            if (!type_inference_operator_result(cs, operatorMember, result) || !isCompatible) {
+                ZrParser_InferredType_Free(cs->state, &leftType);
+                return ZR_FALSE;
+            }
+        }
         if (!ZrParser_AssignmentCompatibility_CheckDetailed(
                     cs,
                     &leftType,

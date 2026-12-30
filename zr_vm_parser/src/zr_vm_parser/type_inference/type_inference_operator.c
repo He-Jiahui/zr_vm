@@ -44,6 +44,16 @@ const SZrTypeMemberInfo *type_inference_binary_operator(SZrCompilerState *cs, co
                    : operator_member(cs, leftType, binary_operator_meta_type(op));
 }
 
+/* The same for an assignment such as "+=". */
+const SZrTypeMemberInfo *type_inference_compound_operator(SZrCompilerState *cs, const TZrChar *op,
+                                                          const SZrInferredType *leftType,
+                                                          const SZrInferredType *rightType) {
+    const TZrChar base[2] = {op[0], '\0'};
+
+    return op[0] != '\0' && op[1] == '=' && op[2] == '\0' ? type_inference_binary_operator(cs, base, leftType, rightType)
+                                                         : ZR_NULL;
+}
+
 const SZrTypeMemberInfo *type_inference_unary_operator(SZrCompilerState *cs, const TZrChar *op,
                                                        const SZrInferredType *operandType) {
     return operator_member(cs, operandType,

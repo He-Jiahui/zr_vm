@@ -258,6 +258,31 @@ static TZrBool compile_type_cast_source_is_nullable(SZrCompilerState *cs, SZrAst
     return result;
 }
 
+/* An operator that a type declares takes its operand as the type of the parameter. */
+static void compile_assignment_convert_operand(SZrCompilerState *cs, const TZrChar *op, SZrAstNode *left,
+                                               SZrAstNode *right, TZrUInt32 rightSlot) {
+    const SZrTypeMemberInfo *operatorMember;
+    const SZrInferredType *parameterType;
+    SZrInferredType leftType;
+    SZrInferredType rightType;
+
+    ZrParser_InferredType_Init(cs->state, &leftType, ZR_VALUE_TYPE_OBJECT);
+    ZrParser_InferredType_Init(cs->state, &rightType, ZR_VALUE_TYPE_OBJECT);
+    if (ZrParser_ExpressionType_Infer(cs, left, &leftType) && ZrParser_ExpressionType_Infer(cs, right, &rightType) &&
+        (operatorMember = type_inference_compound_operator(cs, op, &leftType, &rightType)) != ZR_NULL &&
+        (parameterType = type_inference_operator_parameter(operatorMember)) != ZR_NULL &&
+        ZR_VALUE_IS_TYPE_NUMBER(rightType.baseType) && ZR_VALUE_IS_TYPE_NUMBER(parameterType->baseType) &&
+        !rightType.isNullable) {
+        EZrInstructionCode conversion = ZrParser_InferredType_GetConversionOpcode(&rightType, parameterType);
+
+        if (conversion != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
+            emit_type_conversion(cs, rightSlot, rightSlot, conversion);
+        }
+    }
+    ZrParser_InferredType_Free(cs->state, &leftType);
+    ZrParser_InferredType_Free(cs->state, &rightType);
+}
+
 static EZrInstructionCode compile_assignment_select_compound_opcode(SZrCompilerState *cs,
                                                                     const TZrChar *op,
                                                                     SZrAstNode *left,
@@ -1754,6 +1779,7 @@ static EZrCompoundPropertyAssignmentResult compile_assignment_try_compound_prope
         }
         return ZR_COMPOUND_PROPERTY_ERROR;
     }
+    compile_assignment_convert_operand(cs, op, left, right, rightSlot);
 
     resultSlot = allocate_stack_slot(cs);
     emit_instruction(
@@ -1951,6 +1977,7 @@ static void compile_assignment(SZrCompilerState *cs,
     *outValueSlot = rightSlot;
     if (!cs->hasError && strcmp(op, "=") != 0) {
         compoundAssignmentOpcode = compile_assignment_select_compound_opcode(cs, op, left, right);
+        compile_assignment_convert_operand(cs, op, left, right, rightSlot);
     }
     
     // 处理左值（标识符）
