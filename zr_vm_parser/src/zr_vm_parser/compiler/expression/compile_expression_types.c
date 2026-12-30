@@ -973,7 +973,8 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
 
         if (constructor != ZR_NULL && constructor->parameterHasDefaultValues.length > 0U &&
             constructor->parameterCount == constructor->parameterHasDefaultValues.length &&
-            ((count > constructor->parameterCount && !constructor->hasRestParameter) || count < member_call_min_argument_count(constructor))) {
+            ((count > constructor->parameterCount && !constructor->hasRestParameter) ||
+             count < member_call_min_argument_count(constructor))) {
             ZrParser_Compiler_Error(cs, "Wrong number of constructor arguments", location);
             return ZR_FALSE;
         }
