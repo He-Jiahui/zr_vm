@@ -70,6 +70,7 @@ TZrBool compiler_interface_contracts_member_signatures_match(
     if (!ZrCore_String_Equal(requiredMember->name, implementation->name) ||
         requiredMember->isStatic != implementation->isStatic ||
         requiredMember->parameterCount != implementation->parameterCount ||
+        !compiler_member_rest_parameters_match(requiredMember, implementation) ||
         requiredMember->metaType != implementation->metaType ||
         requiredMember->accessorRole != implementation->accessorRole ||
         requiredMember->isMetaMethod != implementation->isMetaMethod ||

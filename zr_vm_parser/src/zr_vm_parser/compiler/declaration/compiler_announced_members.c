@@ -192,6 +192,9 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
         announced_member_init(&member, info, declaration, declaration->type, index);
         cs->currentFunctionNode = declaration;
         described = announced_member_describe(cs, &member, declaration, &parameters);
+        if (described) {
+            compiler_collect_member_rest_parameter(cs, &member, declaration);
+        }
         if (described && parameters != ZR_NULL) {
             member.parameterCount = (TZrUInt32)parameters->count;
             compiler_collect_member_parameter_types(cs, &member.parameterTypes, parameters, declaration);

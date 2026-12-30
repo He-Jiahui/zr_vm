@@ -1566,6 +1566,7 @@ static TZrBool register_runtime_prototypes(
                         if (metadataFunction != ZR_NULL) {
                             import_copy_runtime_parameter_metadata(cs, &memberInfo, metadataFunction);
                             import_copy_runtime_nullable_result(cs, &memberInfo, metadataFunction);
+                            import_runtime_rest_parameter(cs, &memberInfo, metadataFunction);
                         }
                     }
                     import_call_binding_method(&memberInfo, function);

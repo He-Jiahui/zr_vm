@@ -158,6 +158,7 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
     }
     if (baseMember->memberType != ZR_AST_PROPERTY_DECLARATION &&
         (baseMember->parameterCount != currentMember->parameterCount ||
+         !compiler_member_rest_parameters_match(baseMember, currentMember) ||
          baseMember->metaType != currentMember->metaType)) {
         return ZR_FALSE;
     }
@@ -1237,6 +1238,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
                                               : 1);
                     compiler_collect_generic_parameter_info(cs, &memberInfo.genericParameters, method->generic);
                     compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, method->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state, &memberInfo.parameterPassingModes, method->params);
                     memberInfo.parameterCount = (TZrUInt32)memberInfo.parameterTypes.length;
                     cs->currentFunctionNode = previousFunctionNode;
@@ -1306,6 +1308,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
                             &memberInfo,
                             metaFunc->returnType);
                     compiler_collect_member_parameter_types(cs, &memberInfo.parameterTypes, metaFunc->params, member);
+                    compiler_collect_member_rest_parameter(cs, &memberInfo, member);
                     compiler_collect_parameter_passing_modes(cs->state,
                                                              &memberInfo.parameterPassingModes,
                                                              metaFunc->params);
