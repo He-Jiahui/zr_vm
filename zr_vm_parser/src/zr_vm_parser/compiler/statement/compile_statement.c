@@ -3448,19 +3448,26 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
     EZrInstructionCode opcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrInferredType actualType;
     SZrInferredType declaredType;
+    TZrBool hasDeclaredType;
+    TZrBool declaresUnion;
 
     if (declared == ZR_NULL) {
         return opcode;
     }
     ZrParser_InferredType_Init(cs->state, &declaredType, ZR_VALUE_TYPE_OBJECT);
     ZrParser_InferredType_Init(cs->state, &actualType, ZR_VALUE_TYPE_OBJECT);
-    if (ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType) &&
+    hasDeclaredType = ZrParser_AstTypeToInferredType_Convert(cs, declared, &declaredType);
+    declaresUnion = (TZrBool)(hasDeclaredType &&
+                              try_find_union_declaration_for_type_name(cs, declaredType.typeName) != ZR_NULL);
+    if (hasDeclaredType &&
         ((ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable) ||
-         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || type_inference_expression_adapts(expression)) &&
+         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || type_inference_expression_adapts(expression) ||
+         declaresUnion) &&
         ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
         if (type_inference_conditional_needs_target(&actualType) ||
-            (actualType.adaptingExpression != ZR_NULL && declaredType.baseType == ZR_VALUE_TYPE_ARRAY &&
-             declaredType.elementTypes.length == 1u)) {
+            (actualType.adaptingExpression != ZR_NULL &&
+             (declaresUnion ||
+              (declaredType.baseType == ZR_VALUE_TYPE_ARRAY && declaredType.elementTypes.length == 1u)))) {
             if (ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location)) {
                 type_inference_set_target_type(expression, &declaredType);
             }

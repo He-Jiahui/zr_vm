@@ -84,11 +84,15 @@ TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAs
     const TZrBool elseIsNull = (TZrBool)(elseType->baseType == ZR_VALUE_TYPE_NULL);
     const TZrBool needsTarget = (TZrBool)(type_inference_conditional_needs_target(thenType) ||
                                           type_inference_conditional_needs_target(elseType));
+    /* When a branch depends on the target, so does the result. */
+    const SZrAstNode *adaptingExpression =
+            thenType->adaptingExpression != ZR_NULL || elseType->adaptingExpression != ZR_NULL ? node : ZR_NULL;
 
     if (!needsTarget &&
         (thenIsNull || elseIsNull || thenType->baseType == elseType->baseType ||
          (ZR_VALUE_IS_TYPE_NUMBER(thenType->baseType) && ZR_VALUE_IS_TYPE_NUMBER(elseType->baseType))) &&
         ZrParser_InferredType_GetCommonType(cs->state, result, thenType, elseType)) {
+        result->adaptingExpression = adaptingExpression;
         return ZR_TRUE;
     }
     if (!is_plain_value(thenType) || !is_plain_value(elseType)) {
@@ -97,9 +101,11 @@ TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAs
     if (!needsTarget) {
         if (thenIsNull || elseIsNull) {
             set_result(cs, result, thenIsNull ? elseType : thenType, ZR_TRUE);
+            result->adaptingExpression = adaptingExpression;
             return ZR_TRUE;
         }
         if (wider_branch_type(cs, result, thenType, elseType)) {
+            result->adaptingExpression = adaptingExpression;
             return ZR_TRUE;
         }
         if (common_base_class(cs, result, thenType, elseType)) {

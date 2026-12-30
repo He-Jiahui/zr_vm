@@ -828,6 +828,18 @@ static TZrBool validate_union_variant_struct_object_arguments(SZrCompilerState *
     return ZR_TRUE;
 }
 
+/* "Opt.Some(1)" is an Opt<int> where nothing else is expected. */
+static TZrBool infer_union_expression_result(SZrCompilerState *cs, const SZrAstNode *node, SZrString *typeName,
+                                             SZrInferredType *result) {
+    SZrString *closedTypeName = compiler_union_expression_type_name(cs, node);
+
+    if (cs->hasError || !inferred_type_from_type_name(cs, closedTypeName != ZR_NULL ? closedTypeName : typeName, result)) {
+        return ZR_FALSE;
+    }
+    result->adaptingExpression = node;
+    return ZR_TRUE;
+}
+
 static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
                                                            SZrAstNode *node,
                                                            SZrPrimaryExpression *primary,
@@ -904,7 +916,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
             return ZR_FALSE;
         }
 
-        return inferred_type_from_type_name(cs, typeName, result);
+        return infer_union_expression_result(cs, node, typeName, result);
     }
 
     if (!validate_union_variant_constructor_arguments(cs,
@@ -916,7 +928,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    return inferred_type_from_type_name(cs, typeName, result);
+    return infer_union_expression_result(cs, node, typeName, result);
 }
 
 static TZrBool inferred_type_generic_arguments_are_equal(

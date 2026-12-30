@@ -6,6 +6,7 @@
 #include "zr_vm_parser/semantic.h"
 #include "zr_vm_parser/type_inference.h"
 
+#include "compiler/expression/compile_expression_internal.h"
 #include "type_inference_internal.h"
 
 static SZrString *call_argument_parameter_name(
@@ -142,6 +143,8 @@ static void call_argument_types(
     }
     /* A fact does not record that the array comes from a literal, which fits more element types than an array does. */
     if (argumentFact != ZR_NULL && !type_inference_expression_adapts(argument) &&
+        !(argument->type == ZR_AST_PRIMARY_EXPRESSION &&
+          try_find_union_declaration_for_type_name(cs, argumentFact->inferredType.typeName) != ZR_NULL) &&
         argumentFact->exactness == ZR_SEMANTIC_FACT_EXACT &&
         argumentFact->typeId != ZR_SEMANTIC_ID_INVALID) {
         argumentType = &argumentFact->inferredType;

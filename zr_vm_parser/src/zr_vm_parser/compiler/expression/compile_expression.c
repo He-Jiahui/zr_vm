@@ -2743,7 +2743,7 @@ static TZrUInt32 compile_conditional_branch(SZrCompilerState *cs, SZrAstNode *br
 static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *node) {
     TZrUInt32 resultSlot;
     SZrInferredType commonType;
-    TZrBool needsTarget;
+    TZrBool hasCommonType;
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -2758,13 +2758,14 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     SZrAstNode *consequent = node->data.conditionalExpression.consequent;
     SZrAstNode *alternate = node->data.conditionalExpression.alternate;
 
-    type_inference_conditional_array_set_default_target(cs, node);
     ZrParser_InferredType_Init(cs->state, &commonType, ZR_VALUE_TYPE_OBJECT);
-    needsTarget = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &commonType) &&
-                            type_inference_conditional_needs_target(&commonType) &&
-                            !node->data.conditionalExpression.hasTargetType);
-    if (needsTarget) {
-        type_inference_report_conditional_without_type(cs, node);
+    hasCommonType = ZrParser_ExpressionType_Infer(cs, node, &commonType);
+    if (hasCommonType && !node->data.conditionalExpression.hasTargetType) {
+        if (type_inference_conditional_needs_target(&commonType)) {
+            type_inference_report_conditional_without_type(cs, node);
+        } else {
+            type_inference_set_target_type(node, &commonType);
+        }
     }
     if (cs->hasError) {
         ZrParser_InferredType_Free(cs->state, &commonType);

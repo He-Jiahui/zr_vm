@@ -1,3 +1,4 @@
+#include "compiler/declaration/compiler_union_import.h"
 #include "type_inference/type_inference_internal.h"
 
 static const SZrInferredType *array_element_type(const SZrInferredType *type) {
@@ -11,7 +12,7 @@ TZrBool type_inference_expression_adapts(const SZrAstNode *node) {
                      (node->type == ZR_AST_ARRAY_LITERAL || node->type == ZR_AST_CONDITIONAL_EXPRESSION));
 }
 
-static TZrBool expression_fits(SZrCompilerState *cs, SZrAstNode *node, const SZrInferredType *targetType) {
+TZrBool type_inference_expression_fits(SZrCompilerState *cs, SZrAstNode *node, const SZrInferredType *targetType) {
     SZrInferredType type;
     TZrBool fits;
 
@@ -39,8 +40,11 @@ TZrBool type_inference_adapting_expression_fits(SZrCompilerState *cs, const SZrI
     if (literalType->adaptingExpression->type == ZR_AST_CONDITIONAL_EXPRESSION) {
         const SZrConditionalExpression *conditional = &literalType->adaptingExpression->data.conditionalExpression;
 
-        return (TZrBool)(expression_fits(cs, conditional->consequent, targetType) &&
-                         expression_fits(cs, conditional->alternate, targetType));
+        return (TZrBool)(type_inference_expression_fits(cs, conditional->consequent, targetType) &&
+                         type_inference_expression_fits(cs, conditional->alternate, targetType));
+    }
+    if (literalType->adaptingExpression->type == ZR_AST_PRIMARY_EXPRESSION) {
+        return compiler_union_expression_fits(cs, literalType->adaptingExpression, targetType->typeName);
     }
     if ((targetElement = array_element_type(targetType)) == ZR_NULL) {
         return ZR_FALSE;
@@ -51,7 +55,7 @@ TZrBool type_inference_adapting_expression_fits(SZrCompilerState *cs, const SZrI
         return ZR_FALSE;
     }
     for (TZrSize index = 0u; index < count; ++index) {
-        if (elements->nodes[index] != ZR_NULL && !expression_fits(cs, elements->nodes[index], targetElement)) {
+        if (elements->nodes[index] != ZR_NULL && !type_inference_expression_fits(cs, elements->nodes[index], targetElement)) {
             return ZR_FALSE;
         }
     }
@@ -137,12 +141,17 @@ TZrBool type_inference_conditional_array_type(SZrCompilerState *cs, const SZrAst
     return ZR_TRUE;
 }
 
-/* Between two functions, [1, 2] is an int[] rather than a float[]. */
+/* Between two functions, [1, 2] is an int[] rather than a float[], and Opt.Some(1) an Opt<int>. */
 TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType) {
     const SZrInferredType *element =
             argumentType->adaptingExpression != ZR_NULL ? array_element_type(argumentType) : ZR_NULL;
     const SZrInferredType *target = array_element_type(parameterType);
 
+    if (argumentType->adaptingExpression != ZR_NULL &&
+        argumentType->adaptingExpression->type == ZR_AST_PRIMARY_EXPRESSION && argumentType->typeName != ZR_NULL &&
+        parameterType->typeName != ZR_NULL && !ZrCore_String_Equal(argumentType->typeName, parameterType->typeName)) {
+        return 2;
+    }
     return element != ZR_NULL && target != ZR_NULL && element->baseType != target->baseType ? 2 : 1;
 }
 
@@ -156,6 +165,10 @@ void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *tar
         type_inference_set_target_type(node->data.conditionalExpression.alternate, targetType);
         return;
     }
+    if (node != ZR_NULL && node->type == ZR_AST_PRIMARY_EXPRESSION) {
+        node->data.primaryExpression.targetTypeName = targetType != ZR_NULL ? targetType->typeName : ZR_NULL;
+        return;
+    }
     if (node == ZR_NULL || node->type != ZR_AST_ARRAY_LITERAL || targetType == ZR_NULL ||
         (targetElement = array_element_type(targetType)) == ZR_NULL) {
         return;
@@ -165,28 +178,6 @@ void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *tar
          node->data.arrayLiteral.elements != ZR_NULL && index < node->data.arrayLiteral.elements->count; ++index) {
         type_inference_set_target_type(node->data.arrayLiteral.elements->nodes[index], targetElement);
     }
-}
-
-static TZrBool conditional_array_needs_target(const SZrAstNode *node) {
-    if (node != ZR_NULL && node->type == ZR_AST_CONDITIONAL_EXPRESSION) {
-        return (TZrBool)(conditional_array_needs_target(node->data.conditionalExpression.consequent) ||
-                         conditional_array_needs_target(node->data.conditionalExpression.alternate));
-    }
-    return (TZrBool)(node != ZR_NULL && node->type == ZR_AST_ARRAY_LITERAL &&
-                     node->data.arrayLiteral.targetElementType == ZR_VALUE_TYPE_NULL);
-}
-
-void type_inference_conditional_array_set_default_target(SZrCompilerState *cs, SZrAstNode *node) {
-    SZrInferredType type;
-
-    if (!conditional_array_needs_target(node)) {
-        return;
-    }
-    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
-    if (ZrParser_ExpressionType_Infer(cs, node, &type) && !type_inference_conditional_needs_target(&type)) {
-        type_inference_set_target_type(node, &type);
-    }
-    ZrParser_InferredType_Free(cs->state, &type);
 }
 
 void type_inference_copy_argument_type(SZrState *state, SZrInferredType *dest, const SZrInferredType *src) {

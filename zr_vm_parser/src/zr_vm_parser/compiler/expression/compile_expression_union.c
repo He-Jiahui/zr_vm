@@ -1419,6 +1419,171 @@ void register_union_variant_payload_binding_type(SZrCompilerState *cs,
     ZrParser_InferredType_Free(cs->state, &bindingType);
 }
 
+typedef struct SZrOpenUnionExpression {
+    SZrAstNode *declaration;
+    SZrAstNode *variant;
+    SZrString *typeName;
+    const SZrFunctionCall *call;
+    SZrObjectLiteral *objectLiteral;
+} SZrOpenUnionExpression;
+
+static TZrBool type_name_has_arguments(SZrString *typeName) {
+    const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+
+    return (TZrBool)(text != ZR_NULL && strchr(text, '<') != ZR_NULL);
+}
+
+static TZrBool open_union_expression(SZrCompilerState *cs, const SZrAstNode *node, SZrOpenUnionExpression *outUnion) {
+    const SZrPrimaryExpression *primary;
+    const SZrGenericDeclaration *generic;
+    const SZrAstNode *payload;
+    SZrAstNodeArray members;
+
+    memset(outUnion, 0, sizeof(*outUnion));
+    if (node == ZR_NULL || node->type != ZR_AST_PRIMARY_EXPRESSION) {
+        return ZR_FALSE;
+    }
+    primary = &node->data.primaryExpression;
+    if (primary->property == ZR_NULL || primary->members == ZR_NULL || primary->members->count == 0u ||
+        !union_constructor_target_type_name(cs, primary->property, &outUnion->typeName) ||
+        (outUnion->declaration = compiler_union_find_expression_target(cs, primary, &outUnion->typeName, &members)) ==
+                ZR_NULL ||
+        members.count == 0u || members.count > 2u || type_name_has_arguments(outUnion->typeName)) {
+        return ZR_FALSE;
+    }
+    generic = outUnion->declaration->data.unionDeclaration.generic;
+    outUnion->variant = find_union_variant_node(outUnion->declaration, union_variant_member_name(members.nodes[0]));
+    if (generic == ZR_NULL || generic->params == ZR_NULL || outUnion->variant == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    payload = members.count == 2u ? members.nodes[1] : ZR_NULL;
+    if (payload != ZR_NULL && payload->type == ZR_AST_FUNCTION_CALL) {
+        outUnion->call = &payload->data.functionCall;
+    } else if (payload != ZR_NULL && payload->type == ZR_AST_OBJECT_LITERAL) {
+        outUnion->objectLiteral = (SZrObjectLiteral *)&payload->data.objectLiteral;
+    }
+    return ZR_TRUE;
+}
+
+static SZrAstNode *open_union_payload(const SZrOpenUnionExpression *expression, TZrSize index) {
+    const SZrParameter *field = union_variant_payload_field_parameter(expression->variant, index);
+    const SZrAstNode *property;
+
+    if (expression->call != ZR_NULL) {
+        return expression->call->args != ZR_NULL && index < expression->call->args->count
+                       ? expression->call->args->nodes[index]
+                       : ZR_NULL;
+    }
+    if (expression->objectLiteral == ZR_NULL || field == ZR_NULL || field->name == ZR_NULL) {
+        return ZR_NULL;
+    }
+    property = find_union_struct_payload_property(expression->objectLiteral, field->name->name);
+    return property != ZR_NULL ? property->data.keyValuePair.value : ZR_NULL;
+}
+
+static TZrBool open_union_payloads_fit(SZrCompilerState *cs, const SZrOpenUnionExpression *expression,
+                                       SZrString *typeName) {
+    const TZrSize count = union_variant_field_count(expression->variant);
+
+    for (TZrSize index = 0u; index < count; index++) {
+        SZrAstNode *payload = open_union_payload(expression, index);
+        SZrInferredType payloadType;
+        TZrBool isOpen;
+        TZrBool fits;
+
+        if (payload == ZR_NULL) {
+            return ZR_FALSE;
+        }
+        if (!union_variant_payload_type(cs, expression->variant, typeName, index, &payloadType, &isOpen)) {
+            continue;
+        }
+        fits = (TZrBool)(isOpen || type_inference_expression_fits(cs, payload, &payloadType));
+        ZrParser_InferredType_Free(cs->state, &payloadType);
+        if (!fits) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
+TZrBool compiler_union_expression_fits(SZrCompilerState *cs, const SZrAstNode *node, SZrString *targetTypeName) {
+    SZrOpenUnionExpression expression;
+
+    return (TZrBool)(type_name_has_arguments(targetTypeName) && open_union_expression(cs, node, &expression) &&
+                     find_union_declaration_for_constructor_type(cs, targetTypeName) == expression.declaration &&
+                     open_union_payloads_fit(cs, &expression, targetTypeName));
+}
+
+/* The type of the first payload that is declared as this type parameter. */
+static TZrBool open_union_type_argument(SZrCompilerState *cs, const SZrOpenUnionExpression *expression,
+                                        const SZrAstNode *typeParameter, SZrInferredType *outType) {
+    const TZrSize count = union_variant_field_count(expression->variant);
+
+    if (typeParameter == ZR_NULL || typeParameter->type != ZR_AST_PARAMETER ||
+        typeParameter->data.parameter.name == ZR_NULL || typeParameter->data.parameter.name->name == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < count; index++) {
+        const SZrParameter *field = union_variant_payload_field_parameter(expression->variant, index);
+        SZrAstNode *payload = open_union_payload(expression, index);
+        SZrString *fieldTypeName =
+                field != ZR_NULL && field->typeInfo != ZR_NULL ? extract_type_name_string(cs, field->typeInfo) : ZR_NULL;
+
+        if (payload == ZR_NULL || fieldTypeName == ZR_NULL ||
+            !ZrCore_String_Equal(fieldTypeName, typeParameter->data.parameter.name->name)) {
+            continue;
+        }
+        ZrParser_InferredType_Init(cs->state, outType, ZR_VALUE_TYPE_OBJECT);
+        if (ZrParser_ExpressionType_Infer(cs, payload, outType) && outType->baseType != ZR_VALUE_TYPE_NULL &&
+            !type_inference_conditional_needs_target(outType)) {
+            return ZR_TRUE;
+        }
+        ZrParser_InferredType_Free(cs->state, outType);
+        return ZR_FALSE;
+    }
+    return ZR_FALSE;
+}
+
+SZrString *compiler_union_expression_type_name(SZrCompilerState *cs, const SZrAstNode *node) {
+    SZrOpenUnionExpression expression;
+    const SZrAstNodeArray *parameters;
+    SZrArray arguments;
+    SZrString *typeName = ZR_NULL;
+
+    if (!open_union_expression(cs, node, &expression)) {
+        return ZR_NULL;
+    }
+    parameters = expression.declaration->data.unionDeclaration.generic->params;
+    if (parameters->count == 0u) {
+        return ZR_NULL;
+    }
+    ZrCore_Array_Init(cs->state, &arguments, sizeof(SZrInferredType), parameters->count);
+    for (TZrSize index = 0u; index < parameters->count; index++) {
+        SZrInferredType argument;
+
+        if (!open_union_type_argument(cs, &expression, parameters->nodes[index], &argument)) {
+            break;
+        }
+        ZrCore_Array_Push(cs->state, &arguments, &argument);
+    }
+    if (arguments.length == parameters->count) {
+        typeName = build_generic_instance_name(cs->state, expression.typeName, &arguments);
+    }
+    free_inferred_type_array(cs->state, &arguments);
+    return typeName != ZR_NULL && open_union_payloads_fit(cs, &expression, typeName) ? typeName : ZR_NULL;
+}
+
+/* The name with type arguments, or the name as it is written when nothing gives the arguments. */
+static SZrString *union_expression_closed_type_name(SZrCompilerState *cs, const SZrAstNode *node,
+                                                    SZrString *typeName) {
+    SZrString *targetTypeName = node->data.primaryExpression.targetTypeName;
+    SZrString *closedTypeName =
+            compiler_union_expression_fits(cs, node, targetTypeName) ? targetTypeName
+                                                                     : compiler_union_expression_type_name(cs, node);
+
+    return closedTypeName != ZR_NULL ? closedTypeName : typeName;
+}
+
 TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
                                                          SZrAstNode *node,
                                                          TZrUInt32 *outSlot) {
@@ -1519,6 +1684,10 @@ TZrBool try_compile_union_variant_constructor_expression(SZrCompilerState *cs,
         return ZR_TRUE;
     }
 
+    typeName = union_expression_closed_type_name(cs, node, typeName);
+    if (cs->hasError) {
+        return ZR_TRUE;
+    }
     if (!emit_union_variant_carrier(cs, typeName, variantName, variant, call, objectLiteral, outSlot, node->location) &&
         !cs->hasError) {
         ZrParser_Compiler_Error(cs, "Failed to compile union variant constructor", node->location);

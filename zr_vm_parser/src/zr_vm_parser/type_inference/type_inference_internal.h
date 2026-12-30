@@ -382,6 +382,7 @@ SZrString *type_inference_array_type_name(SZrState *state, const SZrInferredType
                                           TZrSize fixedSize);
 /* The type of an array literal or a conditional expression depends on the target. */
 TZrBool type_inference_expression_adapts(const SZrAstNode *node);
+TZrBool type_inference_expression_fits(SZrCompilerState *cs, SZrAstNode *node, const SZrInferredType *targetType);
 TZrBool type_inference_adapting_expression_fits(SZrCompilerState *cs, const SZrInferredType *literalType,
                                                 const SZrInferredType *targetType);
 /* The type of "test ? [1, 2] : []". ZR_FALSE when no branch is an array literal, or when the literal does not fit the
@@ -396,8 +397,6 @@ TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAs
                                                SZrInferredType *result);
 TZrBool type_inference_conditional_needs_target(const SZrInferredType *type);
 void type_inference_report_conditional_without_type(SZrCompilerState *cs, const SZrAstNode *node);
-/* Without a target, the literals in the branches get the element type that the branches have in common. */
-void type_inference_conditional_array_set_default_target(SZrCompilerState *cs, SZrAstNode *node);
 TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType);
 void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *targetType);
 TZrBool infer_function_call_argument_types(SZrCompilerState *cs, SZrAstNodeArray *args, SZrArray *argTypes);

@@ -554,6 +554,8 @@ typedef struct SZrOwnershipIntrinsicExpression {
 typedef struct SZrPrimaryExpression {
     SZrAstNode *property;
     SZrAstNodeArray *members; // MemberExpression 或 FunctionCall 数组
+    /* The type of the place that the value goes to. It gives "Opt.None" its type arguments. */
+    SZrString *targetTypeName;
 } SZrPrimaryExpression;
 
 typedef struct SZrImportExpression {
