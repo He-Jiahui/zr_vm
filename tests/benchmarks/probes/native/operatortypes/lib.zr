@@ -1,0 +1,19 @@
+pub struct Money {
+    pub var cents: float;
+    pub @constructor(cents: float) { this.cents = cents; }
+    pub @add(o: Money): Money { return init Money(this.cents + o.cents); }
+    pub @mul(k: float): Money { return init Money(this.cents * k); }
+    pub @div(parts: int): Money? {
+        if (parts == 0) {
+            return null;
+        }
+        return init Money(this.cents / <float>parts);
+    }
+    pub @neg(): Money { return init Money(0.0 - this.cents); }
+    pub fn half(n: int): Money? {
+        if (n % 2 == 0) {
+            return null;
+        }
+        return init Money(this.cents / 2.0);
+    }
+}

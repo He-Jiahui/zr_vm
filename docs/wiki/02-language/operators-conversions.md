@@ -122,6 +122,12 @@ class Vector {
 }
 ~~~
 
+`+`、`-`、`*`、`/`、`%` 和一元 `-` 使用左操作数类型声明的方法。右操作数必须能转换为参数类型
+（`v * 2` 对 `@mul(k: float)` 传入 `2.0`），表达式的类型就是声明的返回类型，包括 `?`。`v *= 2` 等复合
+赋值把同一个结果写回，因此返回 `V?` 的运算符不能用于 `V` 类型变量的复合赋值。左操作数为 null 时抛出
+TypeError。一个类型对每个运算符只能声明一个方法。`+` 的任一操作数为字符串时总是连接字符串，所以
+`@add` 不能以 `string` 为参数。
+
 @decorate 已被 parser 明确移除；声明变换应使用 comptime declaration-transform provider。
 元方法名字本身会进入 semantic metadata，不能只靠普通同名 method 绕过 receiver、arity
 或访问检查。
