@@ -99,7 +99,7 @@ static TZrBool generic_import_write_parameter(SZrCompilerState *cs, SZrObject *p
 }
 
 static TZrBool generic_import_write_parameters(SZrCompilerState *cs, SZrObject *metadata,
-                                               const SZrTypePrototypeInfo *info) {
+                                               const SZrArray *genericParameters) {
     ZrExternCompilerTempRoot root = {0};
     SZrObject *parameters;
     TZrBool success;
@@ -112,25 +112,23 @@ static TZrBool generic_import_write_parameters(SZrCompilerState *cs, SZrObject *
                         extern_compiler_temp_root_set_object(&root, parameters, ZR_VALUE_TYPE_ARRAY) &&
                         generic_import_set_object(cs, metadata, ZR_TYPE_METADATA_GENERIC_PARAMETERS_FIELD, parameters,
                                                   ZR_VALUE_TYPE_ARRAY));
-    for (TZrSize index = 0u; success && index < info->genericParameters.length; index++) {
+    for (TZrSize index = 0u; success && index < genericParameters->length; index++) {
         success = generic_import_write_parameter(
                 cs, parameters,
-                (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get((SZrArray *)&info->genericParameters, index));
+                (const SZrTypeGenericParameterInfo *)ZrCore_Array_Get((SZrArray *)genericParameters, index));
     }
     extern_compiler_temp_root_end(&root);
     return success;
 }
 
-TZrBool compiler_type_export_metadata(SZrCompilerState *cs, const SZrTypePrototypeInfo *info, TZrBool *hasMetadata,
-                                      TZrUInt32 *constantIndex) {
+/* Adds the metadata object to the constants, with the type parameters when genericParameters is given. */
+static TZrBool generic_import_export_metadata(SZrCompilerState *cs, const SZrArray *genericParameters,
+                                              SZrTypeValue value, TZrBool *hasMetadata, TZrUInt32 *constantIndex) {
     ZrExternCompilerTempRoot root = {0};
-    SZrTypeValue value = info->decoratorMetadataValue;
     TZrBool success = ZR_FALSE;
 
-    *hasMetadata = info->hasDecoratorMetadata;
     *constantIndex = 0u;
-    if (info->isImportedNative || info->accessModifier != ZR_ACCESS_PUBLIC || info->genericParameters.length == 0u ||
-        !generic_import_is_definition(info) ||
+    if (genericParameters == ZR_NULL ||
         (*hasMetadata && (value.type != ZR_VALUE_TYPE_OBJECT || value.value.object == ZR_NULL))) {
         if (*hasMetadata) {
             *constantIndex = add_constant(cs, &value);
@@ -152,13 +150,35 @@ TZrBool compiler_type_export_metadata(SZrCompilerState *cs, const SZrTypePrototy
         value.type = ZR_VALUE_TYPE_OBJECT;
     }
     if (extern_compiler_temp_root_set_value(&root, &value) &&
-        generic_import_write_parameters(cs, ZR_CAST_OBJECT(cs->state, value.value.object), info)) {
+        generic_import_write_parameters(cs, ZR_CAST_OBJECT(cs->state, value.value.object), genericParameters)) {
         *constantIndex = add_constant(cs, &value);
         *hasMetadata = ZR_TRUE;
         success = ZR_TRUE;
     }
     extern_compiler_temp_root_end(&root);
     return success;
+}
+
+TZrBool compiler_type_export_metadata(SZrCompilerState *cs, const SZrTypePrototypeInfo *info, TZrBool *hasMetadata,
+                                      TZrUInt32 *constantIndex) {
+    const TZrBool isExported = (TZrBool)(!info->isImportedNative && info->accessModifier == ZR_ACCESS_PUBLIC &&
+                                         info->genericParameters.length != 0u && generic_import_is_definition(info));
+
+    *hasMetadata = info->hasDecoratorMetadata;
+    return generic_import_export_metadata(cs, isExported ? &info->genericParameters : ZR_NULL,
+                                          info->decoratorMetadataValue, hasMetadata, constantIndex);
+}
+
+TZrBool compiler_member_export_metadata(SZrCompilerState *cs, const SZrTypePrototypeInfo *info,
+                                        const SZrTypeMemberInfo *member, TZrBool *hasMetadata,
+                                        TZrUInt32 *constantIndex) {
+    const TZrBool isExported = (TZrBool)(!info->isImportedNative && info->accessModifier == ZR_ACCESS_PUBLIC &&
+                                         member->accessModifier != ZR_ACCESS_PRIVATE &&
+                                         member->genericParameters.length != 0u);
+
+    *hasMetadata = member->hasDecoratorMetadata;
+    return generic_import_export_metadata(cs, isExported ? &member->genericParameters : ZR_NULL,
+                                          member->decoratorMetadataValue, hasMetadata, constantIndex);
 }
 
 static const SZrTypeValue *generic_import_field(SZrCompilerState *cs, SZrObject *object, const TZrChar *fieldName) {
@@ -198,23 +218,24 @@ static const SZrTypeValue *generic_import_element(SZrCompilerState *cs, SZrObjec
     return ZrCore_Object_GetValue(cs->state, array, &key);
 }
 
-TZrBool compiler_generic_import_parameters(SZrCompilerState *cs, SZrTypePrototypeInfo *info) {
-    SZrObject *metadata;
-    SZrObject *parameters;
+/* Reads the type parameters from a metadata object into an empty list. */
+static TZrBool generic_import_read_parameters(SZrCompilerState *cs, const SZrTypeValue *metadataValue,
+                                              SZrArray *genericParameters) {
+    SZrObject *metadata = generic_import_object(cs, metadataValue, ZR_VALUE_TYPE_OBJECT);
+    SZrObject *parameters =
+            metadata != ZR_NULL
+                    ? generic_import_object(
+                              cs, generic_import_field(cs, metadata, ZR_TYPE_METADATA_GENERIC_PARAMETERS_FIELD),
+                              ZR_VALUE_TYPE_ARRAY)
+                    : ZR_NULL;
     SZrObject *object;
 
-    if (!generic_import_is_definition(info) || !info->hasDecoratorMetadata ||
-        info->genericParameters.length != 0u) {
-        return ZR_TRUE;
-    }
-    metadata = generic_import_object(cs, &info->decoratorMetadataValue, ZR_VALUE_TYPE_OBJECT);
-    parameters = metadata != ZR_NULL
-                         ? generic_import_object(
-                                   cs, generic_import_field(cs, metadata, ZR_TYPE_METADATA_GENERIC_PARAMETERS_FIELD),
-                                   ZR_VALUE_TYPE_ARRAY)
-                         : ZR_NULL;
     if (parameters == ZR_NULL) {
         return ZR_TRUE;
+    }
+    if (!genericParameters->isValid) {
+        ZrCore_Array_Init(cs->state, genericParameters, sizeof(SZrTypeGenericParameterInfo),
+                          ZR_PARSER_INITIAL_CAPACITY_TINY);
     }
     for (TZrSize index = 0u; (object = generic_import_object(cs, generic_import_element(cs, parameters, index),
                                                              ZR_VALUE_TYPE_OBJECT)) != ZR_NULL;
@@ -246,9 +267,24 @@ TZrBool compiler_generic_import_parameters(SZrCompilerState *cs, SZrTypePrototyp
              row++) {
             ZrCore_Array_Push(cs->state, &parameter.constraintTypeNames, &constraint);
         }
-        ZrCore_Array_Push(cs->state, &info->genericParameters, &parameter);
+        ZrCore_Array_Push(cs->state, genericParameters, &parameter);
     }
     return ZR_TRUE;
+}
+
+TZrBool compiler_generic_import_parameters(SZrCompilerState *cs, SZrTypePrototypeInfo *info) {
+    if (!generic_import_is_definition(info) || !info->hasDecoratorMetadata ||
+        info->genericParameters.length != 0u) {
+        return ZR_TRUE;
+    }
+    return generic_import_read_parameters(cs, &info->decoratorMetadataValue, &info->genericParameters);
+}
+
+TZrBool compiler_generic_import_member_parameters(SZrCompilerState *cs, SZrTypeMemberInfo *member) {
+    if (!member->hasDecoratorMetadata || member->genericParameters.length != 0u) {
+        return ZR_TRUE;
+    }
+    return generic_import_read_parameters(cs, &member->decoratorMetadataValue, &member->genericParameters);
 }
 
 TZrBool compiler_generic_import_builds_instance(SZrCompilerState *cs, SZrString *moduleName, SZrString *typeName) {

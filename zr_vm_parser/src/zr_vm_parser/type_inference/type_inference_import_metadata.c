@@ -1550,6 +1550,9 @@ static TZrBool register_runtime_prototypes(
                         memberInfo.decoratorMetadataValue =
                                 function->constantValueList[compiledMember->decoratorMetadataConstantIndex];
                         memberInfo.hasDecoratorMetadata = ZR_TRUE;
+                        if (!compiler_generic_import_member_parameters(cs, &memberInfo)) {
+                            return ZR_FALSE;
+                        }
                     }
                     if (compiledMember->hasDecoratorNames) {
                         import_append_member_decorator_names_from_function_constant(cs->state,

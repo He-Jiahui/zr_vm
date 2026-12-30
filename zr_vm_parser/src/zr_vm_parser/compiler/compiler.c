@@ -538,9 +538,12 @@ TZrBool serialize_prototype_info_to_binary(SZrCompilerState *cs, SZrTypePrototyp
         compiledMember->callsDestructor = memberInfo->callsDestructor ? ZR_TRUE : ZR_FALSE;
         compiledMember->declarationOrder = memberInfo->declarationOrder;
         compiledMember->contractRole = compiler_member_contract_role_from_member_info(memberInfo);
-        compiledMember->hasDecoratorMetadata = memberInfo->hasDecoratorMetadata ? ZR_TRUE : ZR_FALSE;
-        compiledMember->decoratorMetadataConstantIndex =
-                memberInfo->hasDecoratorMetadata ? add_constant(cs, &memberInfo->decoratorMetadataValue) : 0;
+        if (!compiler_member_export_metadata(cs, info, memberInfo, &hasMetadata,
+                                             &compiledMember->decoratorMetadataConstantIndex)) {
+            ZrCore_Memory_RawFree(cs->state->global, serializedData, serializedSize);
+            return ZR_FALSE;
+        }
+        compiledMember->hasDecoratorMetadata = hasMetadata ? ZR_TRUE : ZR_FALSE;
         compiledMember->hasDecoratorNames = memberInfo->decorators.length > 0 ? ZR_TRUE : ZR_FALSE;
         compiledMember->decoratorNamesConstantIndex = 0;
         compiledMember->modifierFlags = memberInfo->modifierFlags;
