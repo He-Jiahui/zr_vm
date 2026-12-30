@@ -1348,7 +1348,7 @@ TZrBool compiler_member_body_returns_value(const SZrAstNode *node);
 void compiler_collect_member_parameter_types(SZrCompilerState *cs, SZrArray *parameterTypes, SZrAstNodeArray *params,
                                              SZrAstNode *functionNode);
 SZrParameter *compiler_member_rest_parameter(const SZrAstNode *declaration);
-TZrBool compiler_member_rest_parameters_match(const SZrTypeMemberInfo *left, const SZrTypeMemberInfo *right);
+SZrArray compiler_member_rest_parameter_types(const SZrTypeMemberInfo *memberInfo);
 void compiler_collect_member_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,
                                             SZrAstNode *declaration);
 void compiler_struct_collect_parameter_metadata(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,

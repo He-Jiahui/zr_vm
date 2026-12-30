@@ -63,6 +63,9 @@ static TZrBool interface_contract_parameter_types_match(
 TZrBool compiler_interface_contracts_member_signatures_match(
         const SZrTypeMemberInfo *requiredMember,
         const SZrTypeMemberInfo *implementation) {
+    SZrArray requiredRest;
+    SZrArray implementationRest;
+
     if (requiredMember == ZR_NULL || implementation == ZR_NULL ||
         requiredMember->name == ZR_NULL || implementation->name == ZR_NULL) {
         return ZR_FALSE;
@@ -70,7 +73,6 @@ TZrBool compiler_interface_contracts_member_signatures_match(
     if (!ZrCore_String_Equal(requiredMember->name, implementation->name) ||
         requiredMember->isStatic != implementation->isStatic ||
         requiredMember->parameterCount != implementation->parameterCount ||
-        !compiler_member_rest_parameters_match(requiredMember, implementation) ||
         requiredMember->metaType != implementation->metaType ||
         requiredMember->accessorRole != implementation->accessorRole ||
         requiredMember->isMetaMethod != implementation->isMetaMethod ||
@@ -100,7 +102,10 @@ TZrBool compiler_interface_contracts_member_signatures_match(
         }
     }
 
-    return interface_contract_strings_equal(
+    requiredRest = compiler_member_rest_parameter_types(requiredMember);
+    implementationRest = compiler_member_rest_parameter_types(implementation);
+    return interface_contract_parameter_types_match(&requiredRest, &implementationRest) &&
+           interface_contract_strings_equal(
                    requiredMember->fieldTypeName,
                    implementation->fieldTypeName) &&
            interface_contract_strings_equal(

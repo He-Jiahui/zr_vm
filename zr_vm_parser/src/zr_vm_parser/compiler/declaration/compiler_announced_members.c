@@ -150,9 +150,13 @@ static TZrBool announce_property(SZrCompilerState *cs, SZrTypePrototypeInfo *inf
 }
 
 /* A type has one method for an operator, so another one could not be called. "+" with a string always joins strings. */
-static const TZrChar *announced_operator_error(const SZrTypePrototypeInfo *info, const SZrTypeMemberInfo *member) {
+static const TZrChar *announced_member_error(const SZrTypePrototypeInfo *info, const SZrTypeMemberInfo *member) {
     const SZrInferredType *parameterType;
 
+    if (member->hasRestParameter && member->memberType == ZR_AST_STRUCT_META_FUNCTION &&
+        member->metaType == ZR_META_CONSTRUCTOR) {
+        return "The constructor of a struct cannot take a variable number of arguments";
+    }
     if (!member->isMetaMethod || !type_inference_is_operator(member->metaType)) {
         return ZR_NULL;
     }
@@ -205,7 +209,7 @@ TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInf
         }
         cs->currentFunctionNode = previousFunctionNode;
         if (described && !cs->hasError) {
-            const TZrChar *message = announced_operator_error(info, &member);
+            const TZrChar *message = announced_member_error(info, &member);
 
             if (message != ZR_NULL) {
                 ZrParser_Compiler_Error(cs, message, declaration->location);

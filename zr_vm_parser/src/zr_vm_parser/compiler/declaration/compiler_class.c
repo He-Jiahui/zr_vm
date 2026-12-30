@@ -146,6 +146,9 @@ static EZrReferenceAccess compiler_property_reference_access(const SZrTypeMember
 
 static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrTypeMemberInfo *baseMember,
                                                 const SZrTypeMemberInfo *currentMember) {
+    SZrArray baseRest;
+    SZrArray currentRest;
+
     if (baseMember == ZR_NULL || currentMember == ZR_NULL ||
         baseMember->name == ZR_NULL || currentMember->name == ZR_NULL) {
         return ZR_FALSE;
@@ -158,7 +161,6 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
     }
     if (baseMember->memberType != ZR_AST_PROPERTY_DECLARATION &&
         (baseMember->parameterCount != currentMember->parameterCount ||
-         !compiler_member_rest_parameters_match(baseMember, currentMember) ||
          baseMember->metaType != currentMember->metaType)) {
         return ZR_FALSE;
     }
@@ -205,7 +207,10 @@ static TZrBool compiler_member_signatures_match(SZrCompilerState *cs, const SZrT
         return baseMember->propertyValueTypeId == currentMember->propertyValueTypeId;
     }
 
-    return compiler_parameter_types_match(cs, &baseMember->parameterTypes, &currentMember->parameterTypes);
+    baseRest = compiler_member_rest_parameter_types(baseMember);
+    currentRest = compiler_member_rest_parameter_types(currentMember);
+    return (TZrBool)(compiler_parameter_types_match(cs, &baseRest, &currentRest) &&
+                     compiler_parameter_types_match(cs, &baseMember->parameterTypes, &currentMember->parameterTypes));
 }
 
 static const SZrTypeMemberInfo *compiler_class_find_matching_member_in_class_chain_recursive(

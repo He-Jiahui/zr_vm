@@ -94,11 +94,19 @@ SZrParameter *compiler_member_rest_parameter(const SZrAstNode *declaration) {
     }
 }
 
-/* An override or an implementation takes the same remaining arguments. */
-TZrBool compiler_member_rest_parameters_match(const SZrTypeMemberInfo *left, const SZrTypeMemberInfo *right) {
-    return (TZrBool)(left->hasRestParameter == right->hasRestParameter &&
-                     (!left->hasRestParameter ||
-                      ZrParser_InferredType_Equal(&left->restParameterType, &right->restParameterType)));
+/* The type of the remaining arguments as a list of no or one type, to compare it like the types of the parameters. */
+SZrArray compiler_member_rest_parameter_types(const SZrTypeMemberInfo *memberInfo) {
+    SZrArray types;
+
+    ZrCore_Array_Construct(&types);
+    if (memberInfo->hasRestParameter) {
+        types.head = (TZrBytePtr)&memberInfo->restParameterType;
+        types.elementSize = sizeof(SZrInferredType);
+        types.length = 1u;
+        types.capacity = 1u;
+        types.isValid = ZR_TRUE;
+    }
+    return types;
 }
 
 void compiler_collect_member_rest_parameter(SZrCompilerState *cs, SZrTypeMemberInfo *memberInfo,

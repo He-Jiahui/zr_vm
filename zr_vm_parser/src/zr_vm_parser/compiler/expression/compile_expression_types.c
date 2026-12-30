@@ -973,13 +973,14 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
 
         if (constructor != ZR_NULL && constructor->parameterHasDefaultValues.length > 0U &&
             constructor->parameterCount == constructor->parameterHasDefaultValues.length &&
-            (count > constructor->parameterCount || count < member_call_min_argument_count(constructor))) {
+            ((count > constructor->parameterCount && !constructor->hasRestParameter) || count < member_call_min_argument_count(constructor))) {
             ZrParser_Compiler_Error(cs, "Wrong number of constructor arguments", location);
             return ZR_FALSE;
         }
         return ZR_TRUE;
     }
-    *outArguments = compiler_match_member_arguments(cs, &call, parameters, location);
+    *outArguments =
+            compiler_match_member_arguments(cs, &call, parameters, constructor->hasRestParameter, location);
     if (cs->hasError && *outArguments != arguments) {
         ZrParser_AstNodeArray_Free(cs->state, *outArguments);
         *outArguments = arguments;
@@ -4772,18 +4773,8 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
             if (activeCallMemberInfo != ZR_NULL) {
                 memberParamList = type_inference_member_parameter_list(activeCallMemberInfo->declarationNode);
                 if (!hasSpreadArgument && memberParamList != ZR_NULL) {
-                    argsToCompile = compiler_match_member_arguments(cs, call, memberParamList, member->location);
-                }
-                if (hasSpreadArgument && activeCallMemberInfo->declarationNode != ZR_NULL &&
-                    activeCallMemberInfo->genericParameters.length > 0u) {
-                    ZrParser_Compiler_Error(
-                            cs,
-                            "Spread calls to generic members require a typed invocation boundary",
-                            member->location);
-                    free_resolved_call_signature(cs->state, &resolvedFunctionSignature);
-                    free_resolved_call_signature(cs->state, &resolvedMemberSignature);
-                    ZrParser_InferredType_Free(cs->state, &contractReturnType);
-                    goto cleanup;
+                    argsToCompile = compiler_match_member_arguments(
+                            cs, call, memberParamList, activeCallMemberInfo->hasRestParameter, member->location);
                 }
                 hasResolvedMemberSignature = resolve_generic_member_call_signature(cs,
                                                                                    activeCallMemberInfo,

@@ -259,9 +259,15 @@ void compile_member_expression(SZrCompilerState *cs, SZrAstNode *node) {
 SZrAstNodeArray *compiler_match_member_arguments(SZrCompilerState *cs,
                                                  SZrFunctionCall *call,
                                                  SZrAstNodeArray *paramList,
+                                                 TZrBool takesRemaining,
                                                  SZrFileRange location) {
-    SZrAstNodeArray *arguments = ZrParser_Compiler_MatchNamedArguments(cs, call, paramList);
+    SZrAstNodeArray *arguments;
 
+    if (takesRemaining && call != ZR_NULL && !call->hasNamedArgs && call->args != ZR_NULL && paramList != ZR_NULL &&
+        call->args->count >= paramList->count) {
+        return call->args;
+    }
+    arguments = ZrParser_Compiler_MatchNamedArguments(cs, call, paramList);
     if (cs == ZR_NULL || call == ZR_NULL || paramList == ZR_NULL || cs->hasError || arguments == call->args) {
         return arguments;
     }
