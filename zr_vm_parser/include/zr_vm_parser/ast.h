@@ -461,6 +461,8 @@ typedef struct SZrConditionalExpression {
     SZrAstNode *test;
     SZrAstNode *consequent;
     SZrAstNode *alternate;
+    /* The branches were checked against the type of the place that the value goes to. */
+    TZrBool hasTargetType;
 } SZrConditionalExpression;
 
 typedef struct SZrLogicalExpression {

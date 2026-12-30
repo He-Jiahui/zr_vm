@@ -141,7 +141,7 @@ static void call_argument_types(
         return;
     }
     /* A fact does not record that the array comes from a literal, which fits more element types than an array does. */
-    if (argumentFact != ZR_NULL && !type_inference_is_array_literal(argument) &&
+    if (argumentFact != ZR_NULL && !type_inference_expression_adapts(argument) &&
         argumentFact->exactness == ZR_SEMANTIC_FACT_EXACT &&
         argumentFact->typeId != ZR_SEMANTIC_ID_INVALID) {
         argumentType = &argumentFact->inferredType;

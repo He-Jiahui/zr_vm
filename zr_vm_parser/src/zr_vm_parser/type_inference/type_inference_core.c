@@ -1861,7 +1861,7 @@ static TZrBool inferred_type_is_own_generic_type(const SZrCompilerState *cs,
 TZrBool inferred_type_can_use_named_constraint_fallback(SZrCompilerState *cs,
                                                         const SZrInferredType *actualType,
                                                         const SZrInferredType *expectedType) {
-    if (type_inference_array_literal_fits(cs, actualType, expectedType)) {
+    if (type_inference_adapting_expression_fits(cs, actualType, expectedType)) {
         return ZR_TRUE;
     }
 

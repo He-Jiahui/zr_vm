@@ -837,6 +837,7 @@ static SZrAstNode *parse_conditional_expression_impl(SZrParserState *ps) {
         node->data.conditionalExpression.test = test;
         node->data.conditionalExpression.consequent = consequent;
         node->data.conditionalExpression.alternate = alternate;
+        node->data.conditionalExpression.hasTargetType = ZR_FALSE;
         return node;
     }
 

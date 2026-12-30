@@ -1911,7 +1911,7 @@ static void compile_assignment(SZrCompilerState *cs,
                 return;
             }
             assignmentConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&rightType, &leftType);
-            type_inference_array_literal_set_target(right, &leftType);
+            type_inference_set_target_type(right, &leftType);
             hasCompatibleSimpleAssignment = ZR_TRUE;
             if (assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
                 useDirectInlineRightSlot =
@@ -2731,8 +2731,19 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
 }
 
 // 编译条件表达式（三元运算符）
+/* The common type of an int and a float is float. The code that uses the result relies on that, so the int is
+ * converted in its branch. */
+static TZrUInt32 compile_conditional_branch(SZrCompilerState *cs, SZrAstNode *branch, TZrUInt32 resultSlot,
+                                            const SZrInferredType *commonType) {
+    return ZR_VALUE_IS_TYPE_NUMBER(commonType->baseType)
+                   ? compile_value_of_type_into_slot(cs, branch, resultSlot, commonType, ZR_FALSE)
+                   : compile_expression_into_slot(cs, branch, resultSlot);
+}
+
 static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *node) {
     TZrUInt32 resultSlot;
+    SZrInferredType commonType;
+    TZrBool needsTarget;
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -2748,11 +2759,23 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     SZrAstNode *alternate = node->data.conditionalExpression.alternate;
 
     type_inference_conditional_array_set_default_target(cs, node);
-    
+    ZrParser_InferredType_Init(cs->state, &commonType, ZR_VALUE_TYPE_OBJECT);
+    needsTarget = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &commonType) &&
+                            type_inference_conditional_needs_target(&commonType) &&
+                            !node->data.conditionalExpression.hasTargetType);
+    if (needsTarget) {
+        type_inference_report_conditional_without_type(cs, node);
+    }
+    if (cs->hasError) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
+        return;
+    }
+
     // 编译条件
     compile_expression_non_tail(cs, test);
     TZrUInt32 testSlot = cs->lastExpressionSlot;
     if (testSlot == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         ZrParser_Compiler_Error(cs, "Failed to compile conditional test", node->location);
         return;
     }
@@ -2769,7 +2792,8 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     add_pending_jump(cs, jumpIfIndex, elseLabelId);
     
     // 编译 then 分支
-    if (compile_expression_into_slot(cs, consequent, resultSlot) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, consequent, resultSlot, &commonType) == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }
     
@@ -2783,9 +2807,11 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     resolve_label(cs, elseLabelId);
     
     // 编译 else 分支
-    if (compile_expression_into_slot(cs, alternate, resultSlot) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, alternate, resultSlot, &commonType) == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }
+    ZrParser_InferredType_Free(cs->state, &commonType);
     
     // 解析 end 标签
     resolve_label(cs, endLabelId);

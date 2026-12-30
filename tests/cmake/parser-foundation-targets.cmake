@@ -22,6 +22,7 @@
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_generic_method_arguments_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_constrained_members_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_conditional_arrays_tests.cmake)
+    include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_conditional_types_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_class_constructors_tests.cmake)
     include(${CMAKE_SOURCE_DIR}/tests/cmake/zr_vm_reference_fact_index_tests.cmake)
 

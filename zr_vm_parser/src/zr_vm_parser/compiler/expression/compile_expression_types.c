@@ -1745,7 +1745,7 @@ TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
             conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&valueType, targetType);
         }
         ZrParser_InferredType_Free(cs->state, &valueType);
-        type_inference_array_literal_set_target(value, targetType);
+        type_inference_set_target_type(value, targetType);
     }
     valueSlot = compile_expression_into_slot(cs, value, targetSlot);
     if (valueSlot != ZR_PARSER_SLOT_NONE && !cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
@@ -1998,7 +1998,7 @@ static TZrUInt32 compile_call_argument_into_slot(
     TZrUInt32 evaluationSlot = targetSlot;
     TZrBool isolatesStructInit = ZR_FALSE;
 
-    type_inference_array_literal_set_target(argument, expectedType);
+    type_inference_set_target_type(argument, expectedType);
     if (createManagedLocalReference &&
         (passingMode == ZR_PARAMETER_PASSING_MODE_REF ||
          passingMode == ZR_PARAMETER_PASSING_MODE_OUT) &&
@@ -2645,7 +2645,7 @@ TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
                         ? (const SZrInferredType *)ZrCore_Array_Get((SZrArray *)&constructor->parameterTypes, index)
                         : ZR_NULL;
 
-        type_inference_array_literal_set_target(argument, expectedType);
+        type_inference_set_target_type(argument, expectedType);
         return (TZrBool)(compile_scalar_argument_into_slot(cs, argument, targetSlot) != ZR_PARSER_SLOT_NONE &&
                          (expectedType == ZR_NULL || !ZR_VALUE_IS_TYPE_NUMBER(expectedType->baseType) ||
                           emit_argument_conversion_if_needed(cs, argument, targetSlot, expectedType)));

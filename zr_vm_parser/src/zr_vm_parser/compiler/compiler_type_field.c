@@ -11,7 +11,7 @@ void compiler_type_field_move_inferred_type(
     }
 
     memberInfo->structuredReturnType = *inferredType;
-    memberInfo->structuredReturnType.arrayLiteral = ZR_NULL;
+    memberInfo->structuredReturnType.adaptingExpression = ZR_NULL;
     memberInfo->hasStructuredReturnType = ZR_TRUE;
     ZrParser_InferredType_Init(cs->state, inferredType, ZR_VALUE_TYPE_OBJECT);
 }

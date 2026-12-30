@@ -2222,7 +2222,7 @@ TZrBool ZrParser_ArrayLiteralType_Infer(SZrCompilerState *cs, SZrAstNode *node, 
 
     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
     result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
-    result->arrayLiteral = node;
+    result->adaptingExpression = node;
     arrayLiteral = &node->data.arrayLiteral;
     if (arrayLiteral->elements == ZR_NULL || arrayLiteral->elements->count == 0) {
         return ZR_TRUE;
@@ -2430,7 +2430,7 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
     }
     // 获取公共类型
     if (!type_inference_conditional_array_type(cs, node, &thenType, &elseType, result) &&
-        !ZrParser_InferredType_GetCommonType(cs->state, result, &thenType, &elseType)) {
+        !type_inference_conditional_common_type(cs, node, &thenType, &elseType, result)) {
         // 类型不兼容，报告错误
         ZrParser_TypeError_Report(cs, "Incompatible types in conditional expression branches", &thenType, &elseType, node->location);
         ZrParser_InferredType_Free(cs->state, &thenType);
@@ -2520,7 +2520,7 @@ void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, co
         type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
         /* The storage of a nullable struct differs from the storage of the struct, so the variable keeps its type. */
         if (compiler_type_is_nullable_struct(cs, &targetType) ||
-            type_inference_array_literal_fits(cs, valueType, &targetType) ||
+            type_inference_adapting_expression_fits(cs, valueType, &targetType) ||
             ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
             (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
             /* The variable holds the converted value. Null says nothing about the next value. */
@@ -2679,7 +2679,7 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
             ZrParser_InferredType_Free(cs->state, &leftType);
             return ZR_FALSE;
         }
-        if (type_inference_array_literal_fits(cs, result, &leftType) ||
+        if (type_inference_adapting_expression_fits(cs, result, &leftType) ||
             ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
             /* The value of the assignment is the converted value. */
             ZrParser_InferredType_Free(cs->state, result);
