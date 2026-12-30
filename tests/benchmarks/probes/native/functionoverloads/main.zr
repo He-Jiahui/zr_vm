@@ -1,0 +1,39 @@
+let lib = import("lib");
+let { size, total: both } = import("lib");
+
+fn walk(n: int): int {
+    if (n <= 0) {
+        return walk("end");
+    }
+    return walk(n - 1) + 1;
+}
+
+fn walk(s: string): int {
+    return walk(true) + s.length;
+}
+
+fn walk(b: bool): int {
+    return 7;
+}
+
+fn run(): int {
+    var sum = 0;
+    for (var i = 0; i < 2000; i = i + 1) {
+        var n = i % 11;
+        var call = fn(k: int): int => {
+            return walk(k) + walk("abcd") * 2 + size([k]);
+        };
+        fn step(a: int): int {
+            return a + n;
+        }
+        fn step(a: string): int {
+            return a.length * n;
+        }
+        sum = sum + call(n) + step(3) + step("ab") * 2;
+        sum = sum + lib.size(n) + lib.size("xyz") + lib.size("ab", 2) + size("q") + total(n);
+        sum = sum % 1000003;
+    }
+    return sum;
+}
+
+return run();

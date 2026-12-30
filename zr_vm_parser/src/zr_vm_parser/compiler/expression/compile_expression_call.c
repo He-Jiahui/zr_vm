@@ -4,6 +4,7 @@
 
 #include "compiler/compiler_destructured_import.h"
 #include "compiler/expression/compile_expression_internal.h"
+#include "compiler/compiler_function_overload.h"
 #include "zr_vm_parser/diagnostic_render.h"
 #include "type_inference/type_inference_internal.h"
 
@@ -864,7 +865,9 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
                         return ZR_PARSER_SLOT_NONE;
                     }
                 } else {
-                    compile_expression_non_tail(cs, primary->property);
+                    if (!compiler_load_called_overload(cs, primary)) {
+                        compile_expression_non_tail(cs, primary->property);
+                    }
                     if (cs->hasError) {
                         return ZR_PARSER_SLOT_NONE;
                     }

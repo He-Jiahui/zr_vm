@@ -648,6 +648,13 @@ TZrUInt32 compiler_get_or_add_member_entry_for_type_member(SZrCompilerState *cs,
         effectiveFlags |= ZR_FUNCTION_MEMBER_ENTRY_FLAG_STATIC_ACCESSOR;
     }
 
+    /* A module exports an overload of a function under the name of its variable. */
+    if (memberInfo != ZR_NULL && memberInfo->isStatic && memberInfo->baseDefinitionName != ZR_NULL &&
+        memberName != ZR_NULL && memberInfo->callBindingLocationKind == ZR_CALL_BINDING_RELOCATION_VM_MODULE &&
+        strchr(ZrCore_String_GetNativeString(memberInfo->baseDefinitionName), '#') != ZR_NULL) {
+        memberName = memberInfo->baseDefinitionName;
+    }
+
     /* An announced member has no function yet, so its site finds it by name. */
     if (memberInfo != ZR_NULL && !memberInfo->isAnnounced &&
         compiler_resolve_type_member_runtime_descriptor_binding(cs,

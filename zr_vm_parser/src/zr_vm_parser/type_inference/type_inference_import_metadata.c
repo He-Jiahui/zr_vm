@@ -5,6 +5,7 @@
 #include "compiler_internal.h"
 #include "module_init_analysis.h"
 #include "type_inference_internal.h"
+#include "compiler/compiler_function_overload.h"
 #include "compiler/declaration/compiler_generic_import.h"
 #include "compiler/declaration/compiler_union_import.h"
 #include "type_inference_import_call_binding.h"
@@ -775,7 +776,7 @@ static void import_add_function_member_from_symbol(SZrCompilerState *cs,
     ZrCore_Array_Construct(&memberInfo.decorators);
     ZrCore_Value_ResetAsNull(&memberInfo.decoratorMetadataValue);
     memberInfo.memberType = ZR_AST_CLASS_METHOD;
-    memberInfo.name = symbol->name;
+    memberInfo.name = compiler_function_source_name(cs->state, symbol->name);
     memberInfo.accessModifier = ZR_ACCESS_PUBLIC;
     memberInfo.isStatic = ZR_TRUE;
     memberInfo.parameterCount = symbol->parameterCount;
@@ -1716,7 +1717,7 @@ static TZrBool register_summary_import_metadata(SZrCompilerState *cs,
             ZrCore_Array_Construct(&memberInfo.decorators);
             ZrCore_Value_ResetAsNull(&memberInfo.decoratorMetadataValue);
             memberInfo.memberType = ZR_AST_CLASS_METHOD;
-            memberInfo.name = exportInfo->name;
+            memberInfo.name = compiler_function_source_name(cs->state, exportInfo->name);
             memberInfo.accessModifier = (EZrAccessModifier)exportInfo->accessModifier;
             memberInfo.isStatic = ZR_TRUE;
             memberInfo.parameterCount = exportInfo->parameterCount;

@@ -3,6 +3,7 @@
 //
 
 #include "compiler_internal.h"
+#include "compiler/compiler_function_overload.h"
 #include "compiler_child_function_relocation.h"
 #include "compiler_function_parameters.h"
 #include "compiler_function_body.h"
@@ -915,7 +916,9 @@ function_type_scope_cleanup:
         
         // 更新函数名到索引的映射（用于编译时查找）
         SZrChildFunctionNameMap nameMap;
-        nameMap.name = funcDecl->name != ZR_NULL ? funcDecl->name->name : ZR_NULL;
+        nameMap.name = funcDecl->name != ZR_NULL && funcDecl->name->name != ZR_NULL
+                               ? compiler_function_variable_name(cs->state, funcDecl)
+                               : ZR_NULL;
         nameMap.childFunctionIndex = (TZrUInt32)(cs->childFunctions.length - 1);
         ZrCore_Array_Push(cs->state, &cs->childFunctionNameMap, &nameMap);
         {
@@ -934,7 +937,7 @@ function_type_scope_cleanup:
     }
 
     if (oldFunction != ZR_NULL && funcDecl->name != ZR_NULL && funcDecl->name->name != ZR_NULL) {
-        SZrString *functionName = funcDecl->name->name;
+        SZrString *functionName = compiler_function_variable_name(cs->state, funcDecl);
         TZrUInt32 functionVarIndex = find_local_var_with_context(
                 cs, functionName, funcDecl->name->syntaxContext);
         SZrTypeValue funcValue;

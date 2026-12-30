@@ -713,6 +713,82 @@ static void test_submission_closures_preserve_callable_bindings_across_cells(voi
     ZrTests_Runtime_State_Destroy(state);
 }
 
+static void test_submission_closures_preserve_overloads_across_cells(void) {
+    SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
+    SZrString *sourceName;
+    SZrParserSubmissionContext firstContext;
+    SZrParserSubmissionContext secondContext;
+    SZrParserSubmissionResult firstResult;
+    SZrParserSubmissionResult secondResult;
+    SZrFunction *firstFunction;
+    SZrFunction *secondFunction;
+    SZrClosure *firstClosure;
+    SZrClosure *secondClosure;
+    SZrTypeValue firstValue;
+    SZrTypeValue secondValue;
+    SZrTypeValue *firstCaptureValue;
+
+    TEST_ASSERT_NOT_NULL(state);
+    sourceName = ZrCore_String_Create(
+            state,
+            "repl_submission_overloads.zr",
+            strlen("repl_submission_overloads.zr"));
+    TEST_ASSERT_NOT_NULL(sourceName);
+    memset(&firstContext, 0, sizeof(firstContext));
+    memset(&secondContext, 0, sizeof(secondContext));
+    memset(&firstResult, 0, sizeof(firstResult));
+    memset(&secondResult, 0, sizeof(secondResult));
+    firstContext.moduleGeneration = 1u;
+    firstContext.environmentGeneration = 1u;
+    firstContext.cellGeneration = 1u;
+
+    firstFunction = ZrParser_Source_CompileSubmission(
+            state,
+            "fn size(value: int): int { return value; } fn size(value: string): int { return 40; }",
+            strlen("fn size(value: int): int { return value; } fn size(value: string): int { return 40; }"),
+            sourceName,
+            &firstContext,
+            &firstResult);
+    TEST_ASSERT_NOT_NULL(firstFunction);
+    TEST_ASSERT_EQUAL_UINT32(2u, (TZrUInt32)firstResult.bindingCount);
+    TEST_ASSERT_EQUAL_UINT32(2u, (TZrUInt32)firstResult.callableSignatureCount);
+    firstClosure = submission_closure_new(state, firstFunction);
+    TEST_ASSERT_NOT_NULL(firstClosure);
+    TEST_ASSERT_TRUE(submission_closure_execute(state, firstClosure, &firstValue));
+    firstCaptureValue = ZrCore_ClosureValue_GetValue(firstClosure->closureValuesExtend[0]);
+    TEST_ASSERT_NOT_NULL(firstCaptureValue);
+    TEST_ASSERT_NOT_NULL(ZrCore_Closure_GetMetadataFunctionFromValue(state, firstCaptureValue));
+
+    secondContext.bindings = firstResult.bindings;
+    secondContext.bindingCount = firstResult.bindingCount;
+    secondContext.callableSignatures = firstResult.callableSignatures;
+    secondContext.callableSignatureCount = firstResult.callableSignatureCount;
+    secondContext.moduleGeneration = 1u;
+    secondContext.environmentGeneration = 1u;
+    secondContext.cellGeneration = 2u;
+    secondFunction = ZrParser_Source_CompileSubmission(
+            state,
+            "return size(\"a\") + size(2);",
+            strlen("return size(\"a\") + size(2);"),
+            sourceName,
+            &secondContext,
+            &secondResult);
+    TEST_ASSERT_NOT_NULL(secondFunction);
+    secondClosure = submission_closure_new(state, secondFunction);
+    TEST_ASSERT_NOT_NULL(secondClosure);
+    for (TZrUInt32 index = 0u; index < 2u; index++) {
+        TEST_ASSERT_TRUE(submission_closure_copy_capture(
+                state, secondClosure, index, firstClosure, firstResult.bindings[index].captureIndex));
+    }
+    TEST_ASSERT_TRUE(submission_closure_execute(state, secondClosure, &secondValue));
+    TEST_ASSERT_EQUAL_INT(ZR_VALUE_TYPE_INT64, secondValue.type);
+    TEST_ASSERT_EQUAL_INT64(42, secondValue.value.nativeObject.nativeInt64);
+
+    ZrParser_SubmissionResult_Free(state, &secondResult);
+    ZrParser_SubmissionResult_Free(state, &firstResult);
+    ZrTests_Runtime_State_Destroy(state);
+}
+
 static void test_submission_context_rejects_callable_identity_mismatch(void) {
     SZrState *state = ZrTests_Runtime_State_Create(ZR_NULL);
     SZrString *sourceName;
@@ -854,6 +930,7 @@ int main(void) {
     RUN_TEST(test_submission_context_consumes_canonical_callable_signature);
     RUN_TEST(test_submission_closures_preserve_value_bindings_across_cells);
     RUN_TEST(test_submission_closures_preserve_callable_bindings_across_cells);
+    RUN_TEST(test_submission_closures_preserve_overloads_across_cells);
     RUN_TEST(test_submission_context_rejects_callable_identity_mismatch);
     RUN_TEST(test_submission_rejects_new_reference_binding_before_publication);
     RUN_TEST(test_submission_publishes_unique_owner_binding);
