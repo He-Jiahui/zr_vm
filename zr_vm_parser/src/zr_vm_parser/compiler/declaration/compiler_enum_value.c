@@ -68,6 +68,12 @@ static TZrBool combine_integers(const TZrChar *op, TZrInt64 left, TZrInt64 right
         *outValue = (TZrInt64)(a ^ b);
     } else if (strcmp(op, "<<") == 0 && b < 64u) {
         *outValue = (TZrInt64)(a << b);
+    } else if (strcmp(op, ">>") == 0 && b < 64u) {
+        *outValue = left < 0 ? (TZrInt64) ~(~a >> b) : (TZrInt64)(a >> b);
+    } else if (strcmp(op, "/") == 0 && right != 0 && right != -1) {
+        *outValue = left / right;
+    } else if (strcmp(op, "%") == 0 && right != 0 && right != -1) {
+        *outValue = left % right;
     } else {
         return ZR_FALSE;
     }
@@ -103,17 +109,20 @@ static TZrBool evaluate(const SZrEnumScope *scope, SZrAstNode *node, SZrTypeValu
         }
         return ZR_FALSE;
     }
-    if (node->type == ZR_AST_BINARY_EXPRESSION && !ZrParser_Ast_Visit(node, uses_no_member, (void *)scope)) {
-        if (node->data.binaryExpression.op.op == ZR_NULL ||
-            !evaluate(scope, node->data.binaryExpression.left, &left) ||
-            !evaluate(scope, node->data.binaryExpression.right, &right) || !ZR_VALUE_IS_TYPE_INT(left.type) ||
-            !ZR_VALUE_IS_TYPE_INT(right.type) ||
-            !combine_integers(node->data.binaryExpression.op.op, left.value.nativeObject.nativeInt64,
-                              right.value.nativeObject.nativeInt64, &result)) {
+    if (node->type == ZR_AST_BINARY_EXPRESSION && node->data.binaryExpression.op.op != ZR_NULL) {
+        if (!evaluate(scope, node->data.binaryExpression.left, &left) ||
+            !evaluate(scope, node->data.binaryExpression.right, &right)) {
             return ZR_FALSE;
         }
-        ZrCore_Value_InitAsInt(state, outValue, result);
-        return ZR_TRUE;
+        if (ZR_VALUE_IS_TYPE_INT(left.type) && ZR_VALUE_IS_TYPE_INT(right.type) &&
+            combine_integers(node->data.binaryExpression.op.op, left.value.nativeObject.nativeInt64,
+                             right.value.nativeObject.nativeInt64, &result)) {
+            ZrCore_Value_InitAsInt(state, outValue, result);
+            return ZR_TRUE;
+        }
+        if (!ZrParser_Ast_Visit(node, uses_no_member, (void *)scope)) {
+            return ZR_FALSE;
+        }
     }
     if (node->type == ZR_AST_CHAR_LITERAL) {
         ZrCore_Value_InitAsInt(state, outValue, (TZrInt64)node->data.charLiteral.value);

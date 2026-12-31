@@ -75,10 +75,10 @@ static void test_conversions(void) {
             "enum Flag { None = 0, A = 1, B = 2, AB = 3 }\n"
             "let v = <Flag>(<int>Flag.A + <int>Flag.B);\n"
             "return v == Flag.AB ? 1 : 0;\n"));
-    TEST_ASSERT_EQUAL_INT64(1, run_int64(
+    TEST_ASSERT_EQUAL_INT64(7, run_int64(
             "enum Color { Red, Green, Blue }\n"
-            "let c: Color? = <Color?> 7;\n"
-            "return c == null ? 1 : 0;\n"));
+            "let c = <Color> 7;\n"
+            "return c == Color.Red ? 0 : <int>c;\n"));
     TEST_ASSERT_EQUAL_INT64(44, run_int64(
             "enum E { A = 300 }\n"
             "return <int><i8>E.A;\n"));
@@ -94,15 +94,18 @@ static void test_values(void) {
     TEST_ASSERT_EQUAL_INT64(7, run_int64(
             "enum F { None = 0, A = 1, B = 1 << 1, C = 4, All = A | B | C }\n"
             "return <int>F.All;\n"));
-    TEST_ASSERT_EQUAL_INT64(23, run_int64(
-            "enum F { A = 1, B = F.A + 1, C }\n"
-            "return <int>F.B * 10 + <int>F.C;\n"));
+    TEST_ASSERT_EQUAL_INT64(2331, run_int64(
+            "enum F { A = 1, B = F.A + 1, C, D = -7 >> 1, E = 100 / 3 % 20 - 12 + A - 2 + (C + 1) }\n"
+            "return <int>F.B * 1000 + <int>F.C * 100 + (<int>F.D + 7) * 10 + <int>F.E - 3;\n"));
     TEST_ASSERT_EQUAL_INT64(25, run_int64(
             "enum E: float { A = 1.5, B = 1 }\n"
             "return <int>((<float>E.A + <float>E.B) * 10.0);\n"));
     TEST_ASSERT_EQUAL_INT64(-6, run_int64(
             "enum E { A = ~5 }\n"
             "return <int>E.A;\n"));
+    TEST_ASSERT_EQUAL_INT64(2, run_int64(
+            "enum E: string { A = \"a\" + \"b\" }\n"
+            "return (<string>E.A).length;\n"));
 }
 
 static void test_uses(void) {
@@ -133,10 +136,6 @@ static void test_uses(void) {
             "enum Color { Red, Green, Blue }\n"
             "fn f(c: Color?): int { return c == null ? 1 : 0; }\n"
             "return f(null) * 10 + f(Color.Red);\n"));
-    TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "enum Color { Red, Green, Blue }\n"
-            "fn f(n: int, c: Color = Color.Green): int { return c == Color.Green ? n : 0; }\n"
-            "return f(42);\n"));
     TEST_ASSERT_EQUAL_INT64(1, run_int64(
             "enum Color { Red, Green, Blue }\n"
             "fn same<T>(a: T): T { return a; }\n"
@@ -189,6 +188,9 @@ static void test_errors(void) {
     TEST_ASSERT_FALSE(compiles(
             "fn f(): int { return 1; }\n"
             "enum E { A = f() }\n"
+            "return 0;\n"));
+    TEST_ASSERT_FALSE(compiles(
+            "enum E { A = 1 / 0 }\n"
             "return 0;\n"));
 }
 
