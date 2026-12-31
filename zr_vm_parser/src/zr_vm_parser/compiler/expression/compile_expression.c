@@ -1856,6 +1856,7 @@ static void compile_assignment(SZrCompilerState *cs,
                                TZrBool valueIsUsed,
                                TZrUInt32 *outValueSlot) {
     EZrInstructionCode assignmentConversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    TZrBool assignmentKeepsNull = ZR_FALSE;
     SZrTypeBinding identifierWriteBinding;
     SZrInferredType leftType;
     SZrInferredType rightType;
@@ -1910,8 +1911,9 @@ static void compile_assignment(SZrCompilerState *cs,
                 ZrParser_InferredType_Free(cs->state, &rightType);
                 return;
             }
-            assignmentConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&rightType, &leftType);
-            type_inference_array_literal_set_target(right, &leftType);
+            assignmentConversionOpcode =
+                    type_inference_set_target_and_select_conversion(right, &rightType, &leftType);
+            assignmentKeepsNull = conversion_keeps_null(&rightType, &leftType);
             hasCompatibleSimpleAssignment = ZR_TRUE;
             if (assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
                 useDirectInlineRightSlot =
@@ -1972,7 +1974,7 @@ static void compile_assignment(SZrCompilerState *cs,
         return;
     }
     if (!cs->hasError && assignmentConversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
-        emit_type_conversion(cs, rightSlot, rightSlot, assignmentConversionOpcode);
+        emit_value_conversion(cs, rightSlot, rightSlot, assignmentConversionOpcode, assignmentKeepsNull);
     }
     *outValueSlot = rightSlot;
     if (!cs->hasError && strcmp(op, "=") != 0) {
@@ -2731,8 +2733,41 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
 }
 
 // 编译条件表达式（三元运算符）
+/* The common type of an int and a float is float. The code that uses the result relies on that, so the int is
+ * converted in its branch. */
+static TZrUInt32 compile_conditional_branch(SZrCompilerState *cs, SZrAstNode *branch, TZrUInt32 resultSlot,
+                                            const SZrInferredType *commonType, TZrBool isNullableStruct) {
+    /* A slot with struct storage cannot hold null. A call that returns a struct gives its result slot such storage, so
+     * each branch has a slot of its own, and only the finished value goes to the slot of the result. */
+    if (isNullableStruct) {
+        TZrUInt32 branchSlot;
+
+        compiler_advance_stack_to_fresh_slot(cs);
+        branchSlot = allocate_stack_slot(cs);
+        if (branchSlot == ZR_PARSER_SLOT_NONE ||
+            compile_expression_into_slot(cs, branch, branchSlot) == ZR_PARSER_SLOT_NONE) {
+            return ZR_PARSER_SLOT_NONE;
+        }
+        if (!compiler_semantic_ir_transfer_expression_result(cs, branchSlot, resultSlot, branch->location)) {
+            ZrParser_Compiler_Error(cs, "Failed to transfer conditional value in pre-execution Semantic IR",
+                                    branch->location);
+            return ZR_PARSER_SLOT_NONE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
+                                                  (TZrInt32)branchSlot));
+        collapse_stack_to_slot(cs, resultSlot);
+        return cs->hasError ? ZR_PARSER_SLOT_NONE : resultSlot;
+    }
+    return ZR_VALUE_IS_TYPE_NUMBER(commonType->baseType)
+                   ? compile_value_of_type_into_slot(cs, branch, resultSlot, commonType, ZR_FALSE)
+                   : compile_expression_into_slot(cs, branch, resultSlot);
+}
+
 static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *node) {
     TZrUInt32 resultSlot;
+    SZrInferredType commonType;
+    TZrBool hasCommonType;
+    TZrBool isNullableStruct;
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -2747,14 +2782,31 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     SZrAstNode *consequent = node->data.conditionalExpression.consequent;
     SZrAstNode *alternate = node->data.conditionalExpression.alternate;
 
-    type_inference_conditional_array_set_default_target(cs, node);
-    
+    ZrParser_InferredType_Init(cs->state, &commonType, ZR_VALUE_TYPE_OBJECT);
+    hasCommonType = ZrParser_ExpressionType_Infer(cs, node, &commonType);
+    if (hasCommonType && !node->data.conditionalExpression.hasTargetType) {
+        if (type_inference_conditional_needs_target(&commonType)) {
+            type_inference_report_conditional_without_type(cs, node);
+        } else {
+            type_inference_set_target_type(node, &commonType);
+        }
+    }
+    if (cs->hasError) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
+        return;
+    }
+
     // 编译条件
     compile_expression_non_tail(cs, test);
     TZrUInt32 testSlot = cs->lastExpressionSlot;
     if (testSlot == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         ZrParser_Compiler_Error(cs, "Failed to compile conditional test", node->location);
         return;
+    }
+    isNullableStruct = (TZrBool)(hasCommonType && compiler_type_is_nullable_struct(cs, &commonType));
+    if (isNullableStruct) {
+        compiler_advance_stack_to_fresh_slot(cs);
     }
     resultSlot = allocate_stack_slot(cs);
     
@@ -2769,7 +2821,8 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     add_pending_jump(cs, jumpIfIndex, elseLabelId);
     
     // 编译 then 分支
-    if (compile_expression_into_slot(cs, consequent, resultSlot) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, consequent, resultSlot, &commonType, isNullableStruct) == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }
     
@@ -2783,13 +2836,18 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     resolve_label(cs, elseLabelId);
     
     // 编译 else 分支
-    if (compile_expression_into_slot(cs, alternate, resultSlot) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, alternate, resultSlot, &commonType, isNullableStruct) == ZR_PARSER_SLOT_NONE) {
+        ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }
+    ZrParser_InferredType_Free(cs->state, &commonType);
     
     // 解析 end 标签
     resolve_label(cs, endLabelId);
     collapse_stack_to_slot(cs, resultSlot);
+    if (isNullableStruct) {
+        compiler_keep_nullable_struct_slots(cs);
+    }
 }
 
 // 在脚本 AST 中查找函数声明

@@ -713,38 +713,30 @@ static TZrBool execution_inline_frame_text_equals(const TZrChar *left, const TZr
     return (TZrBool)(strcmp(left, right) == 0);
 }
 
+static TZrSize execution_inline_frame_union_base_name_length(const TZrChar *typeText) {
+    const TZrChar *genericStart = strchr(typeText, '<');
+    TZrSize length = genericStart != ZR_NULL ? (TZrSize)(genericStart - typeText) : strlen(typeText);
+
+    while (length > 0u && (typeText[length - 1u] == ' ' || typeText[length - 1u] == '\t' ||
+                           typeText[length - 1u] == '\r' || typeText[length - 1u] == '\n')) {
+        length--;
+    }
+    return length;
+}
+
+/* The compiler has checked the type arguments. They can differ here: a generic function that returns an Option<T>
+ * creates its values under that name, whatever T is for the caller. */
 static TZrBool execution_inline_frame_union_carrier_type_matches_prototype(SZrString *carrierType,
                                                                            SZrString *prototypeName) {
-    const TZrChar *carrierText;
-    const TZrChar *prototypeText;
-    const TZrChar *genericStart;
+    const TZrChar *carrierText = carrierType != ZR_NULL ? ZrCore_String_GetNativeString(carrierType) : ZR_NULL;
+    const TZrChar *prototypeText = prototypeName != ZR_NULL ? ZrCore_String_GetNativeString(prototypeName) : ZR_NULL;
     TZrSize baseLength;
 
-    if (carrierType == ZR_NULL || prototypeName == ZR_NULL) {
+    if (carrierText == ZR_NULL || prototypeText == ZR_NULL) {
         return ZR_FALSE;
     }
-    if (ZrCore_String_Equal(carrierType, prototypeName)) {
-        return ZR_TRUE;
-    }
-
-    carrierText = ZrCore_String_GetNativeString(carrierType);
-    prototypeText = ZrCore_String_GetNativeString(prototypeName);
-    genericStart = carrierText != ZR_NULL ? strchr(carrierText, '<') : ZR_NULL;
-    if (carrierText == ZR_NULL || prototypeText == ZR_NULL || genericStart == ZR_NULL) {
-        return ZR_FALSE;
-    }
-
-    baseLength = (TZrSize)(genericStart - carrierText);
-    while (baseLength > 0u &&
-           (carrierText[baseLength - 1u] == ' ' ||
-            carrierText[baseLength - 1u] == '\t' ||
-            carrierText[baseLength - 1u] == '\r' ||
-            carrierText[baseLength - 1u] == '\n')) {
-        baseLength--;
-    }
-
-    return (TZrBool)(baseLength > 0u &&
-                     strlen(prototypeText) == baseLength &&
+    baseLength = execution_inline_frame_union_base_name_length(carrierText);
+    return (TZrBool)(baseLength > 0u && baseLength == execution_inline_frame_union_base_name_length(prototypeText) &&
                      strncmp(prototypeText, carrierText, baseLength) == 0);
 }
 

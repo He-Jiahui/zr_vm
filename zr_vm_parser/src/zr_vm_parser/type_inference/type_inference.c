@@ -828,6 +828,18 @@ static TZrBool validate_union_variant_struct_object_arguments(SZrCompilerState *
     return ZR_TRUE;
 }
 
+/* "Opt.Some(1)" is an Opt<int> where nothing else is expected. */
+static TZrBool infer_union_expression_result(SZrCompilerState *cs, const SZrAstNode *node, SZrString *typeName,
+                                             SZrInferredType *result) {
+    SZrString *closedTypeName = compiler_union_expression_type_name(cs, node);
+
+    if (cs->hasError || !inferred_type_from_type_name(cs, closedTypeName != ZR_NULL ? closedTypeName : typeName, result)) {
+        return ZR_FALSE;
+    }
+    result->adaptingExpression = node;
+    return ZR_TRUE;
+}
+
 static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
                                                            SZrAstNode *node,
                                                            SZrPrimaryExpression *primary,
@@ -904,7 +916,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
             return ZR_FALSE;
         }
 
-        return inferred_type_from_type_name(cs, typeName, result);
+        return infer_union_expression_result(cs, node, typeName, result);
     }
 
     if (!validate_union_variant_constructor_arguments(cs,
@@ -916,7 +928,7 @@ static TZrBool infer_union_variant_primary_expression_type(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
-    return inferred_type_from_type_name(cs, typeName, result);
+    return infer_union_expression_result(cs, node, typeName, result);
 }
 
 static TZrBool inferred_type_generic_arguments_are_equal(
@@ -2222,7 +2234,7 @@ TZrBool ZrParser_ArrayLiteralType_Infer(SZrCompilerState *cs, SZrAstNode *node, 
 
     ZrParser_InferredType_Init(cs->state, result, ZR_VALUE_TYPE_ARRAY);
     result->protocolMask = ZR_PROTOCOL_BIT(ZR_PROTOCOL_ID_ITERABLE);
-    result->arrayLiteral = node;
+    result->adaptingExpression = node;
     arrayLiteral = &node->data.arrayLiteral;
     if (arrayLiteral->elements == ZR_NULL || arrayLiteral->elements->count == 0) {
         return ZR_TRUE;
@@ -2410,6 +2422,7 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
             return ZR_FALSE;
         }
         type_inference_record_constant_conditional_branch_facts(cs, node, conditionValue);
+        type_inference_conditional_apply_target_number(node, result);
         ZrParser_InferredType_Free(cs->state, &conditionType);
         return ZR_TRUE;
     }
@@ -2430,13 +2443,14 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
     }
     // 获取公共类型
     if (!type_inference_conditional_array_type(cs, node, &thenType, &elseType, result) &&
-        !ZrParser_InferredType_GetCommonType(cs->state, result, &thenType, &elseType)) {
+        !type_inference_conditional_common_type(cs, node, &thenType, &elseType, result)) {
         // 类型不兼容，报告错误
         ZrParser_TypeError_Report(cs, "Incompatible types in conditional expression branches", &thenType, &elseType, node->location);
         ZrParser_InferredType_Free(cs->state, &thenType);
         ZrParser_InferredType_Free(cs->state, &elseType);
         return ZR_FALSE;
     }
+    type_inference_conditional_apply_target_number(node, result);
     ZrParser_InferredType_Free(cs->state, &thenType);
     ZrParser_InferredType_Free(cs->state, &elseType);
     return ZR_TRUE;
@@ -2520,7 +2534,7 @@ void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, co
         type_inference_select_assignment_target_type(cs, binding, valueType, &targetType);
         /* The storage of a nullable struct differs from the storage of the struct, so the variable keeps its type. */
         if (compiler_type_is_nullable_struct(cs, &targetType) ||
-            type_inference_array_literal_fits(cs, valueType, &targetType) ||
+            type_inference_adapting_expression_fits(cs, valueType, &targetType) ||
             ZrParser_InferredType_GetConversionOpcode(valueType, &targetType) != ZR_INSTRUCTION_ENUM(ENUM_MAX) ||
             (valueType->baseType == ZR_VALUE_TYPE_NULL && targetType.baseType != ZR_VALUE_TYPE_NULL)) {
             /* The variable holds the converted value. Null says nothing about the next value. */
@@ -2679,7 +2693,7 @@ TZrBool ZrParser_AssignmentType_Infer(SZrCompilerState *cs, SZrAstNode *node, SZ
             ZrParser_InferredType_Free(cs->state, &leftType);
             return ZR_FALSE;
         }
-        if (type_inference_array_literal_fits(cs, result, &leftType) ||
+        if (type_inference_adapting_expression_fits(cs, result, &leftType) ||
             ZrParser_InferredType_GetConversionOpcode(result, &leftType) != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
             /* The value of the assignment is the converted value. */
             ZrParser_InferredType_Free(cs->state, result);

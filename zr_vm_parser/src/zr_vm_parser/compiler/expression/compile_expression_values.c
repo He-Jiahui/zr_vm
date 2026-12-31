@@ -597,6 +597,7 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
     EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrInferredType type;
     TZrBool isPlainValue;
+    TZrBool keepsNull;
 
     ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
     isPlainValue = (TZrBool)(ZrParser_ExpressionType_Infer(cs, node, &type) &&
@@ -604,7 +605,7 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
                              type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
                              (ZR_VALUE_IS_TYPE_NUMBER(type.baseType) || type.baseType == ZR_VALUE_TYPE_BOOL ||
                               type.baseType == ZR_VALUE_TYPE_STRING));
-    if (isPlainValue && !type.isNullable && ZR_VALUE_IS_TYPE_NUMBER(type.baseType) &&
+    if (isPlainValue && ZR_VALUE_IS_TYPE_NUMBER(type.baseType) &&
         ZR_VALUE_IS_TYPE_NUMBER(elementType)) {
         SZrInferredType target;
 
@@ -612,6 +613,7 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
         conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&type, &target);
         ZrParser_InferredType_Free(cs->state, &target);
     }
+    keepsNull = type.isNullable;
     ZrParser_InferredType_Free(cs->state, &type);
     if (cs->hasError) {
         return ZR_PARSER_SLOT_NONE;
@@ -625,7 +627,7 @@ static TZrUInt32 compile_array_element(SZrCompilerState *cs, SZrAstNode *node, T
         const TZrUInt32 sourceSlot = cs->lastExpressionSlot;
         const TZrUInt32 convertedSlot = allocate_stack_slot(cs);
 
-        emit_type_conversion(cs, convertedSlot, sourceSlot, conversionOpcode);
+        emit_value_conversion(cs, convertedSlot, sourceSlot, conversionOpcode, keepsNull);
         return cs->hasError ? ZR_PARSER_SLOT_NONE : convertedSlot;
     }
     return cs->hasError ? ZR_PARSER_SLOT_NONE : cs->lastExpressionSlot;

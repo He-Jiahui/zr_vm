@@ -24,4 +24,10 @@ SZrAstNode *compiler_union_find_imported_declaration(SZrCompilerState *cs, SZrSt
 SZrAstNode *compiler_union_find_expression_target(SZrCompilerState *cs, const SZrPrimaryExpression *primary,
                                                   SZrString **typeName, SZrAstNodeArray *members);
 
+/* The type arguments of "Opt.Some(1)" come from the target or from the payloads. Both functions are only for unions with
+ * type parameters whose name is written without arguments. */
+TZrBool compiler_union_expression_fits(SZrCompilerState *cs, const SZrAstNode *node, SZrString *targetTypeName);
+/* Null when the payloads do not determine every argument, as for "Opt.None". */
+SZrString *compiler_union_expression_type_name(SZrCompilerState *cs, const SZrAstNode *node);
+
 #endif

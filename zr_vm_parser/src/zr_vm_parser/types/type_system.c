@@ -296,7 +296,7 @@ void ZrParser_InferredType_Init(SZrState *state, SZrInferredType *type, EZrValue
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
     type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
-    type->arrayLiteral = ZR_NULL;
+    type->adaptingExpression = ZR_NULL;
 }
 
 // 初始化类型（完整版本）
@@ -335,7 +335,7 @@ void ZrParser_InferredType_InitFull(SZrState *state, SZrInferredType *type, EZrV
     type->hasArraySizeConstraint = ZR_FALSE;
     type->hasPackedStructElements = ZR_FALSE;
     type->parameterForm = ZR_PARAMETER_SOURCE_VALUE;
-    type->arrayLiteral = ZR_NULL;
+    type->adaptingExpression = ZR_NULL;
 }
 
 void ZrParser_InferredType_InitConstIntGenericArgument(
@@ -450,7 +450,7 @@ void ZrParser_InferredType_Copy(SZrState *state, SZrInferredType *dest, const SZ
     dest->hasArraySizeConstraint = src->hasArraySizeConstraint;
     dest->hasPackedStructElements = src->hasPackedStructElements;
     dest->parameterForm = src->parameterForm;
-    dest->arrayLiteral = ZR_NULL;
+    dest->adaptingExpression = ZR_NULL;
 }
 
 EZrParameterSourcePassingForm ZrParser_InferredType_ParameterForm(const SZrInferredType *type,
@@ -997,6 +997,11 @@ TZrBool ZrParser_InferredType_IsCompatible(const SZrInferredType *fromType, cons
         }
     }
     
+    /* A conditional expression with a null branch does not fit a number. */
+    if (fromType->adaptingExpression != ZR_NULL && fromType->isNullable && !toType->isNullable) {
+        return ZR_FALSE;
+    }
+
     // 整数类型提升：较小的整数类型可以转换为较大的整数类型
     if (is_integer_type(fromType->baseType) && is_integer_type(toType->baseType)) {
         // TODO: 简化处理：允许所有整数类型之间的转换（实际应该检查大小）

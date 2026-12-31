@@ -128,6 +128,7 @@ typedef struct SZrCompilerState {
     TZrSize localVarCount;              // 局部变量数量
     TZrSize stackSlotCount;             // 当前栈槽数量
     TZrSize maxStackSlotCount;          // 当前函数编译过程中的栈槽峰值
+    TZrSize nullableStructSlotEnd;      // calls start after the slots of conditional expressions that can hold null
     TZrUInt32 lastExpressionSlot;       // 最近一次表达式编译产生的结果槽
     SZrArray stackSlotTypeHints;         // 临时栈槽类型提示（SZrCompilerStackSlotTypeHint）
     TZrSize stackSlotTypeHintScopeStart; // 当前函数的类型提示起始索引

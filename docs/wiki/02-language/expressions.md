@@ -172,6 +172,38 @@ total += step * 2;
 
 解析结果相当于 `a + (b * c)`、`(ready && (count > 0)) || fallback` 和 `ok ? "yes" : "no"`。如果可读性比依赖优先级更重要，使用括号；括号表达式本身仍会在 AST 中保留 source range，便于 diagnostic 和 LSP。
 
+## 条件表达式的类型
+
+两个分支的类型不同时，结果类型按以下规则确定：
+
+| 分支 | 结果 |
+| --- | --- |
+| 一个分支是 `null` | 另一个分支的可空类型，例如 `int?` |
+| 整数与 `float` | `float`；整数在自己的分支内转换 |
+| 一个分支可以赋给另一个分支的类型 | 较宽的类型，例如基类 |
+| 两个 class 有共同基类 | 最近的共同基类 |
+| 其他情况 | 必须有目标类型；两个分支分别按目标类型检查 |
+
+```zr
+interface Named { fn code(): int; }
+class Shape { pub virtual fn area(): int { return 1; } }
+class Square: Shape, Named {
+    pub override fn area(): int { return 4; }
+    pub fn code(): int { return 11; }
+}
+class Circle: Shape, Named {
+    pub override fn area(): int { return 3; }
+    pub fn code(): int { return 17; }
+}
+let small = true;
+let limit = small ? 10 : null;                              // int?
+let ratio = small ? 1 : 2.5;                                // float
+let shape = small ? new Square() : new Circle();            // Shape
+let named: Named = small ? new Square() : new Circle();     // 目标类型决定
+```
+
+目标类型来自声明的变量类型、参数、字段或返回类型。没有目标类型且没有共同类型时，例如 `let x = small ? 1 : "a";`，编译器报告 `type_mismatch`。
+
 ## 短路与求值顺序
 
 `&&` 和 `||` 的右操作数只有在需要时求值；`?:` 只求值选中的分支。普通二元运算、函数参数和 object/array literal 元素按 source 顺序生成 evaluation nodes，但具体副作用/exception contract 由 backend 遵循 SemIR。optional chain 还会跳过其后所有 postfix 参数：

@@ -1,0 +1,89 @@
+// Conditional expressions whose branches have different types: null, base classes, interfaces, int and float.
+interface Named {
+    fn code(): int;
+}
+
+class Shape {
+    pub var side: int = 0;
+
+    pub @constructor(side: int) {
+        this.side = side;
+    }
+
+    pub virtual fn area(): int {
+        return this.side;
+    }
+}
+
+class Square: Shape {
+    pub @constructor(side: int) super(side) { }
+
+    pub override fn area(): int {
+        return this.side * this.side;
+    }
+}
+
+class Triangle: Shape {
+    pub @constructor(side: int) super(side) { }
+
+    pub override fn area(): int {
+        return this.side * 3;
+    }
+}
+
+class Red: Named {
+    pub fn code(): int {
+        return 11;
+    }
+}
+
+class Blue: Named {
+    pub fn code(): int {
+        return 17;
+    }
+}
+
+struct Point {
+    pub var x: int;
+    pub var y: int;
+}
+
+fn point(x: int, y: int): Point {
+    let p = init Point();
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+fn find(n: int): Point? {
+    return n % 4 == 1 ? null : point(n, n + 2);
+}
+
+fn weight(value: int?): int {
+    if (value == null) {
+        return 5;
+    }
+    return value;
+}
+
+fn run(): int {
+    var total = 0;
+    for (var i = 0; i < 4000; i = i + 1) {
+        let n = i % 17;
+        let shape = n % 3 == 0 ? new Square(n) : new Triangle(n);
+        let named: Named = n > 9 ? new Red() : new Blue();
+        let half = n % 2 == 0 ? n : 0.5;
+        let found = find(n);
+        total = total + shape.area() + named.code() + <int>(half / 2 * 8.0);
+        total = total + weight(n % 5 == 0 ? null : n * 2);
+        if (found != null) {
+            total = total + found.x * found.y;
+        }
+        let name: string? = n < 6 ? "abc" : null;
+        total = total + (name == null ? 1 : name.length);
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run();

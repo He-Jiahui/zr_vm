@@ -751,6 +751,17 @@ static TZrUInt32 normalize_known_result_to_slot(SZrCompilerState *cs,
     return targetSlot;
 }
 
+static TZrBool primary_expression_has_call(const SZrPrimaryExpression *primary) {
+    for (TZrSize index = 0u; primary->members != ZR_NULL && index < primary->members->count; index++) {
+        const SZrAstNode *member = primary->members->nodes[index];
+
+        if (member != ZR_NULL && member->type == ZR_AST_FUNCTION_CALL) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
                                                         SZrAstNode *node,
                                                         TZrBool allowTopLevelDirectMemberCallLayout,
@@ -795,6 +806,9 @@ static TZrUInt32 compile_primary_expression_result_slot(SZrCompilerState *cs,
         return ZR_PARSER_SLOT_NONE;
     }
 
+    if (primary_expression_has_call(primary)) {
+        compiler_step_over_nullable_struct_slots(cs);
+    }
     if (allowTopLevelDirectMemberCallLayout &&
         !cs->isInTailCallContext &&
         primary_expression_prefers_top_level_direct_known_vm_member_call_layout(cs, primary)) {
@@ -1257,6 +1271,9 @@ TZrUInt32 compile_primary_expression_into_slot(SZrCompilerState *cs, SZrAstNode 
         return ZR_PARSER_SLOT_NONE;
     }
 
+    if (primary_expression_has_call(primary)) {
+        compiler_step_over_nullable_struct_slots(cs);
+    }
     usePreferredDirectMemberCallLayout =
             primary->property != ZR_NULL &&
             !compiler_is_super_identifier_node(primary->property) &&

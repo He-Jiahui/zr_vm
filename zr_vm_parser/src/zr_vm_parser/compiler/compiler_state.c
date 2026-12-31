@@ -64,6 +64,7 @@ void ZrParser_CompilerState_Init(SZrCompilerState *cs, SZrState *state) {
     cs->localVarCount = 0;
     cs->stackSlotCount = 0;
     cs->maxStackSlotCount = 0;
+    cs->nullableStructSlotEnd = 0;
     cs->lastExpressionSlot = ZR_PARSER_SLOT_NONE;
     ZrCore_Array_Init(state,
                       &cs->stackSlotTypeHints,

@@ -1529,6 +1529,33 @@ void emit_type_conversion(SZrCompilerState *cs, TZrUInt32 destSlot, TZrUInt32 sr
     emit_instruction(cs, convInst);
 }
 
+/* A nullable value keeps null when it goes to a nullable place. The conversion alone would make a number of it. */
+TZrBool conversion_keeps_null(const SZrInferredType *valueType, const SZrInferredType *targetType) {
+    return (TZrBool)(valueType->isNullable && targetType->isNullable);
+}
+
+void emit_value_conversion(SZrCompilerState *cs, TZrUInt32 destSlot, TZrUInt32 srcSlot,
+                           EZrInstructionCode conversionOpcode, TZrBool keepsNull) {
+    TZrSize endLabelId;
+
+    if (!keepsNull) {
+        emit_type_conversion(cs, destSlot, srcSlot, conversionOpcode);
+        return;
+    }
+    if (cs == ZR_NULL || cs->hasError) {
+        return;
+    }
+    if (destSlot != srcSlot) {
+        emit_instruction(cs, create_instruction_1(
+                ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)destSlot, (TZrInt32)srcSlot));
+    }
+    endLabelId = create_label(cs);
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(JUMP_IF_NULL), (TZrUInt16)destSlot, 0u, 0u));
+    add_pending_jump(cs, cs->instructionCount - 1u, endLabelId);
+    emit_type_conversion(cs, destSlot, destSlot, conversionOpcode);
+    resolve_label(cs, endLabelId);
+}
+
 // 带原型信息的类型转换辅助函数（用于 TO_STRUCT 和 TO_OBJECT）
 void emit_type_conversion_with_prototype(SZrCompilerState *cs, TZrUInt32 destSlot, TZrUInt32 srcSlot, 
                                                 EZrInstructionCode conversionOpcode, TZrUInt32 prototypeConstantIndex) {

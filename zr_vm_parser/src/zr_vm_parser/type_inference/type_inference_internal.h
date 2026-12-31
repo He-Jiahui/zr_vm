@@ -380,19 +380,30 @@ void type_inference_select_assignment_target_type(SZrCompilerState *cs,
 void type_inference_note_assigned_type(SZrCompilerState *cs, SZrString *name, const SZrInferredType *valueType);
 SZrString *type_inference_array_type_name(SZrState *state, const SZrInferredType *elementType, TZrBool isFixed,
                                           TZrSize fixedSize);
-/* An array literal, or a conditional expression with an array literal in one of its branches. */
-TZrBool type_inference_is_array_literal(const SZrAstNode *node);
-TZrBool type_inference_array_literal_fits(SZrCompilerState *cs, const SZrInferredType *literalType,
-                                          const SZrInferredType *targetType);
+/* The type of an array literal or a conditional expression depends on the target. */
+TZrBool type_inference_expression_adapts(const SZrAstNode *node);
+TZrBool type_inference_expression_fits(SZrCompilerState *cs, SZrAstNode *node, const SZrInferredType *targetType);
+TZrBool type_inference_adapting_expression_fits(SZrCompilerState *cs, const SZrInferredType *literalType,
+                                                const SZrInferredType *targetType);
 /* The type of "test ? [1, 2] : []". ZR_FALSE when no branch is an array literal, or when the literal does not fit the
  * other branch. */
 TZrBool type_inference_conditional_array_type(SZrCompilerState *cs, const SZrAstNode *node,
                                               const SZrInferredType *thenType, const SZrInferredType *elseType,
                                               SZrInferredType *result);
-/* Without a target, the literals in the branches get the element type that the branches have in common. */
-void type_inference_conditional_array_set_default_target(SZrCompilerState *cs, SZrAstNode *node);
+/* ZR_FALSE when the branches cannot have a common type. Branches that only the target can join give a type for which
+ * type_inference_conditional_needs_target is true. */
+TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAstNode *node,
+                                               const SZrInferredType *thenType, const SZrInferredType *elseType,
+                                               SZrInferredType *result);
+TZrBool type_inference_conditional_needs_target(const SZrInferredType *type);
+void type_inference_report_conditional_without_type(SZrCompilerState *cs, const SZrAstNode *node);
 TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType);
-void type_inference_array_literal_set_target(SZrAstNode *node, const SZrInferredType *targetType);
+void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *targetType);
+/* Sets the target and gives the conversion that the value still needs: none when the branches of a conditional
+ * expression convert their own numbers. */
+EZrInstructionCode type_inference_set_target_and_select_conversion(SZrAstNode *node, const SZrInferredType *valueType,
+                                                                   const SZrInferredType *targetType);
+void type_inference_conditional_apply_target_number(const SZrAstNode *node, SZrInferredType *type);
 TZrBool infer_function_call_argument_types(SZrCompilerState *cs, SZrAstNodeArray *args, SZrArray *argTypes);
 TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *constructor, const SZrFunctionCall *call,
                                                    TZrSize argumentIndex);

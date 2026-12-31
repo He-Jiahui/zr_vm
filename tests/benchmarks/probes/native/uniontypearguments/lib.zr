@@ -1,0 +1,21 @@
+pub union Opt<T> {
+    Some(v: T);
+    None;
+}
+
+pub union Res<T, E> {
+    Ok(value: T);
+    Err(error: E);
+}
+
+pub fn find(n: int): Opt<int> {
+    return n % 3 == 0 ? Opt.None : Opt.Some(n * 2);
+}
+
+pub fn value(o: Opt<int>): int {
+    switch (o) {
+        (Opt.Some(v)) { return v; }
+        () { return 7; }
+    }
+    return -1;
+}

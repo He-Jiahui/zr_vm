@@ -224,6 +224,22 @@ union Result<T> {
 
 enum member 是名称加可选 `= expr`，成员之间可用逗号或分号。可选 base TypeRef 常见为 `int`、`string`、`float` 或 `bool`。union variant 可以是 unit、tuple fields `(name: TypeRef, ...)` 或 struct fields `{ name: TypeRef; ... }`；variant 前的 `@` 标记 default-using variant，整个 union 最多一个。switch pattern、using guard 和 exhaustiveness facts 会读取这些 variant metadata。
 
+### 省略 union 的类型参数
+
+构造 variant 时可以省略类型参数。有目标类型（声明的变量、赋值、参数、字段、返回类型、数组元素或其他 payload）时，类型参数来自目标，payload 按目标检查并转换；没有目标时由 payload 推断：
+
+```zr
+union Option<T> { None; Some(value: T); }
+fn find(n: int): Option<int> {
+    if (n < 0) { return Option.None; }
+    return Option.Some(n);
+}
+let half: Option<float> = Option.Some(3);     // payload 转换为 float
+let one = Option.Some(1);                     // Option<int>
+```
+
+payload 不符合目标类型是编译错误。没有目标的 `Option.None` 不能确定类型参数，应写成 `Option<int>.None` 或声明变量类型。
+
 ## property 与 accessor
 
 ```zr
