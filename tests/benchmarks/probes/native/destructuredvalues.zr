@@ -35,11 +35,11 @@ fn run(): int {
     for (var i = 0; i < 2000; i = i + 1) {
         let [low, high] = split(i);
         for (let [a, b] in pairs) { sum = sum + a * low - b * high; }
-        var {from, to: target, weight} = edge(i);
+        var {from, target: to, weight} = edge(i);
         from.x = from.x % 13;
         sum = sum + from.dot(target) + <int>(weight * 4.0);
         if (i % 10 == 0) {
-            for (let {from: start, to, weight: w} in edges) { sum = sum + start.dot(to) * <int>(w * 2.0); }
+            for (let {start: from, to, w: weight} in edges) { sum = sum + start.dot(to) * <int>(w * 2.0); }
             for (let {name, count, twice} in items) {
                 let add = fn(k: int): int => count * k + name.length;
                 sum = sum + add(twice);

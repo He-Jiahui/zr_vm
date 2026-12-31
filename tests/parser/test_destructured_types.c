@@ -44,7 +44,7 @@ static void test_loops(void) {
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(54, run_int64(
             "class P { pub var n: int; pub var m: int; pub @constructor(n: int, m: int) { this.n = n; this.m = m; } }\n"
-            "fn t(): int { let ps = [new P(1, 2), new P(3, 4)]; var s = 0; for (let {n, m: k} in ps) { s = s + n * 6 + k * 5; } return s; }\n"
+            "fn t(): int { let ps = [new P(1, 2), new P(3, 4)]; var s = 0; for (let {n, k: m} in ps) { s = s + n * 6 + k * 5; } return s; }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(73, run_int64(
             "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
@@ -128,11 +128,11 @@ static void test_declarations(void) {
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(34, run_int64(
             "class P { pub var n: int; pub var m: int; pub @constructor(n: int, m: int) { this.n = n; this.m = m; } }\n"
-            "let {n, m: k} = new P(3, 4);\n"
+            "let {n, k: m} = new P(3, 4);\n"
             "fn g(): int { return n * 10 + k; }\n"
             "return g();\n"));
     TEST_ASSERT_EQUAL_INT64(9, run_int64(
-            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn get(): T { return this.v; } pub fn put(v: T): void { this.v = v; } }\n"
+            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn put(v: T): void { this.v = v; } }\n"
             "fn f<T>(b: Box<T>): T { let {v} = b; return v; }\n"
             "fn t(): int { return f<int>(new Box<int>(9)); }\n"
             "return t();\n"));
