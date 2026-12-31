@@ -575,8 +575,13 @@ static const SZrTypeMemberInfo *find_compiler_type_meta_member(SZrCompilerState 
     return find_compiler_type_meta_member_recursive(cs, typeName, metaType, 0);
 }
 
-static const SZrTypeMemberInfo *find_compiler_type_constructor_member(SZrCompilerState *cs, SZrString *typeName) {
+/* The constructor that compiler_match_constructor_arguments selected, or the first one. Compiling the arguments can move
+ * the type table, so a constructor is known by its declaration order. */
+static const SZrTypeMemberInfo *find_compiler_type_constructor_member(SZrCompilerState *cs, SZrString *typeName,
+                                                                      TZrUInt32 declarationOrder) {
     SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+    const SZrTypeMemberInfo *first = ZR_NULL;
+
     if (info == ZR_NULL) {
         return ZR_NULL;
     }
@@ -584,15 +589,23 @@ static const SZrTypeMemberInfo *find_compiler_type_constructor_member(SZrCompile
     for (TZrSize i = 0; i < info->members.length; i++) {
         SZrTypeMemberInfo *memberInfo = (SZrTypeMemberInfo *)ZrCore_Array_Get(&info->members, i);
         if (memberInfo != ZR_NULL && memberInfo->isMetaMethod && memberInfo->metaType == ZR_META_CONSTRUCTOR) {
-            return memberInfo;
+            if (memberInfo->declarationOrder == declarationOrder) {
+                return memberInfo;
+            }
+            first = first != ZR_NULL ? first : memberInfo;
         }
     }
 
-    return ZR_NULL;
+    return first;
 }
 
-static TZrBool type_has_constructor(SZrCompilerState *cs, SZrString *typeName) {
-    return find_compiler_type_constructor_member(cs, typeName) != ZR_NULL;
+SZrString *compiler_constructor_runtime_name(SZrCompilerState *cs, SZrString *typeName, TZrUInt32 constructorOrder) {
+    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName, constructorOrder);
+    const SZrTypePrototypeInfo *info = find_compiler_type_prototype(cs, typeName);
+
+    return constructor != ZR_NULL && !info->isNativeRuntime
+                   ? compiler_runtime_method_name(cs, constructor)
+                   : ZrCore_String_CreateFromNative(cs->state, "__constructor");
 }
 
 static TZrBool type_is_struct_constructor_member(SZrCompilerState *cs,
@@ -952,16 +965,35 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
                                              SZrAstNodeArray *arguments,
                                              SZrArray *argumentMarkers,
                                              SZrFileRange location,
-                                             SZrAstNodeArray **outArguments) {
-    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName);
-    SZrAstNodeArray *parameters =
-            constructor != ZR_NULL ? type_inference_member_parameter_list(constructor->declarationNode) : ZR_NULL;
+                                             SZrAstNodeArray **outArguments,
+                                             TZrUInt32 *outConstructor) {
+    const SZrTypeMemberInfo *constructor;
+    SZrAstNodeArray *parameters;
     SZrFunctionCall call;
+    TZrSize constructorCount;
+    TZrBool isAmbiguous;
 
     *outArguments = arguments;
+    *outConstructor = 0u;
     memset(&call, 0, sizeof(call));
     call.args = arguments;
     call.argumentMarkers = argumentMarkers;
+    constructor = type_inference_call_constructor(cs, typeName, &call, &constructorCount, &isAmbiguous);
+    if (cs->hasError) {
+        return ZR_FALSE;
+    }
+    if (constructor == ZR_NULL && constructorCount > 0u) {
+        ZrParser_Compiler_Error(cs,
+                                isAmbiguous ? "Several constructors take these arguments equally well"
+                                            : "No constructor takes these arguments",
+                                location);
+        return ZR_FALSE;
+    }
+    if (constructor != ZR_NULL) {
+        *outConstructor = constructor->declarationOrder;
+    }
+    constructor = find_compiler_type_constructor_member(cs, typeName, *outConstructor);
+    parameters = constructor != ZR_NULL ? type_inference_member_parameter_list(constructor->declarationNode) : ZR_NULL;
     if (constructor != ZR_NULL &&
         !compiler_validate_call_argument_passing_contract(
                 cs, &constructor->parameterPassingModes, parameters, &constructor->parameterNames, &call)) {
@@ -991,10 +1023,10 @@ TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
 
 TZrBool emit_missing_constructor_defaults(SZrCompilerState *cs,
                                           SZrString *typeName,
+                                          TZrUInt32 constructorOrder,
                                           TZrUInt32 receiverSlot,
                                           TZrUInt32 *argCount) {
-    /* Compiling the arguments can move the type table, so look the constructor up again. */
-    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName);
+    const SZrTypeMemberInfo *constructor = find_compiler_type_constructor_member(cs, typeName, constructorOrder);
 
     while (constructor != ZR_NULL && constructor->declarationNode == ZR_NULL &&
            member_call_parameter_has_default_at(constructor, *argCount - 1U)) {
@@ -1012,6 +1044,7 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                             TZrUInt32 instanceSlot,
                                             SZrAstNodeArray *constructorArgs,
                                             SZrString *typeName,
+                                            TZrUInt32 constructorOrder,
                                             TZrBool splitStructValueResult,
                                             TZrBool preferConstructorResult,
                                             TZrUInt32 *outResultSlot,
@@ -1027,10 +1060,10 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
     if (outResultSlot != ZR_NULL) {
         *outResultSlot = instanceSlot;
     }
-    if (cs == ZR_NULL || cs->hasError || typeName == ZR_NULL || !type_has_constructor(cs, typeName)) {
+    if (cs == ZR_NULL || cs->hasError || typeName == ZR_NULL ||
+        (constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName, constructorOrder)) == ZR_NULL) {
         return ZR_TRUE;
     }
-    constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
     constructorReturnsReceiver =
             constructorMemberInfo != ZR_NULL &&
             !preferConstructorResult;
@@ -1059,8 +1092,9 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
         }
     } else {
         TZrUInt32 constructorMemberId;
-        SZrString *constructorName = ZrCore_String_CreateFromNative(cs->state, "__constructor");
-        constructorMemberId = compiler_get_or_add_member_entry(cs, constructorName);
+        SZrString *constructorName = compiler_constructor_runtime_name(cs, typeName, constructorOrder);
+        constructorMemberId = constructorName != ZR_NULL ? compiler_get_or_add_member_entry(cs, constructorName)
+                                                         : ZR_PARSER_MEMBER_ID_NONE;
         if (constructorMemberId == ZR_PARSER_MEMBER_ID_NONE) {
             return ZR_FALSE;
         }
@@ -1081,12 +1115,12 @@ static TZrBool emit_hidden_constructor_call(SZrCompilerState *cs,
                                           (TZrInt32)instanceSlot));
 
     if (constructorArgs != ZR_NULL) {
-        if (!compile_constructor_arguments(cs, typeName, constructorArgs, receiverSlot)) {
+        if (!compile_constructor_arguments(cs, typeName, constructorOrder, constructorArgs, receiverSlot)) {
             return ZR_FALSE;
         }
         argCount += (TZrUInt32)constructorArgs->count;
     }
-    if (!emit_missing_constructor_defaults(cs, typeName, receiverSlot, &argCount)) {
+    if (!emit_missing_constructor_defaults(cs, typeName, constructorOrder, receiverSlot, &argCount)) {
         return ZR_FALSE;
     }
 
@@ -1205,6 +1239,7 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
     SZrTypeValue typeNameValue;
     TZrUInt32 typeNameConstantIndex;
     SZrAstNodeArray *matchedArgs;
+    TZrUInt32 constructorOrder;
     TZrBool constructed;
 
     if (cs == ZR_NULL || op == ZR_NULL || typeName == ZR_NULL) {
@@ -1312,13 +1347,14 @@ TZrUInt32 emit_shorthand_constructor_instance(SZrCompilerState *cs, const TZrCha
             prototypeInfo->isNativeRuntime;
     resultSlot = destSlot;
     if (!compiler_match_constructor_arguments(
-                cs, typeName, constructorArgs, argumentMarkers, location, &matchedArgs)) {
+                cs, typeName, constructorArgs, argumentMarkers, location, &matchedArgs, &constructorOrder)) {
         return ZR_PARSER_SLOT_NONE;
     }
     constructed = emit_hidden_constructor_call(cs,
                                                destSlot,
                                                matchedArgs,
                                                typeName,
+                                               constructorOrder,
                                                splitStructValueResult,
                                                preferConstructorResult,
                                                &resultSlot,
@@ -2633,9 +2669,11 @@ TZrBool compile_constructor_argument_into_slot(SZrCompilerState *cs,
 TZrBool compile_constructor_arguments(
         SZrCompilerState *cs,
         SZrString *typeName,
+        TZrUInt32 constructorOrder,
         SZrAstNodeArray *constructorArgs,
         TZrUInt32 receiverSlot) {
-    const SZrTypeMemberInfo *constructorMemberInfo = find_compiler_type_constructor_member(cs, typeName);
+    const SZrTypeMemberInfo *constructorMemberInfo =
+            find_compiler_type_constructor_member(cs, typeName, constructorOrder);
     const SZrArray *parameterTypes = constructorMemberInfo != ZR_NULL ? &constructorMemberInfo->parameterTypes : ZR_NULL;
 
     reserve_argument_window(cs, receiverSlot + 1u, constructorArgs->count);

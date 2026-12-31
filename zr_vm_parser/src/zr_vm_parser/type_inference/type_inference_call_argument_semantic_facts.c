@@ -6,6 +6,8 @@
 #include "zr_vm_parser/semantic.h"
 #include "zr_vm_parser/type_inference.h"
 
+#include "type_inference_internal.h"
+
 static SZrString *call_argument_parameter_name(
         const SZrAstNodeArray *parameters,
         const SZrArray *parameterNames,
@@ -138,7 +140,8 @@ static void call_argument_types(
     if (parameterType == ZR_NULL) {
         return;
     }
-    if (argumentFact != ZR_NULL &&
+    /* A fact does not record that the array comes from a literal, which fits more element types than an array does. */
+    if (argumentFact != ZR_NULL && !type_inference_is_array_literal(argument) &&
         argumentFact->exactness == ZR_SEMANTIC_FACT_EXACT &&
         argumentFact->typeId != ZR_SEMANTIC_ID_INVALID) {
         argumentType = &argumentFact->inferredType;

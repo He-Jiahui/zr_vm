@@ -1537,6 +1537,7 @@ SZrString *compiler_create_hidden_property_accessor_name(SZrCompilerState *cs, S
 
 static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
                                                        SZrString *superTypeName,
+                                                       TZrUInt32 constructorOrder,
                                                        SZrAstNodeArray *superArgs,
                                                        SZrFileRange callLocation) {
     TZrUInt32 prototypeSlot = emit_load_base_prototype(cs, superTypeName, callLocation);
@@ -1544,7 +1545,7 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
         return;
     }
 
-    SZrString *constructorName = ZrCore_String_CreateFromNative(cs->state, "__constructor");
+    SZrString *constructorName = compiler_constructor_runtime_name(cs, superTypeName, constructorOrder);
     if (constructorName == ZR_NULL) {
         SZrFileRange location = cs->currentFunctionNode != ZR_NULL ? cs->currentFunctionNode->location
                                                                    : cs->errorLocation;
@@ -1566,12 +1567,12 @@ static void emit_super_constructor_call_with_arguments(SZrCompilerState *cs,
 
     TZrUInt32 argCount = 1;
     if (superArgs != ZR_NULL) {
-        if (!compile_constructor_arguments(cs, superTypeName, superArgs, receiverSlot)) {
+        if (!compile_constructor_arguments(cs, superTypeName, constructorOrder, superArgs, receiverSlot)) {
             return;
         }
         argCount += (TZrUInt32)superArgs->count;
     }
-    if (!emit_missing_constructor_defaults(cs, superTypeName, receiverSlot, &argCount)) {
+    if (!emit_missing_constructor_defaults(cs, superTypeName, constructorOrder, receiverSlot, &argCount)) {
         return;
     }
 
@@ -1585,6 +1586,7 @@ void emit_super_constructor_call(SZrCompilerState *cs,
                                  SZrAstNodeArray *superArgs,
                                  SZrArray *argumentMarkers) {
     SZrAstNodeArray *arguments;
+    TZrUInt32 constructorOrder;
     SZrFileRange location;
 
     if (cs == ZR_NULL || superTypeName == ZR_NULL || cs->hasError) {
@@ -1598,10 +1600,10 @@ void emit_super_constructor_call(SZrCompilerState *cs,
                            : cs->currentFunctionNode->location;
     }
     if (!compiler_match_constructor_arguments(
-                cs, superTypeName, superArgs, argumentMarkers, location, &arguments)) {
+                cs, superTypeName, superArgs, argumentMarkers, location, &arguments, &constructorOrder)) {
         return;
     }
-    emit_super_constructor_call_with_arguments(cs, superTypeName, arguments, location);
+    emit_super_constructor_call_with_arguments(cs, superTypeName, constructorOrder, arguments, location);
     if (arguments != superArgs) {
         ZrParser_AstNodeArray_Free(cs->state, arguments);
     }

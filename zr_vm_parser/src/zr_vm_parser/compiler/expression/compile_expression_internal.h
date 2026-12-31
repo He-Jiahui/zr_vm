@@ -203,6 +203,7 @@ TZrBool argument_can_contain_call(const SZrAstNode *argument);
 TZrBool compile_constructor_arguments(
         SZrCompilerState *cs,
         SZrString *typeName,
+        TZrUInt32 constructorOrder,
         SZrAstNodeArray *constructorArgs,
         TZrUInt32 receiverSlot);
 /* Whether the argument for this parameter is a reference to the caller's variable instead of its value. */
@@ -404,14 +405,16 @@ SZrAstNodeArray *compiler_match_member_arguments(SZrCompilerState *cs,
                                                  SZrAstNodeArray *paramList,
                                                  TZrBool takesRemaining,
                                                  SZrFileRange location);
-/* The arguments for a constructor of typeName, one for each parameter. Returns ZR_FALSE after reporting an error.
- * The caller frees *outArguments when it differs from arguments. */
+/* Selects the constructor of typeName that takes the arguments and gives one argument for each of its parameters. Returns
+ * ZR_FALSE after reporting an error. *outConstructor is the declaration order of the constructor. The caller frees
+ * *outArguments when it differs from arguments. */
 TZrBool compiler_match_constructor_arguments(SZrCompilerState *cs,
                                              SZrString *typeName,
                                              SZrAstNodeArray *arguments,
                                              SZrArray *argumentMarkers,
                                              SZrFileRange location,
-                                             SZrAstNodeArray **outArguments);
+                                             SZrAstNodeArray **outArguments,
+                                             TZrUInt32 *outConstructor);
 SZrAstNodeArray *match_named_arguments(SZrCompilerState *cs,
                                        SZrFunctionCall *call,
                                        SZrAstNodeArray *paramList);

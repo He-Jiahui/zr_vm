@@ -119,6 +119,23 @@ static TZrBool constructor_metadata_needs_no_arguments(const SZrTypeMemberInfo *
     return ZR_TRUE;
 }
 
+static TZrBool constructor_needs_no_arguments(const SZrTypeMemberInfo *constructor) {
+    const SZrAstNodeArray *parameters = type_inference_member_parameter_list(constructor->declarationNode);
+
+    if (parameters == ZR_NULL) {
+        return constructor_metadata_needs_no_arguments(constructor);
+    }
+    for (TZrSize index = 0u; index < parameters->count; index++) {
+        const SZrAstNode *parameter = parameters->nodes[index];
+
+        if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER ||
+            parameter->data.parameter.defaultValue == ZR_NULL) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
 /* A class without a constructor can only call a base constructor that needs no arguments.
  * Constructors of the native runtime are only called when the class says so. */
 TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrString *typeName) {
@@ -132,20 +149,8 @@ TZrBool compiler_type_has_parameterless_constructor(SZrCompilerState *cs, SZrStr
         const SZrTypeMemberInfo *member =
                 (const SZrTypeMemberInfo *)ZrCore_Array_Get((SZrArray *)&info->members, index);
 
-        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR) {
-            const SZrAstNodeArray *parameters = type_inference_member_parameter_list(member->declarationNode);
-
-            if (parameters == ZR_NULL) {
-                return constructor_metadata_needs_no_arguments(member);
-            }
-            for (TZrSize parameterIndex = 0u; parameterIndex < parameters->count; parameterIndex++) {
-                const SZrAstNode *parameter = parameters->nodes[parameterIndex];
-
-                if (parameter == ZR_NULL || parameter->type != ZR_AST_PARAMETER ||
-                    parameter->data.parameter.defaultValue == ZR_NULL) {
-                    return ZR_FALSE;
-                }
-            }
+        if (member != ZR_NULL && member->isMetaMethod && member->metaType == ZR_META_CONSTRUCTOR &&
+            constructor_needs_no_arguments(member)) {
             return ZR_TRUE;
         }
     }
