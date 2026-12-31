@@ -1202,30 +1202,65 @@ void emit_object_field_assignment_from_expression(SZrCompilerState *cs,
     emit_instruction(cs, setTableInst);
 }
 
-void emit_class_instance_field_initializers(SZrCompilerState *cs, SZrAstNode *classNode) {
-    if (cs == ZR_NULL || classNode == ZR_NULL ||
-        classNode->type != ZR_AST_CLASS_DECLARATION || cs->hasError) {
+/* The receiver of a struct constructor is the struct itself, so its fields are stored in place. */
+static void emit_struct_field_initializer(SZrCompilerState *cs, TZrUInt32 receiverSlot, SZrAstNode *member) {
+    const SZrStructField *field = &member->data.structField;
+    SZrTypeMemberInfo *fieldMember = find_compiler_type_member(cs, cs->currentTypeName, field->name->name);
+    const TZrBool isImmutable = (TZrBool)(field->isConst || cs->currentTypeNode->data.structDeclaration.isReadonly);
+    SZrInferredType targetType;
+    TZrBool hasTargetType;
+    TZrUInt32 valueSlot;
+    TZrUInt32 memberId;
+
+    ZrParser_InferredType_Init(cs->state, &targetType, ZR_VALUE_TYPE_OBJECT);
+    hasTargetType = (TZrBool)(field->typeInfo != ZR_NULL &&
+                              ZrParser_AstTypeToInferredType_Convert(cs, field->typeInfo, &targetType));
+    valueSlot = compile_value_of_type_into_slot(cs, field->init, (TZrUInt32)cs->stackSlotCount,
+                                                hasTargetType ? &targetType : ZR_NULL, ZR_TRUE);
+    ZrParser_InferredType_Free(cs->state, &targetType);
+    if (cs->hasError || valueSlot == ZR_PARSER_SLOT_NONE) {
         return;
     }
-    SZrAstNodeArray *members = classNode->data.classDeclaration.members;
-    SZrString *thisName = ZrCore_String_CreateFromNative(cs->state, "this");
-    TZrUInt32 receiverSlot = find_local_var(cs, thisName);
-    TZrSize savedSlotCount = cs->stackSlotCount;
-    if (members == ZR_NULL || receiverSlot == ZR_PARSER_SLOT_NONE) {
+    memberId = compiler_get_or_add_member_entry_for_type_member(
+            cs, field->name->name, fieldMember, isImmutable ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE ||
+        !emit_member_slot_set(cs, valueSlot, receiverSlot, memberId, member->location)) {
+        if (!cs->hasError) {
+            ZrParser_Compiler_Error(cs, "Failed to initialize the struct field", member->location);
+        }
+    }
+}
+
+/* Initializers run once per construction, in declaration order, with this bound to the new instance. Static fields use
+ * the separate entry path. */
+void emit_instance_field_initializers(SZrCompilerState *cs) {
+    const SZrAstNodeArray *members = compiler_get_current_type_members(cs);
+    const TZrUInt32 receiverSlot = find_local_var(cs, ZrCore_String_CreateFromNative(cs->state, "this"));
+    const TZrSize savedSlotCount = cs->stackSlotCount;
+
+    if (cs->hasError || members == ZR_NULL || receiverSlot == ZR_PARSER_SLOT_NONE) {
         return;
     }
-    /* Initializers run once per construction, in declaration order, with this
-     * bound to the new instance. Static fields use the separate entry path. */
     for (TZrSize index = 0u; index < members->count && !cs->hasError; ++index) {
         SZrAstNode *member = members->nodes[index];
-        if (member == ZR_NULL || member->type != ZR_AST_CLASS_FIELD) {
+
+        if (member == ZR_NULL) {
             continue;
         }
-        SZrClassField *field = &member->data.classField;
-        if (!field->isStatic && field->init != ZR_NULL && field->name != ZR_NULL) {
-            emit_object_field_assignment_from_expression(
-                    cs, receiverSlot, field->name->name, field->typeInfo, field->init,
-                    field->isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
+        if (member->type == ZR_AST_CLASS_FIELD) {
+            const SZrClassField *field = &member->data.classField;
+
+            if (!field->isStatic && field->init != ZR_NULL && field->name != ZR_NULL) {
+                emit_object_field_assignment_from_expression(
+                        cs, receiverSlot, field->name->name, field->typeInfo, field->init,
+                        field->isConst ? ZR_FUNCTION_MEMBER_ENTRY_FLAG_INITIALIZATION_WRITE : 0u);
+            }
+        } else if (member->type == ZR_AST_STRUCT_FIELD) {
+            const SZrStructField *field = &member->data.structField;
+
+            if (!field->isStatic && field->init != ZR_NULL && field->name != ZR_NULL) {
+                emit_struct_field_initializer(cs, receiverSlot, member);
+            }
         }
     }
     if (!cs->hasError && savedSlotCount > 0u) {

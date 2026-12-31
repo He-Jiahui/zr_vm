@@ -9,6 +9,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "type_inference/cfg/cfg_internal.h"
+#include "type_inference/type_inference_internal.h"
 #include "compiler/declaration/compiler_announced_members.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/declaration/compiler_decorator_contract.h"
@@ -1427,7 +1428,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
     if (!compilesBodies) {
         /* The fields are known now, and no body has been compiled yet. */
         if (classDecl->members != ZR_NULL && classDecl->members->count > 0 &&
-            !compiler_type_announce_members(cs, &info, classDecl->members)) {
+            !compiler_type_announce_members(cs, &info, classDecl->members, ZR_NULL)) {
             compiler_type_prototype_free_owned_metadata(cs->state, &info);
         } else {
             compiler_type_declare(cs, &info);

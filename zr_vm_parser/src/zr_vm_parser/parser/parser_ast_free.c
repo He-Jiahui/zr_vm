@@ -214,6 +214,7 @@ void ZrParser_Ast_Free(SZrState *state, SZrAstNode *node) {
             free_generic_declaration(state, decl->generic);
             free_ast_node_array_with_elements(state, decl->inherits);
             free_ast_node_array_with_elements(state, decl->members);
+            ZrParser_Ast_Free(state, decl->defaultConstructor);
             free_ast_node_array_with_elements(state, decl->decorators);
             break;
         }

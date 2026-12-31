@@ -159,6 +159,14 @@ class BossHero: BaseHero {
 的语法被收在该 meta function 节点中；基类构造调用是否存在、次数是否正确、异常或 cleanup
 顺序如何安排，必须由 compiler/runtime 的对象构造路径作出结论。
 
+struct 和 class 的字段初始值在每次构造时按声明顺序赋值，先于 `@constructor` 的 body 执行。没有
+`@constructor` 的 struct 也是如此：`struct Range { pub var from: int = 2; }` 的 `init Range()` 得到
+`from == 2`。没有初始值的 struct 字段从零值开始；类型本身是 struct 的字段也一样，需要初始值时写
+`pub var range: Range = init Range();`。
+
+派生类的 `@constructor` 没有写 `super(...)` 时，会先调用基类中不需要参数的 constructor，基类字段因此
+已有初始值。基类只有需要参数的 constructor 时不会自动调用，应写出 `super(...)`。
+
 ### 2.4 统一 property
 
 ```ebnf

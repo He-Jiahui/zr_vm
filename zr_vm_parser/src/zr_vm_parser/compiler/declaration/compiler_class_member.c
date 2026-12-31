@@ -826,14 +826,16 @@ static SZrFunction *compile_type_member_function(
         }
     }
 
+    /* Without super(...) the base class is constructed without arguments. */
     if (!cs->hasError && isConstructor && injectThis &&
-        node->type == ZR_AST_CLASS_DECLARATION &&
+        (node->type == ZR_AST_CLASS_DECLARATION ||
+         (node->type == ZR_AST_CLASS_META_FUNCTION && !node->data.classMetaFunction.hasSuperCall)) &&
         compiler_type_has_parameterless_constructor(cs, superTypeName)) {
         emit_super_constructor_call(cs, superTypeName, ZR_NULL, ZR_NULL);
     }
 
     if (!cs->hasError && isConstructor && injectThis) {
-        emit_class_instance_field_initializers(cs, cs->currentTypeNode);
+        emit_instance_field_initializers(cs);
     }
 
     compiler_share_captured_parameters(cs, params);

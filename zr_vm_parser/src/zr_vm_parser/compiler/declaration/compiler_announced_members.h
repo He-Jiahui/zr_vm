@@ -7,7 +7,8 @@
  * the first body, the type therefore gets the signatures of all its callable members. Such an announced member has no
  * function yet. Code that uses it finds it by name when it runs: a function constant would make the functions of a
  * recursive method contain each other, and they are stored inline in binary modules. */
-TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members);
+TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members,
+                                       SZrAstNode *defaultConstructor);
 
 /* The symbol of the announced member, so that its declaration is registered only once. */
 TZrSymbolId compiler_type_announced_symbol(const SZrTypePrototypeInfo *info, const SZrAstNode *declaration);

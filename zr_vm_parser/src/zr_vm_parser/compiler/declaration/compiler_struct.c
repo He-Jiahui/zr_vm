@@ -1316,8 +1316,9 @@ static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool
     if (structDecl->members != ZR_NULL && structDecl->members->count > 0) {
         const TZrUInt32 endPhase = compilesBodies ? 3U : 1U;
         for (TZrUInt32 memberPhase = compilesBodies ? 1U : 0U; memberPhase < endPhase; memberPhase++) {
-            for (TZrSize i = 0; i < structDecl->members->count; i++) {
-                SZrAstNode *member = structDecl->members->nodes[i];
+            for (TZrSize i = 0; i <= structDecl->members->count; i++) {
+                SZrAstNode *member = i < structDecl->members->count ? structDecl->members->nodes[i]
+                                                                    : structDecl->defaultConstructor;
                 TZrUInt32 actualPhase;
                 if (member == ZR_NULL) {
                     continue;
@@ -1716,7 +1717,7 @@ static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool
     if (!compilesBodies) {
         /* The fields are known now, and no body has been compiled yet. */
         if (structDecl->members != ZR_NULL && structDecl->members->count > 0 &&
-            (!compiler_type_announce_members(cs, &info, structDecl->members) ||
+            (!compiler_type_announce_members(cs, &info, structDecl->members, structDecl->defaultConstructor) ||
              !compiler_struct_register_canonical_definition(cs, typeName, &info))) {
             if (!cs->hasError) {
                 ZrParser_Compiler_Error(cs, "Failed to register canonical struct members", node->location);
