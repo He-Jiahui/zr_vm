@@ -52,7 +52,7 @@ pri fn helper(): void { return; }
 
 `module` 名称由点分段组成，不能写字符串、括号或旧 `%module` 前缀。模块声明可省略；project resolver 在有 manifest/source URI 时推导 identity，但独立 parser 只保留“未声明”状态。顶层 `let`/`var`/`const`、函数、类型和 `native extern` 都可成为后续 module graph 的节点。
 
-顶层的 class、struct、union 和 enum 可以在声明之前使用，例如写在文件末尾，也可以在方法体里互相使用对方的方法和 property。有一点限制：如果类型用到了在使用处与声明之间才声明的变量或函数（例如静态字段的初始值），它会留在原来的位置，此时必须先声明再使用。
+顶层的 class、struct、union 和 enum 可以在声明之前使用，例如写在文件末尾，也可以在方法体里互相使用对方的方法和 property。有一点限制：如果类型用到了在使用处与声明之间才声明的变量，或者它有静态字段或 decorator 并用到了这样的函数，它会留在原来的位置，此时必须先声明再使用。
 
 struct 不能直接或通过其他 struct 的字段包含自身，编译器会报错。请改用可空类型或数组字段。
 
@@ -222,7 +222,11 @@ union Result<T> {
 }
 ```
 
-enum member 是名称加可选 `= expr`，成员之间可用逗号或分号。可选 base TypeRef 常见为 `int`、`string`、`float` 或 `bool`。union variant 可以是 unit、tuple fields `(name: TypeRef, ...)` 或 struct fields `{ name: TypeRef; ... }`；variant 前的 `@` 标记 default-using variant，整个 union 最多一个。switch pattern、using guard 和 exhaustiveness facts 会读取这些 variant metadata。
+enum member 是名称加可选 `= expr`，成员之间可用逗号或分号。可选 base TypeRef 常见为 `int`、`string`、`float` 或 `bool`。值必须是符合 base 类型的常量表达式，可以使用前面的成员，例如 `All = Read | Write`；没有写值的成员等于前一个成员加一。成员名称不能重复。
+
+`<int>Color.Blue` 得到成员的值 4，`<Color> 4` 得到成员 `Color.Blue`。enum 与数字之间没有隐式转换。
+
+union variant 可以是 unit、tuple fields `(name: TypeRef, ...)` 或 struct fields `{ name: TypeRef; ... }`；variant 前的 `@` 标记 default-using variant，整个 union 最多一个。switch pattern、using guard 和 exhaustiveness facts 会读取这些 variant metadata。
 
 ### 省略 union 的类型参数
 

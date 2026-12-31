@@ -191,6 +191,7 @@ COMPARE 或自己的 comparer。ZrCore_Value_GetHash 与 equality 的 key 规则
   `i64`/`u64`/`f64` 与 `int`/`uint`/`float` 相同。
 - class：值已是该 class 或其子类的实例时返回同一个对象；其它对象按字段构造新实例。
 - enum：底层值对应已声明成员时返回该成员。
+- 源值是 enum 成员而目标是数字或 string 时，转换的是成员的底层值，例如 `enum E { A = 3 }` 的 `<float>E.A` 为 3.0。
 - object、interface、数组、泛型和导入类型：只改变静态类型，值不变，也不做运行时检查。
 
 因此“语法上可写 cast”不等于“任意对象都能安全转换”。范围、精度、负数转无符号和

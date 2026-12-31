@@ -1,0 +1,39 @@
+// Enum members as numbers, and numbers as enum members.
+enum Op { Push = 1, Add, Mul, Neg = -4, Mask = Push | Add }
+
+enum Level: u8 { Low = 10, Mid = 1 << 6, High = 200 }
+
+class Machine {
+    pub var top: int = 1;
+    pub var last: Op = Op.Push;
+
+    pub fn run(op: Op, n: int): void {
+        switch (op) {
+            (Op.Push) { this.top = n; }
+            (Op.Add) { this.top = this.top + n; }
+            (Op.Mul) { this.top = (this.top * n) % 1009; }
+            () { this.top = -this.top; }
+        }
+        this.last = op;
+    }
+}
+
+fn decode(n: int): Op {
+    return n == 0 ? Op.Neg : <Op> n;
+}
+
+fn run(): int {
+    let machine = new Machine();
+    let levels = [Level.Low, Level.Mid, Level.High];
+    var sum = 0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        machine.run(decode(i % 4), i % 13 + 2);
+        sum = sum + machine.top + <int>machine.last * 3 + <int>levels[i % 3];
+        if (machine.last == Op.Mul) {
+            sum = sum + <int>Op.Mask;
+        }
+    }
+    return sum;
+}
+
+return run();
