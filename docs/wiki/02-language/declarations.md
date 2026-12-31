@@ -84,12 +84,12 @@ var mutable: int;
 const compileConstant: int = 4;
 var [first, second] = [10, 20];
 let record = {name: "ZR"; id: 42;};
-var {name: displayName, id} = record;
+var {displayName: name, id} = record;
 ```
 
 `let` 和 `const` 在 AST 中标记为 immutable binding；`var` 允许后续 assignment。这里的 immutable 是绑定层属性，不会递归冻结对象字段。类型注解可省略，由 semantic/type inference 填充；若写出 `:`，后面必须是完整 TypeRef。初始化值可省略，但 `let`/`const` 是否允许未初始化由后续 definite-assignment contract 决定，不能以 parser 接受作为运行时保证。
 
-数组模式按位置绑定；对象模式按键绑定，`{field}` 是 key/value 同名简写，`{source: local}` 把 `source` 映射为 `local`。模式只在声明、`for`/`foreach` 和 `using` 的守卫位置有特殊意义；普通表达式中的 `{}` 是 object literal。
+数组模式按位置绑定；对象模式按键绑定，`{field}` 是同名简写，`{local: field}` 把字段 `field` 绑定到局部名 `local`。每个名称的类型与 `let a = value.a` 或 `let a = value[0]` 相同，因此源类型已知时，未知字段和类型不符的后续赋值都是编译错误。模式只在声明、`for`/`foreach` 和 `using` 的守卫位置有特殊意义；普通表达式中的 `{}` 是 object literal。
 
 数组字面量按目标的元素类型逐个检查元素：`var a: Animal[] = [new Dog(1), new Cat(2)];`、`var b: float[] = [1, 2.5];` 和 `var c: P[] = [];` 都合法，其中的整数会转换为 `float`。这只适用于字面量。已有的数组只能赋给元素类型相同的数组变量，因为两个名称指向同一个数组：`Dog[]` 不能当作 `Animal[]`，`int[]` 不能当作 `float[]`。
 

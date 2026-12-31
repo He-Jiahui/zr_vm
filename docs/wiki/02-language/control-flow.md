@@ -113,7 +113,7 @@ for (let item in values) {
 return sum;
 ```
 
-`let` 在 foreach header 中表示只读/const iteration binding，`var` 表示可写 binding。pattern 可以是 identifier、对象解构或数组解构，`in` 后必须是 expression。迭代器协议、借用和元素类型由 semantic/provider 决定；parser 只记录 pattern、可选 TypeRef、容器 expression 和 body。
+`let` 在 foreach header 中表示只读/const iteration binding，`var` 表示可写 binding。pattern 可以是 identifier、对象解构或数组解构，`in` 后必须是 expression。解构得到的名称具有元素对应字段或下标的类型。迭代器协议、借用和元素类型由 semantic/provider 决定；parser 只记录 pattern、可选 TypeRef、容器 expression 和 body。
 
 ## switch 与模式
 

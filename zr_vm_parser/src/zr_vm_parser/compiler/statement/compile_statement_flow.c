@@ -941,12 +941,11 @@ void compile_statement_register_const_pattern_bindings(
 
 void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZrAstNode *value) {
     SZrInferredType sourceType;
-    TZrBool sourceTypeInitialized = ZR_FALSE;
     TZrBool hasTypedSource = ZR_FALSE;
 
     memset(&sourceType, 0, sizeof(sourceType));
 
-    if (cs == ZR_NULL || pattern == ZR_NULL || cs->hasError) {
+    if (cs == ZR_NULL || pattern == ZR_NULL || value == ZR_NULL || cs->hasError) {
         return;
     }
     
@@ -956,27 +955,16 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
     }
     
     // 1. 编译右侧表达式（例如 import("math")）
-    // 如果 value 为 NULL，表示值已经在栈上（例如在 foreach 中）
     TZrUInt32 sourceSlot;
-    if (value != ZR_NULL) {
-        ZrParser_Expression_Compile(cs, value);
-        sourceSlot = cs->lastExpressionSlot;
-        if (cs->hasError || sourceSlot == ZR_PARSER_SLOT_NONE) {
-            ZrParser_Compiler_Error(cs, "Destructuring source expression did not produce a value", value->location);
-            return;
-        }
-        hasTypedSource = compile_destructuring_infer_source_type(cs, value, &sourceType);
-        sourceTypeInitialized = ZR_TRUE;
-        hasTypedSource = (TZrBool)(hasTypedSource && sourceType.typeName != ZR_NULL);
-    } else {
-        // 值已经在栈上，使用栈顶的值
-        if (cs->stackSlotCount == 0) {
-            ZrParser_Compiler_Error(cs, "Destructuring assignment requires a value on stack", pattern->location);
-            return;
-        }
-        sourceSlot = (TZrUInt32)(cs->stackSlotCount - 1);  // 使用栈顶的值
+    ZrParser_Expression_Compile(cs, value);
+    sourceSlot = cs->lastExpressionSlot;
+    if (cs->hasError || sourceSlot == ZR_PARSER_SLOT_NONE) {
+        ZrParser_Compiler_Error(cs, "Destructuring source expression did not produce a value", value->location);
+        return;
     }
-    
+    hasTypedSource = compile_destructuring_infer_source_type(cs, value, &sourceType);
+    hasTypedSource = (TZrBool)(hasTypedSource && sourceType.typeName != ZR_NULL);
+
     // 2. 遍历所有键，为每个键分配局部变量并获取值
     SZrDestructuringObject *destruct = &pattern->data.destructuringObject;
     if (destruct->keys != ZR_NULL) {
@@ -998,7 +986,7 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
                         cs, sourceType.typeName, fieldName, bindingLocation)) {
                 break;
             }
-            if (value != ZR_NULL && value->type == ZR_AST_IMPORT_EXPRESSION && hasTypedSource &&
+            if (value->type == ZR_AST_IMPORT_EXPRESSION && hasTypedSource &&
                 compiler_module_exports_function(cs, sourceType.typeName, fieldName)) {
                 continue; /* compiler_declare_destructured_functions */
             }
@@ -1069,90 +1057,7 @@ void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZr
         }
     }
     
-    // 3. 释放源对象栈槽（只有在 value 不为 NULL 时才释放，因为如果是 NULL，值已经在栈上且需要保留）
-    if (value != ZR_NULL) {
-        ZrParser_Compiler_TrimStackBy(cs, 1);
-    }
-
-    if (sourceTypeInitialized) {
-        ZrParser_InferredType_Free(cs->state, &sourceType);
-    }
-}
-
-// 编译解构数组赋值：var [elem1, elem2, ...] = value;
-void compile_destructuring_array(SZrCompilerState *cs, SZrAstNode *pattern, SZrAstNode *value) {
-    if (cs == ZR_NULL || pattern == ZR_NULL || cs->hasError) {
-        return;
-    }
-    
-    if (pattern->type != ZR_AST_DESTRUCTURING_ARRAY) {
-        ZrParser_Compiler_Error(cs, "Expected destructuring array pattern", pattern->location);
-        return;
-    }
-    
-    // 1. 编译右侧表达式（例如 arr3）
-    // 如果 value 为 NULL，表示值已经在栈上（例如在 foreach 中）
-    TZrUInt32 sourceSlot;
-    if (value != ZR_NULL) {
-        ZrParser_Expression_Compile(cs, value);
-        sourceSlot = cs->lastExpressionSlot;
-        if (cs->hasError || sourceSlot == ZR_PARSER_SLOT_NONE) {
-            ZrParser_Compiler_Error(cs, "Destructuring source expression did not produce a value", value->location);
-            return;
-        }
-    } else {
-        // 值已经在栈上，使用栈顶的值
-        if (cs->stackSlotCount == 0) {
-            ZrParser_Compiler_Error(cs, "Destructuring assignment requires a value on stack", pattern->location);
-            return;
-        }
-        sourceSlot = (TZrUInt32)(cs->stackSlotCount - 1);  // 使用栈顶的值
-    }
-    
-    // 2. 遍历所有索引，为每个元素分配局部变量并获取值
-    SZrDestructuringArray *destruct = &pattern->data.destructuringArray;
-    if (destruct->keys != ZR_NULL) {
-        for (TZrSize i = 0; i < destruct->keys->count; i++) {
-            SZrAstNode *elemNode = destruct->keys->nodes[i];
-            if (elemNode == ZR_NULL || elemNode->type != ZR_AST_IDENTIFIER_LITERAL) {
-                continue;  // 跳过无效的元素
-            }
-            
-            SZrString *elemName = elemNode->data.identifier.name;
-            if (elemName == ZR_NULL) {
-                continue;
-            }
-            
-            // 分配局部变量槽位
-            TZrUInt32 varIndex = allocate_local_var_with_context(
-                    cs, elemName, elemNode->data.identifier.syntaxContext);
-            
-            // 创建索引常量（整数 i）
-            SZrTypeValue indexValue;
-            ZrCore_Value_InitAsInt(cs->state, &indexValue, (TZrInt64)i);
-            TZrUInt32 indexConstantIndex = add_constant(cs, &indexValue);
-            
-            // 将索引压栈
-            TZrUInt32 indexSlot = allocate_stack_slot(cs);
-            TZrInstruction getIndexInst = create_instruction_1(ZR_INSTRUCTION_ENUM(GET_CONSTANT), (TZrUInt16)indexSlot, (TZrInt32)indexConstantIndex);
-            emit_instruction(cs, getIndexInst);
-            
-            // 使用 GET_BY_INDEX 从数组中获取值
-            TZrUInt32 valueSlot = allocate_stack_slot(cs);
-            TZrInstruction getTableInst = create_instruction_2(ZR_INSTRUCTION_ENUM(GET_BY_INDEX), (TZrUInt16)valueSlot, (TZrUInt16)sourceSlot, (TZrUInt16)indexSlot);
-            emit_instruction(cs, getTableInst);
-            
-            // 将值存储到局部变量
-            TZrInstruction setStackInst = create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)varIndex, (TZrInt32)valueSlot);
-            emit_instruction(cs, setStackInst);
-            
-            // 释放临时栈槽（indexSlot 和 valueSlot）
-            ZrParser_Compiler_TrimStackBy(cs, 2);
-        }
-    }
-    
-    // 3. 释放源数组栈槽（只有在 value 不为 NULL 时才释放，因为如果是 NULL，值已经在栈上且需要保留）
-    if (value != ZR_NULL) {
-        ZrParser_Compiler_TrimStackBy(cs, 1);
-    }
+    // 3. 释放源对象栈槽
+    ZrParser_Compiler_TrimStackBy(cs, 1);
+    ZrParser_InferredType_Free(cs->state, &sourceType);
 }

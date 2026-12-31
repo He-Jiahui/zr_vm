@@ -2978,6 +2978,8 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             ZrParser_InferredType_Free(cs->state, &initializerType);
         }
         compile_statement_trace("compile_variable_declaration exit success");
+    } else if (compiler_is_destructuring_pattern(decl->pattern) && !compiler_destructures_module(cs, decl)) {
+        (void)compiler_declare_destructured_values(cs, ZrParser_Statement_Compile, decl);
     } else if (decl->pattern->type == ZR_AST_DESTRUCTURING_OBJECT) {
         // 处理解构对象赋值：var {key1, key2, ...} = value;
         if (!compiler_register_imported_destructured_type_aliases(cs, node)) {
@@ -2988,12 +2990,6 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
             return;
         }
         if (decl->isConst) {
-            compile_statement_register_const_pattern_bindings(cs, decl->pattern);
-        }
-    } else if (decl->pattern->type == ZR_AST_DESTRUCTURING_ARRAY) {
-        // 处理解构数组赋值：var [elem1, elem2, ...] = value;
-        compile_destructuring_array(cs, decl->pattern, decl->value);
-        if (!cs->hasError && decl->isConst) {
             compile_statement_register_const_pattern_bindings(cs, decl->pattern);
         }
     } else {
