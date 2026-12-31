@@ -1,0 +1,45 @@
+// An int? that goes to a float? becomes a float or stays null.
+class Reading {
+    pub var level: float? = 3;
+
+    pub @constructor(level: int?) {
+        this.level = level;
+    }
+}
+
+fn find(n: int): int? {
+    if (n % 3 == 0) {
+        return null;
+    }
+    return n;
+}
+
+fn scaled(n: int): float? {
+    if (n % 7 == 0) {
+        return 5;
+    }
+    return find(n);
+}
+
+fn half(x: float?): float {
+    if (x != null) {
+        return x / 2;
+    }
+    return 0.25;
+}
+
+fn run(): int {
+    var total = 0.0;
+    for (var i = 0; i < 4000; i = i + 1) {
+        let n = i % 23;
+        let found = find(n);
+        let level: float? = found;
+        var last: float? = 1.5;
+        last = n > 11 ? found : 1;
+        let reading = new Reading(found);
+        total = total + half(level) + half(found) + half(scaled(n)) + half(last) + half(reading.level);
+    }
+    return <int>(total * 4.0);
+}
+
+return run();

@@ -1701,6 +1701,7 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
                                                   const SZrInferredType *expectedType) {
     SZrInferredType actualType;
     EZrInstructionCode conversionOpcode;
+    TZrBool keepsNull;
 
     if (cs == ZR_NULL || argNode == ZR_NULL || expectedType == ZR_NULL) {
         return ZR_FALSE;
@@ -1713,12 +1714,13 @@ static TZrBool emit_argument_conversion_if_needed(SZrCompilerState *cs,
     }
 
     conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&actualType, expectedType);
+    keepsNull = conversion_keeps_null(&actualType, expectedType);
     ZrParser_InferredType_Free(cs->state, &actualType);
     if (conversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
         return ZR_TRUE;
     }
 
-    emit_type_conversion(cs, argSlot, argSlot, conversionOpcode);
+    emit_value_conversion(cs, argSlot, argSlot, conversionOpcode, keepsNull);
     return ZR_TRUE;
 }
 
@@ -1729,6 +1731,7 @@ TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
                                           const SZrInferredType *targetType,
                                           TZrBool checkType) {
     EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    TZrBool keepsNull = ZR_FALSE;
     TZrUInt32 valueSlot;
 
     if (targetType != ZR_NULL) {
@@ -1742,14 +1745,15 @@ TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
         }
         conversionOpcode = type_inference_set_target_and_select_conversion(value, &valueType, targetType);
         if (!ZR_VALUE_IS_TYPE_NUMBER(valueType.baseType) || !ZR_VALUE_IS_TYPE_NUMBER(targetType->baseType) ||
-            valueType.isNullable) {
+            (valueType.isNullable && !targetType->isNullable)) {
             conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
         }
+        keepsNull = conversion_keeps_null(&valueType, targetType);
         ZrParser_InferredType_Free(cs->state, &valueType);
     }
     valueSlot = compile_expression_into_slot(cs, value, targetSlot);
     if (valueSlot != ZR_PARSER_SLOT_NONE && !cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
-        emit_type_conversion(cs, targetSlot, valueSlot, conversionOpcode);
+        emit_value_conversion(cs, targetSlot, valueSlot, conversionOpcode, keepsNull);
         valueSlot = targetSlot;
     }
     return cs->hasError ? ZR_PARSER_SLOT_NONE : valueSlot;

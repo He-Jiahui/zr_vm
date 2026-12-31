@@ -42,6 +42,9 @@ void emit_type_conversion(SZrCompilerState *cs,
                           TZrUInt32 destSlot,
                           TZrUInt32 srcSlot,
                           EZrInstructionCode conversionOpcode);
+TZrBool conversion_keeps_null(const SZrInferredType *valueType, const SZrInferredType *targetType);
+void emit_value_conversion(SZrCompilerState *cs, TZrUInt32 destSlot, TZrUInt32 srcSlot,
+                           EZrInstructionCode conversionOpcode, TZrBool keepsNull);
 TZrUInt32 compile_expression_into_slot(SZrCompilerState *cs, SZrAstNode *node, TZrUInt32 targetSlot);
 TZrBool try_resolve_union_variant_pattern_for_type(SZrCompilerState *cs,
                                                    SZrAstNode *node,
@@ -2778,7 +2781,8 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 return;
             }
             if (initializerConversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
-                emit_type_conversion(cs, initializerSlot, initializerSlot, initializerConversionOpcode);
+                emit_value_conversion(cs, initializerSlot, initializerSlot, initializerConversionOpcode,
+                                      conversion_keeps_null(&initializerType, &resolvedType));
             }
             activateOffset = (TZrUInt32)cs->instructionCount;
             if (initializerSlot != reservedVarSlot) {
@@ -3443,7 +3447,8 @@ static SZrType *compile_statement_declared_return_type(const SZrAstNode *callabl
 
 /* An integer that is returned as a float becomes a float, as it does when it is assigned or passed.
  * Callers rely on the declared type: compiled code reads the result as a float. */
-static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs, SZrAstNode *expression) {
+static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs, SZrAstNode *expression,
+                                                           TZrBool *outKeepsNull) {
     SZrType *declared = compile_statement_declared_return_type(cs->currentFunctionNode);
     EZrInstructionCode opcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
     SZrInferredType actualType;
@@ -3460,8 +3465,7 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
     declaresUnion = (TZrBool)(hasDeclaredType &&
                               try_find_union_declaration_for_type_name(cs, declaredType.typeName) != ZR_NULL);
     if (hasDeclaredType &&
-        ((ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable) ||
-         declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || type_inference_expression_adapts(expression) ||
+        (ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) || declaredType.baseType == ZR_VALUE_TYPE_CLOSURE || type_inference_expression_adapts(expression) ||
          declaresUnion) &&
         ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
         if (type_inference_conditional_needs_target(&actualType) ||
@@ -3477,9 +3481,10 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
                 declaredType.typeName != ZR_NULL) {
                 (void)ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location);
             }
-        } else if (ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && !declaredType.isNullable &&
-                   ZR_VALUE_IS_TYPE_INT(actualType.baseType) && !actualType.isNullable) {
+        } else if (ZR_VALUE_IS_TYPE_FLOAT(declaredType.baseType) && ZR_VALUE_IS_TYPE_INT(actualType.baseType) &&
+                   (!actualType.isNullable || declaredType.isNullable)) {
             opcode = ZrParser_InferredType_GetConversionOpcode(&actualType, &declaredType);
+            *outKeepsNull = conversion_keeps_null(&actualType, &declaredType);
         }
     }
     ZrParser_InferredType_Free(cs->state, &actualType);
@@ -3489,6 +3494,7 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
 
 static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
     EZrInstructionCode conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    TZrBool conversionKeepsNull = ZR_FALSE;
     SZrCompilerTryContext finallyContext;
     TZrBool hasFinallyContext = ZR_FALSE;
     SZrReturnStatement *stmt;
@@ -3525,7 +3531,7 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
         return;
     }
     if (stmt->expr != ZR_NULL && !stmt->isReferenceReturn) {
-        conversionOpcode = compile_return_conversion_opcode(cs, stmt->expr);
+        conversionOpcode = compile_return_conversion_opcode(cs, stmt->expr, &conversionKeepsNull);
         if (cs->hasError) {
             return;
         }
@@ -3611,7 +3617,7 @@ static void compile_return_statement(SZrCompilerState *cs, SZrAstNode *node) {
             /* The expression can be a variable that a finally block still reads. */
             const TZrUInt32 convertedSlot = allocate_stack_slot(cs);
 
-            emit_type_conversion(cs, convertedSlot, resultSlot, conversionOpcode);
+            emit_value_conversion(cs, convertedSlot, resultSlot, conversionOpcode, conversionKeepsNull);
             resultSlot = convertedSlot;
         }
         resultCount = 1;

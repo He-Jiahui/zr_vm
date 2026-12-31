@@ -1856,6 +1856,7 @@ static void compile_assignment(SZrCompilerState *cs,
                                TZrBool valueIsUsed,
                                TZrUInt32 *outValueSlot) {
     EZrInstructionCode assignmentConversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
+    TZrBool assignmentKeepsNull = ZR_FALSE;
     SZrTypeBinding identifierWriteBinding;
     SZrInferredType leftType;
     SZrInferredType rightType;
@@ -1912,6 +1913,7 @@ static void compile_assignment(SZrCompilerState *cs,
             }
             assignmentConversionOpcode =
                     type_inference_set_target_and_select_conversion(right, &rightType, &leftType);
+            assignmentKeepsNull = conversion_keeps_null(&rightType, &leftType);
             hasCompatibleSimpleAssignment = ZR_TRUE;
             if (assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
                 useDirectInlineRightSlot =
@@ -1972,7 +1974,7 @@ static void compile_assignment(SZrCompilerState *cs,
         return;
     }
     if (!cs->hasError && assignmentConversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
-        emit_type_conversion(cs, rightSlot, rightSlot, assignmentConversionOpcode);
+        emit_value_conversion(cs, rightSlot, rightSlot, assignmentConversionOpcode, assignmentKeepsNull);
     }
     *outValueSlot = rightSlot;
     if (!cs->hasError && strcmp(op, "=") != 0) {

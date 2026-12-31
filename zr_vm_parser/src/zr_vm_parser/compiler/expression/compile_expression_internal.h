@@ -166,6 +166,9 @@ void emit_constant_to_slot_local(SZrCompilerState *cs,
 TZrBool receiver_ownership_can_call_member_local(EZrOwnershipQualifier receiverQualifier,
                                                  EZrOwnershipQualifier memberQualifier);
 const TZrChar *receiver_ownership_call_error_local(EZrOwnershipQualifier receiverQualifier);
+TZrBool conversion_keeps_null(const SZrInferredType *valueType, const SZrInferredType *targetType);
+void emit_value_conversion(SZrCompilerState *cs, TZrUInt32 destSlot, TZrUInt32 srcSlot,
+                           EZrInstructionCode conversionOpcode, TZrBool keepsNull);
 void emit_type_conversion(SZrCompilerState *cs,
                           TZrUInt32 destSlot,
                           TZrUInt32 srcSlot,
