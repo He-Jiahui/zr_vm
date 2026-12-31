@@ -1,0 +1,50 @@
+// Array literals in the branches of "test ? a : b" take the type of the target or of the other branch.
+class Node {
+    pub var weight: int = 1;
+
+    pub virtual fn value(): int {
+        return this.weight;
+    }
+}
+
+class Heavy: Node {
+    pub override fn value(): int {
+        return this.weight * 5;
+    }
+}
+
+fn halves(xs: float[]): float {
+    var sum = 0.0;
+    for (var x in xs) {
+        sum = sum + x / 2.0;
+    }
+    return sum;
+}
+
+fn pick(n: int): int[] {
+    return n % 3 == 0 ? [] : n % 3 == 1 ? [n] : [n, n + 1, 7];
+}
+
+fn run(): int {
+    var total = 0;
+    let shared: int[] = [4, 6];
+    for (var i = 0; i < 3000; i = i + 1) {
+        let n = i % 13;
+        let floats: float[] = n < 6 ? [n, 3] : [1.5];
+        let nodes: Node[] = n % 2 == 0 ? [new Heavy(), new Node()] : [new Node()];
+        let maybe: int[]? = n > 8 ? [n, n * 2] : null;
+        total = total + <int>(halves(floats) * 4.0) + <int>(halves(n > 3 ? [n] : []) * 2.0);
+        for (var node in nodes) {
+            total = total + node.value();
+        }
+        if (maybe != null) {
+            total = total + maybe[1];
+        }
+        let known = n == 5 ? shared : [n, 1, 2];
+        total = total + known.length * 100 + known[0] + pick(n).length;
+        total = total % 1000003;
+    }
+    return total;
+}
+
+return run();
