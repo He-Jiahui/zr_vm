@@ -399,6 +399,11 @@ TZrBool type_inference_conditional_needs_target(const SZrInferredType *type);
 void type_inference_report_conditional_without_type(SZrCompilerState *cs, const SZrAstNode *node);
 TZrInt32 type_inference_argument_match_score(const SZrInferredType *argumentType, const SZrInferredType *parameterType);
 void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *targetType);
+/* Sets the target and gives the conversion that the value still needs: none when the branches of a conditional
+ * expression convert their own numbers. */
+EZrInstructionCode type_inference_set_target_and_select_conversion(SZrAstNode *node, const SZrInferredType *valueType,
+                                                                   const SZrInferredType *targetType);
+void type_inference_conditional_apply_target_number(const SZrAstNode *node, SZrInferredType *type);
 TZrBool infer_function_call_argument_types(SZrCompilerState *cs, SZrAstNodeArray *args, SZrArray *argTypes);
 TZrSize type_inference_constructor_parameter_index(const SZrTypeMemberInfo *constructor, const SZrFunctionCall *call,
                                                    TZrSize argumentIndex);

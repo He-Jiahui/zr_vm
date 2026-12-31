@@ -2600,8 +2600,8 @@ static void compile_variable_declaration(SZrCompilerState *cs, SZrAstNode *node)
                 }
                 return;
             }
-            initializerConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&initializerType, &resolvedType);
-            type_inference_set_target_type(decl->value, &resolvedType);
+            initializerConversionOpcode =
+                    type_inference_set_target_and_select_conversion(decl->value, &initializerType, &resolvedType);
             compile_statement_trace("var decl compatibility check done baseType=%d typeName=%p",
                                     (int)initializerType.baseType,
                                     (void *)initializerType.typeName);
@@ -3466,7 +3466,7 @@ static EZrInstructionCode compile_return_conversion_opcode(SZrCompilerState *cs,
         ZrParser_ExpressionType_Infer(cs, expression, &actualType)) {
         if (type_inference_conditional_needs_target(&actualType) ||
             (actualType.adaptingExpression != ZR_NULL &&
-             (declaresUnion ||
+             (declaresUnion || ZR_VALUE_IS_TYPE_NUMBER(declaredType.baseType) ||
               (declaredType.baseType == ZR_VALUE_TYPE_ARRAY && declaredType.elementTypes.length == 1u)))) {
             if (ZrParser_AssignmentCompatibility_Check(cs, &declaredType, &actualType, expression->location)) {
                 type_inference_set_target_type(expression, &declaredType);

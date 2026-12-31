@@ -1740,12 +1740,12 @@ TZrUInt32 compile_value_of_type_into_slot(SZrCompilerState *cs,
             ZrParser_InferredType_Free(cs->state, &valueType);
             return ZR_PARSER_SLOT_NONE;
         }
-        if (ZR_VALUE_IS_TYPE_NUMBER(valueType.baseType) && ZR_VALUE_IS_TYPE_NUMBER(targetType->baseType) &&
-            !valueType.isNullable) {
-            conversionOpcode = ZrParser_InferredType_GetConversionOpcode(&valueType, targetType);
+        conversionOpcode = type_inference_set_target_and_select_conversion(value, &valueType, targetType);
+        if (!ZR_VALUE_IS_TYPE_NUMBER(valueType.baseType) || !ZR_VALUE_IS_TYPE_NUMBER(targetType->baseType) ||
+            valueType.isNullable) {
+            conversionOpcode = ZR_INSTRUCTION_ENUM(ENUM_MAX);
         }
         ZrParser_InferredType_Free(cs->state, &valueType);
-        type_inference_set_target_type(value, targetType);
     }
     valueSlot = compile_expression_into_slot(cs, value, targetSlot);
     if (valueSlot != ZR_PARSER_SLOT_NONE && !cs->hasError && conversionOpcode != ZR_INSTRUCTION_ENUM(ENUM_MAX)) {

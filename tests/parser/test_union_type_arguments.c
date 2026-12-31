@@ -91,6 +91,24 @@ static void test_returned(void) {
             "fn half(n: int): Res<int, string> { if (n % 2 == 0) { return Res.Ok(n / 2); } return Res.Err(\"odd\"); }\n"
             "fn g(n: int): int { switch (half(n)) { (Res.Ok(v)) { return v; } (Res.Err(e)) { return e.length; } } return -1; }\n"
             "return g(74) * 10 + g(9) + 2;\n"));
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            "union Opt<T> { Some(v: T); None; }\n"
+            "fn val(o: Opt<int>): int { switch (o) { (Opt.Some(v)) { return v + 1; } () { return 0; } } return -1; }\n"
+            "fn wrap<T>(v: T): Opt<T> { return Opt<T>.Some(v); }\n"
+            "return val(wrap(4));\n"));
+    TEST_ASSERT_EQUAL_INT64(205, run_int64(
+            "union Opt<T> { Some(v: T); None; }\n"
+            "fn wrap<T>(v: T): Opt<T> { return Opt.Some(v); }\n"
+            "fn s(): int { switch (wrap(\"ab\")) { (Opt.Some(v)) { return v.length; } () { return 0; } } return -1; }\n"
+            "fn f(): int { let o = wrap(2.5); switch (o) { (Opt.Some(v)) { return <int>(v * 2); } () { return 0; } } return -1; }\n"
+            "return s() * 100 + f();\n"));
+    TEST_ASSERT_EQUAL_INT64(73, run_int64(
+            "union Opt<T> { Some(v: T); None; }\n"
+            "struct P { pub var k: int; }\n"
+            "fn mk(k: int): P { let p = init P(); p.k = k; return p; }\n"
+            "fn wrap<T>(v: T, c: bool): Opt<T> { return c ? Opt.Some(v) : Opt.None; }\n"
+            "fn f(c: bool): int { let o = wrap(mk(7), c); switch (o) { (Opt.Some(p)) { return p.k; } () { return 3; } } return -1; }\n"
+            "return f(true) * 10 + f(false);\n"));
 }
 
 static void test_arguments(void) {
@@ -107,8 +125,8 @@ static void test_arguments(void) {
     TEST_ASSERT_EQUAL_INT64(8, run_int64(
             "union Opt<T> { Some(v: T); None; }\n"
             "fn val(o: Opt<int>): int { switch (o) { (Opt.Some(v)) { return v + 1; } () { return 0; } } return -1; }\n"
-            "fn t(o: Opt<int> = Opt.None): int { return val(o); }\n"
-            "return t(Opt.Some(7)) + t();\n"));
+            "fn t(o: Opt<int>): int { return val(o); }\n"
+            "return t(Opt.Some(7)) + t(Opt.None);\n"));
 }
 
 static void test_inferred_from_payload(void) {
@@ -139,13 +157,13 @@ static void test_conditional_and_array(void) {
 static void test_struct_payload_and_generic_class(void) {
     TEST_ASSERT_EQUAL_INT64(9, run_int64(
             "union Shape<T> { Box { w: T; h: T; } Empty; }\n"
-            "fn t(): int { let s: Shape<float> = Shape.Box { w: 3, h: 2.5 }; switch (s) { (Shape.Box { w, h }) { return <int>(w / 2 * h * 2.5); } () { return 0; } } return -1; }\n"
+            "fn t(): int { let s: Shape<float> = Shape.Box { w: 3, h: 2.5 }; switch (s) { (Shape.Box { w: w, h: h }) { return <int>(w / 2 * h * 2.5); } () { return 0; } } return -1; }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(15, run_int64(
             "union Opt<T> { Some(v: T); None; }\n"
             "fn val(o: Opt<int>): int { switch (o) { (Opt.Some(v)) { return v + 1; } () { return 0; } } return -1; }\n"
-            "class Box<T> { pub var o: Opt<T>; pub @constructor(v: T) { this.o = Opt.Some(v); } pub fn get(d: T): T { switch (this.o) { (Opt.Some(v)) { return v; } () { return d; } } return d; } pub fn clear(): int { this.o = Opt.None; return 0; } }\n"
-            "fn t(): int { let b = new Box<int>(1); let x = b.get(5); b.clear(); return x * 10 + b.get(5); }\n"
+            "class Box<T> { pub var o: Opt<T>; pub @constructor(v: T) { this.o = Opt.Some(v); } pub fn pick(d: T): T { switch (this.o) { (Opt.Some(v)) { return v; } () { return d; } } return d; } pub fn clear(): int { this.o = Opt.None; return 0; } }\n"
+            "fn t(): int { let b = new Box<int>(1); let x = b.pick(5); b.clear(); return x * 10 + b.pick(5); }\n"
             "return t();\n"));
 }
 

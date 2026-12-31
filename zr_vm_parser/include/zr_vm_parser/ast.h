@@ -463,6 +463,9 @@ typedef struct SZrConditionalExpression {
     SZrAstNode *alternate;
     /* The branches were checked against the type of the place that the value goes to. */
     TZrBool hasTargetType;
+    /* The type of that place if it holds a number, otherwise ZR_VALUE_TYPE_NULL. Each branch converts its own value,
+     * because converting the result would turn null into a number. */
+    EZrValueType targetNumberType;
 } SZrConditionalExpression;
 
 typedef struct SZrLogicalExpression {

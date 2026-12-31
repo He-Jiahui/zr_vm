@@ -1910,8 +1910,8 @@ static void compile_assignment(SZrCompilerState *cs,
                 ZrParser_InferredType_Free(cs->state, &rightType);
                 return;
             }
-            assignmentConversionOpcode = ZrParser_InferredType_GetConversionOpcode(&rightType, &leftType);
-            type_inference_set_target_type(right, &leftType);
+            assignmentConversionOpcode =
+                    type_inference_set_target_and_select_conversion(right, &rightType, &leftType);
             hasCompatibleSimpleAssignment = ZR_TRUE;
             if (assignmentConversionOpcode == ZR_INSTRUCTION_ENUM(ENUM_MAX)) {
                 useDirectInlineRightSlot =
@@ -2734,7 +2734,11 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
 /* The common type of an int and a float is float. The code that uses the result relies on that, so the int is
  * converted in its branch. */
 static TZrUInt32 compile_conditional_branch(SZrCompilerState *cs, SZrAstNode *branch, TZrUInt32 resultSlot,
-                                            const SZrInferredType *commonType) {
+                                            const SZrInferredType *commonType, TZrBool isNullableStruct) {
+    /* The temporaries of the other branch can have given the next slots struct storage, which cannot hold null. */
+    if (isNullableStruct) {
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
     return ZR_VALUE_IS_TYPE_NUMBER(commonType->baseType)
                    ? compile_value_of_type_into_slot(cs, branch, resultSlot, commonType, ZR_FALSE)
                    : compile_expression_into_slot(cs, branch, resultSlot);
@@ -2744,6 +2748,7 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     TZrUInt32 resultSlot;
     SZrInferredType commonType;
     TZrBool hasCommonType;
+    TZrBool isNullableStruct;
 
     if (cs == ZR_NULL || node == ZR_NULL || cs->hasError) {
         return;
@@ -2780,6 +2785,10 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
         ZrParser_Compiler_Error(cs, "Failed to compile conditional test", node->location);
         return;
     }
+    isNullableStruct = (TZrBool)(hasCommonType && compiler_type_is_nullable_struct(cs, &commonType));
+    if (isNullableStruct) {
+        compiler_advance_stack_to_fresh_slot(cs);
+    }
     resultSlot = allocate_stack_slot(cs);
     
     // 创建 else 和 end 标签
@@ -2793,7 +2802,7 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     add_pending_jump(cs, jumpIfIndex, elseLabelId);
     
     // 编译 then 分支
-    if (compile_conditional_branch(cs, consequent, resultSlot, &commonType) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, consequent, resultSlot, &commonType, isNullableStruct) == ZR_PARSER_SLOT_NONE) {
         ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }
@@ -2808,7 +2817,7 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     resolve_label(cs, elseLabelId);
     
     // 编译 else 分支
-    if (compile_conditional_branch(cs, alternate, resultSlot, &commonType) == ZR_PARSER_SLOT_NONE) {
+    if (compile_conditional_branch(cs, alternate, resultSlot, &commonType, isNullableStruct) == ZR_PARSER_SLOT_NONE) {
         ZrParser_InferredType_Free(cs->state, &commonType);
         return;
     }

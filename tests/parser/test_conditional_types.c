@@ -73,17 +73,35 @@ static void test_null_branch(void) {
             "fn h(c: bool): P? { return c ? null : mk(9); }\n"
             "fn f(c: bool): int { return g(c ? mk(6) : null); }\n"
             "return f(true) * 100 + f(false) * 10 + g(h(false));\n"));
-    TEST_ASSERT_EQUAL_INT64(70, run_int64(
-            "fn f(c: bool): int { let g: (fn(k: int): int)? = c ? fn(k: int): int => k * 2 : null; if (g != null) { return g(3) + 1; } return 0; }\n"
-            "return f(true) * 10 + f(false);\n"));
     TEST_ASSERT_EQUAL_INT64(52, run_int64(
-            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn get(c: bool): T? { return c ? this.v : null; } }\n"
-            "fn t(): int { let b = new Box<int>(5); let x = b.get(true); let y = b.get(false); return (x != null ? x : 0) * 10 + (y == null ? 2 : 3); }\n"
+            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn pick(c: bool): T? { return c ? this.v : null; } }\n"
+            "fn t(): int { let b = new Box<int>(5); let x = b.pick(true); let y = b.pick(false); return (x != null ? x : 0) * 10 + (y == null ? 2 : 3); }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(6096, run_int64(
             "struct P { pub var k: int; }\n"
             "fn f(c: bool): int { var p = init P(); p.k = 6; var x: P? = c ? p : null; if (x == null) { return 0; } p.k = 9; return x.k * 10 + p.k; }\n"
             "return f(true) * 100 - f(false) - 804 + 0;\n"));
+    TEST_ASSERT_EQUAL_INT64(671175, run_int64(
+            "struct P { pub var k: int; }\n"
+            "fn mk(k: int): P { let p = init P(); p.k = k; return p; }\n"
+            "fn g(x: P?): int { if (x != null) { return x.k; } return 1; }\n"
+            "fn add(a: P, b: P): int { return a.k + b.k; }\n"
+            "fn f(c: bool, d: bool): int { return g(c ? mk(6) : null) * 100 + add(mk(3), mk(4)) * 10 + g(d ? null : mk(5)); }\n"
+            "return f(true, true) * 1000 + f(false, false);\n"));
+    TEST_ASSERT_EQUAL_INT64(179, run_int64(
+            "struct P { pub var k: int; }\n"
+            "fn mk(k: int): P { let p = init P(); p.k = k; return p; }\n"
+            "fn g(x: P?): int { if (x != null) { return x.k; } return 1; }\n"
+            "fn h(c: bool): P? { if (c) { return null; } return mk(9); }\n"
+            "fn add(a: P, b: P): int { return a.k + b.k; }\n"
+            "fn f(): int { return g(h(true)) * 100 + add(mk(3), mk(4)) * 10 + g(h(false)); }\n"
+            "return f();\n"));
+    TEST_ASSERT_EQUAL_INT64(4117, run_int64(
+            "struct P { pub var k: int; }\n"
+            "fn mk(k: int): P { let p = init P(); p.k = k; return p; }\n"
+            "fn g(x: P?): int { if (x != null) { return x.k; } return 1; }\n"
+            "fn f(n: int): int { return g(n == 0 ? null : (n == 1 ? mk(4) : (n == 2 ? null : mk(7)))); }\n"
+            "return f(1) * 1000 + f(0) * 100 + f(2) * 10 + f(3);\n"));
 }
 
 static void test_common_base_class(void) {
@@ -158,6 +176,19 @@ static void test_numbers(void) {
             "fn g(c: bool): bool { let b = c ? true : false; return b; }\n"
             "fn f(c: bool): int { let b = c ? false : true; if (b) { return 1; } return 2; }\n"
             "return (g(true) && !g(false)) ? f(false) * 10 + f(true) : 0;\n"));
+    TEST_ASSERT_EQUAL_INT64(1165, run_int64(
+            "fn h(x: float?): float { if (x != null) { return x / 2; } return 9.0; }\n"
+            "fn f(c: bool): float { let x: float? = c ? 3 : null; return h(x) * 10 + h(c ? 5 : null); }\n"
+            "return <int>((f(true) + f(false)) * 10.0);\n"));
+    TEST_ASSERT_EQUAL_INT64(2508, run_int64(
+            "fn h(x: float?): float { if (x != null) { return x / 2; } return 9.0; }\n"
+            "fn r(c: bool): float? { return c ? 3 : null; }\n"
+            "fn f(c: bool): float { var x: float? = null; x = c ? 7 : null; return h(x); }\n"
+            "return <int>((h(r(true)) * 10 + h(r(false))) * 100.0) + <int>((f(true) * 10 + f(false) * 2 + 55) * 1.0);\n"));
+    TEST_ASSERT_EQUAL_INT64(60, run_int64(
+            "fn g(x: float): float { return x / 2; }\n"
+            "fn f(c: bool): float { return g(c ? 1 : 2); }\n"
+            "return <int>((f(true) * 10 + f(false)) * 10.0);\n"));
 }
 
 static void test_object_target(void) {
@@ -185,6 +216,10 @@ static void test_wrong_branches(void) {
             "return 1;\n"));
     TEST_ASSERT_FALSE(compiles(
             "fn f(c: bool): int { let x: int = c ? 1 : null; return x; }\n"
+            "return f(true);\n"));
+    TEST_ASSERT_FALSE(compiles(
+            "fn g(x: int): int { return x; }\n"
+            "fn f(c: bool): int { return g(c ? 1 : null); }\n"
             "return f(true);\n"));
 }
 

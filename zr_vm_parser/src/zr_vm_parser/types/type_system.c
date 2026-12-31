@@ -997,6 +997,11 @@ TZrBool ZrParser_InferredType_IsCompatible(const SZrInferredType *fromType, cons
         }
     }
     
+    /* A conditional expression with a null branch does not fit a number. */
+    if (fromType->adaptingExpression != ZR_NULL && fromType->isNullable && !toType->isNullable) {
+        return ZR_FALSE;
+    }
+
     // 整数类型提升：较小的整数类型可以转换为较大的整数类型
     if (is_integer_type(fromType->baseType) && is_integer_type(toType->baseType)) {
         // TODO: 简化处理：允许所有整数类型之间的转换（实际应该检查大小）

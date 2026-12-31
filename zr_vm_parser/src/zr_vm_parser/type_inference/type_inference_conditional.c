@@ -11,6 +11,11 @@ TZrBool type_inference_conditional_needs_target(const SZrInferredType *type) {
                      type->baseType == ZR_VALUE_TYPE_OBJECT && type->typeName == ZR_NULL);
 }
 
+static TZrBool has_known_type(const SZrInferredType *type) {
+    return (TZrBool)(type->baseType != ZR_VALUE_TYPE_NULL &&
+                     (type->baseType != ZR_VALUE_TYPE_OBJECT || type->typeName != ZR_NULL));
+}
+
 static TZrBool value_fits(SZrCompilerState *cs, const SZrInferredType *type, const SZrInferredType *targetType) {
     return (TZrBool)(ZrParser_InferredType_IsCompatible(type, targetType) ||
                      inferred_type_can_use_named_constraint_fallback(cs, type, targetType));
@@ -84,9 +89,12 @@ TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAs
     const TZrBool elseIsNull = (TZrBool)(elseType->baseType == ZR_VALUE_TYPE_NULL);
     const TZrBool needsTarget = (TZrBool)(type_inference_conditional_needs_target(thenType) ||
                                           type_inference_conditional_needs_target(elseType));
-    /* When a branch depends on the target, so does the result. */
+    /* When a branch depends on the target, so does the result. A null only fits a nullable target. */
     const SZrAstNode *adaptingExpression =
-            thenType->adaptingExpression != ZR_NULL || elseType->adaptingExpression != ZR_NULL ? node : ZR_NULL;
+            thenType->adaptingExpression != ZR_NULL || elseType->adaptingExpression != ZR_NULL ||
+                            (thenIsNull && has_known_type(elseType)) || (elseIsNull && has_known_type(thenType))
+                    ? node
+                    : ZR_NULL;
 
     if (!needsTarget &&
         (thenIsNull || elseIsNull || thenType->baseType == elseType->baseType ||
@@ -118,6 +126,15 @@ TZrBool type_inference_conditional_common_type(SZrCompilerState *cs, const SZrAs
     result->isNullable = ZR_TRUE;
     result->adaptingExpression = node;
     return ZR_TRUE;
+}
+
+/* The branches have converted their values once the target is known. */
+void type_inference_conditional_apply_target_number(const SZrAstNode *node, SZrInferredType *type) {
+    const EZrValueType numberType = node->data.conditionalExpression.targetNumberType;
+
+    if (numberType != ZR_VALUE_TYPE_NULL && ZR_VALUE_IS_TYPE_NUMBER(type->baseType)) {
+        type->baseType = numberType;
+    }
 }
 
 /* The branches of a conditional expression that is used without a target, such as "let x = c ? 1 : \"a\"". */

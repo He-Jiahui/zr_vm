@@ -2422,6 +2422,7 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
             return ZR_FALSE;
         }
         type_inference_record_constant_conditional_branch_facts(cs, node, conditionValue);
+        type_inference_conditional_apply_target_number(node, result);
         ZrParser_InferredType_Free(cs->state, &conditionType);
         return ZR_TRUE;
     }
@@ -2449,6 +2450,7 @@ TZrBool ZrParser_ConditionalType_Infer(SZrCompilerState *cs, SZrAstNode *node, S
         ZrParser_InferredType_Free(cs->state, &elseType);
         return ZR_FALSE;
     }
+    type_inference_conditional_apply_target_number(node, result);
     ZrParser_InferredType_Free(cs->state, &thenType);
     ZrParser_InferredType_Free(cs->state, &elseType);
     return ZR_TRUE;

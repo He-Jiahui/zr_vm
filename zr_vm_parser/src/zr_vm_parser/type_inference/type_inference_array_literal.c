@@ -161,6 +161,9 @@ void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *tar
 
     if (node != ZR_NULL && node->type == ZR_AST_CONDITIONAL_EXPRESSION) {
         node->data.conditionalExpression.hasTargetType = (TZrBool)(targetType != ZR_NULL);
+        node->data.conditionalExpression.targetNumberType =
+                targetType != ZR_NULL && ZR_VALUE_IS_TYPE_NUMBER(targetType->baseType) ? targetType->baseType
+                                                                                       : ZR_VALUE_TYPE_NULL;
         type_inference_set_target_type(node->data.conditionalExpression.consequent, targetType);
         type_inference_set_target_type(node->data.conditionalExpression.alternate, targetType);
         return;
@@ -178,6 +181,15 @@ void type_inference_set_target_type(SZrAstNode *node, const SZrInferredType *tar
          node->data.arrayLiteral.elements != ZR_NULL && index < node->data.arrayLiteral.elements->count; ++index) {
         type_inference_set_target_type(node->data.arrayLiteral.elements->nodes[index], targetElement);
     }
+}
+
+EZrInstructionCode type_inference_set_target_and_select_conversion(SZrAstNode *node, const SZrInferredType *valueType,
+                                                                   const SZrInferredType *targetType) {
+    type_inference_set_target_type(node, targetType);
+    return node != ZR_NULL && node->type == ZR_AST_CONDITIONAL_EXPRESSION &&
+                           node->data.conditionalExpression.targetNumberType != ZR_VALUE_TYPE_NULL
+                   ? ZR_INSTRUCTION_ENUM(ENUM_MAX)
+                   : ZrParser_InferredType_GetConversionOpcode(valueType, targetType);
 }
 
 void type_inference_copy_argument_type(SZrState *state, SZrInferredType *dest, const SZrInferredType *src) {
