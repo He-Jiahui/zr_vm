@@ -46,8 +46,9 @@ static void test_null_stays_null(void) {
             "fn h(x: float?): float { if (x != null) { return x / 2; } return 9.0; }\n"
             "fn f(a: int?, c: bool): float { let b: float? = c ? a : 1; return h(b); }\n"
             "return <int>((f(3, true) * 100 + f(null, true) * 10 + f(null, false)) * 10.0);\n"));
-    TEST_ASSERT_EQUAL_INT64(332667, run_int64(
-            "fn f(n: int): float { var s = 0.0; var i = 0; while (i < n) { let a: int? = i % 3 == 0 ? null : i; let b: float? = a; if (b != null) { s = s + b / 2; } i = i + 1; } return s; }\n"
+    TEST_ASSERT_EQUAL_INT64(338679, run_int64(
+            "fn h(x: float?): float { if (x != null) { return x / 2; } return 9.0; }\n"
+            "fn f(n: int): float { var s = 0.0; var i = 0; while (i < n) { let a: int? = i % 3 == 0 ? null : i; let b: float? = a; s = s + h(b); i = i + 1; } return s; }\n"
             "return <int>(f(1000) * 2.0);\n"));
     TEST_ASSERT_EQUAL_INT64(13, run_int64(
             "fn f(c: bool): int { let a: int? = c ? 3 : null; let b: uint? = a; return b == null ? 1 : 3; }\n"
