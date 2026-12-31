@@ -120,6 +120,18 @@ static TZrBool evaluate(const SZrEnumScope *scope, SZrAstNode *node, SZrTypeValu
             ZrCore_Value_InitAsInt(state, outValue, result);
             return ZR_TRUE;
         }
+        if (ZR_VALUE_IS_TYPE_STRING(left.type) && ZR_VALUE_IS_TYPE_STRING(right.type) &&
+            strcmp(node->data.binaryExpression.op.op, "+") == 0) {
+            SZrString *joined = ZrCore_String_ConcatPair(state, ZR_CAST_STRING(state, left.value.object),
+                                                         ZR_CAST_STRING(state, right.value.object));
+
+            if (joined == ZR_NULL) {
+                return ZR_FALSE;
+            }
+            ZrCore_Value_InitAsRawObject(state, outValue, ZR_CAST_RAW_OBJECT_AS_SUPER(joined));
+            outValue->type = ZR_VALUE_TYPE_STRING;
+            return ZR_TRUE;
+        }
         if (!ZrParser_Ast_Visit(node, uses_no_member, (void *)scope)) {
             return ZR_FALSE;
         }

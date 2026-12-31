@@ -103,9 +103,16 @@ static void test_values(void) {
     TEST_ASSERT_EQUAL_INT64(-6, run_int64(
             "enum E { A = ~5 }\n"
             "return <int>E.A;\n"));
-    TEST_ASSERT_EQUAL_INT64(2, run_int64(
-            "enum E: string { A = \"a\" + \"b\" }\n"
-            "return (<string>E.A).length;\n"));
+    TEST_ASSERT_EQUAL_INT64(23, run_int64(
+            "enum E: string { A = \"a\" + \"b\", B = A + \"c\" }\n"
+            "return (<string>E.A).length * 10 + (<string>E.B).length;\n"));
+    TEST_ASSERT_EQUAL_INT64(111, run_int64(
+            "enum E { A = 1, B = 1, C = 2, D = A | C, F = 3 }\n"
+            "return (E.A == E.B ? 1 : 0) + (<E> 3 == E.D ? 10 : 0) + (<E> 3 == E.F ? 100 : 0);\n"));
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            "enum E { A = 1, B = 1 }\n"
+            "fn f(e: E): int { switch (e) { (E.B) { return 5; } () { return 2; } } return 0; }\n"
+            "return f(<E> 1);\n"));
 }
 
 static void test_uses(void) {

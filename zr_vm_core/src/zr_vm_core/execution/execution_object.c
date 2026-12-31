@@ -941,9 +941,9 @@ static TZrBool execution_enum_values_equal(SZrState *state,
     return ZR_FALSE;
 }
 
-static const SZrTypeValue *execution_find_enum_member(SZrState *state,
-                                                      SZrObjectPrototype *prototype,
-                                                      const SZrTypeValue *underlyingValue) {
+const SZrTypeValue *execution_find_enum_member(SZrState *state,
+                                               SZrObjectPrototype *prototype,
+                                               const SZrTypeValue *underlyingValue) {
     TZrSize bucketIndex;
 
     if (state == ZR_NULL || prototype == ZR_NULL || underlyingValue == ZR_NULL ||
