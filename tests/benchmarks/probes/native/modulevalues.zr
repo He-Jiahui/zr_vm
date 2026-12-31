@@ -1,0 +1,55 @@
+// Constructors, properties, operators and struct methods use functions and constants of the module.
+let { abs } = import("zr.math");
+const BASE = 3;
+let names = ["one", "three"];
+
+fn scale(n: int): int {
+    return n * BASE;
+}
+
+struct Vec {
+    pub var x: int = scale(1);
+
+    pub @constructor(x: int) {
+        this.x = this.x + scale(x);
+    }
+
+    pub @add(other: Vec): Vec {
+        return init Vec(this.x + other.x - BASE);
+    }
+
+    pub fn grown(n: int): int {
+        return scale(this.x) + n + <int>abs(0.0);
+    }
+}
+
+class Account {
+    pri var amount: int = BASE;
+    pub var label: string;
+
+    pub @constructor(n: int) {
+        let pick = fn(i: int): string => names[i];
+        this.amount = this.amount + scale(n);
+        this.label = pick(n % 2);
+    }
+
+    pub property total: int {
+        get { return scale(this.amount); }
+        set { this.amount = value - BASE; }
+    }
+}
+
+fn run(): int {
+    var sum = 0;
+    for (var i = 0; i < 2000; i = i + 1) {
+        let a = init Vec(i % 9);
+        let b = init Vec(i % 4);
+        let c = a + b;
+        let account = new Account(i % 6);
+        account.total = account.total + c.x;
+        sum = sum + c.grown(i % 3) + account.total + account.label.length;
+    }
+    return sum;
+}
+
+return run();

@@ -2,6 +2,7 @@
 // Created by Auto on 2025/01/XX.
 //
 
+#include "compiler/compiler_module_values.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "type_inference/type_inference_internal.h"
 #include "zr_vm_parser/semantic_source_metadata.h"
@@ -566,6 +567,10 @@ void compile_identifier_variable(SZrCompilerState *cs, SZrAstNode *node, SZrStri
         TZrInstruction getSubFuncInst = create_instruction_2(ZR_INSTRUCTION_ENUM(GET_SUB_FUNCTION), (TZrUInt16)destSlot, (TZrUInt16)childFunctionIndex, 0);
         emit_instruction(cs, getSubFuncInst);
         cs->lastExpressionSlot = destSlot;
+        return;
+    }
+
+    if (compiler_load_module_value(cs, name, node->data.identifier.syntaxContext, node->location)) {
         return;
     }
 

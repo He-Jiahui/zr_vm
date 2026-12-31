@@ -230,6 +230,7 @@ typedef struct SZrCompilerState {
     SZrArray destructuredFunctions;           // functions of destructured imports, see compiler_destructured_import.c
     SZrArray destructuredCalls;               // their calls as calls of module members
     SZrArray syntheticNodes;                  // the nodes of those calls and declarations
+    SZrArray moduleValueUses;                 // values that types read from their module, see compiler_module_values.h
     SZrArray compileToolBindings;             // phase-tagged lexical CompileTool bindings
     SZrArray attributeSchemas;                // bound readonly-struct attribute schemas
     EZrParserCompilePhase compilePhase;

@@ -5,6 +5,7 @@
 #include "compiler/compiler_import_type_alias.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_type_prototype_lifecycle.h"
+#include "compiler/compiler_module_values.h"
 #include "compiler/compiler_type_field.h"
 #include "compiler/declaration/compiler_interface_contracts.h"
 
@@ -1798,6 +1799,8 @@ static void compile_struct_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool
         ZrParser_Compiler_Error(
                 cs, "Failed to register canonical struct definition", node->location);
     }
+    /* The initial values can construct structs of this type. */
+    compiler_store_module_values(cs);
     emit_struct_static_field_initializers(cs, node);
     
     // 恢复当前类型名称

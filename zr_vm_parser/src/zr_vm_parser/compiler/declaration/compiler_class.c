@@ -5,6 +5,7 @@
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler/compiler_type_prototype_lookup.h"
+#include "compiler/compiler_module_values.h"
 #include "compiler/compiler_type_field.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
@@ -1583,6 +1584,8 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
     // 将 prototype 信息添加到数组
     compiler_type_complete(cs, &info);
 
+    /* The initial values can construct objects of this class. */
+    compiler_store_module_values(cs);
     emit_class_static_field_initializers(cs, node);
     if (cs->hasError) {
         cs->currentTypeName = oldTypeName;

@@ -167,6 +167,10 @@ struct 和 class 的字段初始值在每次构造时按声明顺序赋值，先
 派生类的 `@constructor` 没有写 `super(...)` 时，会先调用基类中不需要参数的 constructor，基类字段因此
 已有初始值。基类只有需要参数的 constructor 时不会自动调用，应写出 `super(...)`。
 
+constructor、property、operator、struct 方法和字段初始值可以使用所在模块的函数、`let`/`const` 值和导入的模块。
+模块的 `var` 会变化，持有 struct、reference 或 owner 的模块变量也不能共享，在这些位置使用它们是编译错误；
+需要时改用 static 字段。class 方法捕获模块变量，不受此限制。
+
 ### 2.4 统一 property
 
 ```ebnf

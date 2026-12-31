@@ -11,6 +11,7 @@
 #include "compiler/declaration/compiler_generic_import.h"
 #include "compiler/declaration/compiler_union_import.h"
 #include "compiler/compiler_top_level_duplicate.h"
+#include "compiler/compiler_module_values.h"
 #include "compiler/compiler_type_order.h"
 #include "compiler/semantic/compiler_source_retention_internal.h"
 #include "zr_vm_parser/semantic_calls.h"
@@ -839,6 +840,9 @@ static TZrBool compile_script_step(SZrCompilerState *cs, const SZrTypeOrderStep 
         (isClass ? compile_class_bodies : compile_struct_bodies)(cs, statement);
     } else if (!compiler_report_duplicate_top_level_type(cs, statement)) {
         (isClass ? compile_class_signature : compile_struct_signature)(cs, statement);
+    }
+    if (!cs->hasError) {
+        compiler_store_module_values(cs);
     }
 
     // A failed metadata probe cannot publish a function. Recovering later
