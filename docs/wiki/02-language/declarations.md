@@ -222,7 +222,7 @@ union Result<T> {
 }
 ```
 
-enum member 是名称加可选 `= expr`，成员之间可用逗号或分号。可选 base TypeRef 常见为 `int`、`string`、`float` 或 `bool`。值必须是符合 base 类型的常量表达式，可以使用前面的成员，例如 `All = Read | Write`；没有写值的成员等于前一个成员加一。成员名称不能重复。
+enum member 是名称加可选 `= expr`，成员之间可用逗号或分号。可选 base TypeRef 常见为 `int`、`string`、`float` 或 `bool`。值必须是符合 base 类型的常量表达式，可以使用前面的成员，例如 `All = Read | Write`；没有写值的成员等于前一个成员加一。成员名称不能重复；值相同的两个成员是同一个成员，用 `==` 比较时相等。
 
 `<int>Color.Blue` 得到成员的值 4，`<Color> 4` 得到成员 `Color.Blue`。enum 与数字之间没有隐式转换。enum 成员可以作为 `Map` 的键和 `Set` 的元素。
 

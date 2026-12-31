@@ -2,6 +2,7 @@
 // Prototype materialization and registration helpers for modules.
 //
 
+#include "execution/execution_internal.h"
 #include "module/module_internal.h"
 #include "zr_vm_core/reflection.h"
 #include <string.h>
@@ -1006,9 +1007,17 @@ static TZrBool module_prototype_add_enum_member_instance(SZrState *state,
     SZrString *nameFieldName;
     SZrTypeValue enumObjectValue;
     SZrTypeValue nameValue;
+    const SZrTypeValue *sameMember;
 
     if (state == ZR_NULL || prototype == ZR_NULL || memberName == ZR_NULL || underlyingValue == ZR_NULL) {
         return ZR_FALSE;
+    }
+
+    /* Enum values are compared by identity, so members with the same value are one object. */
+    sameMember = execution_find_enum_member(state, prototype, underlyingValue);
+    if (sameMember != ZR_NULL) {
+        enumObjectValue = *sameMember;
+        return module_prototype_set_object_field_string(state, &prototype->super, memberName, &enumObjectValue);
     }
 
     enumObject = ZrCore_Object_New(state, prototype);
