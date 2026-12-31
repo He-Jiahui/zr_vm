@@ -199,7 +199,7 @@ static void test_signatures_and_order(void) {
             "fn t(): int { return init S().k; }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "fn bump(ref n: int): int { n = n + 1; return n; }\n"
+            "fn bump(n: ref int): int { n = n + 1; return n; }\n"
             "class C { pub var k: int; pub @constructor() { var x = 20; bump(ref x); this.k = x * 2; } }\n"
             "return new C().k;\n"));
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
@@ -212,6 +212,18 @@ static void test_signatures_and_order(void) {
             "let base = 40;\n"
             "class C { pub static fn make(): int { return new C().k; } pub var k: int; pub @constructor() { this.k = base + 2; } }\n"
             "return C.make();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn mk(): int { return new C(21).f(); }\n"
+            "let base = 0;\n"
+            "fn twice(n: int): int { return n * 2 + base; }\n"
+            "class C { pub var k: int; pub @constructor(n: int) { this.k = n; } pub fn f(): int { return twice(this.k); } }\n"
+            "return mk();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn mk(): int { let s = init S(20); return s.g(); }\n"
+            "fn half(n: int): int { return n / 2; }\n"
+            "struct S { pub var k: int = half(8); pub @constructor(n: int) { this.k = this.k + n; } pub fn g(): int { return this.k + half(36); } }\n"
+            "fn t(): int { return mk(); }\n"
+            "return t();\n"));
 }
 
 int main(void) {

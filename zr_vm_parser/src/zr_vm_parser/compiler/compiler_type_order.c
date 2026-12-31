@@ -29,6 +29,7 @@ typedef struct SZrTypeOrderType {
 typedef struct SZrTypeOrderValue {
     SZrString *name;
     TZrSize index;
+    TZrBool isFunction;
 } SZrTypeOrderValue;
 
 typedef struct SZrTypeOrderNames {
@@ -37,6 +38,7 @@ typedef struct SZrTypeOrderNames {
     const SZrAstNode *memberName; /* the name after a dot is not a use of a type or variable */
     TZrSize statementIndex;
     TZrSize typeIndex;
+    TZrBool ignoresFunctions;
     SZrArray *uses; /* indices of types; null while looking for values */
     TZrBool failed;
 } SZrTypeOrderNames;
@@ -95,7 +97,7 @@ static TZrBool type_order_add_value(const SZrAstNode *node, void *context) {
     SZrTypeOrderNames *names = (SZrTypeOrderNames *)context;
 
     if (node->type == ZR_AST_IDENTIFIER_LITERAL && node->data.identifier.name != ZR_NULL) {
-        SZrTypeOrderValue value = {node->data.identifier.name, names->statementIndex};
+        SZrTypeOrderValue value = {.name = node->data.identifier.name, .index = names->statementIndex};
         names->failed = (TZrBool)!ZrCore_Array_TryPush(names->cs->state, &names->order->values, &value);
     }
     return (TZrBool)!names->failed;
@@ -111,7 +113,8 @@ static TZrBool type_order_add_statement(SZrCompilerState *cs, SZrTypeOrder *orde
     }
     if (node->type == ZR_AST_FUNCTION_DECLARATION && node->data.functionDeclaration.name != ZR_NULL &&
         node->data.functionDeclaration.name->name != ZR_NULL) {
-        SZrTypeOrderValue value = {node->data.functionDeclaration.name->name, index};
+        SZrTypeOrderValue value = {
+                .name = node->data.functionDeclaration.name->name, .index = index, .isFunction = ZR_TRUE};
         return ZrCore_Array_TryPush(cs->state, &order->values, &value);
     }
     if (node->type == ZR_AST_VARIABLE_DECLARATION && node->data.variableDeclaration.pattern != ZR_NULL) {
@@ -164,6 +167,14 @@ static TZrBool type_order_find_use(const SZrAstNode *node, void *context) {
     return (TZrBool)!names->failed;
 }
 
+/* Ends the visit at an expression that the declaration of the type evaluates. */
+static TZrBool type_order_find_no_evaluation(const SZrAstNode *node, void *context) {
+    ZR_UNUSED_PARAMETER(context);
+    return (TZrBool)!(node->type == ZR_AST_DECORATOR_EXPRESSION || node->type == ZR_AST_ENUM_DECLARATION ||
+                      (node->type == ZR_AST_CLASS_FIELD && node->data.classField.isStatic) ||
+                      (node->type == ZR_AST_STRUCT_FIELD && node->data.structField.isStatic));
+}
+
 /* Ends the visit at a value that is declared between the statement and the type. */
 static TZrBool type_order_find_no_value(const SZrAstNode *node, void *context) {
     SZrTypeOrderNames *names = (SZrTypeOrderNames *)context;
@@ -173,6 +184,7 @@ static TZrBool type_order_find_no_value(const SZrAstNode *node, void *context) {
         const SZrTypeOrderValue *value =
                 (const SZrTypeOrderValue *)ZrCore_Array_Get(&names->order->values, index);
         if (value->index >= names->statementIndex && value->index < names->typeIndex &&
+            !(value->isFunction && names->ignoresFunctions) &&
             ZrCore_String_Equal(value->name, name)) {
             return ZR_FALSE;
         }
@@ -374,6 +386,8 @@ static TZrBool type_order_visit(SZrTypeOrderWalk *walk, TZrSize typeIndex) {
                                 .typeIndex = type->index};
     const TZrSize openLength = walk->open.length;
 
+    /* Members can use functions that are declared after their type. */
+    values.ignoresFunctions = ZrParser_Ast_Visit(type->node, type_order_find_no_evaluation, ZR_NULL);
     type->visitNumber = type->groupNumber = ++walk->order->visitCount;
     type->inOpenGroup = ZR_TRUE;
     type->isFixed = (TZrBool)(type->index != walk->statementIndex &&
