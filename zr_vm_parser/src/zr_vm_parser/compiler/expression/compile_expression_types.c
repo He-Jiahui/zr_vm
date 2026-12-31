@@ -8,6 +8,7 @@
 #include "type_inference/type_inference_internal.h"
 #include "type_inference/type_inference_function_type.h"
 #include "compiler/compiler_native_call_binding.h"
+#include "compiler/compiler_type_field.h"
 #include "compiler/compiler_call_binding.h"
 #include "compiler/compiler_typed_call_binding.h"
 #include "compiler/compiler_type_prototype_lookup.h"
@@ -4347,8 +4348,7 @@ void compile_primary_member_chain(SZrCompilerState *cs, SZrAstNode *primaryNode,
                                     goto cleanup;
                                 }
                                 /* Null has no struct storage. A nullable field only needs it to store a change back. */
-                                if ((storesFieldBack || typeMember == ZR_NULL || typeMember->fieldType == ZR_NULL ||
-                                     !typeMember->fieldType->nullableAnnotation) &&
+                                if ((storesFieldBack || !compiler_type_field_is_nullable(typeMember)) &&
                                     !note_inline_struct_member_result_slot(cs,
                                                                            resultSlot,
                                                                            fieldTypeName)) {

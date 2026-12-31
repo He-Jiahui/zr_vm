@@ -40,3 +40,9 @@ TZrBool compiler_type_field_capture_annotation(
     compiler_type_field_move_inferred_type(cs, memberInfo, &inferredType);
     return ZR_TRUE;
 }
+
+TZrBool compiler_type_field_is_nullable(const SZrTypeMemberInfo *memberInfo) {
+    return (TZrBool)(memberInfo != ZR_NULL &&
+                     ((memberInfo->fieldType != ZR_NULL && memberInfo->fieldType->nullableAnnotation) ||
+                      (memberInfo->hasStructuredReturnType && memberInfo->structuredReturnType.isNullable)));
+}

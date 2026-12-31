@@ -78,7 +78,7 @@ static void test_classes(void) {
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(13, run_int64(
             "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } pub fn put(v: T): void { this.v = v; } }\n"
-            "fn t(): int { let b = new Box<float?>(null); var n = b.v == null ? 10 : 0; b.v = 1.5; let x = b.v; if (x == null) { return 0; } let y: float = x; return n + <int>(y * 2.0); }\n"
+            "fn t(): int { let b = new Box<float?>(null); var n = b.v == null ? 10 : 0; b.v = 1.5; let x = b.v; if (x == null) { return 0; } let y = <float> x; return n + <int>(y * 2.0); }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(12, run_int64(
             "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } pub fn put(v: T): void { this.v = v; } }\n"
@@ -97,6 +97,11 @@ static void test_classes(void) {
             "class N<T> { pub var v: T?; pub @constructor(v: T?) { this.v = v; } }\n"
             "fn t(): int { let a = new N<int?>(null); let b = new N<int>(null); return (a.v == null ? 10 : 0) + (b.v == null ? 2 : 0); }\n"
             "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(24, run_int64(
+            "class Box<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } pub fn put(v: T): void { this.v = v; } }\n"
+            "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn t(): int { let b = new Box<Q?>(null); var n = b.v == null ? 20 : 0; b.v = init Q(4); let q = b.v; if (q == null) { return 1; } return n + q.a; }\n"
+            "return t();\n"));
 }
 
 static void test_structs(void) {
@@ -112,6 +117,27 @@ static void test_structs(void) {
             "struct S<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } }\n"
             "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
             "fn t(): int { var s = init S<Q?>(null); if (s.v != null) { return 0; } s.v = init Q(2); let q = s.v; if (q == null) { return 1; } return q.a; }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(46, run_int64(
+            "struct S<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } }\n"
+            "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn f(s: S<Q?>): int { let q = s.v; if (q == null) { return 40; } return q.a; }\n"
+            "fn t(): int { return f(init S<Q?>(null)) + f(init S<Q?>(init Q(6))); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(9, run_int64(
+            "struct S<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } }\n"
+            "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn t(): int { var s = init S<Q?>(init Q(3)); let q = s.take(); s.v = null; if (s.take() != null) { return 0; } if (q == null) { return 1; } return q.a * 3; }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(5, run_int64(
+            "struct S<T> { pub var v: T; pub @constructor(v: T) { this.v = v; } pub fn take(): T { return this.v; } }\n"
+            "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn t(): int { var s = init S<Q?>(init Q(3)); let r = s; s.v = init Q(2); let a = r.v; let b = s.v; if (a == null) { return 0; } if (b == null) { return 0; } return a.a + b.a; }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(33, run_int64(
+            "struct T2 { pub var q: Q?; pub @constructor(q: Q?) { this.q = q; } }\n"
+            "struct Q { pub var a: int; pub @constructor(a: int) { this.a = a; } }\n"
+            "fn t(): int { var s = init T2(null); if (s.q != null) { return 0; } s.q = init Q(33); let q = s.q; if (q == null) { return 1; } return q.a; }\n"
             "return t();\n"));
 }
 
@@ -137,7 +163,7 @@ static void test_functions(void) {
             "fn t(): int { let n: int? = null; return orElse(n, 7); }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(6, run_int64(
-            "fn f(n: int): int? => n > 3 ? null : n;\n"
+            "fn f(n: int): int? { return n > 3 ? null : n; }\n"
             "fn t(): int { return (f(9) == null ? 1 : 0) + <int> f(2) + (f(3) == null ? 0 : 3); }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(7, run_int64(
