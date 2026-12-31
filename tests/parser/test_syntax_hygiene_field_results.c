@@ -450,7 +450,8 @@ static void assert_initializer_field(EFixtureProducer producer,
         TZrBool marked, TZrBool publicEntry) {
     SZrAstNodeArray *nodes = parse_source(producer == FIXTURE_SOURCE_STRUCT ?
             "struct Widget {} struct Widget {} var seed: Widget;"
-            "struct Holder { pub var value = seed; } var receiver: Holder; receiver.value;" :
+            "struct Holder { pub var value = seed; pub @constructor(seed: Widget) {} }"
+            "var receiver: Holder; receiver.value;" :
             "class Widget {} class Widget {} var seed: Widget;"
             "class Holder { pub var value = seed; pub @constructor(seed: Widget) {} }"
             "var receiver: Holder; receiver.value;");
@@ -508,11 +509,13 @@ static void assert_initializer_field(EFixtureProducer producer,
     members = producer == FIXTURE_SOURCE_CLASS ? owner->data.classDeclaration.members :
             owner->data.structDeclaration.members;
     TEST_ASSERT_NOT_NULL(members);
-    TEST_ASSERT_EQUAL_UINT(producer == FIXTURE_SOURCE_CLASS ? 2U : 1U, members->count);
-    if (producer == FIXTURE_SOURCE_CLASS) {
+    TEST_ASSERT_EQUAL_UINT(2U, members->count);
+    {
         /* Constructor compilation now evaluates field initializers. Supply
          * seed as a parameter as well as the inference-only binding above. */
-        SZrAstNode *parameter = members->nodes[1]->data.classMetaFunction.params->nodes[0];
+        SZrAstNodeArray *params = producer == FIXTURE_SOURCE_CLASS ? members->nodes[1]->data.classMetaFunction.params :
+                members->nodes[1]->data.structMetaFunction.params;
+        SZrAstNode *parameter = params->nodes[0];
         parameter->data.parameter.typeInfo->name->data.identifier.syntaxContext =
                 seedType->name->data.identifier.syntaxContext;
     }

@@ -78,7 +78,8 @@ static void test_struct_fields(void) {
             "return init S().k * 10 + S.n;\n"));
     TEST_ASSERT_EQUAL_INT64(9, run_int64(
             "struct S { pub var k: int = 5; pub fn add(n: int): int { return this.k + n; } }\n"
-            "return init S().add(4);\n"));
+            "fn t(): int { let s = init S(); return s.add(4); }\n"
+            "return t();\n"));
 }
 
 static void test_stored_structs(void) {
@@ -105,6 +106,16 @@ static void test_stored_structs(void) {
             "struct S { pub var k: int = 5; pub var m: int = 7; }\n"
             "struct N { pub var o: int? = 4; pub var p: S? = null; }\n"
             "fn t(): int { let n = init N(); if (n.p != null) { return 1; } if (n.o != null) { return 43; } return 2; }\n"
+            "return t();\n"));
+}
+
+static void test_other_initializers(void) {
+    TEST_ASSERT_EQUAL_INT64(6, run_int64(
+            "struct S { pub var k: int = 5; pub var m: int = this.k + 1; }\n"
+            "return init S().m;\n"));
+    TEST_ASSERT_EQUAL_INT64(12, run_int64(
+            "struct S { pub var k: int = 5; pub var m: int = 7; }\n"
+            "fn t(): int { let s = new S(); return s.k + s.m; }\n"
             "return t();\n"));
 }
 
@@ -144,6 +155,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_struct_fields);
     RUN_TEST(test_stored_structs);
+    RUN_TEST(test_other_initializers);
     RUN_TEST(test_errors);
     RUN_TEST(test_base_class_fields);
     return UNITY_END();
