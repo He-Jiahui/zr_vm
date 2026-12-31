@@ -10,6 +10,7 @@
 
 typedef enum EZrModuleVariableKind {
     ZR_MODULE_VARIABLE_NONE,
+    ZR_MODULE_VARIABLE_FUNCTION,
     ZR_MODULE_VARIABLE_VALUE,
     ZR_MODULE_VARIABLE_MUTABLE
 } EZrModuleVariableKind;
@@ -19,6 +20,7 @@ typedef struct SZrModuleValueUse {
     SZrString *variableName;
     SZrSyntaxContext syntaxContext;
     SZrString *memberName;
+    TZrBool isFunction;
     TZrBool isStored;
 } SZrModuleValueUse;
 
@@ -61,6 +63,12 @@ static TZrBool pattern_declares(const SZrAstNode *pattern, SZrString *name, SZrS
     return ZR_FALSE;
 }
 
+static const SZrTypeBinding *find_binding(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext) {
+    return cs->typeEnv != ZR_NULL
+                   ? ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name, syntaxContext)
+                   : ZR_NULL;
+}
+
 static EZrModuleVariableKind statement_declares(SZrCompilerState *cs, const SZrAstNode *statement, SZrString *name,
                                                 SZrSyntaxContext syntaxContext) {
     if (statement->type == ZR_AST_FUNCTION_DECLARATION && statement->data.functionDeclaration.name != ZR_NULL &&
@@ -68,10 +76,12 @@ static EZrModuleVariableKind statement_declares(SZrCompilerState *cs, const SZrA
         const SZrIdentifier function = {
                 .name = compiler_function_variable_name(cs->state, &statement->data.functionDeclaration),
                 .syntaxContext = statement->data.functionDeclaration.name->syntaxContext};
-        return is_name(&function, name, syntaxContext) ? ZR_MODULE_VARIABLE_VALUE : ZR_MODULE_VARIABLE_NONE;
+        return is_name(&function, name, syntaxContext) ? ZR_MODULE_VARIABLE_FUNCTION : ZR_MODULE_VARIABLE_NONE;
     }
+    /* As in functions, a variable that is declared further down has no type yet and cannot be used. */
     if (statement->type == ZR_AST_VARIABLE_DECLARATION &&
-        pattern_declares(statement->data.variableDeclaration.pattern, name, syntaxContext)) {
+        pattern_declares(statement->data.variableDeclaration.pattern, name, syntaxContext) &&
+        find_binding(cs, name, syntaxContext) != ZR_NULL) {
         return statement->data.variableDeclaration.isConst ? ZR_MODULE_VARIABLE_VALUE : ZR_MODULE_VARIABLE_MUTABLE;
     }
     return ZR_MODULE_VARIABLE_NONE;
@@ -110,15 +120,14 @@ static EZrModuleVariableKind find_module_variable(SZrCompilerState *cs, SZrStrin
 }
 
 TZrBool compiler_is_module_value(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext) {
-    return (TZrBool)(find_module_variable(cs, name, syntaxContext) == ZR_MODULE_VARIABLE_VALUE);
+    const EZrModuleVariableKind kind = find_module_variable(cs, name, syntaxContext);
+
+    return (TZrBool)(kind == ZR_MODULE_VARIABLE_FUNCTION || kind == ZR_MODULE_VARIABLE_VALUE);
 }
 
 /* A static member shares the value itself. Structs are copied, and an owner has only one place. */
 static TZrBool value_can_be_shared(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext) {
-    const SZrTypeBinding *binding =
-            cs->typeEnv != ZR_NULL
-                    ? ZrParser_TypeEnvironment_FindVariableBindingWithContext(cs->typeEnv, name, syntaxContext)
-                    : ZR_NULL;
+    const SZrTypeBinding *binding = find_binding(cs, name, syntaxContext);
 
     return (TZrBool)(binding == ZR_NULL ||
                      (binding->type.ownershipQualifier == ZR_OWNERSHIP_QUALIFIER_NONE &&
@@ -126,9 +135,13 @@ static TZrBool value_can_be_shared(SZrCompilerState *cs, SZrString *name, SZrSyn
                       !compiler_find_inline_type_layout_for_inferred(cs, &binding->type, ZR_NULL, ZR_NULL, ZR_NULL)));
 }
 
-static SZrString *use_module_value(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext) {
+static SZrString *use_module_value(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext,
+                                   TZrBool isFunction) {
     TZrChar buffer[ZR_PARSER_TYPE_NAME_BUFFER_LENGTH];
-    SZrModuleValueUse use = {.typeName = cs->currentTypeName, .variableName = name, .syntaxContext = syntaxContext};
+    SZrModuleValueUse use = {.typeName = cs->currentTypeName,
+                             .variableName = name,
+                             .syntaxContext = syntaxContext,
+                             .isFunction = isFunction};
     TZrInt32 length;
 
     for (TZrSize index = 0u; index < cs->moduleValueUses.length; index++) {
@@ -173,7 +186,7 @@ TZrBool compiler_load_module_value(SZrCompilerState *cs, SZrString *name, SZrSyn
         ZrParser_Compiler_Error(cs, message, location);
         return ZR_TRUE;
     }
-    memberName = use_module_value(cs, name, syntaxContext);
+    memberName = use_module_value(cs, name, syntaxContext, (TZrBool)(kind == ZR_MODULE_VARIABLE_FUNCTION));
     slot = memberName != ZR_NULL ? emit_load_global_identifier(cs, cs->currentTypeName) : ZR_PARSER_SLOT_NONE;
     memberId = slot != ZR_PARSER_SLOT_NONE ? compiler_get_or_add_member_entry(cs, memberName)
                                            : ZR_PARSER_MEMBER_ID_NONE;
@@ -189,6 +202,14 @@ TZrBool compiler_load_module_value(SZrCompilerState *cs, SZrString *name, SZrSyn
     return ZR_TRUE;
 }
 
+/* The variables of all functions exist from the start, and get their values at the declarations. */
+static TZrUInt32 find_value(SZrCompilerState *cs, const SZrModuleValueUse *use) {
+    return use->isFunction && find_child_function_index_with_context(cs, use->variableName, use->syntaxContext) ==
+                                      ZR_PARSER_INDEX_NONE
+                   ? ZR_PARSER_SLOT_NONE
+                   : find_local_var_with_context(cs, use->variableName, use->syntaxContext);
+}
+
 void compiler_store_module_values(SZrCompilerState *cs) {
     const TZrSize stackSlotCount = cs->stackSlotCount;
     const TZrUInt32 lastExpressionSlot = cs->lastExpressionSlot;
@@ -198,9 +219,7 @@ void compiler_store_module_values(SZrCompilerState *cs) {
     }
     for (TZrSize index = 0u; index < cs->moduleValueUses.length && !cs->hasError; index++) {
         SZrModuleValueUse *use = ZrCore_Array_Get(&cs->moduleValueUses, index);
-        const TZrUInt32 valueSlot =
-                use->isStored ? ZR_PARSER_SLOT_NONE
-                              : find_local_var_with_context(cs, use->variableName, use->syntaxContext);
+        const TZrUInt32 valueSlot = use->isStored ? ZR_PARSER_SLOT_NONE : find_value(cs, use);
         TZrUInt32 typeSlot;
         TZrUInt32 memberId;
 

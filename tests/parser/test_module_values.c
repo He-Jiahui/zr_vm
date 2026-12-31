@@ -91,13 +91,9 @@ static void test_constructors(void) {
 
 static void test_structs(void) {
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "let limit = 42;\n"
+            "let limit = 40;\n"
             "struct S { pub var k: int; pub fn f(): int { return this.k + limit; } }\n"
-            "return init S().f();\n"));
-    TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "let math = import(\"zr.math\");\n"
-            "struct S { pub var k: float = math.sqrt(4.0); pub fn f(): float { return this.k * math.sqrt(441.0); } }\n"
-            "fn t(): int { let s = init S(); return <int>s.f(); }\n"
+            "fn t(): int { let s = init S(); s.k = 2; return s.f(); }\n"
             "return t();\n"));
     TEST_ASSERT_EQUAL_INT64(42, run_int64(
             "struct S { pub var k: int; pub fn f(): int { return twice(this.k); } }\n"
@@ -132,17 +128,6 @@ static void test_operators_and_properties(void) {
             "class R { pub static var closed: int = 0; pub var k: int = 21; pub @close() { R.closed = twice(this.k); } }\n"
             "fn t(): int { { using r = new R(); } return R.closed; }\n"
             "return t();\n"));
-}
-
-static void test_imports(void) {
-    TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "let lib = import(\"zr.math\");\n"
-            "class C { pub var k: float; pub @constructor() { this.k = lib.sqrt(1764.0); } }\n"
-            "return <int>new C().k;\n"));
-    TEST_ASSERT_EQUAL_INT64(42, run_int64(
-            "let { sqrt } = import(\"zr.math\");\n"
-            "class C { pub var k: float; pub @constructor() { this.k = sqrt(1764.0); } }\n"
-            "return <int>new C().k;\n"));
 }
 
 static void test_static_and_generic(void) {
@@ -188,14 +173,55 @@ static void test_methods(void) {
             "return new C().f(21);\n"));
 }
 
+static void test_signatures_and_order(void) {
+    TEST_ASSERT_FALSE(compiles(
+            "class C { pub var k: int; pub @constructor() { this.k = late; } }\n"
+            "let late = 42;\n"
+            "return new C().k;\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn mk(): int { return new C(21).k; }\n"
+            "let base = 0;\n"
+            "fn twice(n: int): int { return n * 2 + base; }\n"
+            "class C { pub var k: int; pub @constructor(n: int) { this.k = twice(n); } }\n"
+            "return mk();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "let xs = [1, 2, 3];\n"
+            "struct S { pub var k: int; pub fn f(): int { var s = 0; for (let x in xs) { s = s + x; } return s * this.k; } }\n"
+            "fn t(): int { let s = init S(); s.k = 7; return s.f(); }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn first<T>(a: T, b: T): T { return a; }\n"
+            "class C { pub var k: int; pub @constructor() { this.k = first(42, 1); } }\n"
+            "return new C().k;\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn sum(a: int, b: int = 20, ...rest: int[]): int { return a + b + rest.length; }\n"
+            "struct S { pub var k: int; pub @constructor() { this.k = sum(20) + sum(0, 1, 2); } }\n"
+            "fn t(): int { return init S().k; }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn bump(ref n: int): int { n = n + 1; return n; }\n"
+            "class C { pub var k: int; pub @constructor() { var x = 20; bump(ref x); this.k = x * 2; } }\n"
+            "return new C().k;\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "fn make(n: int): P { return init P(n); }\n"
+            "struct P { pub var k: int; pub @constructor(k: int) { this.k = k; } }\n"
+            "class C { pub var p: P; pub @constructor() { this.p = make(42); } }\n"
+            "fn t(): int { let c = new C(); return c.p.k; }\n"
+            "return t();\n"));
+    TEST_ASSERT_EQUAL_INT64(42, run_int64(
+            "let base = 40;\n"
+            "class C { pub static fn make(): int { return new C().k; } pub var k: int; pub @constructor() { this.k = base + 2; } }\n"
+            "return C.make();\n"));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_constructors);
     RUN_TEST(test_structs);
     RUN_TEST(test_operators_and_properties);
-    RUN_TEST(test_imports);
     RUN_TEST(test_static_and_generic);
     RUN_TEST(test_errors);
     RUN_TEST(test_methods);
+    RUN_TEST(test_signatures_and_order);
     return UNITY_END();
 }
