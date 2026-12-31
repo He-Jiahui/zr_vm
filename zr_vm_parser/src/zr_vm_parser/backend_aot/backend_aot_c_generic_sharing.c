@@ -63,7 +63,7 @@ static TZrBool backend_aot_c_generic_sharing_arg_is_value_or_const(const TZrChar
         text++;
         length--;
     }
-    while (length > 0u && isspace((unsigned char)text[length - 1u])) {
+    while (length > 0u && (isspace((unsigned char)text[length - 1u]) || text[length - 1u] == '?')) {
         length--;
     }
 

@@ -5,6 +5,7 @@
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/expression/compile_expression_contiguous_view.h"
 #include "compiler/expression/compile_expression_binary.h"
+#include "compiler/compiler_type_field.h"
 #include "type_inference/type_inference_semantic_facts.h"
 #include "type_inference/type_inference_internal.h"
 #include "zr_vm_parser/const_assignment.h"
@@ -1237,8 +1238,7 @@ static TZrBool compile_assignment_target_member_prefix(SZrCompilerState *cs,
                     if (!emit_member_slot_get(cs, destinationSlot, parentSlot, memberId, memberNode->location)) {
                         return ZR_FALSE;
                     }
-                    if (fieldIsInlineStruct && typeMember != ZR_NULL && typeMember->fieldType != ZR_NULL &&
-                        typeMember->fieldType->nullableAnnotation) {
+                    if (fieldIsInlineStruct && compiler_type_field_is_nullable(typeMember)) {
                         destinationSlot = copy_present_struct(cs, destinationSlot, fieldTypeName);
                         if (destinationSlot == ZR_PARSER_SLOT_NONE) {
                             return ZR_FALSE;

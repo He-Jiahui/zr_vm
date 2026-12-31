@@ -5,6 +5,8 @@
 
 TZrBool type_inference_append_type_text(TZrChar *buffer, TZrSize bufferSize,
         TZrSize *offset, const TZrChar *fragment);
+/* "int" for "int?". */
+SZrString *type_inference_type_name_without_null(SZrState *state, SZrString *typeName);
 SZrString *substitute_generic_type_name(SZrState *state, SZrString *sourceTypeName,
         const SZrArray *genericParameters, const SZrArray *argumentTypeNames);
 TZrBool substitute_parameter_type(SZrCompilerState *cs, const SZrInferredType *sourceType,

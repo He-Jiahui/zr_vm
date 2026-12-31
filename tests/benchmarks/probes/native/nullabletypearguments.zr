@@ -1,0 +1,44 @@
+// Type arguments that can be null.
+let c = import("zr.container");
+
+class Box<T> {
+    pub var v: T;
+    pub @constructor(v: T) { this.v = v; }
+    pub fn take(): T { return this.v; }
+    pub fn swap(next: T): T { let old = this.v; this.v = next; return old; }
+}
+
+struct Slot<A, B> {
+    pub var a: A;
+    pub var b: B;
+    pub @constructor(a: A, b: B) { this.a = a; this.b = b; }
+}
+
+fn same<T>(x: T): T { return x; }
+
+fn pick(i: int): int? { return i % 3 == 0 ? null : i; }
+
+fn valueOr(x: int?, other: int): int {
+    if (x == null) { return other; }
+    return <int> x;
+}
+
+fn run(): int {
+    let box = new Box<int?>(null);
+    let xs = new c.Array<int?>();
+    let m = new c.Map<string, int?>();
+    var sum = 0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        let old = box.swap(pick(i));
+        sum = sum + valueOr(old, 7) - valueOr(same(box.take()), 1);
+        let p = init Slot<int?, float?>(same<int?>(pick(i + 1)), i % 2 == 0 ? null : 0.5);
+        sum = sum + valueOr(p.a, 3) % 11 + (p.b == null ? 2 : 5);
+        if (i < 200) { xs.add(pick(i)); }
+    }
+    for (let x in xs) { sum = sum + valueOr(x, 100); }
+    m["a"] = null;
+    m["b"] = 40;
+    return sum * 100 + valueOr(m["a"], 2) + valueOr(m["b"], 3);
+}
+
+return run();

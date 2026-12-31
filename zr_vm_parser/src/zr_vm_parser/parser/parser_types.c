@@ -972,6 +972,7 @@ static void parse_nullable_suffix(SZrParserState *ps, SZrType *type) {
         case ZR_TK_COMMA: case ZR_TK_GREATER_THAN: case ZR_TK_RIGHT_SHIFT:
         case ZR_TK_RPAREN: case ZR_TK_RBRACKET: case ZR_TK_SEMICOLON:
         case ZR_TK_EOS: case ZR_TK_EQUALS: case ZR_TK_LBRACE: case ZR_TK_RBRACE:
+        case ZR_TK_FAT_ARROW: case ZR_TK_IN:
             consume_token(ps, ZR_TK_QUESTIONMARK);
             type->nullableAnnotation = ZR_TRUE;
             break;

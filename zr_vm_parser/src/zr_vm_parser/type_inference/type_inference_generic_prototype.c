@@ -663,7 +663,9 @@ static TZrBool ensure_generic_instance_type_prototype_internal(
         }
         if (argumentType.genericArgumentKind == ZR_INFERRED_GENERIC_ARGUMENT_TYPE &&
             argumentType.typeName == ZR_NULL) {
-            argumentType.typeName = *argumentNamePtr;
+            argumentType.typeName = argumentType.isNullable
+                    ? type_inference_type_name_without_null(cs->state, *argumentNamePtr)
+                    : *argumentNamePtr;
         }
         ZrCore_Array_Push(cs->state, &argumentTypes, &argumentType);
     }

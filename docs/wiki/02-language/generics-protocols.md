@@ -133,6 +133,9 @@ let a = same<int>(1, 1);
 let b = same(2, 2); // 从两个 in 参数推断 T=int
 ```
 
+类型实参可以是 nullable 类型。`T` 为 `int?` 时，类型为 `T` 的字段、参数和返回值都可以是 `null`，例如
+`Box<int?>`、`Array<int?>` 和 `same<int?>(null, 1)`。`Box<int?>` 与 `Box<int>` 是两个不同的类型。
+
 推断不会跨越不透明 callable、动态 `value` 或 nullable 未决分支。多个候选同样可行时，
 compiler 报 ambiguous overload；不会按运行时值随机选择。native descriptor 的
 `genericParameters` 和 `constraintTypeNames` 必须足够让 resolver 在没有函数体的情况下
