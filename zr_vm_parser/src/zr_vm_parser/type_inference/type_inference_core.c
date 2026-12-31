@@ -1767,6 +1767,13 @@ static TZrBool inferred_type_satisfies_constraint(SZrCompilerState *cs,
         return ZR_FALSE;
     }
 
+    /* Each member of an enum is one object, which is compared by identity. */
+    if (actualPrototype->type == ZR_OBJECT_PROTOTYPE_TYPE_ENUM && !actualType->isNullable &&
+        (protocolId == ZR_PROTOCOL_ID_EQUATABLE || protocolId == ZR_PROTOCOL_ID_HASHABLE)) {
+        ZrCore_Array_Free(cs->state, &constraintArgumentTypeNames);
+        return ZR_TRUE;
+    }
+
     if (isProtocolConstraint) {
         TZrBool result = prototype_implements_protocol_recursive(cs,
                                                                  actualPrototype,
