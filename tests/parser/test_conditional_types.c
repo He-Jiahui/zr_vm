@@ -102,6 +102,13 @@ static void test_null_branch(void) {
             "fn g(x: P?): int { if (x != null) { return x.k; } return 1; }\n"
             "fn f(n: int): int { return g(n == 0 ? null : (n == 1 ? mk(4) : (n == 2 ? null : mk(7)))); }\n"
             "return f(1) * 1000 + f(0) * 100 + f(2) * 10 + f(3);\n"));
+    TEST_ASSERT_EQUAL_INT64(161665, run_int64(
+            "struct P { pub var k: int; }\n"
+            "fn mk(k: int): P { let p = init P(); p.k = k; return p; }\n"
+            "fn g(x: P?): int { if (x != null) { return x.k; } return 1; }\n"
+            "fn add(a: P, b: P, c: P): int { return a.k + b.k + c.k; }\n"
+            "fn f(c: bool, d: bool): int { let x: P? = c ? mk(6) : null; let s = add(mk(1), mk(2), mk(3)); return g(x) * 100 + s * 10 + g(d ? null : mk(5)); }\n"
+            "return f(false, true) * 1000 + f(true, false);\n"));
 }
 
 static void test_common_base_class(void) {

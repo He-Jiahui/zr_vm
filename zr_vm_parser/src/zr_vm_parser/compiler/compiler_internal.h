@@ -952,6 +952,8 @@ TZrUInt32 generate_function_reference_path_constant(SZrCompilerState *cs, TZrUIn
 TZrUInt32 allocate_stack_slot(SZrCompilerState *cs) ;
 
 void compiler_advance_stack_to_fresh_slot(SZrCompilerState *cs) ;
+void compiler_keep_nullable_struct_slots(SZrCompilerState *cs);
+void compiler_step_over_nullable_struct_slots(SZrCompilerState *cs);
 
 SZrString *extract_simple_type_name_from_type_node(SZrAstNode *typeNode) ;
 

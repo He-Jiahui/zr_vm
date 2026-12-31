@@ -412,6 +412,24 @@ TZrUInt32 allocate_stack_slot(SZrCompilerState *cs) {
     return slot;
 }
 
+/* A slot has one layout for the whole function, and a slot with struct storage cannot hold null. The arguments of a later
+ * call can be structs, so they do not reuse the slots of a value that can be null. */
+void compiler_keep_nullable_struct_slots(SZrCompilerState *cs) {
+    if (cs->nullableStructSlotEnd < cs->maxStackSlotCount) {
+        cs->nullableStructSlotEnd = cs->maxStackSlotCount;
+    }
+}
+
+void compiler_step_over_nullable_struct_slots(SZrCompilerState *cs) {
+    /* The limit can come from another function. */
+    const TZrSize end = cs->nullableStructSlotEnd < cs->maxStackSlotCount ? cs->nullableStructSlotEnd
+                                                                         : cs->maxStackSlotCount;
+
+    if (cs->stackSlotCount < end) {
+        cs->stackSlotCount = end;
+    }
+}
+
 void compiler_advance_stack_to_fresh_slot(SZrCompilerState *cs) {
     if (cs != ZR_NULL && cs->stackSlotCount < cs->maxStackSlotCount) {
         cs->stackSlotCount = cs->maxStackSlotCount;
