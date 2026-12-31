@@ -3622,6 +3622,10 @@ static TZrBool ast_type_resolve_unqualified_inferred_type(SZrCompilerState *cs,
                         ZrParser_InferredType_Free(cs->state, result);
                         return ZR_FALSE;
                     }
+                    if (paramType.genericArgumentKind == ZR_INFERRED_GENERIC_ARGUMENT_TYPE &&
+                        argumentType->nullableAnnotation) {
+                        paramType.isNullable = ZR_TRUE;
+                    }
                 } else {
                     TZrInt64 constIntValue;
 

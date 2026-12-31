@@ -204,7 +204,12 @@ void free_inferred_type_array(SZrState *state, SZrArray *types) {
 static TZrBool append_inferred_type_display_name(const SZrInferredType *type,
                                                TZrChar *buffer,
                                                TZrSize bufferSize,
-                                               TZrSize *offset) {
+                                               TZrSize *offset);
+
+static TZrBool append_inferred_type_value_display_name(const SZrInferredType *type,
+                                                       TZrChar *buffer,
+                                                       TZrSize bufferSize,
+                                                       TZrSize *offset) {
     const TZrChar *baseName;
 
     if (type == ZR_NULL) {
@@ -239,6 +244,19 @@ static TZrBool append_inferred_type_display_name(const SZrInferredType *type,
         baseName = "object";
     }
     return type_inference_append_type_text(buffer, bufferSize, offset, baseName);
+}
+
+static TZrBool append_inferred_type_display_name(const SZrInferredType *type,
+                                               TZrChar *buffer,
+                                               TZrSize bufferSize,
+                                               TZrSize *offset) {
+    if (!append_inferred_type_value_display_name(type, buffer, bufferSize, offset)) {
+        return ZR_FALSE;
+    }
+    if (type == ZR_NULL || !type->isNullable || *offset == 0u || buffer[*offset - 1u] == '?') {
+        return ZR_TRUE;
+    }
+    return type_inference_append_type_text(buffer, bufferSize, offset, "?");
 }
 
 SZrString *build_generic_instance_name(SZrState *state,

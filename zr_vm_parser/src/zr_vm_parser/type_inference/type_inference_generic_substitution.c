@@ -43,6 +43,15 @@ static SZrString *substitute_function_type_part(SZrState *state, SZrString *type
     return substitute_generic_type_name(state, typeName, substitution->genericParameters, substitution->argumentTypeNames);
 }
 
+SZrString *type_inference_type_name_without_null(SZrState *state, SZrString *typeName) {
+    const TZrChar *text = typeName != ZR_NULL ? ZrCore_String_GetNativeString(typeName) : ZR_NULL;
+    const TZrSize length = text != ZR_NULL ? strlen(text) : 0u;
+
+    return length > 1u && text[length - 1u] == '?'
+                   ? ZrCore_String_Create(state, (TZrNativeString)text, length - 1u)
+                   : typeName;
+}
+
 SZrString *substitute_generic_type_name(SZrState *state,
                                                SZrString *sourceTypeName,
                                                const SZrArray *genericParameters,
@@ -70,6 +79,23 @@ SZrString *substitute_generic_type_name(SZrState *state,
 
     nativeTypeName = ZrCore_String_GetNativeString(sourceTypeName);
     nativeTypeNameLength = nativeTypeName != ZR_NULL ? strlen(nativeTypeName) : 0;
+    if (nativeTypeNameLength > 1 && nativeTypeName[nativeTypeNameLength - 1] == '?') {
+        /* "T?" stays "int?" when T is already "int?". */
+        SZrString *valueTypeName = type_inference_type_name_without_null(
+                state,
+                substitute_generic_type_name(state,
+                                             type_inference_type_name_without_null(state, sourceTypeName),
+                                             genericParameters,
+                                             argumentTypeNames));
+        TZrChar buffer[ZR_PARSER_TEXT_BUFFER_LENGTH];
+
+        if (valueTypeName == ZR_NULL) {
+            return sourceTypeName;
+        }
+        snprintf(buffer, sizeof(buffer), "%s?", ZrCore_String_GetNativeString(valueTypeName));
+        return ZrCore_String_CreateFromNative(state, buffer);
+    }
+
     if (nativeTypeName != ZR_NULL &&
         nativeTypeNameLength > 2 &&
         strcmp(nativeTypeName + nativeTypeNameLength - 2, "[]") == 0) {
@@ -194,7 +220,7 @@ TZrBool substitute_parameter_type(SZrCompilerState *cs,
         outType->referenceAccess = sourceType->referenceAccess;
         outType->isReadonlyView = sourceType->isReadonlyView;
         outType->protocolMask |= sourceType->protocolMask;
-        outType->isNullable = sourceType->isNullable;
+        outType->isNullable = (TZrBool)(sourceType->isNullable || argumentType->isNullable);
         outType->knownBoolValue = sourceType->knownBoolValue;
         outType->hasKnownBoolValue = sourceType->hasKnownBoolValue;
         return ZR_TRUE;

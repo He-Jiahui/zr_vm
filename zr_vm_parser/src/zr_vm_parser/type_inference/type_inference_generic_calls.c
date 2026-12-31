@@ -5,6 +5,7 @@
 #include "type_inference_internal.h"
 #include "compiler_internal.h"
 #include "type_inference_function_type.h"
+#include "type_inference_generic_substitution.h"
 
 #include "zr_vm_core/array.h"
 #include "zr_vm_core/string.h"
@@ -161,7 +162,14 @@ static SZrString *binding_type_name_for_substitution(SZrState *state, const SZrG
     }
 
     if (binding->inferredType.typeName != ZR_NULL) {
-        return binding->inferredType.typeName;
+        if (!binding->inferredType.isNullable) {
+            return binding->inferredType.typeName;
+        }
+        snprintf(buffer,
+                 sizeof(buffer),
+                 "%s?",
+                 ZrCore_String_GetNativeString(type_inference_type_name_without_null(state, binding->inferredType.typeName)));
+        return ZrCore_String_CreateFromNative(state, buffer);
     }
 
     typeText = ZrParser_TypeNameString_Get(state, &binding->inferredType, buffer, sizeof(buffer));
@@ -226,6 +234,20 @@ static SZrString *substitute_generic_type_name_from_bindings(SZrState *state,
 
     nativeTypeName = ZrCore_String_GetNativeString(sourceTypeName);
     nativeTypeNameLength = nativeTypeName != ZR_NULL ? strlen(nativeTypeName) : 0;
+    if (nativeTypeNameLength > 1 && nativeTypeName[nativeTypeNameLength - 1] == '?') {
+        SZrString *valueTypeName = type_inference_type_name_without_null(
+                state,
+                substitute_generic_type_name_from_bindings(
+                        state, type_inference_type_name_without_null(state, sourceTypeName), bindings));
+        TZrChar buffer[ZR_PARSER_TEXT_BUFFER_LENGTH];
+
+        if (valueTypeName == ZR_NULL) {
+            return sourceTypeName;
+        }
+        snprintf(buffer, sizeof(buffer), "%s?", ZrCore_String_GetNativeString(valueTypeName));
+        return ZrCore_String_CreateFromNative(state, buffer);
+    }
+
     if (nativeTypeName != ZR_NULL &&
         nativeTypeNameLength > 2 &&
         strcmp(nativeTypeName + nativeTypeNameLength - 2, "[]") == 0) {
@@ -511,7 +533,7 @@ static TZrBool substitute_generic_parameter_type(SZrState *state,
         result->isReadonlyView = sourceType->isReadonlyView;
         result->parameterForm = sourceType->parameterForm;
         result->protocolMask |= sourceType->protocolMask;
-        result->isNullable = sourceType->isNullable;
+        result->isNullable = (TZrBool)(sourceType->isNullable || binding->inferredType.isNullable);
         result->knownBoolValue = sourceType->knownBoolValue;
         result->hasKnownBoolValue = sourceType->hasKnownBoolValue;
         return ZR_TRUE;

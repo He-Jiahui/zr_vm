@@ -859,6 +859,21 @@ static SZrString *append_array_dimensions_to_type_name(SZrCompilerState *cs,
     return ZrCore_String_Create(cs->state, buffer, offset);
 }
 
+static SZrString *append_nullable_annotation_to_type_name(SZrCompilerState *cs, const SZrType *type, SZrString *typeName) {
+    char buffer[ZR_PARSER_DECLARATION_BUFFER_LENGTH];
+    TZrSize offset = 0;
+
+    if (typeName == ZR_NULL || !type->nullableAnnotation) {
+        return typeName;
+    }
+    buffer[0] = '\0';
+    if (!compiler_append_text_fragment(buffer, sizeof(buffer), &offset, ZrCore_String_GetNativeString(typeName)) ||
+        !compiler_append_text_fragment(buffer, sizeof(buffer), &offset, "?")) {
+        return ZR_NULL;
+    }
+    return ZrCore_String_Create(cs->state, buffer, offset);
+}
+
 SZrString *extract_generic_argument_name_string(SZrCompilerState *cs, SZrAstNode *node) {
     char buffer[ZR_PARSER_DECLARATION_BUFFER_LENGTH];
     TZrSize offset = 0;
@@ -883,7 +898,7 @@ SZrString *extract_generic_argument_name_string(SZrCompilerState *cs, SZrAstNode
                     ? append_array_dimensions_to_type_name(cs, moduleTypeName, node->data.type.dimensions)
                     : extract_type_name_string(cs, &node->data.type);
             if (displayTypeName != ZR_NULL) {
-                return displayTypeName;
+                return append_nullable_annotation_to_type_name(cs, &node->data.type, displayTypeName);
             }
         }
 
@@ -897,7 +912,7 @@ SZrString *extract_generic_argument_name_string(SZrCompilerState *cs, SZrAstNode
             SZrString *result = inferredType.typeName;
             inferredType.typeName = ZR_NULL;
             ZrParser_InferredType_Free(cs->state, &inferredType);
-            return result;
+            return append_nullable_annotation_to_type_name(cs, &node->data.type, result);
         }
 
         ZrParser_InferredType_Free(cs->state, &inferredType);
