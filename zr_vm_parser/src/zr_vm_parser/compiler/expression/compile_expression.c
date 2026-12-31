@@ -247,6 +247,53 @@ static TZrBool compile_type_cast_source_has_type(SZrCompilerState *cs, SZrAstNod
     return result;
 }
 
+static TZrBool compile_type_cast_target_is_plain_value(const TZrChar *name) {
+    static const TZrChar *const names[] = {"int",    "i64", "uint", "u64", "float", "f64", "f32",
+                                           "string", "i8",  "u8",   "i16", "u16",   "i32", "u32"};
+
+    for (TZrSize index = 0u; index < ZR_ARRAY_COUNT(names); index++) {
+        if (strcmp(name, names[index]) == 0) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
+/* A cast of an enum member to a number or string converts the value of the member. */
+static TZrUInt32 compile_type_cast_load_enum_value(SZrCompilerState *cs, SZrAstNode *expression, TZrUInt32 srcSlot,
+                                                   TZrUInt32 destSlot, EZrValueType *outBaseType) {
+    const SZrTypePrototypeInfo *prototype = ZR_NULL;
+    const TZrChar *valueTypeName;
+    SZrInferredType sourceType;
+    TZrUInt32 memberId;
+
+    ZrParser_InferredType_Init(cs->state, &sourceType, ZR_VALUE_TYPE_OBJECT);
+    if (ZrParser_ExpressionType_Infer(cs, expression, &sourceType) && sourceType.typeName != ZR_NULL &&
+        !ZR_VALUE_IS_TYPE_ARRAY(sourceType.baseType)) {
+        prototype = find_compiler_type_prototype(cs, sourceType.typeName);
+    }
+    ZrParser_InferredType_Free(cs->state, &sourceType);
+    if (prototype == ZR_NULL || prototype->type != ZR_OBJECT_PROTOTYPE_TYPE_ENUM) {
+        return srcSlot;
+    }
+    valueTypeName = prototype->enumValueTypeName != ZR_NULL
+                            ? ZrCore_String_GetNativeString(prototype->enumValueTypeName)
+                            : "";
+    *outBaseType = strcmp(valueTypeName, "int") == 0      ? ZR_VALUE_TYPE_INT64
+                   : strcmp(valueTypeName, "float") == 0  ? ZR_VALUE_TYPE_DOUBLE
+                   : strcmp(valueTypeName, "bool") == 0   ? ZR_VALUE_TYPE_BOOL
+                   : strcmp(valueTypeName, "string") == 0 ? ZR_VALUE_TYPE_STRING
+                                                          : ZR_VALUE_TYPE_OBJECT;
+    memberId = compiler_get_or_add_member_entry(cs, ZrCore_String_CreateFromNative(cs->state, "__zr_enumValue"));
+    if (memberId == ZR_PARSER_MEMBER_ID_NONE) {
+        ZrParser_Compiler_Error(cs, "Failed to read the value of an enum member", expression->location);
+        return srcSlot;
+    }
+    emit_instruction(cs, create_instruction_2(ZR_INSTRUCTION_ENUM(GET_MEMBER), ZR_COMPILE_SLOT_U16(destSlot),
+                                              ZR_COMPILE_SLOT_U16(srcSlot), (TZrUInt16)memberId));
+    return destSlot;
+}
+
 static TZrBool compile_type_cast_source_is_nullable(SZrCompilerState *cs, SZrAstNode *expression) {
     SZrInferredType sourceType;
     TZrBool result;
@@ -440,7 +487,10 @@ static void compile_type_cast_expression(SZrCompilerState *cs, SZrAstNode *node)
         TZrBool hasSourceTypeInfo;
 
         hasSourceTypeInfo = compile_type_cast_try_infer_source_base_type(cs, expression, &sourceBaseType);
-        
+        if (compile_type_cast_target_is_plain_value(typeNameStr)) {
+            srcSlot = compile_type_cast_load_enum_value(cs, expression, srcSlot, destSlot, &sourceBaseType);
+        }
+
         {
             TZrUInt32 bits = 0u;
             TZrBool isSigned = ZR_FALSE;

@@ -968,6 +968,11 @@ TZrBool convert_to_class(SZrState *state,
                          SZrTypeValue *source,
                          SZrObjectPrototype *targetPrototype,
                          SZrTypeValue *destination);
+/* The member of an enum with this value, or NULL. */
+const SZrTypeValue *execution_find_enum_member(SZrState *state,
+                                               SZrObjectPrototype *prototype,
+                                               const SZrTypeValue *underlyingValue);
+
 TZrBool convert_to_enum(SZrState *state,
                         SZrTypeValue *source,
                         SZrObjectPrototype *targetPrototype,

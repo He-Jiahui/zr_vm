@@ -6,6 +6,7 @@
 #include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler/compiler_type_field.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
+#include "compiler/declaration/compiler_enum_value.h"
 #include "compiler/extern/compiler_extern_parameter_decorators.h"
 #include "compiler/compiler_top_level_duplicate.h"
 
@@ -196,6 +197,8 @@ static TZrBool compiler_enum_underlying_supports_auto_increment(SZrString *under
 }
 
 static TZrBool compiler_enum_init_member_runtime_value(SZrCompilerState *cs,
+                                                       const SZrEnumDeclaration *enumDecl,
+                                                       SZrObject *membersObject,
                                                        SZrAstNode *memberNode,
                                                        SZrString *underlyingName,
                                                        TZrInt64 *nextAutoValue,
@@ -237,44 +240,14 @@ static TZrBool compiler_enum_init_member_runtime_value(SZrCompilerState *cs,
         return ZR_TRUE;
     }
 
-    switch (valueNode->type) {
-        case ZR_AST_INTEGER_LITERAL:
-            explicitIntValue = valueNode->data.integerLiteral.value;
-            ZrCore_Value_InitAsInt(cs->state, outValue, explicitIntValue);
-            extern_compiler_enum_advance_auto_value(explicitIntValue, nextAutoValue, autoValueExhausted);
-            return ZR_TRUE;
-        case ZR_AST_FLOAT_LITERAL:
-            ZrCore_Value_InitAsFloat(cs->state, outValue, valueNode->data.floatLiteral.value);
-            return ZR_TRUE;
-        case ZR_AST_BOOLEAN_LITERAL:
-            outValue->type = ZR_VALUE_TYPE_BOOL;
-            outValue->value.nativeObject.nativeBool = valueNode->data.booleanLiteral.value ? ZR_TRUE : ZR_FALSE;
-            outValue->isGarbageCollectable = ZR_FALSE;
-            outValue->isNative = ZR_TRUE;
-            outValue->ownershipKind = ZR_OWNERSHIP_VALUE_KIND_NONE;
-            outValue->ownershipControl = ZR_NULL;
-            outValue->ownershipWeakRef = ZR_NULL;
-            return ZR_TRUE;
-        case ZR_AST_STRING_LITERAL:
-            if (valueNode->data.stringLiteral.value == ZR_NULL) {
-                break;
-            }
-            ZrCore_Value_InitAsRawObject(cs->state,
-                                         outValue,
-                                         ZR_CAST_RAW_OBJECT_AS_SUPER(valueNode->data.stringLiteral.value));
-            outValue->type = ZR_VALUE_TYPE_STRING;
-            return ZR_TRUE;
-        case ZR_AST_CHAR_LITERAL:
-            ZrCore_Value_InitAsInt(cs->state, outValue, (TZrInt64)valueNode->data.charLiteral.value);
-            return ZR_TRUE;
-        default:
-            break;
+    if (!compiler_enum_evaluate_member(cs, enumDecl, membersObject, underlyingName, valueNode, outValue)) {
+        return ZR_FALSE;
     }
-
-    ZrParser_Compiler_Error(cs,
-                            "Enum member values currently require literal constants or integer decorator overrides",
-                            memberNode->location);
-    return ZR_FALSE;
+    if (ZR_VALUE_IS_TYPE_INT(outValue->type)) {
+        extern_compiler_enum_advance_auto_value(outValue->value.nativeObject.nativeInt64, nextAutoValue,
+                                                autoValueExhausted);
+    }
+    return ZR_TRUE;
 }
 
 static TZrBool compiler_enum_fill_prototype_info(SZrCompilerState *cs,
@@ -389,7 +362,10 @@ static TZrBool compiler_enum_fill_prototype_info(SZrCompilerState *cs,
                 }
             }
 
-            if (!compiler_enum_init_member_runtime_value(cs,
+            if (!compiler_enum_check_member_name(cs, membersObject, memberNode) ||
+                !compiler_enum_init_member_runtime_value(cs,
+                                                         enumDecl,
+                                                         membersObject,
                                                          memberNode,
                                                          underlyingName,
                                                          &nextAutoValue,
