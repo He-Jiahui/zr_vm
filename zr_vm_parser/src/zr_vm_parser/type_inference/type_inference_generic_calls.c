@@ -648,6 +648,27 @@ static TZrBool unify_function_type_bindings(SZrCompilerState *cs,
     return success;
 }
 
+/* With "int?" for T, a parameter of type T takes "int" and null too. */
+static TZrBool type_argument_takes_value_of_type(SZrState *state,
+                                                 const SZrInferredType *argumentType,
+                                                 const SZrInferredType *actualType) {
+    SZrInferredType nullableActualType;
+    TZrBool result;
+
+    if (!argumentType->isNullable || actualType->isNullable) {
+        return (TZrBool)(ZrParser_InferredType_Equal(argumentType, actualType) ||
+                         (argumentType->isNullable && ZR_VALUE_IS_TYPE_NULL(actualType->baseType)));
+    }
+    if (ZR_VALUE_IS_TYPE_NULL(actualType->baseType)) {
+        return ZR_TRUE;
+    }
+    ZrParser_InferredType_Copy(state, &nullableActualType, actualType);
+    nullableActualType.isNullable = ZR_TRUE;
+    result = ZrParser_InferredType_Equal(argumentType, &nullableActualType);
+    ZrParser_InferredType_Free(state, &nullableActualType);
+    return result;
+}
+
 static TZrBool unify_generic_binding(SZrCompilerState *cs,
                                      SZrArray *bindings,
                                      const SZrInferredType *expectedType,
@@ -690,7 +711,7 @@ static TZrBool unify_generic_binding(SZrCompilerState *cs,
             return ZR_TRUE;
         }
 
-        if (!ZrParser_InferredType_Equal(&binding->inferredType, actualType)) {
+        if (!type_argument_takes_value_of_type(state, &binding->inferredType, actualType)) {
             if (diagnosticBuffer != ZR_NULL && diagnosticBufferSize > 0 && binding->parameterInfo != ZR_NULL &&
                 binding->parameterInfo->name != ZR_NULL) {
                 TZrChar boundTypeBuffer[ZR_PARSER_TEXT_BUFFER_LENGTH];
