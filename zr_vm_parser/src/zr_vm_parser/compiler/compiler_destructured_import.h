@@ -17,6 +17,9 @@ SZrAstNode *compiler_destructured_function_call(SZrCompilerState *cs, SZrAstNode
 /* The variable that such a call reads the module from, or null. A closure that calls the function captures it too. */
 SZrString *compiler_destructured_function_module(SZrCompilerState *cs, SZrString *name, SZrSyntaxContext syntaxContext);
 
+/* Whether the name is such a variable. */
+TZrBool compiler_is_destructured_module_variable(SZrCompilerState *cs, SZrString *name);
+
 void compiler_init_destructured_imports(SZrCompilerState *cs);
 void compiler_free_destructured_imports(SZrCompilerState *cs);
 

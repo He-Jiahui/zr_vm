@@ -427,6 +427,45 @@ TZrBool parser_struct_declaration_starts_here(SZrParserState *ps) {
     return result;
 }
 
+/* A struct with field initializers and no constructor of its own gets one that only runs the initializers. */
+static TZrBool struct_needs_default_constructor(const SZrAstNodeArray *members) {
+    TZrBool hasInitializer = ZR_FALSE;
+
+    for (TZrSize index = 0u; members != ZR_NULL && index < members->count; index++) {
+        const SZrAstNode *member = members->nodes[index];
+
+        if (member->type == ZR_AST_STRUCT_META_FUNCTION && member->data.structMetaFunction.meta != ZR_NULL &&
+            strcmp(ZrCore_String_GetNativeString(member->data.structMetaFunction.meta->name), "constructor") == 0) {
+            return ZR_FALSE;
+        }
+        hasInitializer |= (TZrBool)(member->type == ZR_AST_STRUCT_FIELD && !member->data.structField.isStatic &&
+                                    member->data.structField.init != ZR_NULL);
+    }
+    return hasInitializer;
+}
+
+static SZrAstNode *struct_default_constructor(SZrParserState *ps, SZrFileRange location) {
+    SZrAstNode *constructor = create_ast_node(ps, ZR_AST_STRUCT_META_FUNCTION, location);
+    SZrString *name = ZrCore_String_CreateFromNative(ps->state, "constructor");
+    SZrAstNode *nameNode = create_identifier_node_with_location(ps, name, location);
+    SZrAstNode *body = create_ast_node(ps, ZR_AST_BLOCK, location);
+
+    if (constructor == ZR_NULL || nameNode == ZR_NULL || body == ZR_NULL) {
+        ZrParser_Ast_Free(ps->state, constructor);
+        ZrParser_Ast_Free(ps->state, nameNode);
+        ZrParser_Ast_Free(ps->state, body);
+        return ZR_NULL;
+    }
+    body->data.block.body = parser_ast_array_new(ps, 0);
+    body->data.block.isStatement = ZR_TRUE;
+    constructor->data.structMetaFunction.access = ZR_ACCESS_PUBLIC;
+    constructor->data.structMetaFunction.meta = &nameNode->data.identifier;
+    constructor->data.structMetaFunction.nameLocation = location;
+    constructor->data.structMetaFunction.params = parser_ast_array_new(ps, 0);
+    constructor->data.structMetaFunction.body = body;
+    return constructor;
+}
+
 /* 顶层声明入口；统一 property parser 的结果和普通字段/方法进入同一成员树。
  * readonly 的默认接收者在此定型，供后续语义检查区分隐式与显式 const。 */
 SZrAstNode *parse_struct_declaration(SZrParserState *ps) {
@@ -626,6 +665,8 @@ SZrAstNode *parse_struct_declaration(SZrParserState *ps) {
     node->data.structDeclaration.generic = generic;
     node->data.structDeclaration.inherits = inherits;
     node->data.structDeclaration.members = members;
+    node->data.structDeclaration.defaultConstructor =
+            struct_needs_default_constructor(members) ? struct_default_constructor(ps, structLoc) : ZR_NULL;
     node->data.structDeclaration.decorators = decorators;
     node->data.structDeclaration.isReadonly = isReadonly;
     node->data.structDeclaration.isRefLike = isRefLike;

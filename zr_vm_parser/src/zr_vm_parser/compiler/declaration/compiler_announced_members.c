@@ -174,12 +174,14 @@ static const TZrChar *announced_member_error(const SZrTypePrototypeInfo *info, c
                    : ZR_NULL;
 }
 
-TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members) {
+TZrBool compiler_type_announce_members(SZrCompilerState *cs, SZrTypePrototypeInfo *info, SZrAstNodeArray *members,
+                                       SZrAstNode *defaultConstructor) {
     const TZrBool isClass = (TZrBool)(info->type == ZR_OBJECT_PROTOTYPE_TYPE_CLASS);
+    const TZrSize memberCount = members != ZR_NULL ? members->count : 0u;
     SZrTypeMemberInfo member;
 
-    for (TZrSize index = 0u; members != ZR_NULL && index < members->count; index++) {
-        SZrAstNode *declaration = members->nodes[index];
+    for (TZrSize index = 0u; index <= memberCount; index++) {
+        SZrAstNode *declaration = index < memberCount ? members->nodes[index] : defaultConstructor;
         SZrAstNode *previousFunctionNode = cs->currentFunctionNode;
         SZrAstNodeArray *parameters = ZR_NULL;
         TZrBool described;

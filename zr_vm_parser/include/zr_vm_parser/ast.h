@@ -727,6 +727,7 @@ typedef struct SZrStructDeclaration {
     SZrGenericDeclaration *generic; // 可选
     SZrAstNodeArray *inherits; // Type 数组
     SZrAstNodeArray *members; // StructField, StructMethod, StructMetaFunction 数组
+    SZrAstNode *defaultConstructor; // runs the field initializers of a struct that declares no constructor; or null
     SZrAstNodeArray *decorators; // DecoratorExpression 数组
     TZrBool isReadonly; // readonly struct contextual declaration
     TZrBool isRefLike; // ref struct contextual declaration

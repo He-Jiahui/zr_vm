@@ -1,0 +1,44 @@
+// Fields that get their values from the declaration.
+struct Range {
+    pub var from: int = 2;
+    pub var to: int = 9;
+}
+
+struct Step {
+    pub var size: int = 3;
+    pub var weight: float = 2;
+    pub var range: Range = init Range();
+
+    pub @constructor(size: int) {
+        this.size = size;
+    }
+}
+
+class Counter {
+    pub var start: int = 4;
+    pub var range: Range = init Range();
+}
+
+class Limited: Counter {
+    pub var limit: int;
+
+    pub @constructor(limit: int) {
+        this.limit = limit + this.start;
+    }
+}
+
+fn run(): int {
+    var total = 0;
+    for (var i = 0; i < 3000; i = i + 1) {
+        var range = init Range();
+        range.from = range.from + i % 5;
+        let step = init Step(i % 7);
+        let limited = new Limited(i % 11);
+        limited.range.to = limited.range.to + step.size;
+        total = total + range.from * range.to + step.range.to * step.size + <int>(step.weight * 1.5);
+        total = total + limited.limit * limited.range.to - limited.start;
+    }
+    return total;
+}
+
+return run();

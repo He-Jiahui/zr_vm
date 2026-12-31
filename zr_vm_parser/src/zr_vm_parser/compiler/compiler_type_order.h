@@ -5,8 +5,9 @@
 
 /* The statements of a script are compiled in source order, but a class, struct, union or enum can be used above its
  * declaration. Such a type is compiled right before the first statement that uses it, after the types that it uses
- * itself. Of types that use each other, all signatures are compiled before the first body. A type stays in its place when it, or a type that it uses, needs a variable or function that
- * is declared in between: its static fields would be initialized too early. */
+ * itself. Of types that use each other, all signatures are compiled before the first body. A type stays in its place
+ * when it, or a type that it uses, needs a variable that is declared in between, or needs such a function while it has
+ * static fields or decorators: these would be evaluated too early. */
 typedef enum EZrTypeOrderStage {
     ZR_TYPE_ORDER_STAGE_ALL,
     ZR_TYPE_ORDER_STAGE_SIGNATURE,

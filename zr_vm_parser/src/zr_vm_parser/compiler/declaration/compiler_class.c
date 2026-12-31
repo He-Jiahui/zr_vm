@@ -5,10 +5,12 @@
 #include "compiler/compiler_internal.h"
 #include "compiler/compiler_type_prototype_lifecycle.h"
 #include "compiler/compiler_type_prototype_lookup.h"
+#include "compiler/compiler_module_values.h"
 #include "compiler/compiler_type_field.h"
 #include "compiler/expression/compile_expression_internal.h"
 #include "compiler/compile_time/compile_time_executor_internal.h"
 #include "type_inference/cfg/cfg_internal.h"
+#include "type_inference/type_inference_internal.h"
 #include "compiler/declaration/compiler_announced_members.h"
 #include "compiler/declaration/compiler_attribute_binding.h"
 #include "compiler/declaration/compiler_decorator_contract.h"
@@ -1427,7 +1429,7 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
     if (!compilesBodies) {
         /* The fields are known now, and no body has been compiled yet. */
         if (classDecl->members != ZR_NULL && classDecl->members->count > 0 &&
-            !compiler_type_announce_members(cs, &info, classDecl->members)) {
+            !compiler_type_announce_members(cs, &info, classDecl->members, ZR_NULL)) {
             compiler_type_prototype_free_owned_metadata(cs->state, &info);
         } else {
             compiler_type_declare(cs, &info);
@@ -1582,6 +1584,8 @@ static void compile_class_stage(SZrCompilerState *cs, SZrAstNode *node, TZrBool 
     // 将 prototype 信息添加到数组
     compiler_type_complete(cs, &info);
 
+    /* The initial values can construct objects of this class. */
+    compiler_store_module_values(cs);
     emit_class_static_field_initializers(cs, node);
     if (cs->hasError) {
         cs->currentTypeName = oldTypeName;

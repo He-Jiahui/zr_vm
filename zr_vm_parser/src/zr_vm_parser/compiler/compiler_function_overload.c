@@ -1,5 +1,6 @@
 #include "compiler/compiler_function_overload.h"
 
+#include "compiler/compiler_module_values.h"
 #include "type_inference/type_inference_internal.h"
 
 static TZrBool function_names_match(const SZrAstNode *left, const SZrAstNode *right) {
@@ -152,7 +153,8 @@ TZrBool compiler_load_called_overload(SZrCompilerState *cs, const SZrPrimaryExpr
     name = compiler_function_overload_name(cs->state, call->property->data.identifier.name, 1u);
     if (find_local_var_with_context(cs, name, call->property->data.identifier.syntaxContext) == ZR_PARSER_SLOT_NONE &&
         find_closure_var_with_context(cs, name, call->property->data.identifier.syntaxContext) ==
-                ZR_PARSER_INDEX_NONE) {
+                ZR_PARSER_INDEX_NONE &&
+        !compiler_is_module_value(cs, name, call->property->data.identifier.syntaxContext)) {
         return ZR_FALSE;
     }
     memset(&signature, 0, sizeof(signature));

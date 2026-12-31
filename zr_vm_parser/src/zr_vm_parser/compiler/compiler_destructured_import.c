@@ -197,6 +197,17 @@ SZrString *compiler_destructured_function_module(SZrCompilerState *cs, SZrString
     return function != ZR_NULL ? function->moduleVariable : ZR_NULL;
 }
 
+TZrBool compiler_is_destructured_module_variable(SZrCompilerState *cs, SZrString *name) {
+    for (TZrSize index = 0u; index < cs->destructuredFunctions.length; index++) {
+        const SZrDestructuredFunction *function = ZrCore_Array_Get(&cs->destructuredFunctions, index);
+
+        if (ZrCore_String_Equal(function->moduleVariable, name)) {
+            return ZR_TRUE;
+        }
+    }
+    return ZR_FALSE;
+}
+
 static TZrBool call_has_members(const SZrAstNode *call, const SZrAstNodeArray *members) {
     const SZrAstNodeArray *known = call->data.primaryExpression.members;
 
