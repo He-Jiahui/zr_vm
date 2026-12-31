@@ -1,3 +1,4 @@
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/expression/compile_expression_internal.h"
 
@@ -258,6 +259,12 @@ static void compiler_register_function_like_local_variable_type(
 
     declaration = &node->data.variableDeclaration;
     if (declaration->pattern == ZR_NULL) {
+        return;
+    }
+    if (compiler_is_destructuring_pattern(declaration->pattern) && declaration->value != ZR_NULL &&
+        !compiler_destructures_module(cs, declaration)) {
+        (void)compiler_declare_destructured_values(
+                cs, compiler_register_function_like_local_variable_type, declaration);
         return;
     }
     if (declaration->pattern->type != ZR_AST_IDENTIFIER_LITERAL ||

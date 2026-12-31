@@ -1,5 +1,6 @@
 #include "zr_vm_parser/compiler.h"
 
+#include "compiler/compiler_destructured_import.h"
 #include "compiler/compiler_internal.h"
 #include "compiler/statement/compile_statement_internal.h"
 #include "compiler/statement/iteration_contract.h"
@@ -187,6 +188,7 @@ static TZrBool foreach_initialize_semantic_binding(
 void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     SZrArray semanticSlotSnapshot;
     SZrForeachLoop *foreachLoop;
+    SZrAstNode *binding; /* the loop variable, or for a destructuring pattern the variable that holds the element */
     SZrLoopLabel loopLabel;
     TZrUInt32 iterableSlot;
     TZrUInt32 iteratorSlot;
@@ -226,6 +228,13 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
     }
 
     foreachLoop = &node->data.foreachLoop;
+    binding = foreachLoop->pattern;
+    if (compiler_is_destructuring_pattern(binding)) {
+        binding = compiler_destructured_source(cs, binding);
+        if (binding == ZR_NULL) {
+            return;
+        }
+    }
     oldConstLocalVarLength = cs->constLocalVars.length;
 
     enter_scope(cs);
@@ -246,8 +255,8 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         bindingTypeInitialized = ZR_TRUE;
         hasResolvedBindingType = ZrParser_AstTypeToInferredType_Convert(
                 cs, foreachLoop->typeInfo, &bindingType);
-    } else if (foreachLoop->pattern != ZR_NULL &&
-               foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL) {
+    } else if (binding != ZR_NULL &&
+               binding->type == ZR_AST_IDENTIFIER_LITERAL) {
         ZrParser_InferredType_Init(
                 cs->state, &bindingType, ZR_VALUE_TYPE_OBJECT);
         bindingTypeInitialized = ZR_TRUE;
@@ -389,8 +398,8 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
                     0));
 
     moveNextSlot = allocate_stack_slot(cs);
-    bindingIsStruct = (TZrBool)(hasResolvedBindingType && foreachLoop->pattern != ZR_NULL &&
-                                foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL && !bindingType.isNullable &&
+    bindingIsStruct = (TZrBool)(hasResolvedBindingType && binding != ZR_NULL &&
+                                binding->type == ZR_AST_IDENTIFIER_LITERAL && !bindingType.isNullable &&
                                 compiler_find_inline_type_layout_for_inferred(
                                         cs, &bindingType, ZR_NULL, ZR_NULL, ZR_NULL));
     roundSlot = compiler_reserve_loop_round_slot(cs, foreachLoop->block);
@@ -398,21 +407,21 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         /* A slot has one layout in the whole function, so struct storage needs a slot without another use. */
         compiler_advance_stack_to_fresh_slot(cs);
     }
-    if (foreachLoop->pattern != ZR_NULL &&
-        foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL &&
-        foreachLoop->pattern->data.identifier.name != ZR_NULL) {
+    if (binding != ZR_NULL &&
+        binding->type == ZR_AST_IDENTIFIER_LITERAL &&
+        binding->data.identifier.name != ZR_NULL) {
         currentValueSlot = allocate_local_var_with_context(
                 cs,
-                foreachLoop->pattern->data.identifier.name,
-                foreachLoop->pattern->data.identifier.syntaxContext);
+                binding->data.identifier.name,
+                binding->data.identifier.syntaxContext);
         if (cs->typeEnv != ZR_NULL) {
             if (hasResolvedBindingType) {
                 ZrParser_TypeEnvironment_RegisterVariableWithContext(
                         cs->state,
                         cs->typeEnv,
-                        foreachLoop->pattern->data.identifier.name,
+                        binding->data.identifier.name,
                         &bindingType,
-                        foreachLoop->pattern->data.identifier.syntaxContext);
+                        binding->data.identifier.syntaxContext);
             } else {
                 SZrInferredType defaultType;
                 ZrParser_InferredType_Init(
@@ -420,9 +429,9 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
                 ZrParser_TypeEnvironment_RegisterVariableWithContext(
                         cs->state,
                         cs->typeEnv,
-                        foreachLoop->pattern->data.identifier.name,
+                        binding->data.identifier.name,
                         &defaultType,
-                        foreachLoop->pattern->data.identifier.syntaxContext);
+                        binding->data.identifier.syntaxContext);
                 ZrParser_InferredType_Free(cs->state, &defaultType);
             }
         }
@@ -504,10 +513,10 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         activeLoopLabel->semanticContinueBlockId = moveNextBlock;
         if (!compiler_semantic_ir_register_local(
                     cs,
-                    foreachLoop->pattern->data.identifier.name,
-                    foreachLoop->pattern->data.identifier.syntaxContext,
+                    binding->data.identifier.name,
+                    binding->data.identifier.syntaxContext,
                     currentValueSlot,
-                    foreachLoop->pattern->location,
+                    binding->location,
                     ZR_FALSE) ||
             !foreach_lower_semantic_iterator_invoke(
                     cs,
@@ -516,13 +525,13 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
                     currentValueSlot,
                     elementTypeId,
                     node,
-                    foreachLoop->pattern->location,
+                    binding->location,
                     ZR_FALSE,
                     ZR_NULL) ||
             !foreach_initialize_semantic_binding(
                     cs,
                     currentValueSlot,
-                    foreachLoop->pattern->location)) {
+                    binding->location)) {
             ZrParser_Compiler_Error(
                     cs,
                     "Failed to lower semantic foreach current value",
@@ -557,30 +566,24 @@ void compile_foreach_statement(SZrCompilerState *cs, SZrAstNode *node) {
         }
     }
 
-    if (foreachLoop->pattern != ZR_NULL) {
-        if (foreachLoop->pattern->type == ZR_AST_DESTRUCTURING_OBJECT) {
-            compile_destructuring_object(
-                    cs, foreachLoop->pattern, ZR_NULL);
-        } else if (foreachLoop->pattern->type ==
-                   ZR_AST_DESTRUCTURING_ARRAY) {
-            compile_destructuring_array(
-                    cs, foreachLoop->pattern, ZR_NULL);
-        }
-        if (!cs->hasError && foreachLoop->isConst) {
-            compile_statement_register_const_pattern_bindings(
-                    cs, foreachLoop->pattern);
-        }
+    if (!cs->hasError && foreachLoop->isConst && binding != ZR_NULL) {
+        compile_statement_register_const_pattern_bindings(cs, binding);
     }
 
     if (bindingIsStruct) {
-        const SZrIdentifier *binding = &foreachLoop->pattern->data.identifier;
+        const SZrIdentifier *name = &binding->data.identifier;
 
         compiler_note_struct_variable(cs, currentValueSlot, &bindingType);
-        compiler_share_captured_variable(cs, binding->name, binding->syntaxContext, currentValueSlot, &bindingType,
-                                         foreachLoop->pattern->location);
-    } else if (foreachLoop->pattern != ZR_NULL && foreachLoop->pattern->type == ZR_AST_IDENTIFIER_LITERAL &&
+        compiler_share_captured_variable(cs, name->name, name->syntaxContext, currentValueSlot, &bindingType,
+                                         binding->location);
+    } else if (binding != ZR_NULL && binding->type == ZR_AST_IDENTIFIER_LITERAL &&
                !foreachLoop->isConst) {
-        compiler_share_captured_binding(cs, &foreachLoop->pattern->data.identifier, foreachLoop->pattern->location);
+        compiler_share_captured_binding(cs, &binding->data.identifier, binding->location);
+    }
+    if (binding != foreachLoop->pattern &&
+        !compiler_declare_destructured_elements(cs, ZrParser_Statement_Compile, foreachLoop->pattern, binding,
+                                                ZR_ACCESS_PRIVATE, foreachLoop->isConst)) {
+        goto foreach_cleanup;
     }
     if (foreachLoop->block != ZR_NULL) {
         ZrParser_Statement_Compile(cs, foreachLoop->block);

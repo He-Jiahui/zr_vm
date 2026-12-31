@@ -11,8 +11,8 @@ void compile_break_continue_statement(SZrCompilerState *cs, SZrAstNode *node);
 void compile_out_statement(SZrCompilerState *cs, SZrAstNode *node);
 void compile_throw_statement(SZrCompilerState *cs, SZrAstNode *node);
 void compile_try_catch_finally_statement(SZrCompilerState *cs, SZrAstNode *node);
+/* `let { a, b: c } = module` */
 void compile_destructuring_object(SZrCompilerState *cs, SZrAstNode *pattern, SZrAstNode *value);
-void compile_destructuring_array(SZrCompilerState *cs, SZrAstNode *pattern, SZrAstNode *value);
 void compile_statement_register_const_pattern_bindings(SZrCompilerState *cs,
                                                        SZrAstNode *pattern);
 TZrBool compile_statement_register_semantic_local(SZrCompilerState *cs,

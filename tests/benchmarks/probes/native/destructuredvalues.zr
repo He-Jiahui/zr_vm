@@ -1,0 +1,54 @@
+// Variables that a destructuring pattern declares, in loops and in declarations.
+let c = import("zr.container");
+
+struct Point {
+    pub var x: int;
+    pub var y: int;
+    pub @constructor(x: int, y: int) { this.x = x; this.y = y; }
+    pub fn dot(other: Point): int { return this.x * other.x + this.y * other.y; }
+}
+
+struct Edge {
+    pub var from: Point;
+    pub var to: Point;
+    pub var weight: float;
+    pub @constructor(from: Point, to: Point, weight: float) { this.from = from; this.to = to; this.weight = weight; }
+}
+
+class Item {
+    pub var name: string;
+    pub var count: int;
+    pub @constructor(name: string, count: int) { this.name = name; this.count = count; }
+    pub property twice: int { get { return this.count * 2; } }
+}
+
+fn split(value: int): int[] { return [value % 7, value % 11]; }
+
+fn edge(i: int): Edge { return init Edge(init Point(i, i % 5), init Point(i % 3, 2), i % 2 == 0 ? 0.5 : 1.5); }
+
+fn run(): int {
+    let pairs = [[1, 2], [3, 4], [5, 6]];
+    let edges = [edge(1), edge(2), edge(3), edge(4)];
+    let items = [new Item("a", 3), new Item("bcd", 5)];
+    let counts = new c.Map<int, int>();
+    var sum = 0;
+    for (var i = 0; i < 2000; i = i + 1) {
+        let [low, high] = split(i);
+        for (let [a, b] in pairs) { sum = sum + a * low - b * high; }
+        var {from, to: target, weight} = edge(i);
+        from.x = from.x % 13;
+        sum = sum + from.dot(target) + <int>(weight * 4.0);
+        if (i % 10 == 0) {
+            for (let {from: start, to, weight: w} in edges) { sum = sum + start.dot(to) * <int>(w * 2.0); }
+            for (let {name, count, twice} in items) {
+                let add = fn(k: int): int => count * k + name.length;
+                sum = sum + add(twice);
+            }
+        }
+        counts[high] = low;
+    }
+    for (let {first, second} in counts) { sum = sum + first * second * 3; }
+    return sum;
+}
+
+return run();

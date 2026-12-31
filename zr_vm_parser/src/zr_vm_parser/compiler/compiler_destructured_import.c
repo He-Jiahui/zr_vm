@@ -78,6 +78,35 @@ static SZrAstNode *synthetic_module_member(SZrCompilerState *cs, SZrString *modu
     return nodes;
 }
 
+/* `source.name`, or `source[index]` when there is no name. */
+static SZrAstNode *synthetic_element(SZrCompilerState *cs, SZrAstNode *source, SZrString *name, TZrSize index,
+                                     SZrFileRange location) {
+    SZrAstNode *nodes = synthetic_nodes_new(cs, 3u);
+    SZrAstNodeArray *members = nodes != ZR_NULL ? ZrParser_AstNodeArray_New(cs->state, 1u) : ZR_NULL;
+
+    if (members == ZR_NULL) {
+        return ZR_NULL;
+    }
+    nodes[0].type = ZR_AST_PRIMARY_EXPRESSION;
+    nodes[0].location = location;
+    nodes[0].data.primaryExpression.property = source;
+    nodes[0].data.primaryExpression.members = members;
+    nodes[1].type = ZR_AST_MEMBER_EXPRESSION;
+    nodes[1].location = location;
+    nodes[1].data.memberExpression.property = &nodes[2];
+    nodes[1].data.memberExpression.computed = (TZrBool)(name == ZR_NULL);
+    if (name != ZR_NULL) {
+        synthetic_identifier_init(&nodes[2], name, location);
+    } else {
+        nodes[2].type = ZR_AST_INTEGER_LITERAL;
+        nodes[2].location = location;
+        nodes[2].data.integerLiteral.value = (TZrInt64)index;
+    }
+    members->nodes[0] = &nodes[1];
+    members->count = 1u;
+    return nodes;
+}
+
 TZrBool compiler_module_exports_function(SZrCompilerState *cs, SZrString *moduleName, SZrString *name) {
     const SZrTypePrototypeInfo *module = moduleName != ZR_NULL ? find_compiler_type_prototype(cs, moduleName) : ZR_NULL;
     const SZrTypeMemberInfo *member;
@@ -89,31 +118,33 @@ TZrBool compiler_module_exports_function(SZrCompilerState *cs, SZrString *module
     return (TZrBool)(member != ZR_NULL && member->memberType == ZR_AST_CLASS_METHOD && member->isStatic);
 }
 
-static TZrBool declare_variable(SZrCompilerState *cs, const SZrIdentifier *name, SZrFileRange location,
-                                SZrAstNode *value, TZrBool isConst) {
+static TZrBool declare_variable(SZrCompilerState *cs, FZrDestructuredDeclare declare, const SZrIdentifier *name,
+                                SZrFileRange location, const SZrType *typeInfo, SZrAstNode *value,
+                                EZrAccessModifier accessModifier, TZrBool isConst) {
     SZrAstNode *nodes = value != ZR_NULL ? synthetic_nodes_new(cs, 2u) : ZR_NULL;
 
     if (nodes == ZR_NULL) {
-        ZrParser_Compiler_Error(cs, "Failed to declare the destructured function", location);
+        ZrParser_Compiler_Error(cs, "Failed to declare a destructured variable", location);
         return ZR_FALSE;
     }
     nodes[0].type = ZR_AST_VARIABLE_DECLARATION;
     nodes[0].location = location;
     nodes[0].data.variableDeclaration.pattern = &nodes[1];
     nodes[0].data.variableDeclaration.value = value;
-    nodes[0].data.variableDeclaration.accessModifier = ZR_ACCESS_PRIVATE;
+    nodes[0].data.variableDeclaration.typeInfo = (SZrType *)typeInfo;
+    nodes[0].data.variableDeclaration.accessModifier = accessModifier;
     nodes[0].data.variableDeclaration.isConst = isConst;
     nodes[1].type = ZR_AST_IDENTIFIER_LITERAL;
     nodes[1].location = location;
     nodes[1].data.identifier = *name;
-    ZrParser_Statement_Compile(cs, &nodes[0]);
+    declare(cs, &nodes[0]);
     return (TZrBool)!cs->hasError;
 }
 
 /* A name that source code cannot spell. */
-static SZrString *module_variable_name(SZrCompilerState *cs, SZrString *moduleName, SZrFileRange location) {
+static SZrString *hidden_variable_name(SZrCompilerState *cs, const TZrChar *prefix, SZrFileRange location) {
     TZrChar buffer[ZR_PARSER_TYPE_NAME_BUFFER_LENGTH];
-    const TZrInt32 length = snprintf(buffer, sizeof(buffer), "%s (%d:%d)", ZrCore_String_GetNativeString(moduleName),
+    const TZrInt32 length = snprintf(buffer, sizeof(buffer), "%s (%d:%d)", prefix,
                                      (int)location.start.line, (int)location.start.column);
 
     return length > 0 && (TZrSize)length < sizeof(buffer) ? ZrCore_String_Create(cs->state, buffer, (TZrSize)length)
@@ -142,16 +173,18 @@ TZrBool compiler_declare_destructured_functions(SZrCompilerState *cs, SZrAstNode
             continue;
         }
         if (module.name == ZR_NULL) {
-            module.name = module_variable_name(cs, moduleName, declaration->location);
+            module.name =
+                    hidden_variable_name(cs, ZrCore_String_GetNativeString(moduleName), declaration->location);
             if (module.name == ZR_NULL ||
-                !declare_variable(cs, &module, variable->value->location, variable->value, ZR_TRUE)) {
+                !declare_variable(cs, ZrParser_Statement_Compile, &module, variable->value->location, ZR_NULL,
+                                  variable->value, ZR_ACCESS_PRIVATE, ZR_TRUE)) {
                 return ZR_FALSE;
             }
         }
-        if (!declare_variable(cs, name, location,
+        if (!declare_variable(cs, ZrParser_Statement_Compile, name, location, ZR_NULL,
                               synthetic_module_member(cs, module.name, function.functionName, ZR_NULL,
                                                       keys->nodes[index]),
-                              variable->isConst)) {
+                              ZR_ACCESS_PRIVATE, variable->isConst)) {
             return ZR_FALSE;
         }
         binding = cs->typeEnv != ZR_NULL ? ZrParser_TypeEnvironment_FindVariableBindingWithContext(
@@ -164,6 +197,125 @@ TZrBool compiler_declare_destructured_functions(SZrCompilerState *cs, SZrAstNode
         }
     }
     return ZR_TRUE;
+}
+
+/* The variable at this place of the pattern. An array pattern has no field names. */
+static const SZrIdentifier *pattern_variable(const SZrAstNode *pattern, TZrSize index, SZrString **outFieldName,
+                                             SZrFileRange *outLocation) {
+    const TZrBool isArray = (TZrBool)(pattern->type == ZR_AST_DESTRUCTURING_ARRAY);
+    SZrAstNode *entry = isArray ? pattern->data.destructuringArray.keys->nodes[index]
+                                : pattern->data.destructuringObject.keys->nodes[index];
+    const SZrIdentifier *variable;
+
+    if ((isArray && (entry == ZR_NULL || entry->type != ZR_AST_IDENTIFIER_LITERAL)) ||
+        !compiler_destructuring_entry(entry, &variable, outFieldName, outLocation)) {
+        return ZR_NULL;
+    }
+    if (isArray) {
+        *outFieldName = ZR_NULL;
+    } else if (entry->type == ZR_AST_KEY_VALUE_PAIR) {
+        *outLocation = entry->data.keyValuePair.key->location;
+    }
+    return variable;
+}
+
+static TZrSize pattern_length(const SZrAstNode *pattern) {
+    const SZrAstNodeArray *keys = pattern->type == ZR_AST_DESTRUCTURING_ARRAY ? pattern->data.destructuringArray.keys
+                                                                              : pattern->data.destructuringObject.keys;
+
+    return keys != ZR_NULL ? keys->count : 0u;
+}
+
+TZrBool compiler_is_destructuring_pattern(const SZrAstNode *pattern) {
+    return (TZrBool)(pattern != ZR_NULL && (pattern->type == ZR_AST_DESTRUCTURING_OBJECT ||
+                                            pattern->type == ZR_AST_DESTRUCTURING_ARRAY));
+}
+
+SZrAstNode *compiler_destructured_source(SZrCompilerState *cs, const SZrAstNode *pattern) {
+    SZrString *name = hidden_variable_name(cs, "destructured", pattern->location);
+    SZrAstNode *node = name != ZR_NULL ? synthetic_nodes_new(cs, 1u) : ZR_NULL;
+
+    if (node == ZR_NULL) {
+        ZrParser_Compiler_Error(cs, "Failed to declare a destructured variable", pattern->location);
+        return ZR_NULL;
+    }
+    synthetic_identifier_init(node, name, pattern->location);
+    return node;
+}
+
+TZrBool compiler_declare_destructured_elements(SZrCompilerState *cs, FZrDestructuredDeclare declare,
+                                               const SZrAstNode *pattern, SZrAstNode *source,
+                                               EZrAccessModifier accessModifier, TZrBool isConst) {
+    const TZrSize count = pattern_length(pattern);
+
+    for (TZrSize index = 0u; index < count; index++) {
+        SZrString *fieldName;
+        SZrFileRange location;
+        const SZrIdentifier *variable = pattern_variable(pattern, index, &fieldName, &location);
+
+        if (variable != ZR_NULL &&
+            !declare_variable(cs, declare, variable, location, ZR_NULL,
+                              synthetic_element(cs, source, fieldName, index, location), accessModifier, isConst)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
+/* A variable can be read directly, unless a name of the pattern hides it. */
+static TZrBool pattern_can_read_directly(const SZrAstNode *pattern, const SZrAstNode *value) {
+    const TZrSize count = pattern_length(pattern);
+
+    if (value->type != ZR_AST_IDENTIFIER_LITERAL || value->data.identifier.name == ZR_NULL) {
+        return ZR_FALSE;
+    }
+    for (TZrSize index = 0u; index < count; index++) {
+        SZrString *fieldName;
+        SZrFileRange location;
+        const SZrIdentifier *variable = pattern_variable(pattern, index, &fieldName, &location);
+
+        if (variable != ZR_NULL && ZrCore_String_Equal(variable->name, value->data.identifier.name)) {
+            return ZR_FALSE;
+        }
+    }
+    return ZR_TRUE;
+}
+
+TZrBool compiler_destructures_module(SZrCompilerState *cs, const SZrVariableDeclaration *declaration) {
+    SZrInferredType type;
+    TZrBool isModule;
+
+    if (declaration->value == ZR_NULL || declaration->pattern->type != ZR_AST_DESTRUCTURING_OBJECT) {
+        return ZR_FALSE;
+    }
+    if (declaration->value->type != ZR_AST_IDENTIFIER_LITERAL) {
+        return (TZrBool)(declaration->value->type == ZR_AST_IMPORT_EXPRESSION);
+    }
+    ZrParser_InferredType_Init(cs->state, &type, ZR_VALUE_TYPE_OBJECT);
+    isModule = (TZrBool)(ZrParser_ExpressionType_Infer(cs, declaration->value, &type) && type.typeName != ZR_NULL &&
+                         type_name_is_module_prototype_inference(cs, type.typeName));
+    ZrParser_InferredType_Free(cs->state, &type);
+    return isModule;
+}
+
+TZrBool compiler_declare_destructured_values(SZrCompilerState *cs, FZrDestructuredDeclare declare,
+                                             const SZrVariableDeclaration *declaration) {
+    SZrAstNode *source = declaration->value;
+
+    if (source == ZR_NULL) {
+        ZrParser_Compiler_Error(cs, "A destructuring declaration needs a value", declaration->pattern->location);
+        return ZR_FALSE;
+    }
+    if (declaration->typeInfo != ZR_NULL || !pattern_can_read_directly(declaration->pattern, source)) {
+        source = compiler_destructured_source(cs, declaration->pattern);
+        if (source == ZR_NULL ||
+            !declare_variable(cs, declare, &source->data.identifier, declaration->value->location, declaration->typeInfo,
+                              declaration->value, ZR_ACCESS_PRIVATE, ZR_TRUE)) {
+            return ZR_FALSE;
+        }
+    }
+    return compiler_declare_destructured_elements(cs, declare, declaration->pattern, source,
+                                                  declaration->accessModifier, declaration->isConst);
 }
 
 static const SZrDestructuredFunction *find_destructured_function(SZrCompilerState *cs, const SZrIdentifier *name) {
