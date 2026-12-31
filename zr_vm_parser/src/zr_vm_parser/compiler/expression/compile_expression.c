@@ -2737,9 +2737,26 @@ static void compile_assignment_expression(SZrCompilerState *cs, SZrAstNode *node
  * converted in its branch. */
 static TZrUInt32 compile_conditional_branch(SZrCompilerState *cs, SZrAstNode *branch, TZrUInt32 resultSlot,
                                             const SZrInferredType *commonType, TZrBool isNullableStruct) {
-    /* The temporaries of the other branch can have given the next slots struct storage, which cannot hold null. */
+    /* A slot with struct storage cannot hold null. A call that returns a struct gives its result slot such storage, so
+     * each branch has a slot of its own, and only the finished value goes to the slot of the result. */
     if (isNullableStruct) {
+        TZrUInt32 branchSlot;
+
         compiler_advance_stack_to_fresh_slot(cs);
+        branchSlot = allocate_stack_slot(cs);
+        if (branchSlot == ZR_PARSER_SLOT_NONE ||
+            compile_expression_into_slot(cs, branch, branchSlot) == ZR_PARSER_SLOT_NONE) {
+            return ZR_PARSER_SLOT_NONE;
+        }
+        if (!compiler_semantic_ir_transfer_expression_result(cs, branchSlot, resultSlot, branch->location)) {
+            ZrParser_Compiler_Error(cs, "Failed to transfer conditional value in pre-execution Semantic IR",
+                                    branch->location);
+            return ZR_PARSER_SLOT_NONE;
+        }
+        emit_instruction(cs, create_instruction_1(ZR_INSTRUCTION_ENUM(SET_STACK), (TZrUInt16)resultSlot,
+                                                  (TZrInt32)branchSlot));
+        collapse_stack_to_slot(cs, resultSlot);
+        return cs->hasError ? ZR_PARSER_SLOT_NONE : resultSlot;
     }
     return ZR_VALUE_IS_TYPE_NUMBER(commonType->baseType)
                    ? compile_value_of_type_into_slot(cs, branch, resultSlot, commonType, ZR_FALSE)
@@ -2828,6 +2845,9 @@ static void compile_conditional_expression(SZrCompilerState *cs, SZrAstNode *nod
     // 解析 end 标签
     resolve_label(cs, endLabelId);
     collapse_stack_to_slot(cs, resultSlot);
+    if (isNullableStruct) {
+        compiler_keep_nullable_struct_slots(cs);
+    }
 }
 
 // 在脚本 AST 中查找函数声明
